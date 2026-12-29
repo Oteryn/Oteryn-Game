@@ -58,6 +58,8 @@ async fn scenario(admin: String) -> TestResult {
     let telescope = callback("m09-treasure-telescope")?;
     assert_eq!(ingots.quest, telescope.quest);
     let chest = ingots.selector.position.ok_or("ingots")?;
+    // The west neighbour contains wall 4461. Enter on the walkable east side.
+    let entry_x = i32::from(chest.x) + 1;
     let north = telescope.selector.position.ok_or("telescope")?;
     let sectors = [(chest.x, chest.y), (north.x, north.y)];
     let world = super::qc_pinned_world::world_near(native, &sectors)?;
@@ -72,11 +74,7 @@ async fn scenario(admin: String) -> TestResult {
         generation.identity().client_artifact_digest(),
         frame,
         world.map_revision_digest(),
-        (
-            i32::from(chest.x) - 1,
-            i32::from(chest.y),
-            -i16::from(chest.floor),
-        ),
+        (entry_x, i32::from(chest.y), -i16::from(chest.floor)),
     );
     let mut deps = Dependencies::with_content_and_capacity(
         content_pin,
@@ -91,7 +89,7 @@ async fn scenario(admin: String) -> TestResult {
                 frame,
                 world.map_revision_digest(),
                 crate::content::NativeEntryStart {
-                    x: i32::from(chest.x) - 1,
+                    x: entry_x,
                     y: i32::from(chest.y),
                     floor: -i16::from(chest.floor),
                 },
@@ -214,10 +212,8 @@ async fn play(
     let south = target(owner, ingots)?;
     let north = target(owner, telescope)?;
     // The other cache is out of reach. Neither cache requires a particular claim order.
-    assert_eq!(
-        use_target(owner, admitted, &north).await?,
-        UseDisposition::TooFar
-    );
+    // Wire USE auto-walks on this floor. Check TooFar before that approach.
+    super::annihilator_route_fixtures::refuse_distant_use(owner, admitted, &north).await?;
     check(h, ingots, telescope, false, false).await?;
     assert_eq!(
         use_target(owner, admitted, &south).await?,

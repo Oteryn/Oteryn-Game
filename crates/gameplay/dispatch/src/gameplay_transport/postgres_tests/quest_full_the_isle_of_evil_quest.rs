@@ -432,16 +432,18 @@ async fn play(
     assert_eq!(carried(h, 8748).await?, 1);
     stage!("questline", 1);
     approach(owner, a, npc_position(RAP)?).await?;
-    talk(owner, a, rap, 609, "mission").await?;
-    talk(owner, a, rap, 610, "yes").await?;
+    // Walking to the west room ended the conversation.
+    talk(owner, a, rap, 609, "hi").await?;
+    talk(owner, a, rap, 610, "mission").await?;
+    talk(owner, a, rap, 611, "yes").await?;
     stage!("questline", 2);
     stage!("mission01", 1);
     assert_eq!(carried(h, 9306).await?, 1);
-    talk_outcome(owner, a, rap, 611, "yes").await?;
+    talk_outcome(owner, a, rap, 612, "yes").await?;
     assert_eq!(carried(h, 9306).await?, 1);
-    talk(owner, a, rap, 612, "mission").await?;
+    talk(owner, a, rap, 613, "mission").await?;
     assert_eq!(
-        talk(owner, a, rap, 613, "yes").await?,
+        talk(owner, a, rap, 614, "yes").await?,
         ["Come back after finishing your mission."]
     );
     stage!("questline", 2);
