@@ -61,7 +61,24 @@ async fn play(
     super::qd_world_fixtures::select_talk_capabilities(owner, a, &[3, 4, 6, 11, 15, 18, 25])?;
     let [jack] = install_positions(owner, a, [grave::NPC], [jack_position()?]).await?;
     assert_eq!(value(owner, a, grave::QUESTLINE).await?, -1);
-    talk(owner, a, jack, 100, "hi").await?;
+    talk(owner, a, jack, 70, "hi").await?;
+    // Follow the Lich Knights transcript through the highlighted topics.
+    let mut more = None;
+    let mut topic = String::from("discuss");
+    for command in 71..=93 {
+        let lines = talk(owner, a, jack, command, &topic).await?;
+        if topic == "more" {
+            more = lines.first().cloned();
+        }
+        let last = lines.last().ok_or("missing Jack reply")?;
+        topic = last
+            .rsplit_once('{')
+            .and_then(|(_, tail)| tail.split_once('}'))
+            .ok_or_else(|| format!("missing next topic after {topic}"))?
+            .0
+            .to_owned();
+    }
+    assert_eq!(topic, "late");
     let start = talk(owner, a, jack, 101, "late").await?;
     assert!(start.iter().any(|s| s.contains("very potent holy water")));
     assert_eq!(value(owner, a, grave::QUESTLINE).await?, 1);
@@ -81,11 +98,25 @@ async fn play(
     .fetch_one(&h.pool)
     .await?;
     assert_eq!(receipts, 1, "repeating late cannot restart the quest");
-    let tracks: Vec<i64> = sqlx::query_scalar("SELECT value FROM game_character_quest_tracks WHERE track_key LIKE 'oteryn:quest-progress/quest/u12_20/grave_danger/graves/%'").fetch_all(&h.pool).await?;
+    let tracks: Vec<i64> = sqlx::query_scalar(
+        "SELECT value FROM game_character_quest_tracks
+         WHERE track_key LIKE 'oteryn:quest-progress/quest/u12_20/grave_danger/graves/%'",
+    )
+    .fetch_all(&h.pool)
+    .await?;
     assert_eq!(tracks, vec![1; 12]);
     assert_eq!(value(owner, a, grave::QUESTLINE).await?, 1);
     assert_ne!(value(owner, a, grave::DOOR).await?, 1);
     assert_ne!(value(owner, a, grave::OUTFIT).await?, 1);
+    let grants: (i64, i64) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM game_account_appearance_unlocks
+                 WHERE unlock_key LIKE 'oteryn:outfit.hand_of_the_inquisition/quest-grant/%'),
+                (SELECT count(*) FROM game_account_achievements
+                 WHERE achievement_key='oteryn:achievement/inquisition_s_hand')",
+    )
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!(grants, (0, 0), "early report must grant neither reward");
     // Supply just one platinum coin. The production shop must deliver the vial.
     prepare_item(owner, a, 3035, 1, 610).await?;
     let intent = trade_intent(
@@ -105,5 +136,9 @@ async fn play(
     );
     assert_eq!(carried(h, 3035).await?, 0);
     assert_eq!(carried(h, 31612).await?, 1);
+    assert!(
+        more.ok_or("missing more reply")?
+            .ends_with("recruit this creature. ...")
+    );
     Ok(())
 }
