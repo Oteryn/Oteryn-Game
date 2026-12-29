@@ -373,6 +373,10 @@ pub(super) fn project(
 mod tests;
 
 #[cfg(test)]
+#[path = "notices_click_tests.rs"]
+mod player_click_tests;
+
+#[cfg(test)]
 mod server_save_tests {
     use super::*;
     use crate::{

@@ -693,6 +693,9 @@ mod admission_tests;
 mod reconnect_tests;
 
 #[cfg(test)]
+mod session_end_click_tests;
+
+#[cfg(test)]
 mod reentry_tests;
 
 pub(super) fn append_play_advice(message: &mut String, advice: &str) {

@@ -18,6 +18,8 @@ use oteryn_client_ui_bevy as source;
 use oteryn_renderer::TileCoord;
 use oteryn_session::EntityRef;
 mod combat;
+#[cfg(test)]
+mod player_click_tests;
 mod rename;
 #[cfg(test)]
 mod tests;

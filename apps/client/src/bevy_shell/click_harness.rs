@@ -16,8 +16,11 @@ use std::time::{Duration, Instant};
 use tokio::sync::mpsc::UnboundedReceiver;
 
 mod checks;
+mod player_input;
 mod pointer;
 mod tests;
+
+pub(in crate::bevy_shell) use player_input::{actor, show_actors};
 
 pub(in crate::bevy_shell) type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
