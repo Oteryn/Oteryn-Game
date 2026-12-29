@@ -268,6 +268,18 @@ def generate(
         foolish_item_profiles.admit(root, provider, order)
     # Qualify both provider versions after the source owners' exact comparisons
     # so updated records cannot restore unknown eligibility.
+    objects = client_item_admissions.client_objects(root)
+    capture = client_item_admissions.load_capture(root)
+    for provider in (original_document, enriched):
+        client_item_admissions.apply_audit(
+            root,
+            {
+                r["production_definition"]["production_key"]: r["semantics"]
+                for r in provider["records"]
+            },
+            objects,
+            capture,
+        )
     eligibility = equipment_eligibility.load_facts(root)
     equipment_eligibility.complete(original_document, eligibility)
     equipment_eligibility.complete(enriched, eligibility)

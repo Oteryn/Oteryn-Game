@@ -1,13 +1,15 @@
-"""Admit Global Item references and the four missing bound source profiles."""
+"""Admit Global Item references and missing bound source profiles."""
 
 import copy
 import hashlib
 import json
 from collections import Counter
 
+import equipment_eligibility
 import qengine_reward_item_profiles as donor
 from boss_conditional_item_reference import definition
 from import_cyclopedia_global import (
+    SLOTS,
     UNKNOWN,
     apply_stats,
     capture_weights,
@@ -45,11 +47,43 @@ def displayed(semantics, entry, weight):
     complete_displayed(entry["id"], semantics, basic)
 
 
+def apply_audit(root, semantics, objects, capture):
+    """Replay the same audited facts in the canonical and native Item writers."""
+    data = packet(root)
+    for number in data["appearance_names"]:
+        key = f"oteryn:item.tibia.i{number}"
+        if key in semantics:
+            name = objects[number]["name"]
+            if capture[number]["name"] not in (name, "a " + name, "an " + name):
+                raise ValueError(f"Global Item name conflict {key}")
+            group(semantics[key], "presentation", "name description")["name"] = known(name)
+    for number, weight in data["weights"].items():
+        key = f"oteryn:item.tibia.i{number}"
+        if key in semantics:
+            semantics[key]["physical"]["value"]["weight"] = known(weight)
+    for fact in equipment_eligibility.load_facts(root):
+        key = fact["key"]
+        if "client_slot" not in fact or key not in semantics:
+            continue
+        number = int(key.split(".i")[-1])
+        basic = capture[number]["basic"]
+        if (
+            objects[number]["flags"].get("clothes.slot") != fact["client_slot"]
+            or SLOTS[basic["Body Position"]] != fact["slot"]
+        ):
+            raise ValueError(f"Global Item slot conflict {key}")
+        if semantics[key].get("equipment", UNKNOWN) == UNKNOWN:
+            semantics[key]["equipment"] = slot_pattern(basic, fact["slot"])
+
+
 def extend_records(records, root, capture):
     """Keep references non-materializable until an exact native binding exists."""
     objects = client_objects(root)
     weights = capture_weights(capture)
     existing = {row["identity"]["key"]: row for row in records}
+    apply_audit(
+        root, {key: row.get("semantics") for key, row in existing.items()}, objects, capture
+    )
     for number in packet(root)["definitions"]:
         key = f"oteryn:item.tibia.i{number}"
         row = definition(key)
@@ -81,9 +115,10 @@ def extend_records(records, root, capture):
 
 
 def profiles(root):
-    """Canary agrees with Crystal on the four XML policies. Global owns displayed facts."""
+    """Canary agrees with Crystal on the XML policies. Global owns displayed facts."""
     source = donor.source
-    ids = set(packet(root)["profiles"])
+    data = packet(root)
+    ids = set(data["profiles"])
     xml = (root / donor.XML).read_bytes()
     bank = (root / donor.CLIENT).read_bytes()
     if (
@@ -106,6 +141,8 @@ def profiles(root):
         )
         if number in capture:
             displayed(row["semantics"], capture[number], weights[number])
+        elif str(number) in data["weights"]:
+            row["semantics"]["physical"]["value"]["weight"] = known(data["weights"][str(number)])
         # The installed water pipe is scenery, like the ground carriers in quest_callback_profiles.
         if row["admission"]["legal_destinations"] == ["Ground"]:
             row["admission"]["materializable"] = False
