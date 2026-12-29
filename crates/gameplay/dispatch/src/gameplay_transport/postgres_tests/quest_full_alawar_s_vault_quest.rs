@@ -120,7 +120,22 @@ fn at(c: &Callback) -> TestResult<TilePos> {
 }
 
 async fn journey(w: &mut Walk<'_, '_, '_, '_>) -> TestResult {
-    use UseDisposition::{Committed, NothingToUse};
+    use UseDisposition::{Committed, NothingToUse, Rejected};
+    let fence = w
+        .owner
+        .current_quest_fence(w.admitted.game_session_id)
+        .await
+        .map_err(debug)?
+        .ok_or("Folda character")?;
+    super::full_world_support::publish_pvp_field_policy(w.h, fence.runtime_scope).await?;
+    assert!(w.owner.track_restored(
+        w.admitted.game_session_id,
+        w.admitted.runtime_actor.ok_or("Folda actor")?,
+        &crate::gameplay_transport::last_position::AdmissionPosition::FirstLogin,
+        fence,
+    ));
+    // As in the original journey, prepare health for the trapped Senja corridor.
+    super::questpc6_fibula_route_fixtures::level(w.owner, w.admitted, 150).await?;
     let catalogue = w.owner.quest_catalogue.clone().ok_or("quest catalogue")?;
     let callbacks = world_callbacks::resolved_callbacks(&catalogue)?;
     let find = |suffix: &str| {
@@ -178,7 +193,7 @@ async fn journey(w: &mut Walk<'_, '_, '_, '_>) -> TestResult {
     let mut expected = carried(w).await?;
     assert_eq!(w.track(track).await?, None);
     // The cache is already within reach, but the approach has not fired.
-    assert_eq!(w.use_object(at(cache)?, 2).await?, NothingToUse);
+    assert_eq!(w.use_object(at(cache)?, 2).await?, Rejected);
     assert_eq!(w.track(track).await?, None);
     assert_eq!(carried(w).await?, expected);
     w.step(StepDirection::West).await?;
@@ -206,7 +221,7 @@ async fn journey(w: &mut Walk<'_, '_, '_, '_>) -> TestResult {
     add(&mut expected, 2970, 4501, 1);
     assert_eq!(w.track(&storage.storage[0].track).await?, Some(1));
     assert_eq!(carried(w).await?, expected);
-    assert_eq!(w.use_object(side, 1).await?, NothingToUse);
+    assert_eq!(w.use_object(side, 1).await?, Rejected);
     assert_eq!(carried(w).await?, expected);
     assert_eq!(w.track(track).await?, Some(4));
 
