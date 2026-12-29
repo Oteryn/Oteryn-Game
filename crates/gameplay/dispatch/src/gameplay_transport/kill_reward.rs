@@ -1703,8 +1703,9 @@ impl DurableKillSettle<'_, '_, '_, '_> {
         // P22d: a committed Bestiary or Bosstiary kill refreshes the tracker it is on.
         if let Ok(outcome) = &outcome {
             let marks = &admission.states.cyclopedia_tracker_refresh;
-            if let Ok(CombatBestiaryOutcome::Recorded(BestiaryKillOutcome::Committed(kill))) =
-                &outcome.bestiary
+            if let Ok(CombatBestiaryOutcome::Recorded(
+                BestiaryKillOutcome::Committed(kill) | BestiaryKillOutcome::AlreadyCommitted(kill),
+            )) = &outcome.bestiary
             {
                 marks.mark(kill.character_id, TrackerKind::Bestiary, &kill.race_key);
             }
