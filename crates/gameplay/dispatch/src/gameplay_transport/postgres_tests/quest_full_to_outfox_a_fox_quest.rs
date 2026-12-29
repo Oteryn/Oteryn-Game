@@ -28,7 +28,7 @@ fn outfox_full_journey() -> TestResult {
     let result =
         super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(NAME, 256 << 20, || {
             run(async |admin| {
-                let h = Harness::create_with_admission_seed(admin, "outfox", false, false).await?;
+                let h = Harness::create_quest_reward(admin, "outfox", true).await?;
                 let result = exercise(&h).await;
                 h.cleanup().await?;
                 result
@@ -184,6 +184,24 @@ async fn exercise(h: &Harness) -> TestResult {
             &fence.item_fence(),
             identity.server_artifact_digest(),
             fresh.operation(),
+        )
+        .await
+        .map_err(debug)?;
+    // Equip the ordinary starter backpack before the chest tries to mint into it.
+    h.root
+        .grant_starter_items(
+            &authority,
+            &h.node,
+            &fence.item_fence(),
+            &crate::gameplay_transport::item_ref_admission::NativeItemWeights(native),
+            &crate::durability::starter_grant::StarterTemplate {
+                definition: crate::durability::item_mint::TypedDefinitionRef {
+                    family: "Item".into(),
+                    production_key: "oteryn:item.tibia.i2854".into(),
+                    revision_ref: "definition-r1".into(),
+                },
+                ..crate::durability::starter_grant::StarterTemplate::main()
+            },
         )
         .await
         .map_err(debug)?;
