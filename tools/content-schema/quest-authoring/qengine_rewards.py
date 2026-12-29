@@ -5437,7 +5437,7 @@ def build():
         declarations,
         f"crystal:{PIN}:data-global/npc/rock_steady.lua:56-98:sha256:{sha(inputs['data-global/npc/rock_steady.lua'])}",
     )
-    qmech_m39.append(add, callbacks, offers, declarations, inputs, PIN)
+    tome_offers = qmech_m39.append(add, callbacks, offers, declarations, inputs, PIN)
     m39_keys = (
         "l2-cael-tome-",
         "l2-tomes-",
@@ -5930,6 +5930,9 @@ def build():
     )
     generated["content/quests/npc-callbacks/l2-ready-stories.json"] = encoded(
         {"schema": 1, "tracks": [], "callbacks": ready_callbacks}
+    )
+    generated["content/quests/npc-offers/r4_tomes_of_knowledge_quest.json"] = encoded(
+        {"schema": 1, "offers": tome_offers}
     )
     generated[qmech_m39.SHARD] = encoded(
         {

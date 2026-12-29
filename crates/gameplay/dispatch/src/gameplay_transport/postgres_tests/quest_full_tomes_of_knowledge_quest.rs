@@ -326,6 +326,7 @@ async fn play(
                 );
                 assert_eq!(quantity(h, book).await?, before + 1);
             }
+            owner.clock_origin -= std::time::Duration::from_secs(2);
             let command = a.continuity.next_command_id;
             let result = wire(
                 owner,
@@ -396,7 +397,9 @@ async fn play(
                 Accepted,
                 "{key}"
             );
-            assert_eq!(stage(h, counter).await?, Some(n));
+            let delivered = stage(h, counter).await?.ok_or("delivery counter")?;
+            assert_eq!(delivered, n);
+            check_shops(counter, delivered)?;
             assert_eq!(quantity(h, book).await?, before - 1);
             for flag in &row.storage[1..] {
                 assert_eq!(stage(h, &flag.track).await?, Some(1));
@@ -411,6 +414,9 @@ async fn play(
             let output = format!("oteryn:item.tibia.i{item}");
             let cost = &exchange.take[0].item;
             for attempt in 0..=i64::from(n == 12) {
+                if attempt == 1 {
+                    h.root.advance_test_quest_clock(35 * 86400 - 1)?;
+                }
                 supply(owner, a, cost, 19000 + u64::try_from(n + attempt)?).await?;
                 let result =
                     wire_conversation(owner, a, npc, exchange, false, vec!["hi", word, "yes"])
@@ -423,6 +429,17 @@ async fn play(
                 );
                 assert_eq!(quantity(h, &output).await?, count);
                 assert_eq!(quantity(h, cost).await?, attempt);
+                if attempt == 1 {
+                    h.root.advance_test_quest_clock(1)?;
+                    assert_eq!(
+                        wire_conversation(owner, a, npc, exchange, false, vec!["hi", word, "yes"])
+                            .await?
+                            .0,
+                        Accepted
+                    );
+                    assert_eq!(quantity(h, &output).await?, 2);
+                    assert_eq!(quantity(h, cost).await?, 0);
+                }
             }
         }
     }
@@ -467,4 +484,59 @@ async fn supply(
         true,
     )
     .await
+}
+
+// The reward is eligibility. Consult the production trade price predicate
+// with the persisted count on both sides of every unlock.
+fn check_shops(counter: &str, delivered: i64) -> TestResult {
+    use crate::content::ProjectV2ServiceOfferDirection::{BuyFromPlayer, SellToPlayer};
+    use crate::content::npc_catalogue::quest_shops;
+    let shops = quest_shops::shops()?;
+    for (npc, item, price, minimum) in [
+        ("pompan", 10347, 80, 1),
+        ("pompan", 10327, 200, 2),
+        ("esrik", 10209, 500, 3),
+        ("pompan", 10326, 200, 5),
+        ("cael", 2965, 5000, 6),
+        ("cael", 2966, 1000, 6),
+        ("esrik", 10385, 45000, 9),
+        ("esrik", 10384, 14000, 9),
+        ("esrik", 10387, 14000, 9),
+        ("esrik", 10386, 5000, 9),
+        ("esrik", 10388, 10000, 9),
+        ("esrik", 10389, 16500, 9),
+        ("esrik", 10390, 30000, 9),
+        ("esrik", 10391, 10000, 9),
+        ("esrik", 10392, 500, 9),
+        ("esrik", 10406, 500, 9),
+        ("esrik", 10412, 3000, 9),
+    ] {
+        let npc = format!("oteryn:npc.{npc}");
+        let item = format!("oteryn:item.tibia.i{item}");
+        let offer = shops
+            .iter()
+            .find(|shop| shop.npc == npc)
+            .ok_or("quest shop")?
+            .offers
+            .iter()
+            .find(|o| o.item.key == item)
+            .ok_or_else(|| format!("missing {item}"))?;
+        assert_eq!(
+            offer.direction,
+            if minimum == 9 {
+                BuyFromPlayer
+            } else {
+                SellToPlayer
+            }
+        );
+        assert_eq!(
+            quest_shops::price(offer, |r| {
+                assert_eq!(r.track, counter);
+                Some(delivered)
+            }),
+            (delivered >= minimum).then_some(price),
+            "{item}"
+        );
+    }
+    Ok(())
 }

@@ -2925,45 +2925,12 @@
               "maximum": 12
             }
           ]
-        },
-        {
-          "item": {
-            "family": "Item",
-            "key": "oteryn:item.tibia.i10216",
-            "revision": "definition-r1"
-          },
-          "direction": "SellToPlayer",
-          "unit_price": 2500,
-          "requirements": [
-            {
-              "quest": "oteryn:quest.the_new_frontier_quest",
-              "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/tomeof_knowledge",
-              "initial": 0,
-              "minimum": 11,
-              "maximum": 12
-            }
-          ]
-        },
-        {
-          "item": {
-            "family": "Item",
-            "key": "oteryn:item.tibia.i10288",
-            "revision": "definition-r1"
-          },
-          "direction": "SellToPlayer",
-          "unit_price": 5000,
-          "requirements": [
-            {
-              "quest": "oteryn:quest.the_new_frontier_quest",
-              "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/tomeof_knowledge",
-              "initial": 0,
-              "minimum": 12,
-              "maximum": 12
-            }
-          ]
         }
       ],
       "sources": [
+        "https://tibia.fandom.com/wiki/Tomes_of_Knowledge_Quest/Spoiler",
+        "https://tibia.fandom.com/wiki/Dragon_Statue_Kit",
+        "https://tibia.fandom.com/wiki/Dragon_Throne_Kit",
         "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/npc/cael.lua:33-38:sha256:d08aefb047d8318f0da923d4cb30bb71f0aa21a40aeb660962f0194b1e808af6"
       ]
     },

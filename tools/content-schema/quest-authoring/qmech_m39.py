@@ -200,6 +200,7 @@ def append(add, callbacks, offers, declarations, inputs, pin):
                 "reply": [speech(88 if number == 1 else 102 if number == 13 else 91)],
             }
         )
+    tome_offers = []
     # Follow the topic set by the successful delivery, including the extra book.
     stories = re.findall(
         r'MsgContains\(message, "([a-z]+)"\) then --tome\d+.*?npcHandler:say\(\{(.*?)\}, npc',
@@ -210,14 +211,14 @@ def append(add, callbacks, offers, declarations, inputs, pin):
     for index in range(13):
         count = min(index + 1, 12)
         guard = [state(counter, count, count, preserve=True)]
-        offers.append({
+        tome_offers.append({
             "npc": "oteryn:npc.cael", "keywords": ["zao"],
             "topic": 21 + index, "next_topic": 40 + index if index < 12 else 0,
             "storage": guard, "reply": [speech(136 + 3 * index)],
         })
         if index < 12:
             keyword, story = stories[index]
-            offers.append({
+            tome_offers.append({
                 "npc": "oteryn:npc.cael", "keywords": [keyword],
                 "topic": 40 + index, "next_topic": 0, "storage": guard,
                 "reply": re.findall(r'"([^"]+)"', story),
@@ -256,7 +257,7 @@ def append(add, callbacks, offers, declarations, inputs, pin):
             }])
         else:
             callback["repeatable"] = True
-        offers.append({
+        tome_offers.append({
             "npc": callback["npc"], "keywords": [word], "topic": 0, "any_topic": True,
             "next_topic": topic, "storage": guard, "reply": [prompt],
         })
@@ -628,6 +629,8 @@ def append(add, callbacks, offers, declarations, inputs, pin):
         if experience is not None:
             callbacks[-1]["experience"] = experience
 
+
+    return sorted(tome_offers, key=lambda row: (row["npc"], row["topic"], row["keywords"]))
 
 def shops(inputs, pin):
     path = "data-global/npc/cael.lua"
