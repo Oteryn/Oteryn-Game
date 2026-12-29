@@ -1,0 +1,48 @@
+{
+  "schema": 1,
+  "basis": "CHOSEN_OTERYN_APPROXIMATION",
+  "quest": {
+    "key": "oteryn:quest.kilmaresh_quest",
+    "path": "content/quests/definitions/quests-00100-00199.json",
+    "sha256": "db961a31b1d5fa7de900d2fcdf39089951fdae24289344f1356c68e903b827aa"
+  },
+  "sources": [
+    "https://www.tibiawiki.com.br/wiki/Kilmaresh_Quest",
+    "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/kilmaresh/1-fafnars-wrath/6-mind-travel.lua:42-111",
+    "canary:edb0b3b081a2ef16017e692a1b7cdc2453998bf3:data-otservbr-global/startup/tables/item.lua:3441-3452",
+    "canary:edb0b3b081a2ef16017e692a1b7cdc2453998bf3:data-otservbr-global/scripts/quests/kilmaresh_quest/1-fafnars-wrath/6-mind-travel.lua:42-111",
+    "content/world/placements/region-z09-x132-y123.b3"
+  ],
+  "props": [
+    {
+      "key": "oteryn:world-prop/kilmaresh/mirror-left",
+      "item": "oteryn:world-object.tibia.i31349",
+      "position": {
+        "x": 33899,
+        "y": 31643,
+        "floor": -9
+      },
+      "role": "ambassador memory shards"
+    },
+    {
+      "key": "oteryn:world-prop/kilmaresh/mirror-right",
+      "item": "oteryn:world-object.tibia.i31349",
+      "position": {
+        "x": 33936,
+        "y": 31647,
+        "floor": -9
+      },
+      "role": "ambassador memory shards"
+    },
+    {
+      "key": "oteryn:world-prop/kilmaresh/shrine",
+      "item": "oteryn:world-object.tibia.i31357",
+      "position": {
+        "x": 33914,
+        "y": 31639,
+        "floor": -9
+      },
+      "role": "ambassador memory shards"
+    }
+  ]
+}

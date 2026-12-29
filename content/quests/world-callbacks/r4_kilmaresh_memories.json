@@ -1,0 +1,785 @@
+{
+  "schema": 1,
+  "callbacks": [
+    {
+      "key": "oteryn:quest-callback/kilmaresh/memory-0-31354",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33914,
+          "y": 31639,
+          "floor": -9
+        },
+        "native": {
+          "position": {
+            "x": 33914,
+            "y": 31639,
+            "floor": -9
+          },
+          "appearance": 31357,
+          "ordinal": 3
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/fifth/memories",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "increment": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/fifth/memories_shards",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i31354",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "return_on_failure": false,
+      "sources": [
+        "https://www.tibiawiki.com.br/wiki/Kilmaresh_Quest",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/kilmaresh/1-fafnars-wrath/6-mind-travel.lua:76-111",
+        "canary:edb0b3b081a2ef16017e692a1b7cdc2453998bf3:data-otservbr-global/startup/tables/item.lua:3449-3452",
+        "canary:edb0b3b081a2ef16017e692a1b7cdc2453998bf3:data-otservbr-global/scripts/quests/kilmaresh_quest/1-fafnars-wrath/6-mind-travel.lua:76-111"
+      ],
+      "effects": {
+        "storage_branch": true,
+        "magic": {
+          "position": {
+            "x": 33914,
+            "y": 31639,
+            "floor": -9
+          },
+          "effect": 38
+        }
+      },
+      "success_message": "The Ambassador tells another dignitary: Rathleton must never be surpassed! I will procure that the Empire falters!"
+    },
+    {
+      "key": "oteryn:quest-callback/kilmaresh/memory-0-31355",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33914,
+          "y": 31639,
+          "floor": -9
+        },
+        "native": {
+          "position": {
+            "x": 33914,
+            "y": 31639,
+            "floor": -9
+          },
+          "appearance": 31357,
+          "ordinal": 3
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/fifth/memories",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "increment": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/fifth/memories_shards",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 2
+        }
+      ],
+      "offerings": [],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i31355",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "return_on_failure": false,
+      "sources": [
+        "https://www.tibiawiki.com.br/wiki/Kilmaresh_Quest",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/kilmaresh/1-fafnars-wrath/6-mind-travel.lua:76-111",
+        "canary:edb0b3b081a2ef16017e692a1b7cdc2453998bf3:data-otservbr-global/startup/tables/item.lua:3449-3452",
+        "canary:edb0b3b081a2ef16017e692a1b7cdc2453998bf3:data-otservbr-global/scripts/quests/kilmaresh_quest/1-fafnars-wrath/6-mind-travel.lua:76-111"
+      ],
+      "effects": {
+        "storage_branch": true,
+        "magic": {
+          "position": {
+            "x": 33914,
+            "y": 31639,
+            "floor": -9
+          },
+          "effect": 38
+        }
+      },
+      "success_message": "The Ambassador tells another dignitary: Rathleton must never be surpassed! I will procure that the Empire falters!"
+    },
+    {
+      "key": "oteryn:quest-callback/kilmaresh/memory-0-31356",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33914,
+          "y": 31639,
+          "floor": -9
+        },
+        "native": {
+          "position": {
+            "x": 33914,
+            "y": 31639,
+            "floor": -9
+          },
+          "appearance": 31357,
+          "ordinal": 3
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/fifth/memories",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "increment": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/fifth/memories_shards",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 4
+        }
+      ],
+      "offerings": [],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i31356",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "return_on_failure": false,
+      "sources": [
+        "https://www.tibiawiki.com.br/wiki/Kilmaresh_Quest",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/kilmaresh/1-fafnars-wrath/6-mind-travel.lua:76-111",
+        "canary:edb0b3b081a2ef16017e692a1b7cdc2453998bf3:data-otservbr-global/startup/tables/item.lua:3449-3452",
+        "canary:edb0b3b081a2ef16017e692a1b7cdc2453998bf3:data-otservbr-global/scripts/quests/kilmaresh_quest/1-fafnars-wrath/6-mind-travel.lua:76-111"
+      ],
+      "effects": {
+        "storage_branch": true,
+        "magic": {
+          "position": {
+            "x": 33914,
+            "y": 31639,
+            "floor": -9
+          },
+          "effect": 38
+        }
+      },
+      "success_message": "The Ambassador tells another dignitary: Rathleton must never be surpassed! I will procure that the Empire falters!"
+    },
+    {
+      "key": "oteryn:quest-callback/kilmaresh/memory-1-31355",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33914,
+          "y": 31639,
+          "floor": -9
+        },
+        "native": {
+          "position": {
+            "x": 33914,
+            "y": 31639,
+            "floor": -9
+          },
+          "appearance": 31357,
+          "ordinal": 3
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/fifth/memories",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 1,
+          "increment": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/fifth/memories_shards",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 3
+        }
+      ],
+      "offerings": [],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i31355",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "return_on_failure": false,
+      "sources": [
+        "https://www.tibiawiki.com.br/wiki/Kilmaresh_Quest",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/kilmaresh/1-fafnars-wrath/6-mind-travel.lua:76-111",
+        "canary:edb0b3b081a2ef16017e692a1b7cdc2453998bf3:data-otservbr-global/startup/tables/item.lua:3449-3452",
+        "canary:edb0b3b081a2ef16017e692a1b7cdc2453998bf3:data-otservbr-global/scripts/quests/kilmaresh_quest/1-fafnars-wrath/6-mind-travel.lua:76-111"
+      ],
+      "effects": {
+        "storage_branch": true,
+        "magic": {
+          "position": {
+            "x": 33914,
+            "y": 31639,
+            "floor": -9
+          },
+          "effect": 38
+        }
+      },
+      "success_message": "Through a dimensional gate you can see the Ambassador of Rathleton wearing a cloak with a black sphinx on it."
+    },
+    {
+      "key": "oteryn:quest-callback/kilmaresh/memory-1-31356",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33914,
+          "y": 31639,
+          "floor": -9
+        },
+        "native": {
+          "position": {
+            "x": 33914,
+            "y": 31639,
+            "floor": -9
+          },
+          "appearance": 31357,
+          "ordinal": 3
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/fifth/memories",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 1,
+          "increment": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/fifth/memories_shards",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 5
+        }
+      ],
+      "offerings": [],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i31356",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "return_on_failure": false,
+      "sources": [
+        "https://www.tibiawiki.com.br/wiki/Kilmaresh_Quest",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/kilmaresh/1-fafnars-wrath/6-mind-travel.lua:76-111",
+        "canary:edb0b3b081a2ef16017e692a1b7cdc2453998bf3:data-otservbr-global/startup/tables/item.lua:3449-3452",
+        "canary:edb0b3b081a2ef16017e692a1b7cdc2453998bf3:data-otservbr-global/scripts/quests/kilmaresh_quest/1-fafnars-wrath/6-mind-travel.lua:76-111"
+      ],
+      "effects": {
+        "storage_branch": true,
+        "magic": {
+          "position": {
+            "x": 33914,
+            "y": 31639,
+            "floor": -9
+          },
+          "effect": 38
+        }
+      },
+      "success_message": "Through a dimensional gate you can see the Ambassador of Rathleton wearing a cloak with a black sphinx on it."
+    },
+    {
+      "key": "oteryn:quest-callback/kilmaresh/memory-2-31354",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33914,
+          "y": 31639,
+          "floor": -9
+        },
+        "native": {
+          "position": {
+            "x": 33914,
+            "y": 31639,
+            "floor": -9
+          },
+          "appearance": 31357,
+          "ordinal": 3
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/fifth/memories",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 1,
+          "increment": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/fifth/memories_shards",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 3
+        }
+      ],
+      "offerings": [],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i31354",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "return_on_failure": false,
+      "sources": [
+        "https://www.tibiawiki.com.br/wiki/Kilmaresh_Quest",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/kilmaresh/1-fafnars-wrath/6-mind-travel.lua:76-111",
+        "canary:edb0b3b081a2ef16017e692a1b7cdc2453998bf3:data-otservbr-global/startup/tables/item.lua:3449-3452",
+        "canary:edb0b3b081a2ef16017e692a1b7cdc2453998bf3:data-otservbr-global/scripts/quests/kilmaresh_quest/1-fafnars-wrath/6-mind-travel.lua:76-111"
+      ],
+      "effects": {
+        "storage_branch": true,
+        "magic": {
+          "position": {
+            "x": 33914,
+            "y": 31639,
+            "floor": -9
+          },
+          "effect": 38
+        }
+      },
+      "success_message": "Through a dimensional gate you can see the Ambassador of Rathleton wearing a cloak with a black sphinx on it."
+    },
+    {
+      "key": "oteryn:quest-callback/kilmaresh/memory-2-31356",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33914,
+          "y": 31639,
+          "floor": -9
+        },
+        "native": {
+          "position": {
+            "x": 33914,
+            "y": 31639,
+            "floor": -9
+          },
+          "appearance": 31357,
+          "ordinal": 3
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/fifth/memories",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 1,
+          "increment": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/fifth/memories_shards",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 6
+        }
+      ],
+      "offerings": [],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i31356",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "return_on_failure": false,
+      "sources": [
+        "https://www.tibiawiki.com.br/wiki/Kilmaresh_Quest",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/kilmaresh/1-fafnars-wrath/6-mind-travel.lua:76-111",
+        "canary:edb0b3b081a2ef16017e692a1b7cdc2453998bf3:data-otservbr-global/startup/tables/item.lua:3449-3452",
+        "canary:edb0b3b081a2ef16017e692a1b7cdc2453998bf3:data-otservbr-global/scripts/quests/kilmaresh_quest/1-fafnars-wrath/6-mind-travel.lua:76-111"
+      ],
+      "effects": {
+        "storage_branch": true,
+        "magic": {
+          "position": {
+            "x": 33914,
+            "y": 31639,
+            "floor": -9
+          },
+          "effect": 38
+        }
+      },
+      "success_message": "Through a dimensional gate you can see the Ambassador of Rathleton wearing a cloak with a black sphinx on it."
+    },
+    {
+      "key": "oteryn:quest-callback/kilmaresh/memory-3-31356",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33914,
+          "y": 31639,
+          "floor": -9
+        },
+        "native": {
+          "position": {
+            "x": 33914,
+            "y": 31639,
+            "floor": -9
+          },
+          "appearance": 31357,
+          "ordinal": 3
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/fifth/memories",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 1,
+          "increment": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/fifth/memories_shards",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 7
+        }
+      ],
+      "offerings": [],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i31356",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "return_on_failure": false,
+      "sources": [
+        "https://www.tibiawiki.com.br/wiki/Kilmaresh_Quest",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/kilmaresh/1-fafnars-wrath/6-mind-travel.lua:76-111",
+        "canary:edb0b3b081a2ef16017e692a1b7cdc2453998bf3:data-otservbr-global/startup/tables/item.lua:3449-3452",
+        "canary:edb0b3b081a2ef16017e692a1b7cdc2453998bf3:data-otservbr-global/scripts/quests/kilmaresh_quest/1-fafnars-wrath/6-mind-travel.lua:76-111"
+      ],
+      "effects": {
+        "storage_branch": true,
+        "magic": {
+          "position": {
+            "x": 33914,
+            "y": 31639,
+            "floor": -9
+          },
+          "effect": 38
+        }
+      },
+      "success_message": "Through a dimensional gate you can see how the Ambassador of Rathleton is talking to Fafnar cultists in a quite familiar way. The proof is absolutely substantive. The Ambassador is a betrayer!"
+    },
+    {
+      "key": "oteryn:quest-callback/kilmaresh/memory-4-31354",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33914,
+          "y": 31639,
+          "floor": -9
+        },
+        "native": {
+          "position": {
+            "x": 33914,
+            "y": 31639,
+            "floor": -9
+          },
+          "appearance": 31357,
+          "ordinal": 3
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/fifth/memories",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 1,
+          "increment": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/fifth/memories_shards",
+          "minimum": 4,
+          "maximum": 4,
+          "set": 5
+        }
+      ],
+      "offerings": [],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i31354",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "return_on_failure": false,
+      "sources": [
+        "https://www.tibiawiki.com.br/wiki/Kilmaresh_Quest",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/kilmaresh/1-fafnars-wrath/6-mind-travel.lua:76-111",
+        "canary:edb0b3b081a2ef16017e692a1b7cdc2453998bf3:data-otservbr-global/startup/tables/item.lua:3449-3452",
+        "canary:edb0b3b081a2ef16017e692a1b7cdc2453998bf3:data-otservbr-global/scripts/quests/kilmaresh_quest/1-fafnars-wrath/6-mind-travel.lua:76-111"
+      ],
+      "effects": {
+        "storage_branch": true,
+        "magic": {
+          "position": {
+            "x": 33914,
+            "y": 31639,
+            "floor": -9
+          },
+          "effect": 38
+        }
+      },
+      "success_message": "Through a dimensional gate you can see the Ambassador of Rathleton wearing a cloak with a black sphinx on it."
+    },
+    {
+      "key": "oteryn:quest-callback/kilmaresh/memory-4-31355",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33914,
+          "y": 31639,
+          "floor": -9
+        },
+        "native": {
+          "position": {
+            "x": 33914,
+            "y": 31639,
+            "floor": -9
+          },
+          "appearance": 31357,
+          "ordinal": 3
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/fifth/memories",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 1,
+          "increment": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/fifth/memories_shards",
+          "minimum": 4,
+          "maximum": 4,
+          "set": 6
+        }
+      ],
+      "offerings": [],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i31355",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "return_on_failure": false,
+      "sources": [
+        "https://www.tibiawiki.com.br/wiki/Kilmaresh_Quest",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/kilmaresh/1-fafnars-wrath/6-mind-travel.lua:76-111",
+        "canary:edb0b3b081a2ef16017e692a1b7cdc2453998bf3:data-otservbr-global/startup/tables/item.lua:3449-3452",
+        "canary:edb0b3b081a2ef16017e692a1b7cdc2453998bf3:data-otservbr-global/scripts/quests/kilmaresh_quest/1-fafnars-wrath/6-mind-travel.lua:76-111"
+      ],
+      "effects": {
+        "storage_branch": true,
+        "magic": {
+          "position": {
+            "x": 33914,
+            "y": 31639,
+            "floor": -9
+          },
+          "effect": 38
+        }
+      },
+      "success_message": "Through a dimensional gate you can see the Ambassador of Rathleton wearing a cloak with a black sphinx on it."
+    },
+    {
+      "key": "oteryn:quest-callback/kilmaresh/memory-5-31355",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33914,
+          "y": 31639,
+          "floor": -9
+        },
+        "native": {
+          "position": {
+            "x": 33914,
+            "y": 31639,
+            "floor": -9
+          },
+          "appearance": 31357,
+          "ordinal": 3
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/fifth/memories",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 1,
+          "increment": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/fifth/memories_shards",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 7
+        }
+      ],
+      "offerings": [],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i31355",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "return_on_failure": false,
+      "sources": [
+        "https://www.tibiawiki.com.br/wiki/Kilmaresh_Quest",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/kilmaresh/1-fafnars-wrath/6-mind-travel.lua:76-111",
+        "canary:edb0b3b081a2ef16017e692a1b7cdc2453998bf3:data-otservbr-global/startup/tables/item.lua:3449-3452",
+        "canary:edb0b3b081a2ef16017e692a1b7cdc2453998bf3:data-otservbr-global/scripts/quests/kilmaresh_quest/1-fafnars-wrath/6-mind-travel.lua:76-111"
+      ],
+      "effects": {
+        "storage_branch": true,
+        "magic": {
+          "position": {
+            "x": 33914,
+            "y": 31639,
+            "floor": -9
+          },
+          "effect": 38
+        }
+      },
+      "success_message": "Through a dimensional gate you can see how the Ambassador of Rathleton is talking to Fafnar cultists in a quite familiar way. The proof is absolutely substantive. The Ambassador is a betrayer!"
+    },
+    {
+      "key": "oteryn:quest-callback/kilmaresh/memory-6-31354",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33914,
+          "y": 31639,
+          "floor": -9
+        },
+        "native": {
+          "position": {
+            "x": 33914,
+            "y": 31639,
+            "floor": -9
+          },
+          "appearance": 31357,
+          "ordinal": 3
+        }
+      },
+      "reversible": false,
+      "requires_world_admission": true,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/fifth/memories",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 1,
+          "increment": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/fifth/memories_shards",
+          "minimum": 6,
+          "maximum": 6,
+          "set": 7
+        }
+      ],
+      "offerings": [],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i31354",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "return_on_failure": false,
+      "sources": [
+        "https://www.tibiawiki.com.br/wiki/Kilmaresh_Quest",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/kilmaresh/1-fafnars-wrath/6-mind-travel.lua:76-111",
+        "canary:edb0b3b081a2ef16017e692a1b7cdc2453998bf3:data-otservbr-global/startup/tables/item.lua:3449-3452",
+        "canary:edb0b3b081a2ef16017e692a1b7cdc2453998bf3:data-otservbr-global/scripts/quests/kilmaresh_quest/1-fafnars-wrath/6-mind-travel.lua:76-111"
+      ],
+      "effects": {
+        "storage_branch": true,
+        "magic": {
+          "position": {
+            "x": 33914,
+            "y": 31639,
+            "floor": -9
+          },
+          "effect": 38
+        }
+      },
+      "success_message": "Through a dimensional gate you can see how the Ambassador of Rathleton is talking to Fafnar cultists in a quite familiar way. The proof is absolutely substantive. The Ambassador is a betrayer!"
+    }
+  ]
+}
