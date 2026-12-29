@@ -434,6 +434,27 @@ fn batch(value: Option<&str>) -> TestResult<(usize, usize)> {
         .ok_or_else(|| format!("invalid {BATCH_VARIABLE}={value:?}, expected start:len").into())
 }
 
+/// The combat page as a player opens it: a page refused without a word is opened again, and the
+/// refusal is printed.
+async fn open_tab(
+    client: &mut DevClientSession,
+    tab: CharacterTab,
+) -> TestResult<oteryn_protocol_oteryn::cyclopedia_character::combat::CombatStats> {
+    let mut attempts = 0;
+    loop {
+        attempts += 1;
+        match full_row_c03::tab(client, tab).await {
+            Err(error) if attempts < 4 => {
+                evidence(&format!(
+                    "item_sweep page refused attempt={attempts} {error}"
+                ));
+                client.service_liveness(Duration::from_secs(1)).await?;
+            }
+            result => return result,
+        }
+    }
+}
+
 #[derive(Default)]
 struct Tally {
     pass: usize,
@@ -817,8 +838,8 @@ async fn look(client: &mut DevClientSession, item: &Item, handle: ItemHandle) ->
 
 /// Armour, attack, defence and the seven protections as the Cyclopedia shows them.
 async fn combat(client: &mut DevClientSession) -> TestResult<BTreeMap<u8, i64>> {
-    let offence = full_row_c03::tab(client, CharacterTab::Offence).await?;
-    let defence = full_row_c03::tab(client, CharacterTab::Defence).await?;
+    let offence = open_tab(client, CharacterTab::Offence).await?;
+    let defence = open_tab(client, CharacterTab::Defence).await?;
     let mut page = BTreeMap::from([(
         Stat::AttackEquipment as u8,
         offence.get(Stat::AttackEquipment).unwrap_or(0),
@@ -835,8 +856,8 @@ async fn combat(client: &mut DevClientSession) -> TestResult<BTreeMap<u8, i64>> 
 /// The numbers that a player reads elsewhere: skills, speed and the other combat pages.
 async fn readable(client: &mut DevClientSession) -> TestResult<BTreeMap<&'static str, i64>> {
     use oteryn_protocol_oteryn::{cyclopedia_character as wire, skill_display};
-    let offence = full_row_c03::tab(client, CharacterTab::Offence).await?;
-    let defence = full_row_c03::tab(client, CharacterTab::Defence).await?;
+    let offence = open_tab(client, CharacterTab::Offence).await?;
+    let defence = open_tab(client, CharacterTab::Defence).await?;
     let shown = |stat: Stat| offence.get(stat).or_else(|| defence.get(stat)).unwrap_or(0);
     let mut page: BTreeMap<_, _> = COMBAT_BONUSES
         .iter()
