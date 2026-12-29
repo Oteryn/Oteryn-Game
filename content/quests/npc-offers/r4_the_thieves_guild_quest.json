@@ -1,0 +1,236 @@
+{
+  "schema": 1,
+  "offers": [
+    {
+      "npc": "oteryn:npc.percybald",
+      "keywords": [
+        "test"
+      ],
+      "topic": 0,
+      "next_topic": 43,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_2/the_thieves_guild_quest/mission04",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 5,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "I'll tell you a line from the script. Answer with the next line. Ready?"
+      ],
+      "any_topic": true
+    },
+    {
+      "npc": "oteryn:npc.percybald",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 43,
+      "next_topic": 44,
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_2/the_thieves_guild_quest/mission04",
+          "minimum": 5,
+          "maximum": 5
+        }
+      ],
+      "reply": [
+        "How dare you? Are you mad? I hold the princess hostage and you drop your weapons. You're all lost!"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.percybald",
+      "keywords": [
+        "i don't think so, dear doctor!"
+      ],
+      "topic": 44,
+      "next_topic": 45,
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_2/the_thieves_guild_quest/mission04",
+          "minimum": 5,
+          "maximum": 5
+        }
+      ],
+      "reply": [
+        "Ready for the next one?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.percybald",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 45,
+      "next_topic": 46,
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_2/the_thieves_guild_quest/mission04",
+          "minimum": 5,
+          "maximum": 5
+        }
+      ],
+      "reply": [
+        "Too late puny knight. You can't stop my master plan anymore!"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.percybald",
+      "keywords": [
+        "watch out! it's a trap!"
+      ],
+      "topic": 46,
+      "next_topic": 47,
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_2/the_thieves_guild_quest/mission04",
+          "minimum": 5,
+          "maximum": 5
+        }
+      ],
+      "reply": [
+        "Ready for the next one?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.percybald",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 47,
+      "next_topic": 48,
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_2/the_thieves_guild_quest/mission04",
+          "minimum": 5,
+          "maximum": 5
+        }
+      ],
+      "reply": [
+        "What's this? Behind the doctor?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.percybald",
+      "keywords": [
+        "look! it's lucky, the wonder dog!"
+      ],
+      "topic": 48,
+      "next_topic": 49,
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_2/the_thieves_guild_quest/mission04",
+          "minimum": 5,
+          "maximum": 5
+        }
+      ],
+      "reply": [
+        "Ready for the next one?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.percybald",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 49,
+      "next_topic": 50,
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_2/the_thieves_guild_quest/mission04",
+          "minimum": 5,
+          "maximum": 5
+        }
+      ],
+      "reply": [
+        "Grrr!"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.percybald",
+      "keywords": [
+        "ahhhhhh!"
+      ],
+      "topic": 50,
+      "next_topic": 51,
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_2/the_thieves_guild_quest/mission04",
+          "minimum": 5,
+          "maximum": 5
+        }
+      ],
+      "reply": [
+        "Ready for the next one?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.percybald",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 51,
+      "next_topic": 52,
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_2/the_thieves_guild_quest/mission04",
+          "minimum": 5,
+          "maximum": 5
+        }
+      ],
+      "reply": [
+        "You're such a monster!"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.percybald",
+      "keywords": [
+        "hahaha! now drop your weapons or else..."
+      ],
+      "topic": 52,
+      "next_topic": 53,
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_2/the_thieves_guild_quest/mission04",
+          "minimum": 5,
+          "maximum": 5
+        }
+      ],
+      "reply": [
+        "Ready for the next one?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.percybald",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 53,
+      "next_topic": 0,
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_2/the_thieves_guild_quest/mission04",
+          "minimum": 5,
+          "maximum": 5
+        }
+      ],
+      "reply": [
+        "You passed the test! Here is your disguise kit."
+      ],
+      "transition": "oteryn:quest-reward/thieves-guild-percybald-disguise"
+    }
+  ]
+}
