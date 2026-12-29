@@ -172,8 +172,9 @@ async fn play(
     assert_eq!(quantity(h, &rod.item).await?, 1);
     assert_eq!(progress().await?, Some(1));
     assert_eq!(start.x, portal.x);
-    for id in 0..start.y.checked_sub(portal.y).ok_or("north gate")? {
-        step(owner, a, 609 + u64::from(id), StepDirection::North).await?;
+    for _ in 0..start.y.checked_sub(portal.y).ok_or("north gate")? {
+        let command = a.continuity.next_command_id;
+        step(owner, a, command, StepDirection::North).await?;
     }
     let actual = owner
         .runtime
@@ -184,14 +185,13 @@ async fn play(
         .position();
     assert_eq!(actual, local(dungeon));
     // With no pieces the return portal must send us back to the original room.
-    let mut command = 620;
     for _ in exit.x..dungeon.x {
+        let command = a.continuity.next_command_id;
         step(owner, a, command, StepDirection::West).await?;
-        command += 1;
     }
     for _ in exit.y..dungeon.y {
+        let command = a.continuity.next_command_id;
         step(owner, a, command, StepDirection::North).await?;
-        command += 1;
     }
     let returned = owner
         .runtime
