@@ -18,7 +18,9 @@ use bevy::{
     prelude::*,
     window::PrimaryWindow,
 };
-use oteryn_session::test_support::wire::{self, CommandStatus, DomainSnapshot};
+use oteryn_session::test_support::wire::{
+    self, CommandStatus, DomainSnapshot, world_spatial_entities::CAPABILITY_WORLD_SPATIAL_ENTITIES,
+};
 use std::{sync::Arc, time::Duration};
 use tokio::{
     io::{DuplexStream, ReadHalf, WriteHalf},
@@ -51,12 +53,17 @@ impl Server {
         capabilities: &[u32],
         domains: &[DomainSnapshot<'_>],
     ) -> TestResult<(ActivePlay, Self)> {
+        // The join always sends the creatures, which only this capability allows.
+        let mut selected = capabilities.to_vec();
+        selected.push(CAPABILITY_WORLD_SPATIAL_ENTITIES);
+        selected.sort_unstable();
+        selected.dedup();
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
             .thread_stack_size(64 << 20)
             .enable_all()
             .build()?;
-        let (session, peer) = runtime.block_on(wire_tests::admit(capabilities, domains))?;
+        let (session, peer) = runtime.block_on(wire_tests::admit(&selected, domains))?;
         let mut view = PlayView::from_join(session.join_snapshot())?.with_join_scene(&session)?;
         view.use_shared_frontend();
         let (link, commands, outbox) = play_channel();

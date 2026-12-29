@@ -141,7 +141,7 @@ fn the_perk_build_of_the_chosen_weapon_is_applied_level_by_level() -> TestResult
                 selections: [[Some(1), None, None], [None, Some(0), None]],
                 safe: false,
             };
-            let mut played = Played::new(size, &[6, 195], &[], move |kind, payload| {
+            let mut played = Played::new(size, &[4, 6, 195], &[], move |kind, payload| {
                 tracks.answer(kind, payload)
             })?;
             played.open("proficiency")?;

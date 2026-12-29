@@ -216,7 +216,7 @@ fn an_achievement_writes_one_screenshot() -> TestResult {
 #[test]
 fn a_collected_boss_reward_writes_one_screenshot_and_an_empty_chest_none() -> TestResult {
     scenario(|| {
-        let mut case = Case::new(&[6, CAPABILITY_BOSS_REWARDS_V1], &[], |options| {
+        let mut case = Case::new(&[4, 6, 117, CAPABILITY_BOSS_REWARDS_V1], &[], |options| {
             options.reward_chest = true;
         })?;
         until(&mut case.app, "the session", |link| {
@@ -265,7 +265,7 @@ fn credit(id: u8, at_unix_ms: i64) -> PlayerKillCredit {
 fn a_player_kill_writes_one_screenshot_and_an_old_credit_none() -> TestResult {
     scenario(|| {
         let mut case = Case::new(
-            &[6, 199, CAPABILITY_COMBAT_OCCURRENCES_V1],
+            &[6, 199, 382, CAPABILITY_COMBAT_OCCURRENCES_V1],
             &[],
             |options| options.on_player_kill = true,
         )?;
