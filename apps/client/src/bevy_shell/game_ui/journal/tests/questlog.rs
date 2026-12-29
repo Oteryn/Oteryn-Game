@@ -112,7 +112,6 @@ fn questlog_search() -> Result {
             },
             &actions::Values {
                 search: search.into(),
-                ..default()
             }
         ));
         let link = &host.play.as_ref().ok_or("play")?.link;

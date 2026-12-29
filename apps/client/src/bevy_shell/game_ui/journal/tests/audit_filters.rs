@@ -189,7 +189,6 @@ fn fallback_filter_controls_and_search_preserve_selections() -> Result {
         },
         &actions::Values {
             search: "mend".into(),
-            ..default()
         }
     ));
     let panel = owner

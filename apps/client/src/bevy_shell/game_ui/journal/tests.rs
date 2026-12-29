@@ -386,7 +386,6 @@ fn journal_fallback_selection_rechecks_the_core_filtered_catalogue() -> Result {
     };
     let values = actions::Values {
         search: "mend".into(),
-        ..default()
     };
     assert!(actions::perform(
         &mut host,
