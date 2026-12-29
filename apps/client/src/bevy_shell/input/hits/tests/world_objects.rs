@@ -61,6 +61,10 @@ fn furnished(
 
 /// The placement key: the bundle, then x, y, floor and ordinal, big-endian.
 fn use_topmost() -> Result<Vec<PlayCommand>, Box<dyn std::error::Error>> {
+    on_topmost(Action::Use)
+}
+
+fn on_topmost(action: Action) -> Result<Vec<PlayCommand>, Box<dyn std::error::Error>> {
     let mut placement = BUNDLE.to_vec();
     placement.extend_from_slice(&u32::try_from(OBJECT.0)?.to_be_bytes());
     placement.extend_from_slice(&u16::try_from(OBJECT.1)?.to_be_bytes());
@@ -73,7 +77,7 @@ fn use_topmost() -> Result<Vec<PlayCommand>, Box<dyn std::error::Error>> {
                 expected_revision: TOP_REVISION,
             },
         ),
-        action: Action::Use,
+        action,
         selection: Some(Selection {
             position: position(OBJECT.0, OBJECT.1),
             binding: Some((CONTENT, BUNDLE, 5)),
@@ -98,5 +102,34 @@ fn a_classic_right_click_uses_the_topmost_object_of_the_tile() -> TestResult {
     press(&mut f, OBJECT, MouseButton::Right)?;
     release(&mut f, OBJECT, MouseButton::Right)?;
     assert_eq!(sent(&mut f)?, use_topmost()?);
+    Ok(())
+}
+
+/// Both buttons down on one tile, then up in either order. The reference looks once and drops the
+/// click of the button that is still down (`gameinterface.lua:1507`).
+fn both_buttons(last_up: MouseButton) -> Result<Vec<PlayCommand>, Box<dyn std::error::Error>> {
+    let first_up = if last_up == MouseButton::Left {
+        MouseButton::Right
+    } else {
+        MouseButton::Left
+    };
+    let mut f = fixture_with(1., false, false, furnished)?;
+    scheme(&mut f, MouseScheme::Classic);
+    press(&mut f, OBJECT, MouseButton::Left)?;
+    press(&mut f, OBJECT, MouseButton::Right)?;
+    release(&mut f, OBJECT, first_up)?;
+    release(&mut f, OBJECT, last_up)?;
+    sent(&mut f)
+}
+
+#[test]
+fn classic_left_and_right_together_look_once_when_left_goes_up_first() -> TestResult {
+    assert_eq!(both_buttons(MouseButton::Right)?, on_topmost(Action::Look)?);
+    Ok(())
+}
+
+#[test]
+fn classic_left_and_right_together_look_once_when_right_goes_up_first() -> TestResult {
+    assert_eq!(both_buttons(MouseButton::Left)?, on_topmost(Action::Look)?);
     Ok(())
 }

@@ -289,3 +289,83 @@ fn the_attack_animation_option_hides_the_attack_square() -> TestResult {
     }
     run_with(wounds(), scenario)
 }
+
+impl Client {
+    /// The colours of the target frame's four edges, once the frame is at `at`.
+    fn frame_colours(&self, at: [f32; 2]) -> Result<Vec<[u8; 4]>, Failure> {
+        let drawn = self.target_frame()?;
+        if !near(drawn, at) {
+            return Err(format!("the target frame is at {drawn:?}, not {at:?}").into());
+        }
+        let scene = self.view.scene();
+        let side = scene.view().tile_px() as f32;
+        Ok(scene
+            .sprites()
+            .instances()
+            .iter()
+            .filter(|quad| [[side, 2.], [2., side]].contains(&quad.size))
+            .map(|quad| texel(scene.atlas(), quad.uv))
+            .collect())
+    }
+
+    fn show_combat_frames(&mut self) -> TestResult {
+        let mut preferences = self.view.preferences().clone();
+        preferences.game_window.combat_frames = true;
+        self.view
+            .set_preferences(preferences)
+            .map_err(|error| format!("{error:?}").into())
+    }
+}
+
+/// `uicreaturebutton.lua`: the static square of an attacked creature is `#FF0000`.
+#[test]
+fn a_red_square_marks_the_creature_the_server_confirms_as_target() -> TestResult {
+    async fn scenario(mut client: Client, [rat, _]: [Remote; 2]) -> TestResult {
+        use wire::attack;
+        client.show_combat_frames()?;
+        client.frame(Instant::now())?;
+        assert!(client.target_frame().is_err(), "a frame before the attack");
+        let target = rat.entity.entity;
+        let state = attack::encode_actor_combat_state(&attack::ActorCombatState {
+            target: Some(target),
+            modes: attack::FightModes::DEFAULT,
+            in_fight: true,
+        })
+        .map_err(|error| format!("combat: {error:?}"))?;
+        client
+            .send_delta(
+                attack::STATE_DOMAIN_ACTOR_COMBAT_STATE,
+                attack::DELTA_TYPE_ACTOR_COMBAT_STATE_V1,
+                &state,
+            )
+            .await?;
+        client
+            .tick_until(|view| view.combat_target.current == Some(target))
+            .await?;
+        client.frame(Instant::now())?;
+        let red = [0xFF, 0, 0, 0xFF];
+        assert_eq!(client.frame_colours(client.tile(&rat))?, [red; 4]);
+        Ok(())
+    }
+    let setup = Setup {
+        caps: super::departures::WITH_COMBAT,
+        ..Setup::default()
+    };
+    run_with(setup, scenario)
+}
+
+/// `uicreaturebutton.lua`: the static square of a followed creature is `#00FF00`.
+#[test]
+fn a_green_square_marks_the_followed_creature() -> TestResult {
+    async fn scenario(mut client: Client, [rat, _]: [Remote; 2]) -> TestResult {
+        client.show_combat_frames()?;
+        // The server's answer to the follow query.
+        lock(&client.link.mailbox).actor_live_state.follow = Some(Ok(Some(rat.entity.entity)));
+        client.tick()?;
+        client.frame(Instant::now())?;
+        let green = [0, 0xFF, 0, 0xFF];
+        assert_eq!(client.frame_colours(client.tile(&rat))?, [green; 4]);
+        Ok(())
+    }
+    run(scenario)
+}

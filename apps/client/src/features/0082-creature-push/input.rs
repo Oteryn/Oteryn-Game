@@ -156,6 +156,12 @@ impl PlayView {
 }
 
 impl PlayView {
+    /// The held primary button starts no attack or push when it goes up.
+    #[cfg(bevy_shell)]
+    pub(crate) fn cancel_creature_drag(&mut self) {
+        self.creature_drag.source = None;
+    }
+
     /// Observe pointer/reset events even when a panel consumes the input batch.
     pub fn observe_creature_pointer(&mut self, events: &[NormalizedInputEvent]) {
         for event in events {

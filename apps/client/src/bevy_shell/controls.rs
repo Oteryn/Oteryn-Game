@@ -1,4 +1,6 @@
 //! Existing product input owners, shared with headless caller tests.
+#[path = "controls/classic.rs"]
+mod classic;
 #[path = "controls/container.rs"]
 mod container;
 use super::owner::HostOwner;
@@ -31,6 +33,7 @@ pub(super) struct ContainerToolRequest {
 pub(super) struct Controls {
     pub(super) highscores_generation: Option<u64>,
     mouse: MouseActions,
+    classic: classic::ClassicClicks,
     spells: SpellHotkeys,
     satellite: bool,
     container_tool: Option<ContainerToolRequest>,
@@ -41,6 +44,7 @@ impl Controls {
         Ok(Self {
             highscores_generation: None,
             mouse: MouseActions::new()?,
+            classic: Default::default(),
             spells: SpellHotkeys::with_repeat_policy(RepeatPolicy::Ignore)?,
             satellite: false,
             container_tool: None,
@@ -95,6 +99,7 @@ impl HostOwner {
             return;
         }
         let _ = self.controls.mouse.route(&reset);
+        self.controls.classic = Default::default();
         // A release over a panel is not routed: end the held mouse atoms of the chords too.
         let chat = self
             .play
@@ -141,7 +146,8 @@ impl HostOwner {
             return;
         }
         let (routed, open) = self.settings.input_in_context(&controls, chat);
-        let clicks = self.controls.mouse.route(&routed);
+        let mut clicks = self.controls.mouse.route(&routed);
+        let released = self.controls.classic.route(&routed);
         let spells = self.controls.spells.route(&routed);
         let custom = self.settings.take_custom_actions();
         if open {
@@ -369,16 +375,37 @@ impl HostOwner {
             .view
             .world_pointer_input(&play.link, &routed)
             .unwrap_or(true);
+        if self.controls.classic.both() {
+            // The release of the primary button must not attack or push.
+            play.view.cancel_creature_drag();
+        }
         play.view.observe_bar_pointer(&play.link);
         let mut context = None;
         let scheme = self.settings.preferences.controls.scheme;
+        if scheme == crate::play::MouseScheme::Classic {
+            clicks.retain(|click| {
+                let plain = click.shortcut.is_none();
+                if plain {
+                    self.controls.classic.press(click.secondary);
+                }
+                !plain
+            });
+        }
+        let look = released.as_ref().is_some_and(|release| release.both);
+        clicks.extend(released.map(|release| release.click));
         for click in clicks {
-            if click.secondary && play.view.secondary_click_cancels_targeting(&play.link) {
+            if (click.secondary || look) && play.view.secondary_click_cancels_targeting(&play.link)
+            {
                 continue;
             }
             let Some(tile) = play.view.click_tile(click.x, click.y) else {
                 continue;
             };
+            // Classic looks with both buttons together, whichever goes up first.
+            if look {
+                play.view.modifier_click(tile, &play.link, Modifier::Shift);
+                continue;
+            }
             // Classic uses Ctrl with either button for the menu. Keep Ctrl+secondary
             // available when a loot preference takes over the unmodified secondary click.
             if click.shortcut == Some(Modifier::Control)
@@ -448,6 +475,7 @@ impl HostOwner {
     /// A shared popup may consume the OS release; clear its retained pointer state.
     pub(super) fn pointer_context_closed(&mut self) {
         self.controls.mouse.context_closed();
+        self.controls.classic = Default::default();
     }
 }
 
