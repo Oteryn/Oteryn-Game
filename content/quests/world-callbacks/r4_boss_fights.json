@@ -38,6 +38,7 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/libs/functions/boss_lever.lua:64-66",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/libs/functions/boss_lever.lua:217-280",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:config.lua.dist:658-659",
+        "https://tibia.fandom.com/wiki/Heart_of_Destruction_Quest/Spoiler#Entering_the_Otherworld",
         "content/world/placements/region-z14-x125-y122.b3:1#(32245,31244,14)"
       ],
       "effects": {
@@ -132,7 +133,7 @@
                 "y": 31329,
                 "floor": -12
               },
-              "limit_ms": 1200000,
+              "limit_ms": 900000,
               "after_kill_ms": 60000,
               "cooldown_s": 72000,
               "fight": {
@@ -238,7 +239,7 @@
                           },
                           "radius": 0,
                           "count": 1,
-                          "kind": "undefined",
+                          "kind": "energy",
                           "amount": [
                             100,
                             100
@@ -5384,6 +5385,7 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/libs/functions/boss_lever.lua:64-66",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/libs/functions/boss_lever.lua:217-280",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:config.lua.dist:658-659",
+        "https://tibia.fandom.com/wiki/Heart_of_Destruction_Quest/Spoiler#Entering_the_Otherworld",
         "content/world/placements/region-z14-x125-y122.b3:1#(32182,31243,14)"
       ],
       "effects": {
@@ -5478,7 +5480,7 @@
                 "y": 31358,
                 "floor": -11
               },
-              "limit_ms": 1200000,
+              "limit_ms": 900000,
               "after_kill_ms": 60000,
               "cooldown_s": 72000,
               "fight": {
@@ -6329,6 +6331,8 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/libs/functions/boss_lever.lua:64-66",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/libs/functions/boss_lever.lua:217-280",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:config.lua.dist:658-659",
+        "https://tibia.fandom.com/wiki/Heart_of_Destruction_Quest/Spoiler#Entering_the_Otherworld",
+        "https://tibia.fandom.com/wiki/Heart_of_Destruction_Quest/Spoiler#Rupture_(Zao)",
         "content/world/placements/region-z14-x126-y122.b3:1#(32309,31247,14)"
       ],
       "effects": {
@@ -6423,7 +6427,7 @@
                 "y": 31321,
                 "floor": -13
               },
-              "limit_ms": 1200000,
+              "limit_ms": 900000,
               "after_kill_ms": 60000,
               "cooldown_s": 72000,
               "fight": {
@@ -6500,8 +6504,8 @@
                         "heal": {
                           "creature": "oteryn:creature.rupture",
                           "amount": [
-                            5000,
-                            10000
+                            4000,
+                            4000
                           ]
                         }
                       }
@@ -14121,6 +14125,8 @@
       "success_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/heart_of_destruction/actions_final_lever.lua:1-487",
+        "https://tibia.fandom.com/wiki/World_Devourer#History",
+        "https://tibia.fandom.com/wiki/Heart_of_Destruction_Quest/Spoiler#World_Devourer",
         "content/world/placements/region-z14-x126-y122.b3:1#(32272,31373,14)"
       ],
       "effects": {
@@ -14353,7 +14359,7 @@
               },
               "limit_ms": 3600000,
               "after_kill_ms": 60000,
-              "cooldown_s": 604800,
+              "cooldown_s": 1195200,
               "annexes": [
                 [
                   {
@@ -14746,6 +14752,20 @@
                             ]
                           },
                           "at_most": 4
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "when": {
+                      "death": {
+                        "creature": "oteryn:creature.world_devourer"
+                      }
+                    },
+                    "actions": [
+                      {
+                        "tell": {
+                          "text": "VICTORY! THE WORLD DEVOURER HAS FALLEN!"
                         }
                       }
                     ]

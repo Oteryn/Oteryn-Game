@@ -61,14 +61,35 @@ async fn play(
 ) -> TestResult {
     super::qd_world_fixtures::select_talk_capabilities(owner, a, &[3, 4, 6, 11, 15, 18, 25])?;
     let row = acceptance()?;
-    let [npc] = install_positions(owner, a, [&row.npc], [messenger(&row)?]).await?;
+    let reward = reward_callbacks::load()?
+        .into_iter()
+        .find(|c| c.quest == row.quest && c.completes)
+        .ok_or("Yana reward")?;
+    let at = messenger(&row)?;
+    // Bring Yana into reach only to check an early reward request.
+    let [npc, yana] = install_positions(
+        owner,
+        a,
+        [&row.npc, &reward.npc],
+        [at, Position { x: at.x + 1, ..at }],
+    )
+    .await?;
     let check = async |accepted: i64| -> TestResult {
-        let state:(i64,i64,i64)=sqlx::query_as("SELECT
+        let state: (i64, i64, i64, i64, i64) = sqlx::query_as(
+            "SELECT
             COALESCE((SELECT value FROM game_character_quest_tracks WHERE track_key=$1),0),
+            (SELECT count(*) FROM game_character_quest_receipts WHERE transition_key=$3),
+            (SELECT count(*) FROM game_character_quest_receipts WHERE transition_key=$4),
             (SELECT count(*) FROM game_character_quest_states WHERE quest_key=$2 AND completed_character_revision IS NOT NULL),
-            (SELECT count(*) FROM game_account_achievements WHERE achievement_key='oteryn:achievement/ender_of_the_end')")
-            .bind(&row.storage[0].track).bind(&row.quest).fetch_one(&h.pool).await?;
-        assert_eq!(state, (accepted, 0, 0));
+            (SELECT count(*) FROM game_account_achievements WHERE achievement_key='oteryn:achievement/ender_of_the_end')",
+        )
+        .bind(&row.storage[0].track)
+        .bind(&row.quest)
+        .bind(&row.key)
+        .bind(&reward.key)
+        .fetch_one(&h.pool)
+        .await?;
+        assert_eq!(state, (accepted, accepted, 0, 0, 0));
         Ok(())
     };
     check(0).await?;
@@ -94,6 +115,15 @@ async fn play(
     check(1).await?;
     let replay = talk_outcome(owner, a, npc, 105, "yes").await?;
     assert_eq!(replay.disposition, NpcIntentDisposition::Rejected);
+    check(1).await?;
+    talk_outcome(owner, a, yana, 106, "hi").await?;
+    let premature = talk_outcome(owner, a, yana, 107, "worth").await?;
+    assert_eq!(
+        premature.conversation.ok_or("Yana requirement")?.lines,
+        [
+            "Disrupt the Heart of Destruction, fell the World Devourer to prove your worth and you will be granted the power to imbue 'Powerful Strike', 'Powerful Void' and 'Powerful Vampirism'."
+        ]
+    );
     check(1).await?;
     eprintln!("POSTGRES Messenger accepted once, no premature completion or achievement");
     Ok(())

@@ -177,6 +177,46 @@
         "Only the strong can hope to overcome the Heart of Destruction itself. Are you willing to take this task upon you?"
       ],
       "reward_order": "before"
+    },
+    {
+      "npc": "oteryn:npc.yana",
+      "keywords": [
+        "hi"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/questpc7/heart/programme",
+          "minimum": -1,
+          "maximum": 3
+        }
+      ],
+      "reply": [
+        "Blessings! How may I help you? Do you wish to trade some {token}s, prove your {worth} to receive powerful imbuements, or do you need some {information}?"
+      ],
+      "reward_order": "before"
+    },
+    {
+      "npc": "oteryn:npc.yana",
+      "keywords": [
+        "worth"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/questpc7/heart/programme",
+          "minimum": -1,
+          "maximum": 1
+        }
+      ],
+      "reply": [
+        "Disrupt the Heart of Destruction, fell the World Devourer to prove your worth and you will be granted the power to imbue 'Powerful Strike', 'Powerful Void' and 'Powerful Vampirism'."
+      ],
+      "reward_order": "before"
     }
   ]
 }
