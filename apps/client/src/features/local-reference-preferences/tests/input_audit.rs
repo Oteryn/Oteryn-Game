@@ -82,12 +82,14 @@ fn executable_hotkeys_repeat_at_the_control_interval_and_release_cleanly()
                 modifiers,
             };
             let mods = Modifiers::one(Modifier::Super);
+            // A bar button waits OTClient's own half second for its first repeat.
+            let repeats = usize::from(!matches!(action, CustomAction::ActionBar { .. }));
             for (millis, repeat, expected) in [
                 (0, false, 1),
                 (99, true, 0),
-                (100, true, 1),
+                (100, true, repeats),
                 (101, false, 0),
-                (201, true, 1),
+                (201, true, repeats),
             ] {
                 let controls = state.control_events_at(
                     &[key(ButtonState::Pressed, repeat, mods)],

@@ -494,17 +494,19 @@ fn multiaction_without_a_cursor_falls_through_to_the_next_action()
 
 #[cfg(bevy_shell)]
 #[test]
-fn a_refused_slot_press_raises_a_notice() -> Result<(), Box<dyn std::error::Error>> {
+fn a_slot_press_without_a_place_under_the_pointer_shows_the_crosshair() -> Result<(), Box<dyn std::error::Error>> {
     on_rune_scenario_stack(|| {
         let (link, mut commands, _, _) = rune_fixture(false)?;
         crate::play::mailbox::lock(&link.mailbox).bar_actions.cursor = None;
         link.cast_spell_slot(std::num::NonZeroU32::new(2).ok_or("slot")?);
         assert!(commands.try_recv().is_err());
+        let mailbox = crate::play::mailbox::lock(&link.mailbox);
+        assert!(mailbox.world_context.armed(), "no crosshair");
         assert!(
-            crate::play::mailbox::lock(&link.mailbox)
+            mailbox
                 .window_notices
                 .iter()
-                .any(|notice| notice.text.contains("Cursor is outside"))
+                .all(|notice| !notice.text.contains("Cursor is outside"))
         );
         Ok(())
     })

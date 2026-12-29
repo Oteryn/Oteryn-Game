@@ -281,8 +281,36 @@ pub struct PreferenceInput {
     actions: Vec<super::CustomAction>,
     held_actions: std::collections::BTreeMap<KeyCode, super::CustomAction>,
     held: std::collections::BTreeMap<KeyCode, Option<(KeyCode, Modifiers)>>,
+    /// When a held key uses its action bar button again.
+    bar_repeat: std::collections::BTreeMap<KeyCode, std::time::Instant>,
 }
+
+/// `onExecuteAction` of OTClient's `ActionButtonLogic.lua`: a held key uses the button again
+/// half a second after the press, then at most every 600 ms.
+const FIRST_BAR_REPEAT: std::time::Duration = std::time::Duration::from_millis(500);
+const NEXT_BAR_REPEAT: std::time::Duration = std::time::Duration::from_millis(600);
+
+/// Whether the translated key belongs to one of the registered action bar buttons.
+fn bar_key((code, modifiers): (KeyCode, Modifiers)) -> bool {
+    REGISTERED_BINDINGS.iter().any(|(id, default)| {
+        id.starts_with("local-spell-action-bar-spell-")
+            && parse_action_chord(default) == Some((code, modifiers))
+    })
+}
+
 impl PreferenceInput {
+    fn bar_pressed(&mut self, code: KeyCode) {
+        let next = std::time::Instant::now() + FIRST_BAR_REPEAT;
+        self.bar_repeat.insert(code, next);
+    }
+    fn bar_repeats(&mut self, code: KeyCode) -> bool {
+        let now = std::time::Instant::now();
+        let due = self.bar_repeat.get(&code).is_none_or(|next| *next <= now);
+        if due {
+            self.bar_repeat.insert(code, now + NEXT_BAR_REPEAT);
+        }
+        due
+    }
     pub fn take_custom_actions(&mut self) -> Vec<super::CustomAction> {
         std::mem::take(&mut self.actions)
     }
@@ -311,10 +339,11 @@ impl PreferenceInput {
                     repeat,
                     modifiers,
                 } => {
-                    if let Some(action) = self.held_actions.get(code) {
+                    if let Some(action) = self.held_actions.get(code).cloned() {
                         if *state == ButtonState::Released {
                             self.held_actions.remove(code);
                             self.held.remove(code);
+                            self.bar_repeat.remove(code);
                         } else if *repeat
                             && matches!(
                                 action,
@@ -323,8 +352,10 @@ impl PreferenceInput {
                                     | super::CustomAction::Text { send: true, .. }
                             )
                             && self.actions.len() < 16
+                            && (!matches!(action, super::CustomAction::ActionBar { .. })
+                                || self.bar_repeats(*code))
                         {
-                            self.actions.push(action.clone());
+                            self.actions.push(action);
                         }
                         continue;
                     }
@@ -339,6 +370,7 @@ impl PreferenceInput {
                         if *state == ButtonState::Pressed {
                             self.held.insert(*code, None);
                             self.held_actions.insert(*code, action.clone());
+                            self.bar_pressed(*code);
                             if !repeat && self.actions.len() < 16 {
                                 self.actions.push(action);
                             }
@@ -359,8 +391,16 @@ impl PreferenceInput {
                     };
                     if *state == ButtonState::Released {
                         self.held.remove(code);
+                        self.bar_repeat.remove(code);
                     } else {
                         self.held.insert(*code, translated);
+                        if translated.is_some_and(bar_key) {
+                            if !*repeat {
+                                self.bar_pressed(*code);
+                            } else if !self.bar_repeats(*code) {
+                                continue;
+                            }
+                        }
                     }
                     if let Some((code, modifiers)) = translated {
                         output.push(NormalizedInputEvent::Key {
@@ -375,6 +415,7 @@ impl PreferenceInput {
                 | NormalizedInputEvent::DeviceLost => {
                     self.held.clear();
                     self.held_actions.clear();
+                    self.bar_repeat.clear();
                     self.actions.clear();
                     output.push(event.clone());
                 }
