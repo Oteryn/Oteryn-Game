@@ -1436,6 +1436,16 @@
       "note": "A player near a committed quest Use did not get its storage credit; using the object again repeats it. No player identity."
     },
     {
+      "event": "npc_offers_refused",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "reason"
+      ],
+      "codes": [],
+      "note": "The composed quest offers of the NPCs were refused, so none of them is open; names the bad row or limit. No player identity."
+    },
+    {
       "event": "npc_trade_refused",
       "level": "warn",
       "span": false,

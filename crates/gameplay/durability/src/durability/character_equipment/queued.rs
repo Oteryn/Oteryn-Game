@@ -284,6 +284,7 @@ pub fn plan_worn_move(
     if worn.content_digest != content.source_digest()
         || !same_gear(carried, worn)
         || carried.bound.contains(&request.item)
+        || (request.from_slot.is_none() && carried.clock_runs(&request.item))
     {
         return None;
     }
