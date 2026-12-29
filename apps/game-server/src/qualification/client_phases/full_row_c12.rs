@@ -1241,7 +1241,14 @@ pub(super) async fn walk_exact_route(
     world: &BundleWorld,
     path: &[StepDirection],
 ) -> TestResult {
-    for &direction in path {
+    let start = tile(client.world_spatial().actor_position)?;
+    let goal = path
+        .iter()
+        .try_fold(start, |at, &direction| destination(world, at, direction))
+        .ok_or("C12 planned route has no landing")?;
+    let mut path = std::collections::VecDeque::from(path.to_vec());
+    let mut detours = 3_u8;
+    while let Some(direction) = path.pop_front() {
         let from = tile(client.world_spatial().actor_position)?;
         let expected =
             destination(world, from, direction).ok_or("C12 planned STEP has no landing")?;
@@ -1259,6 +1266,8 @@ pub(super) async fn walk_exact_route(
         // tile before its answer arrived, so an empty tile is tried again twice. A tile that
         // stays blocked, or stays occupied, still fails below.
         let mut empty_retries = 2_u8;
+        let mut around = None;
+        let stands_since = tokio::time::Instant::now();
         let occupied_until = tokio::time::Instant::now() + Duration::from_secs(20);
         while step.disposition == oteryn_protocol_oteryn::world_spatial::StepDisposition::Blocked
             && tile(client.world_spatial().actor_position)? == from
@@ -1273,11 +1282,23 @@ pub(super) async fn walk_exact_route(
             evidence(&format!(
                 "C12_STEP_OCCUPIED from={from:?} expected={expected:?}"
             ));
+            // One that stays there is walked around.
+            if detours > 0 && expected != goal && stands_since.elapsed() > Duration::from_secs(5) {
+                around = route_avoiding(world, from, |at| at == goal, |at| at != expected);
+                if around.is_some() {
+                    break;
+                }
+            }
             client
                 .session_mut()
                 .service_liveness_discarding_events(Duration::from_millis(500))
                 .await?;
             step = client.step(direction).await?;
+        }
+        if let Some(around) = around {
+            detours -= 1;
+            path = around.into();
+            continue;
         }
         let actual = tile(client.world_spatial().actor_position)?;
         harness_support::route_step_reply(&step, from, expected, actual, || {

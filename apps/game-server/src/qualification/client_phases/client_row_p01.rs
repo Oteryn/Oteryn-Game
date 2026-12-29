@@ -553,8 +553,13 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         .into());
     }
     evidence("P01_CHECK client-second-rat-delta PASS one-to-two exact-views");
+    // The hunt takes the Rat's loot, at most four gold; nothing else may move the wallet.
     let held = full_row_p01::refusal_wallet(&client, clients).await?;
-    if held != wallet {
+    let ([gold, platinum, crystal], bank) = wallet;
+    if held.1 != bank
+        || held.0[1..] != [platinum, crystal]
+        || !(gold..=gold + 4).contains(&held.0[0])
+    {
         return Err(format!(
             "P01.client wallet changed before logout after the refusal: before={wallet:?} now={held:?}"
         )
@@ -577,7 +582,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     if durable != expected_after {
         return Err(format!("P01.client relog lost the changed views: {durable:?}").into());
     }
-    if full_row_p01::refusal_wallet(&fresh, clients).await? != wallet {
+    if full_row_p01::refusal_wallet(&fresh, clients).await? != held {
         return Err("P01.client refused assignment changed the wallet across relog".into());
     }
     evidence("P01_CHECK client-refusal-durable-wallet PASS carried-and-bank-unchanged");

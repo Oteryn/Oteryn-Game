@@ -673,6 +673,7 @@ pub(super) async fn hunt_exact_creature(
     let mut hunt_lock = false;
     let mut target_health_fell = false;
     let mut enflame_log_count = 0;
+    let mut system_lines = Vec::new();
     let mut experience = Vec::new();
     let (corpse, raw_xp, gained_xp, corpse_seen) = loop {
         client.service_liveness(Duration::from_millis(100)).await?;
@@ -683,6 +684,9 @@ pub(super) async fn hunt_exact_creature(
             }
             let facts = match event {
                 SessionEvent::ChatLine(delta) => {
+                    if system_lines.len() < 8 {
+                        system_lines.push(delta.value.clone());
+                    }
                     if let oteryn_protocol_oteryn::chat::ChatLine::System { text } = delta.value
                         && text.ends_with(" (enflame charm)")
                     {
@@ -844,7 +848,7 @@ pub(super) async fn hunt_exact_creature(
                 .take(8)
                 .collect();
             evidence(&format!(
-                "P01_HUNT missing_corpse target={:?} last_position={last_position:?} expected_ref={corpse_ref} target_present={} sequence={} log-lines={enflame_log_count} impacts={fire_impacts} new_corpses={corpses:?}",
+                "P01_HUNT missing_corpse target={:?} last_position={last_position:?} expected_ref={corpse_ref} target_present={} sequence={} log-lines={enflame_log_count} impacts={fire_impacts} chat={system_lines:?} new_corpses={corpses:?}",
                 target.entity,
                 visible.is_some_and(|entities| entities.get(&target.entity).is_some()),
                 client.last_server_sequence()
