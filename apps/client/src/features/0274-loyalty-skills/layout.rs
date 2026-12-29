@@ -29,6 +29,8 @@ pub struct SkillsLayout {
     pub numbers: SkillsNumbers,
     pub progress: bool,
     pub hidden_bars: u8,
+    /// The bars of the level (bit 0) and of the stamina (bit 1).
+    pub hidden_base_bars: u8,
     pub combat_groups: u8,
 }
 
@@ -39,8 +41,36 @@ impl Default for SkillsLayout {
             numbers: SkillsNumbers::All,
             progress: true,
             hidden_bars: 0,
+            hidden_base_bars: 0,
             combat_groups: 0,
         }
+    }
+}
+
+/// The bars the menu shows and hides: a skill family, the level (8) and the stamina (9).
+#[cfg(bevy_shell)]
+impl SkillsLayout {
+    fn hidden(&self) -> u16 {
+        u16::from(self.hidden_bars) | (u16::from(self.hidden_base_bars & 3) << 8)
+    }
+    fn hide(&mut self, bars: u16) {
+        self.hidden_bars = (bars & 0xff) as u8;
+        self.hidden_base_bars = (bars >> 8) as u8;
+        self.progress = true;
+    }
+    pub fn bar_shown(&self, bar: u8) -> bool {
+        self.progress && self.hidden() & (1 << bar) == 0
+    }
+    pub fn all_bars_shown(&self) -> bool {
+        self.progress && self.hidden() == 0
+    }
+    pub fn toggle_bar(&mut self, bar: u8) {
+        // An older client hid all bars at once with `progress`.
+        let hidden = if self.progress { self.hidden() } else { 0x3ff };
+        self.hide(hidden ^ (1 << bar));
+    }
+    pub fn toggle_all_bars(&mut self) {
+        self.hide(if self.all_bars_shown() { 0x3ff } else { 0 });
     }
 }
 

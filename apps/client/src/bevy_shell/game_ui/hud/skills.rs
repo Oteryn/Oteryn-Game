@@ -168,6 +168,7 @@ fn setup(
             commands
                 .entity(fill)
                 .try_insert((LevelFill, BackgroundColor(Color::srgb_u8(198, 40, 35))));
+            commands.entity(track).try_insert(interaction::BaseTrack(0));
             commands.entity(header).add_child(track);
         }
     }
@@ -214,6 +215,7 @@ fn setup(
             commands
                 .entity(fill)
                 .try_insert((StaminaFill, BackgroundColor(stamina_colour(42 * 60))));
+            commands.entity(track).try_insert(interaction::BaseTrack(1));
             commands.entity(container).add_child(track);
         }
         commands.entity(header).add_child(container);

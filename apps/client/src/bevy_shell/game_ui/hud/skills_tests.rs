@@ -1,4 +1,5 @@
 use super::*;
+use crate::bevy_shell::gameplay_dialogs::popup::PopupEntry;
 
 #[path = "skills_tests/batch14_wire.rs"]
 mod batch14_wire;
@@ -96,40 +97,32 @@ fn skills_hover_and_visibility_reset_controls_are_reachable()
             .find_map(|(entity, name)| (name.as_str() == label).then_some(entity))
             .ok_or_else(|| format!("missing {label}").into())
     };
-    // Tibia opens the skills settings from the widget's right-click menu.
-    open_skills_menu(&mut app)?;
-    let toggle = find(&mut app, "Toggle Magic")?;
-    app.world_mut().trigger(Activate { entity: toggle });
-    app.update();
-    let host = app.world().non_send::<HostOwner>();
-    assert!(!host.settings.preferences.skills_layout.order.contains(&0));
-    assert_eq!(
-        host.play
-            .as_ref()
-            .map(|p| p.link.skills_widget().rows.len()),
-        Some(7)
-    );
-    app.world_mut().trigger(Activate { entity: toggle });
-    app.update();
-    let host = app.world().non_send::<HostOwner>();
-    assert_eq!(
-        host.play
-            .as_ref()
-            .map(|p| p.link.skills_widget().rows.len()),
-        Some(8)
-    );
-    let progress = find(&mut app, "Show/hide all bars")?;
-    app.world_mut().trigger(Activate { entity: progress });
-    app.update();
-    assert!(
+    // Tibia opens the skills settings from the widget's right-click menu; a choice closes it.
+    let hidden = |app: &mut App| {
         app.world_mut()
             .query::<(&Track, &Node)>()
             .iter(app.world())
-            .all(|(_, node)| node.display == Display::None)
+            .filter(|(_, node)| node.display == Display::None)
+            .count()
+    };
+    choose(&mut app, "Magic")?;
+    assert_eq!(hidden(&mut app), 1);
+    assert_eq!(shown_rows(&mut app), 8, "the row stays without its bar");
+    choose(&mut app, "Magic")?;
+    assert_eq!(hidden(&mut app), 0);
+    choose(&mut app, "Show all Skill Bars")?;
+    assert_eq!(hidden(&mut app), 8);
+    choose(&mut app, "Reset Experience Counter")?;
+    let console = app
+        .world()
+        .non_send::<HostOwner>()
+        .play
+        .as_ref()
+        .and_then(|play| play.link.chat_panel().feedback);
+    assert_eq!(
+        console.as_deref(),
+        Some("Experience counter has been reset.")
     );
-    let reset = find(&mut app, "Reset XP counter")?;
-    app.world_mut().trigger(Activate { entity: reset });
-    app.update();
     app.world_mut()
         .non_send_mut::<HostOwner>()
         .settings
@@ -206,15 +199,7 @@ fn skills_toggle_one_bar_keeps_skill_and_other_bars_visible()
     let (mut app, _, outbox) = super::super::tests::app()?;
     outbox.bevy_hud_skills_fixture()?;
     app.update();
-    open_skills_menu(&mut app)?;
-    let button = app
-        .world_mut()
-        .query::<(Entity, &Name)>()
-        .iter(app.world())
-        .find_map(|(e, name)| (name.as_str() == "Toggle Magic progress bar").then_some(e))
-        .ok_or("missing individual progress control")?;
-    app.world_mut().trigger(Activate { entity: button });
-    app.update();
+    choose(&mut app, "Magic")?;
     for (track, node) in app.world_mut().query::<(&Track, &Node)>().iter(app.world()) {
         assert_eq!(
             node.display,
@@ -238,6 +223,45 @@ fn skills_toggle_one_bar_keeps_skill_and_other_bars_visible()
         8
     );
     Ok(())
+}
+
+/// Opens the menu and chooses an entry of it.
+fn choose(app: &mut App, caption: &str) -> Result<(), Box<dyn std::error::Error>> {
+    open_skills_menu(app)?;
+    let world = app.world_mut();
+    let entity = world
+        .query_filtered::<(Entity, &Children), With<PopupEntry>>()
+        .iter(world)
+        .find(|(_, children)| {
+            children.iter().any(|child| {
+                world
+                    .get::<Text>(child)
+                    .is_some_and(|text| text.0 == caption)
+            })
+        })
+        .map(|(entity, _)| entity)
+        .ok_or_else(|| format!("missing {caption}"))?;
+    world.trigger(Activate { entity });
+    app.update();
+    assert_eq!(entries(app), 0, "a choice closes the menu");
+    Ok(())
+}
+
+fn entries(app: &mut App) -> usize {
+    let world = app.world_mut();
+    world
+        .query_filtered::<(), With<PopupEntry>>()
+        .iter(world)
+        .count()
+}
+
+fn shown_rows(app: &mut App) -> usize {
+    let world = app.world_mut();
+    world
+        .query::<(&Slot, &Node)>()
+        .iter(world)
+        .filter(|(_, node)| node.display == Display::Flex)
+        .count()
 }
 
 fn open_skills_menu(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
@@ -276,15 +300,7 @@ fn skills_combat_group_toggle_shows_confirmed_offence() -> Result<(), Box<dyn st
     let (mut app, _commands, outbox) = super::super::tests::app()?;
     outbox.bevy_cyclopedia_initialize(true, false, false);
     app.update();
-    open_skills_menu(&mut app)?;
-    let entity = app
-        .world_mut()
-        .query::<(Entity, &Name)>()
-        .iter(app.world())
-        .find_map(|(e, n)| (n.as_str() == "Toggle Offence stats").then_some(e))
-        .ok_or("Offence toggle")?;
-    app.world_mut().trigger(Activate { entity });
-    app.update();
+    choose(&mut app, "Offence Stats")?;
     let mut stats = CombatStats::new(CharacterTab::Offence, 1, 1, 1).map_err(|_| "stats")?;
     stats
         .set(CombatStat::AttackTotal, 35)
@@ -305,8 +321,7 @@ fn skills_combat_group_toggle_shows_confirmed_offence() -> Result<(), Box<dyn st
             .iter(app.world())
             .any(|t| t.0.contains("Attack Total: 35"))
     );
-    app.world_mut().trigger(Activate { entity });
-    app.update();
+    choose(&mut app, "Offence Stats")?;
     assert!(
         !app.world_mut()
             .query::<(&Text, &Node)>()
@@ -423,25 +438,7 @@ fn skills_menu_follows_swapped_mouse_buttons() -> Result<(), Box<dyn std::error:
         count: 1,
     });
     app.update();
-    let mut entity = app
-        .world_mut()
-        .query::<(Entity, &Name)>()
-        .iter(app.world())
-        .find_map(|(e, name)| (name.as_str() == "Toggle Magic progress bar").then_some(e))
-        .ok_or("menu control")?;
-    loop {
-        if let Some(node) = app.world().get::<Node>(entity) {
-            assert_ne!(
-                node.display,
-                Display::None,
-                "the swapped click opens the menu"
-            );
-        }
-        let Some(parent) = app.world().get::<ChildOf>(entity) else {
-            break;
-        };
-        entity = parent.parent();
-    }
+    assert!(entries(&mut app) > 0, "the swapped click opens the menu");
     Ok(())
 }
 

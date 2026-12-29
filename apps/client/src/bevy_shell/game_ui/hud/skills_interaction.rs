@@ -1,22 +1,30 @@
 //! Session estimates use observed replies, never an assumed server XP curve.
 use super::*;
+use crate::bevy_shell::{
+    game_ui::hud_panes::context_menu as pointer_menu,
+    gameplay_dialogs::popup::{Item, context_caption},
+};
 use bevy::{
     picking::{events::PointerClick, pointer::PointerButton},
     window::PrimaryWindow,
 };
 use std::time::Duration;
 
+/// An entry of the skills menu.
 #[derive(Clone, Copy, Component)]
 enum Control {
-    Skill(u8),
-    Group(usize),
-    Bar(u8),
-    Progress,
     Reset,
-    Defaults,
+    /// The bar of the level (0) or of the stamina (1).
+    Base(u8),
+    Bar(u8),
+    Group(usize),
+    AllBars,
+    /// Only for a layout saved by an older client, which could hide a whole row.
+    AllRows,
 }
+/// The track of the level (0) or of the stamina (1).
 #[derive(Component)]
-struct Menu;
+pub(super) struct BaseTrack(pub(super) u8);
 #[derive(Component)]
 struct Group(usize);
 #[derive(Component)]
@@ -25,7 +33,6 @@ type SkillRows = Or<(With<Slot>, With<Header>)>;
 #[derive(Default, Resource)]
 struct State {
     generation: Option<u64>,
-    menu: bool,
     baseline: Option<(Duration, u64)>,
     level: Option<(Duration, u32, u16)>,
     latest: Option<(u64, u32, u16)>,
@@ -104,7 +111,7 @@ pub(super) fn install(app: &mut App) {
         .init_resource::<UiScale>()
         .add_systems(Startup, setup.after(super::setup))
         .add_systems(Update, (hover, project).chain().after(super::project))
-        .add_systems(Update, groups)
+        .add_systems(Update, (groups, base_tracks))
         .add_observer(activate)
         .add_observer(context_menu);
 }
@@ -112,85 +119,12 @@ fn polish() -> bool {
     use oteryn_client_ui::localization::{Language, current};
     current() == Language::Pl
 }
-fn control(commands: &mut Commands, skins: &Skins, parent: Entity, action: Control, name: &str) {
-    let button = commands
-        .spawn((
-            Name::new(name.to_owned()),
-            action,
-            source::button(skins.buttons.clone(), 155.),
-        ))
-        .id();
-    let caption = if polish() {
-        let skill =
-            |id: u8| skill_caption(oteryn_client_ui::skill_progress::SKILL_LABELS[usize::from(id)]);
-        match action {
-            Control::Skill(id) => skill(id).to_owned(),
-            Control::Bar(id) => format!("Pasek: {}", skill(id)),
-            Control::Progress => "Pokaż/ukryj paski".into(),
-            Control::Reset => "Wyzeruj licznik PD".into(),
-            Control::Defaults => "Przywróć widoczność".into(),
-            Control::Group(i) => ["Atak", "Obrona", "Pozostałe"][i].to_owned(),
-        }
-    } else {
-        name.to_owned()
-    };
-    let text = commands
-        .spawn(source::button_caption(&caption, skins.font.clone()))
-        .id();
-    commands.entity(button).add_child(text);
-    commands.entity(parent).add_child(button);
-}
 fn setup(
     mut commands: Commands,
     regions: Res<super::super::super::GameRegions>,
     skins: Res<Skins>,
 ) {
-    // SkillsWidget.qml: the settings open from the widget's right-click menu.
-    let menu = commands
-        .spawn((
-            Menu,
-            Node {
-                display: Display::None,
-                flex_direction: FlexDirection::Column,
-                ..default()
-            },
-        ))
-        .id();
-    for (family, name) in oteryn_client_ui::skill_progress::SKILL_LABELS
-        .iter()
-        .enumerate()
-    {
-        control(
-            &mut commands,
-            &skins,
-            menu,
-            Control::Skill(family as u8),
-            &format!("Toggle {name}"),
-        );
-        control(
-            &mut commands,
-            &skins,
-            menu,
-            Control::Bar(family as u8),
-            &format!("Toggle {name} progress bar"),
-        );
-    }
-    for (action, name) in [
-        (Control::Progress, "Show/hide all bars"),
-        (Control::Reset, "Reset XP counter"),
-        (Control::Defaults, "Restore skill visibility"),
-    ] {
-        control(&mut commands, &skins, menu, action, name);
-    }
-    commands.entity(regions.skills).add_child(menu);
-    for (index, (_, name)) in crate::play::SKILLS_GROUPS.iter().enumerate() {
-        control(
-            &mut commands,
-            &skins,
-            menu,
-            Control::Group(index),
-            &format!("Toggle {name} stats"),
-        );
+    for index in 0..crate::play::SKILLS_GROUPS.len() {
         let row = commands
             .spawn((
                 Group(index),
@@ -234,22 +168,27 @@ fn activate(
         return;
     };
     match control {
-        Control::Reset => state.reset(time.elapsed()),
+        Control::Reset => {
+            state.reset(time.elapsed());
+            if let Some(play) = &owner.play {
+                play.link.local_persistence_notice(
+                    context_caption(
+                        "Experience counter has been reset.",
+                        "Licznik doświadczenia został wyzerowany.",
+                    )
+                    .into(),
+                );
+            }
+        }
         _ => {
             let mut prefs = owner.settings.preferences.clone();
             match control {
-                Control::Skill(family) => {
-                    if prefs.skills_layout.order.contains(family) {
-                        prefs.skills_layout.order.retain(|id| id != family);
-                    } else {
-                        prefs.skills_layout.order.push(*family);
-                    }
-                }
+                Control::Base(bar) => prefs.skills_layout.toggle_bar(8 + bar),
+                Control::Bar(family) => prefs.skills_layout.toggle_bar(*family),
                 Control::Group(index) => prefs.skills_layout.combat_groups ^= 1 << index,
-                Control::Bar(family) => prefs.skills_layout.hidden_bars ^= 1 << family,
-                Control::Progress => prefs.skills_layout.progress = !prefs.skills_layout.progress,
-                Control::Defaults => prefs.skills_layout = default(),
-                _ => {}
+                Control::AllBars => prefs.skills_layout.toggle_all_bars(),
+                Control::AllRows => prefs.skills_layout.order = (0..8).collect(),
+                Control::Reset => {}
             }
             owner.settings.apply(prefs);
             let HostOwner { settings, play, .. } = &mut *owner;
@@ -294,12 +233,28 @@ fn groups(
         }
     }
 }
+/// The bars of the level and of the stamina, which the menu shows and hides like the others.
+fn base_tracks(owner: NonSend<HostOwner>, mut tracks: Query<(&BaseTrack, &mut Node)>) {
+    let layout = &owner.settings.preferences.skills_layout;
+    for (track, mut node) in &mut tracks {
+        let display = if layout.bar_shown(8 + track.0) {
+            Display::Flex
+        } else {
+            Display::None
+        };
+        if node.display != display {
+            node.display = display;
+        }
+    }
+}
+/// `showSkillsContextMenu` of game_skills: a right click on any row, a check on what is shown.
 fn context_menu(
     event: On<PointerClick>,
     rows: Query<(), SkillRows>,
     owner: NonSend<HostOwner>,
     guard: ModalGuard,
-    mut state: ResMut<State>,
+    (skins, scale): (Res<Skins>, Option<Res<UiScale>>),
+    mut commands: Commands,
 ) {
     let preferences = &owner.settings.preferences;
     let swapped = (preferences.controls.mouse == crate::play::MousePreset::LeftHanded)
@@ -309,14 +264,83 @@ fn context_menu(
     } else {
         PointerButton::Secondary
     };
-    if event.button == secondary
-        && rows.contains(event.entity)
-        && guard.allows(event.entity)
-        && !owner.modal_active()
-        && owner.play.is_some()
+    if event.button != secondary
+        || !rows.contains(event.entity)
+        || !guard.allows(event.entity)
+        || owner.modal_active()
+        || owner.play.is_none()
     {
-        state.menu = !state.menu;
+        return;
     }
+    pointer_menu::open(
+        &mut commands,
+        &skins,
+        (event.pointer.location().position, scale.as_deref()),
+        entries(&preferences.skills_layout),
+    );
+}
+fn entries(
+    layout: &crate::play::feature_0274_loyalty_skills::view::SkillsLayout,
+) -> Vec<(Item, Option<Control>)> {
+    let check = |label: &str, on, control| (Item::check(label, on), Some(control));
+    let mut rows = vec![
+        (
+            Item::entry(context_caption(
+                "Reset Experience Counter",
+                "Wyzeruj licznik doświadczenia",
+            )),
+            Some(Control::Reset),
+        ),
+        (Item::Separator, None),
+        check(
+            skill_caption("Level"),
+            layout.bar_shown(8),
+            Control::Base(0),
+        ),
+        check(
+            skill_caption("Stamina"),
+            layout.bar_shown(9),
+            Control::Base(1),
+        ),
+    ];
+    for (family, name) in (0u8..).zip(oteryn_client_ui::skill_progress::SKILL_LABELS) {
+        rows.push(check(
+            skill_caption(name),
+            layout.bar_shown(family),
+            Control::Bar(family),
+        ));
+    }
+    rows.push((Item::Separator, None));
+    for (index, (en, pl)) in [
+        ("Offence Stats", "Statystyki ataku"),
+        ("Defence Stats", "Statystyki obrony"),
+        ("Misc. Stats", "Pozostałe statystyki"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        rows.push(check(
+            context_caption(en, pl),
+            layout.combat_groups & (1 << index) != 0,
+            Control::Group(index),
+        ));
+    }
+    rows.push((Item::Separator, None));
+    rows.push(check(
+        context_caption("Show all Skill Bars", "Pokaż wszystkie paski umiejętności"),
+        layout.all_bars_shown(),
+        Control::AllBars,
+    ));
+    if layout.order.len() < 8 {
+        rows.push((
+            Item::entry(context_caption(
+                "Show all Skills",
+                "Pokaż wszystkie umiejętności",
+            )),
+            Some(Control::AllRows),
+        ));
+    }
+    rows
 }
 fn hover(
     owner: NonSend<HostOwner>,
@@ -335,7 +359,7 @@ fn hover(
             _ => (entity, time.elapsed()),
         });
 }
-// Disjoint node queries separate the menu and floating tooltip.
+// Each query reads one part of the widget.
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 fn project(
     owner: NonSend<HostOwner>,
@@ -346,8 +370,7 @@ fn project(
     mut state: ResMut<State>,
     slots: Query<&Slot>,
     headers: Query<&InheritedVisibility, With<Header>>,
-    mut menus: Query<&mut Node, (With<Menu>, Without<Tooltip>)>,
-    mut tooltips: Query<(&mut Node, &mut Text), (With<Tooltip>, Without<Menu>)>,
+    mut tooltips: Query<(&mut Node, &mut Text), With<Tooltip>>,
 ) {
     let now = time.elapsed();
     let Ok((mut node, mut text)) = tooltips.single_mut() else {
@@ -365,16 +388,6 @@ fn project(
             generation: Some(owner.generation()),
             ..default()
         };
-    }
-    for mut node in &mut menus {
-        let display = if state.menu {
-            Display::Flex
-        } else {
-            Display::None
-        };
-        if node.display != display {
-            node.display = display;
-        }
     }
     #[cfg(feature = "live-ui")]
     let offline = preview.is_some();
