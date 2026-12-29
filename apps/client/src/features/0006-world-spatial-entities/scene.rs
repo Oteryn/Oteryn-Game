@@ -397,6 +397,11 @@ impl Scene {
             };
             let look = fallback.as_ref().or(entry.look.as_ref());
             let [displacement, anchor] = self.cache.displacements(look, mount);
+            let phases = self.cache.walking_phases(look, mount);
+            let gait = (
+                gait.0,
+                self.actor_clocks.legs(entity.entity, is_own, phases),
+            );
             let mut draws = match self.cache.disguise(look, clock_ms) {
                 Some(draws) => draws,
                 None => {

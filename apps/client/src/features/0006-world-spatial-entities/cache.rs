@@ -146,7 +146,7 @@ impl PresentationCache {
         &mut self,
         look: Option<&oteryn_session::Look>,
         direction: u32,
-        (elapsed_ms, step_ms): (u64, Option<u32>),
+        (elapsed_ms, foot): (u64, Option<u32>),
         mount: u32,
         actor: Option<oteryn_session::EntityRef>,
     ) -> Vec<Draw> {
@@ -161,19 +161,18 @@ impl PresentationCache {
         else {
             return marker();
         };
-        let moving = step_ms.is_some();
+        let moving = foot.is_some();
         let (phase, mount_phase) = self.assets.as_ref().map_or((0, 0), |assets| {
             let assets = assets.lock().unwrap_or_else(PoisonError::into_inner);
             (
                 assets
                     .index
                     .outfit_preview(*look_type, moving)
-                    .map_or(0, |a| {
-                        outfit_phase(a.phases, &a.phase_ms, elapsed_ms, step_ms)
-                    }),
-                assets.index.outfit_preview(mount, moving).map_or(0, |a| {
-                    outfit_phase(a.phases, &a.phase_ms, elapsed_ms, step_ms)
-                }),
+                    .map_or(0, |a| outfit_phase(a.phases, &a.phase_ms, elapsed_ms, foot)),
+                assets
+                    .index
+                    .outfit_preview(mount, moving)
+                    .map_or(0, |a| outfit_phase(a.phases, &a.phase_ms, elapsed_ms, foot)),
             )
         });
         let style = (*look_type, direction, *colours, *addons, mount);
@@ -496,23 +495,23 @@ mod outfit_tests {
             identity: [tag; 16],
             generation: 1,
         };
-        let fast = cache.animated_outfit(Some(&look), 2, (100, Some(200)), 0, Some(actor(1)));
+        let fast = cache.animated_outfit(Some(&look), 2, (100, Some(1)), 0, Some(actor(1)));
         let fast_pixels = pixels(&cache, &fast);
-        let slow = cache.animated_outfit(Some(&look), 2, (100, Some(800)), 0, Some(actor(2)));
+        let slow = cache.animated_outfit(Some(&look), 2, (100, Some(4)), 0, Some(actor(2)));
         assert_eq!(pixels(&cache, &fast), fast_pixels);
         assert_ne!(pixels(&cache, &slow), fast_pixels);
-        for elapsed in [0, 50, 100, 150] {
-            cache.animated_outfit(Some(&look), 2, (elapsed, Some(200)), 0, Some(actor(1)));
+        for foot in 1..=8 {
+            cache.animated_outfit(Some(&look), 2, (0, Some(foot)), 0, Some(actor(1)));
         }
         let cells = cache.count();
-        for elapsed in (0..20_000).step_by(50) {
-            let draws =
-                cache.animated_outfit(Some(&look), 2, (elapsed, Some(200)), 0, Some(actor(1)));
+        for step in 0..400 {
+            let gait = (u64::from(step) * 50, Some(step % 8 + 1));
+            let draws = cache.animated_outfit(Some(&look), 2, gait, 0, Some(actor(1)));
             assert!(draws.iter().any(|draw| draw.cell > MARKER_CELL));
         }
         assert_eq!(cache.count(), cells);
         cache.retain_outfit_actors(&[]);
-        cache.animated_outfit(Some(&look), 2, (0, Some(200)), 0, Some(actor(3)));
+        cache.animated_outfit(Some(&look), 2, (0, Some(1)), 0, Some(actor(3)));
         assert_eq!(cache.count(), cells);
         Ok(())
     }

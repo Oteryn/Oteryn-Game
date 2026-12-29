@@ -27,6 +27,21 @@ impl PresentationCache {
         self.outfits.clear();
         true
     }
+
+    /// How many phases the legs of an actor go through: those of its mount, if it has one.
+    pub(super) fn walking_phases(&self, look: Option<&oteryn_session::Look>, mount: u32) -> u32 {
+        let Some(oteryn_session::Look::Outfit { look_type, .. }) = look else {
+            return 1;
+        };
+        self.assets.as_ref().map_or(1, |assets| {
+            let assets = assets.lock().unwrap_or_else(PoisonError::into_inner);
+            (mount != 0)
+                .then(|| assets.index.outfit_preview(mount, true))
+                .flatten()
+                .or_else(|| assets.index.outfit_preview(*look_type, true))
+                .map_or(1, |outfit| outfit.phases)
+        })
+    }
 }
 
 fn outfit_cells(
@@ -142,9 +157,10 @@ mod tint_tests {
     }
 }
 
-fn outfit_phase(phases: u32, phase_ms: &[u32], elapsed_ms: u64, step_ms: Option<u32>) -> u32 {
-    if let Some(step_ms) = step_ms {
-        return oteryn_client_ui::actor_motion::walking_phase(phases, elapsed_ms, step_ms);
+/// `foot` counts the phases of a walk from one; without it the outfit stands.
+fn outfit_phase(phases: u32, phase_ms: &[u32], elapsed_ms: u64, foot: Option<u32>) -> u32 {
+    if let Some(foot) = foot {
+        return foot.saturating_sub(1) % phases.max(1);
     }
     let cycle = phase_ms.iter().map(|ms| u64::from(*ms)).sum::<u64>().max(1);
     let mut remaining = elapsed_ms % cycle;

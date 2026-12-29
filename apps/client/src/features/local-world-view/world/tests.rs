@@ -57,6 +57,7 @@ fn review_live_map_skips_unrepresentable_projected_tiles() -> Result<(), BatchEr
         world.animations = std::sync::Arc::from([TileAnimation {
             position,
             elevation: 0,
+            lying: [0; 2],
             items: Vec::new(),
         }]);
         assert!(world.animated_at(std::time::Instant::now()).is_none());
@@ -85,17 +86,24 @@ fn animation_durations_preserve_stack_order_and_transparent_phases() {
             floor: 7,
         },
         elevation: 24,
+        lying: [1, 0],
         items: vec![
             ItemAnimation {
                 over: false,
+                ground: true,
+                flat: true,
                 frames: vec![(100, vec![first]), (300, vec![second])],
             },
             ItemAnimation {
                 over: false,
+                ground: false,
+                flat: false,
                 frames: vec![(100, vec![top])],
             },
             ItemAnimation {
                 over: true,
+                ground: false,
+                flat: false,
                 frames: vec![(100, vec![top]), (200, vec![])],
             },
         ],
@@ -103,6 +111,7 @@ fn animation_durations_preserve_stack_order_and_transparent_phases() {
     let before = animation.sample(99);
     assert_eq!(before.under, [first, top]);
     assert_eq!(before.over, [top]);
+    assert_eq!((before.flat, before.ground, before.lying), (1, 1, [1, 0]));
     let boundary = animation.sample(100);
     assert_eq!(boundary.under, [second, top]);
     assert!(boundary.over.is_empty());

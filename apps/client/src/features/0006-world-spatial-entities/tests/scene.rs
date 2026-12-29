@@ -88,6 +88,13 @@ fn actor_motion_world_outfit_renders_mount_and_walking_then_standing_frames()
     let walking = pixels(&scene);
     assert_ne!(walking, first);
     scene.actor_animation(now + std::time::Duration::from_millis(200), None);
+    scene.set_presentations_from(std::slice::from_ref(&entry), 0, None)?;
+    assert_ne!(
+        pixels(&scene),
+        standing,
+        "the legs rest one server beat later"
+    );
+    scene.actor_animation(now + std::time::Duration::from_millis(250), None);
     scene.set_presentations_from(&[entry], 0, None)?;
     assert_eq!(pixels(&scene), standing);
     Ok(())
