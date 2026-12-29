@@ -4,6 +4,7 @@
     "oteryn:quest-callback/beregar/open-pythius-portal",
     "oteryn:quest-callback/batch3/the_hidden_city_of_beregar/bridge-foundation"
   ],
+  "any_tool_prefix": "oteryn:quest-callback/l6/yalahar-sewer-",
   "selected_quest": "oteryn:quest.twenty_miles_beneath_the_sea_quest",
   "admission_quests": [
     "oteryn:quest.blood_brothers_quest",

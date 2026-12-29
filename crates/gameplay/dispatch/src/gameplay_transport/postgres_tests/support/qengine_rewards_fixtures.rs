@@ -1975,6 +1975,16 @@ pub(super) async fn exercise(
                 if key == "outfox-helmet" { 1 } else { s.minimum }
             );
         }
+        if key.starts_with("l1-yalaharian-") {
+            // The answer without the item ended the topic; ask for it again.
+            for offer in offers {
+                assert_eq!(
+                    talk(owner, admitted, npc, command, offer).await?,
+                    NpcIntentDisposition::Ok
+                );
+                command += 1;
+            }
+        }
     }
     for (i, input) in callback.take.iter().chain(&callback.present).enumerate() {
         let fence = owner

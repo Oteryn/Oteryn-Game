@@ -1,7 +1,7 @@
 //! Entitlement history is immutable evidence; the live fence is independently re-proved on every action.
 use super::super::{
     character_inbox::*,
-    db::commit_semantic_transaction,
+    db::{commit_semantic_transaction, lock_session_writers},
     item_mint::{TypedDefinitionRef, uuid_text},
     item_transfer::{ItemDefinitionFacts, ItemStackClass},
 };
@@ -83,7 +83,8 @@ impl DurabilityRoot {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
                     assert_recovery_fence(&mut tx, &recovery).await?;
-                    lock_admission_relations(&mut tx).await?;
+                    // The uncertain COMMIT may still run: wait for this session's writers.
+                    lock_session_writers(&mut tx, command.game_session_id()).await?;
                     if !current(&mut tx, &node, fence, command).await? {
                         return Ok(false);
                     }

@@ -177,7 +177,6 @@ impl DurabilityRoot {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
                     assert_recovery_fence(&mut tx, &recovery).await?;
-                    lock_admission_relations(&mut tx).await?;
                     if &request.character_id != fence.character_id.as_bytes()
                         || !assert_store_fence(&mut tx, &fence, &node, None).await?
                         || !account_matches(&mut tx, &fence, &request.account_id).await?

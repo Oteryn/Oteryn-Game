@@ -718,6 +718,7 @@ pub(super) async fn consume(
                         let sparkle =
                             z == 10 && timira_water::matches_source(callback, at, appearance);
                         !sparkle
+                            && !callback.is_world_change_station(at, appearance)
                             && !shards_laboratory::is_magnolia_escape_shaft(
                                 callback, at, appearance,
                             )

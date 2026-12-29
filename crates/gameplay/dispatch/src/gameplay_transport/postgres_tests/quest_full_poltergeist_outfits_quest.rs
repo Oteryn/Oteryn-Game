@@ -326,6 +326,10 @@ async fn journey(
                 .refresh_source_party_presence(actor, admitted.game_session_id)
                 .await
         );
+        // The node reads the quest copy again after a kill or a step dropped it.
+        owner
+            .refresh_quest_session(admitted.game_session_id, false)
+            .await;
         if c.trigger == world_callbacks::Trigger::Use {
             assert_eq!(
                 actions::use_at(

@@ -2,10 +2,7 @@ use super::super::{
     DurabilityError, DurabilityRoot,
     character_authority::{ReconciledCharacterAuthority, assert_recovery_fence},
     character_progression::{CurrentCharacterGameplayFence, assert_item_only_fence},
-    db::{
-        begin_semantic_transaction, commit_semantic_read, commit_semantic_transaction,
-        lock_admission_relations,
-    },
+    db::{begin_semantic_transaction, commit_semantic_read, commit_semantic_transaction},
     runtime_scope_assignment::NodeIncarnationProof,
     store::StoreDurabilityError,
 };
@@ -347,7 +344,6 @@ impl DurabilityRoot {
         self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
-            lock_admission_relations(&mut tx).await?;
             lock_purchase(&mut tx, &id).await?;
             let stored = read_purchase(&mut tx, &id).await?;
             if let Some((stored, answer)) = &stored {

@@ -85,7 +85,7 @@ use super::character_authority::{
 use super::character_progression::valid_revision;
 use super::db::{
     FinalSemanticPass, begin_semantic_transaction, begin_type2_transaction,
-    commit_semantic_transaction, lock_admission_relations,
+    commit_semantic_transaction, lock_admission_relations, lock_session_writers,
 };
 use super::item_mint::{TypedDefinitionRef, uuid_text};
 use super::item_mint_audit::{
@@ -1123,7 +1123,8 @@ impl DurabilityRoot {
         self.issue_ready_semantic_pass().await?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
-            lock_admission_relations(&mut tx).await?;
+            // The uncertain COMMIT may still run: wait for this session's writers.
+            lock_session_writers(&mut tx, command.game_session_id()).await?;
             lock_cause(&mut tx, command).await?;
             let character: Option<Vec<u8>> = sqlx::query_scalar(
                 "SELECT uuid_send(character_id) FROM game_reward_claim_mint_receipts WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric")

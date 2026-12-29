@@ -922,6 +922,16 @@ pub struct Callback {
 }
 
 impl Callback {
+    /// Whether an item of a World change stands at the one place this row names.
+    #[must_use]
+    pub fn is_world_change_station(&self, at: Position, appearance: u16) -> bool {
+        self.world_change.is_some()
+            && self.trigger == Trigger::Use
+            && self.requires_world_admission
+            && self.selector.position == Some(at)
+            && self.selector.appearance == Some(appearance)
+    }
+
     /// Exact map placement sampled with a retained obsidian knife.
     #[must_use]
     pub fn skinning_target(&self) -> Option<NativeSelector> {

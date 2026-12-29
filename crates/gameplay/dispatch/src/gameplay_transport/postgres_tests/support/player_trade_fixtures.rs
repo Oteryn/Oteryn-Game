@@ -665,9 +665,16 @@ async fn scenario(h: &Harness, params: ScenarioParams) -> TestResult {
         None
     };
     let runtime = Mutex::new(runtime);
+    // The fish exchange belongs to a Premium quest.
+    let premium = if quest_hand_in {
+        Some(super::qengine_endgame_stories_fixtures::current_premium_of(&h.root, id(63)).await?)
+    } else {
+        None
+    };
     let mut owner = crate::gameplay_transport::composed_test_owner::ComposedTestOwner { root: &h.root, character: &recovery, holder: &h.node, evidence: &deps.evidence, world_id: world, channel_id: channel,
         required_capabilities: crate::gameplay_transport::world_required_capabilities::BoundRequiredCapabilities::for_channel_boot(&[], currents[0].current_runtime_scope(), 1, "policy-1", crate::gameplay_transport::world_required_capabilities::offered_for_scope(false, Some(active))).map_err(debug)?,
         runtime: &runtime, room: &deps.room, door: &deps.door, spells: &deps.spells, achievements: &deps.achievements, imported_charms: &deps.charms }.build();
+    owner.premium_coordinator = premium.as_ref();
     owner.active_generation = Some(active);
     if let Some(cells) = &cells {
         owner.movement_cells = cells.into();
@@ -689,11 +696,11 @@ async fn scenario(h: &Harness, params: ScenarioParams) -> TestResult {
         for (track, value) in [
             (
                 "oteryn:quest-progress/quest/u8_0/barbarian_test/questline",
-                3i64,
+                8i64,
             ),
             (
                 "oteryn:quest-progress/quest/u8_0/the_ice_islands/questline",
-                5,
+                20,
             ),
         ] {
             let quest = &catalogue
@@ -813,6 +820,7 @@ async fn scenario(h: &Harness, params: ScenarioParams) -> TestResult {
                     oteryn_protocol_oteryn::npc_service::COMMAND_TYPE_NPC_TALK_INTENT,
                 )
         );
+        owner.admit_premium(id(63), admitted[0].game_session_id);
         owner.admit_quest_session(&admitted[0]).await;
     }
 

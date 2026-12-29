@@ -1405,6 +1405,30 @@ impl<'a> CallbackPortals<'a> {
     }
 }
 
+/// A row that names its position and its native object also matches by the position alone, so the
+/// ground under a portal selects the same row again. The native object is then the only source.
+fn one_native_placement(selected: Vec<(&Callback, u64)>) -> Vec<(&Callback, u64)> {
+    let native = |callback: &Callback, key: u64| {
+        crate::map::view::placement_of(key).is_some_and(|(_, ordinal)| {
+            callback
+                .selector
+                .native
+                .as_ref()
+                .is_some_and(|binding| binding.ordinal == ordinal)
+        })
+    };
+    selected
+        .iter()
+        .copied()
+        .filter(|&(callback, key)| {
+            native(callback, key)
+                || !selected
+                    .iter()
+                    .any(|&(other, at)| std::ptr::eq(other, callback) && native(other, at))
+        })
+        .collect()
+}
+
 pub fn unchanged_step_source(map: &BundleMap, at: TilePos, key: u64) -> bool {
     crate::map::view::placement_of(key).is_some_and(|(position, ordinal)| {
         position == at
@@ -3467,6 +3491,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             })
             .flatten()
             .collect::<Vec<_>>();
+        let selected = one_native_placement(selected);
         if let Some((expected, key)) = binding
             && !matches!(selected.as_slice(), [(callback, placement)]
                 if std::ptr::eq(*callback, expected) && *placement == key
