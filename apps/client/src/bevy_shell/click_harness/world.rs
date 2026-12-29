@@ -16,8 +16,7 @@ impl Client {
         let point = self.tile_centre(tile)?;
         self.hold_modifiers(held);
         self.move_to(point)?;
-        self.right_button(ButtonState::Pressed)?;
-        self.right_button(ButtonState::Released)?;
+        self.right_button_click()?;
         self.hold_modifiers(ModifiersState::empty());
         self.app.update();
         Ok(())
@@ -46,6 +45,12 @@ impl Client {
             window_id: winit::window::WindowId::dummy(),
             event: winit::event::WindowEvent::ModifiersChanged(held.into()),
         });
+    }
+
+    /// Presses and releases the right button where the pointer is.
+    pub(super) fn right_button_click(&mut self) -> TestResult {
+        self.right_button(ButtonState::Pressed)?;
+        self.right_button(ButtonState::Released)
     }
 
     /// One right button change as the window backend reports it, then one frame.

@@ -10,13 +10,11 @@ use bevy::{
     input::{
         ButtonState,
         keyboard::{Key, KeyboardInput},
-        mouse::MouseButtonInput,
     },
     input_focus::InputFocus,
     prelude::*,
     text::EditableText,
-    window::{PrimaryWindow, WindowEvent},
-    winit::RawWinitWindowEvent,
+    window::PrimaryWindow,
 };
 use oteryn_input_actions::{
     ButtonState as PhysicalState, KeyCode as PhysicalKey, Modifiers, NormalizedInputEvent,
@@ -123,7 +121,7 @@ impl Client {
         find: impl Fn(&mut App) -> Option<Entity>,
     ) -> TestResult {
         self.reach(what, find)?;
-        self.right_button()
+        self.right_button_click()
     }
 
     /// Clicks the control with the right button at three quarters of its height, for a list
@@ -137,38 +135,7 @@ impl Client {
         let low = place.center() + Vec2::new(0., place.height() / 4.);
         self.move_to(low.round())?;
         self.on_top(what, entity)?;
-        self.right_button()
-    }
-
-    /// Presses and releases the right button where the pointer is.
-    fn right_button(&mut self) -> TestResult {
-        for state in [ButtonState::Pressed, ButtonState::Released] {
-            let world = self.app.world_mut();
-            let window = world
-                .query_filtered::<Entity, With<PrimaryWindow>>()
-                .single(world)?;
-            let input = MouseButtonInput {
-                button: MouseButton::Right,
-                state,
-                window,
-            };
-            world.write_message(WindowEvent::from(input));
-            world.write_message(input);
-            world.write_message(RawWinitWindowEvent {
-                window_id: winit::window::WindowId::dummy(),
-                event: winit::event::WindowEvent::MouseInput {
-                    device_id: winit::event::DeviceId::dummy(),
-                    state: if state == ButtonState::Pressed {
-                        winit::event::ElementState::Pressed
-                    } else {
-                        winit::event::ElementState::Released
-                    },
-                    button: winit::event::MouseButton::Right,
-                },
-            });
-            self.app.update();
-        }
-        Ok(())
+        self.right_button_click()
     }
 
     /// Clicks a physical pixel of the window with the left button.
