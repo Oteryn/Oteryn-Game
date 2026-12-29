@@ -137,7 +137,6 @@ fn window(slot_count: u8, applied: &[(u8, u8, u8)]) -> Option<ImbuementWindow> {
     })
 }
 
-/// Picks the sword, whose first slot holds a Strike.
 /// The button of the item in the open list; its caption does not matter.
 fn listed(app: &mut App, item: u64) -> Option<Entity> {
     let world = app.world_mut();
@@ -162,6 +161,7 @@ fn pick(live: &mut Live, item: u64, other: u64) -> TestResult {
         .option_press("the item", |app| listed(app, item))
 }
 
+/// Picks the sword, whose first slot holds a Strike.
 fn pick_sword(live: &mut Live) -> TestResult {
     press(live, "Pick Item")?;
     pick(live, SWORD, SCROLL)?;
