@@ -28,6 +28,7 @@ impl DurabilityRoot {
         {
             return Err(CharacterProgressionError::InvalidInput);
         }
+        let recent_damage = premium.and_then(|owner| owner.recent_damage());
         let binding = command_binding(&fence, &request)?;
         let policy_digest = policy_digest(&request.policy)?;
         let recovery = authority
@@ -190,9 +191,17 @@ impl DurabilityRoot {
                     // Freeze all historical killer names before any public
                     // revision/head lock is acquired by progression/root triggers.
                     let public_players=public_cause::prepare_names(&mut tx,fence.character_id,contributors,request.public_cause).await?;
+                    // Protection follows the PvP death rule. Frags, points and the ledger below
+                    // keep the contributor rule.
+                    let pvp_death = !contributors.is_empty()
+                        && oteryn_gameplay_combat_rules::pvp::death::pvp_death(
+                            public_players.final_blow_by_player,
+                            public_players.damage,
+                            recent_damage,
+                        );
                     let retro_world = world.map(FieldWorldType::combat_type).filter(|world| world.is_retro());
                     let adventurer_applied = retro_world.is_none() && adventurer::applies(
-                        &mut tx, &durability, fence, level, !contributors.is_empty(),
+                        &mut tx, &durability, fence, level, pvp_death,
                     ).await?;
                     let snapshot = CurrentProgressionSnapshot {
                         level,
@@ -218,7 +227,7 @@ impl DurabilityRoot {
                         regular_blessings,
                         promoted_with_current_premium,
                     };
-                    let opponent_levels = if !adventurer_applied && matches!(world, Some(FieldWorldType::Pvp)) {
+                    let opponent_levels = if pvp_death && !adventurer_applied && matches!(world, Some(FieldWorldType::Pvp)) {
                         unfair_fight_opponent_levels(&mut tx, fence, contributors).await?
                     } else { 0 };
                     let stage = |regular_blessings| {
@@ -230,7 +239,7 @@ impl DurabilityRoot {
                             &request.policy,
                             crate::domain::progression::DeathLossModifiers {
                                 bless_reduction_percent: charm_loss.as_ref().map_or(0, |loss| loss.percent),
-                                death_rule: world.map_or(DeathExperienceRule::Standard, FieldWorldType::death_experience_rule),
+                                death_rule: world.filter(|_| pvp_death).map_or(DeathExperienceRule::Standard, FieldWorldType::death_experience_rule),
                                 opponent_levels,
                             },
                         )
@@ -347,10 +356,10 @@ impl DurabilityRoot {
                     .await?;
 
                     let effective_red_or_black = skull.is_some()
-                        && !retro_world.is_some_and(|world| world.is_hardcore());
+                        && !(pvp_death && retro_world.is_some_and(|world| world.is_hardcore()));
                     let black_skull = effective_red_or_black && skull == Some(2);
                     let disposition = oteryn_gameplay_combat_rules::pvp::death::blessing_disposition(
-                        !contributors.is_empty(),
+                        pvp_death,
                         effective_red_or_black,
                         adventurer_applied,
                         usize::from(regular_blessings),

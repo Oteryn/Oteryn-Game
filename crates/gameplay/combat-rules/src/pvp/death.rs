@@ -3,6 +3,22 @@
 /// The one non-regular blessing admitted by the character blessing catalogue.
 pub const TWIST_OF_FATE_KEY: &str = "oteryn:blessing.twist_of_fate";
 
+/// A death with a player contributor is a PvP death when the last hit was by a player (or a
+/// player's summon), or players dealt at least 5 % of all damage of the last five minutes
+/// (Crystal 201189f8 player.cpp:4030-4060). Without a known total it stays a PvP death.
+pub fn pvp_death(
+    final_blow_by_player: bool,
+    player_damage: u64,
+    total_damage: Option<u64>,
+) -> bool {
+    let Some(total) = total_damage else {
+        return true;
+    };
+    final_blow_by_player
+        || (player_damage > 0
+            && u128::from(player_damage) * 20 >= u128::from(total.max(player_damage)))
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BlessingDisposition {
     /// Adventurer protection keeps every blessing.

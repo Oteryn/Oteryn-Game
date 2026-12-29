@@ -1302,6 +1302,21 @@ impl ChannelSpellStates {
             .map(|(_, _, death)| *death)
     }
 
+    /// All damage the dead player took in the five minutes before the lethal hit of `occurrence`.
+    pub fn death_damage(
+        &self,
+        game_session_id: GameSessionId,
+        occurrence: PlayerDeathOccurrence,
+    ) -> Option<u64> {
+        let (actor, _, _) = self.deaths.iter().find(|(_, session, death)| {
+            *session == game_session_id && death.occurrence == occurrence
+        })?;
+        self.actors
+            .iter()
+            .find(|(held, session, _)| held == actor && *session == game_session_id)
+            .map(|(_, _, state)| state.recent_damage_total())
+    }
+
     /// DEATH-2 §4.5 (D63): the respawn of `occurrence` in one owner step, after the caller placed
     /// the actor at its respawn position. Health and mana are initialized under one
     /// new `ACTOR_VITALS` revision, a monk's Harmony and forced Serene are reset with its Serene

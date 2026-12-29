@@ -1378,6 +1378,8 @@ fn stage_hit_with_gate(
     let mut damage = crate::ability::creature_bite::floor_creature_damage(next.health, remaining);
     damage.shield_mana_spent = shield_mana_spent;
     next.health = damage.health_after;
+    next.recent_damage
+        .record(now, damage.applied.saturating_add(shield_mana_spent));
     if next.health == 0 {
         next.clear_wheel_gift_battle(now);
         clear_on_lifecycle(&mut next);
