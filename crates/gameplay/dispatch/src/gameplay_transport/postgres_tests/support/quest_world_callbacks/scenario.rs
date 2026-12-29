@@ -2481,6 +2481,8 @@ fn scenario_case(
         };
 
         let initial_level: Option<u32> = match name {
+            // Kesar checks the live level as well as the durable Stag prerequisite.
+            "catalogue-npc" => Some(250),
             _ if custom.is_some_and(|case| case.level.is_some()) => custom.and_then(|case| case.level),
             // The quest admits level 100; the Firewalker Boots it ends with are worn from 130.
             beregar_railway::NAME => Some(130),

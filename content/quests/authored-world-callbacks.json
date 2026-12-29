@@ -8888,6 +8888,51 @@
       ]
     },
     {
+      "key": "oteryn:quest-callback/authored-machinery-war-plans-campaign-east",
+      "quest": "oteryn:quest.machinery_of_war_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 32975,
+            "y": 31773,
+            "floor": -8
+          },
+          "appearance": 8071,
+          "ordinal": 2
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/m07/machinery_of_war/war_plans",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/m07/machinery_of_war/war_plans": 0
+      },
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": "You cannot make sense of the drawings.",
+      "success_message": "You study the war plans and should report them to Baxter.",
+      "requires_world_admission": true,
+      "sources": [
+        "oteryn-authored:native-counterpart:machinery-of-war-plans",
+        "https://tibia.fandom.com/index.php?curid=25591&oldid=898558",
+        "content/world/placements/region-z08-x128-y124.b3: northern-wall chalk board at 32974-32975,31773,8"
+      ]
+    },
+    {
       "key": "oteryn:quest-callback/authored-machinery-war-plans-east",
       "quest": "oteryn:quest.machinery_of_war_quest",
       "trigger": "use",
@@ -8916,10 +8961,62 @@
           "minimum": 1,
           "maximum": 1,
           "set": 2
+        },
+        {
+          "track": "oteryn:quest-progress/m07/machinery_of_war/war_plans",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
         }
       ],
       "track_initials": {
         "oteryn:quest-progress/machinery-of-war/war-plans": 0
+      },
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": "You cannot make sense of the drawings.",
+      "success_message": "You study the war plans and should report them to Baxter.",
+      "requires_world_admission": true,
+      "sources": [
+        "oteryn-authored:native-counterpart:machinery-of-war-plans",
+        "https://tibia.fandom.com/index.php?curid=25591&oldid=898558",
+        "content/world/placements/region-z08-x128-y124.b3: northern-wall chalk board at 32974-32975,31773,8"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/authored-machinery-war-plans-campaign-west",
+      "quest": "oteryn:quest.machinery_of_war_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 32974,
+            "y": 31773,
+            "floor": -8
+          },
+          "appearance": 8070,
+          "ordinal": 2
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/m07/machinery_of_war/war_plans",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/m07/machinery_of_war/war_plans": 0
       },
       "offerings": [],
       "return_on_failure": false,
@@ -8961,6 +9058,13 @@
           "minimum": 1,
           "maximum": 1,
           "set": 2
+        },
+        {
+          "track": "oteryn:quest-progress/m07/machinery_of_war/war_plans",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
         }
       ],
       "track_initials": {

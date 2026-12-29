@@ -97,15 +97,16 @@ async fn journey(
         return Err("daily interval".into());
     };
     let fame = &report.state_ops[1].track;
-    let mut total = 0;
+    // Fandom lists one shared fame requirement. Only the gold is spent.
+    const REQUIRED_FAME: i64 = 100;
     for (_, row) in purchases {
-        let cost = &row.participants[0].state_ops[0];
-        assert_eq!(&cost.track, fame);
-        let StateMutation::Add { value } = cost.effect else {
-            return Err("fame cost".into());
+        let gate = &row.participants[0].state_ops[0];
+        assert_eq!(&gate.track, fame);
+        let StateCondition::Between { minimum, .. } = gate.from else {
+            return Err("fame threshold".into());
         };
-        assert!(value < 0);
-        total -= value;
+        assert_eq!(minimum, REQUIRED_FAME);
+        assert_eq!(gate.effect, StateMutation::Add { value: 0 });
     }
 
     super::qd_world_fixtures::select_talk_capabilities(owner, a, &[3, 4, 6, 11, 15, 18, 25])?;
@@ -136,7 +137,7 @@ async fn journey(
         }};
     }
     assert_eq!(track(h, fame).await?, 0);
-    for day in 1..=total {
+    for day in 1..=REQUIRED_FAME {
         if day > 1 {
             super::classic_quests_fixtures::age_quest_track(h, &stamp.track, i64::from(seconds))
                 .await?;
@@ -151,6 +152,17 @@ async fn journey(
             super::creature_death_fixtures::death(owner, a, hunt.creature, command).await?;
             assert_eq!(track(h, kills).await?, n, "hunt {day}");
         }
+        // A full daily hunt elapses between reports. Retire the bodies before
+        // another day's drillworms would occupy the same ground stack.
+        let bodies: Vec<_> = owner
+            .runtime
+            .lock()
+            .await
+            .visible_corpses()
+            .into_iter()
+            .map(|body| body.item.item_instance_id)
+            .collect();
+        super::corpse_decay_fixtures::retire_hunted_corpses(owner, h, &bodies).await?;
         say!(hunter, "report", Accepted);
         let before = h.root.read_quest_clock().await?;
         say!(hunter, "kill", Accepted);
@@ -183,7 +195,7 @@ async fn journey(
     say!(commander, "reward", Accepted);
     say!(commander, "worthy", Accepted);
     say!(commander, "first", Rejected);
-    assert_eq!(track(h, fame).await?, total);
+    assert_eq!(track(h, fame).await?, REQUIRED_FAME);
     let mut gold = 10_000_i64;
     let mut mask = 0;
     for (index, (word, row)) in purchases.into_iter().enumerate() {
@@ -194,12 +206,8 @@ async fn journey(
             say!(commander, "worthy", Accepted);
             say!(commander, "basic", Rejected);
         }
-        let StateMutation::Add { value } = row.participants[0].state_ops[0].effect else {
-            return Err("fame cost".into());
-        };
-        total += value;
         gold -= i64::try_from(row.fee.as_ref().ok_or("fee")?.gold)?;
-        assert_eq!(track(h, fame).await?, total);
+        assert_eq!(track(h, fame).await?, REQUIRED_FAME);
         assert_eq!(items::quantity(h, 3043).await?, 0);
         assert_eq!(items::quantity(h, 3035).await? * 100, gold);
         let outfit = row.outfit.as_ref().ok_or("outfit")?;
@@ -214,7 +222,7 @@ async fn journey(
         assert_eq!(earned, i64::from(index == 2));
     }
     assert_eq!(mask, 3);
-    assert_eq!(total, 0);
+    assert_eq!(gold, 4_000);
     let progress: i64 = sqlx::query_scalar(
         "SELECT progress FROM game_character_achievement_progress WHERE achievement_key=$1",
     )
