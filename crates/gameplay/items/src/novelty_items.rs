@@ -19,6 +19,7 @@ pub use fireworks::{
     BURN_MS, BURNING_ROCKET, IN_A_CONTAINER, Spark, SpecialFirework, is_special_firework,
     special_firework,
 };
+pub use item_uses::{AMULET_SLOT, CLAW_SLOT};
 pub use personal::{PersonalChange, PersonalCooldown, PersonalUse, WornUse};
 pub use repairs::{is_quest_recipe_target, is_repair_tool, plan_repair};
 pub use watering::{WATERING_CAN, WATERING_RECIPE, WateringPlan, is_flower_pot, plan_watering};

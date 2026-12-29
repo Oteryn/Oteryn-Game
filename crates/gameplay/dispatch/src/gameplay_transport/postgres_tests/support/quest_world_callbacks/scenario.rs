@@ -106,6 +106,20 @@ pub(crate) fn quest_npc_scenario(
     scenario_case("conditional-quest-greetings", trigger, false, None, Some(case))
 }
 
+#[allow(
+    dead_code,
+    reason = "used only on the shard mounting the museum recovery case"
+)]
+pub(crate) fn museum_lever_scenario(trigger: Position, play: CustomCase) -> TestResult {
+    let case = NpcCase {
+        play,
+        level: Some(100),
+        premium: true,
+        capacity: 16,
+    };
+    scenario_case("museum_lever_33299", trigger, false, None, Some(case))
+}
+
 #[allow(dead_code, reason = "used only on the shard mounting acquisition_routes")]
 pub(crate) fn after_brainstealer(play: CustomCase) -> TestResult {
     use super::super::too_hot_finale_fixtures::{NAME, START};
@@ -1587,6 +1601,13 @@ fn scenario_case(
                 require_state: false,
             });
         world(&physical, trigger)?
+    } else if name == "museum_lever_33299" {
+        let native = callback
+            .selector
+            .native
+            .as_ref()
+            .ok_or("museum lever selector")?;
+        world_ordinal(&callback, trigger, native.appearance, native.ordinal)?
     } else {
         world(&callback, trigger)?
     };

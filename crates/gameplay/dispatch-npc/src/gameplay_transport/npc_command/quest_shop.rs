@@ -13,14 +13,14 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::npc_command::quest_shop::
     Visible, ordinary_offer_id,
 };
 
-/// Preserve the blank scroll's additional completion and backpack requirement in the quote.
+/// Preserve the blank scroll's additional completion and Premium requirement in the quote.
 pub(super) async fn blank_scroll_available<H: NpcHost>(
     admission: &NpcOwner<'_, '_, '_, '_, H>,
     actor: ExactActorRef,
     command: super::host::UseCommand,
     intent: &NpcTalkIntent,
 ) -> bool {
-    let (Some(fence), Ok(text)) = (command.item_fence, ChatText::parse(&intent.text)) else {
+    let (Some(_), Ok(text)) = (command.item_fence, ChatText::parse(&intent.text)) else {
         return false;
     };
     let key = quest_shops::ALBINIUS;
@@ -62,24 +62,10 @@ pub(super) async fn blank_scroll_available<H: NpcHost>(
         });
     completed
         && admission
-            .root
-            .observe_character_backpack(admission.character, fence.character_id)
+            .host
+            .session_premium_gate(session)
             .await
-            .is_ok_and(|backpack| {
-                backpack.is_some_and(|backpack| {
-                    backpack
-                        .entries
-                        .iter()
-                        .filter(|entry| {
-                            entry.item.definition.family == "Item"
-                                && entry.item.definition.production_key
-                                    == quest_shops::HEAVY_OLD_TOME
-                        })
-                        .map(|entry| u64::from(entry.item.quantity))
-                        .sum::<u64>()
-                        >= 5
-                })
-            })
+            .premium_current()
 }
 
 /// A quest can move the price while the window is open. Only the context of such a shop is
