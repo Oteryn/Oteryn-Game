@@ -455,3 +455,40 @@ fn putrefactory_portals_match_plain_world_stacks() -> TestResult {
     }
     Ok(())
 }
+
+#[test]
+fn crimson_offering_requires_final_credit_and_exact_repeatable_exchange() -> TestResult {
+    let callbacks = crate::quest::reward_callbacks::load()?;
+    let exchange = callbacks
+        .iter()
+        .find(|c| c.npc == "oteryn:npc.altar")
+        .ok_or("Altar exchange")?;
+    assert_eq!(exchange.requires_completed_quests, [QUEST]);
+    assert_eq!(
+        exchange.key,
+        "oteryn:quest-reward/rotten-blood/crimson-offering"
+    );
+    assert!(exchange.repeatable && !exchange.completes);
+    assert_eq!(
+        exchange
+            .take
+            .iter()
+            .map(|i| (i.item.as_str(), i.count))
+            .collect::<Vec<_>>(),
+        [
+            ("oteryn:item.tibia.i43855", 5),
+            ("oteryn:item.tibia.i43854", 5)
+        ]
+    );
+    let fee = exchange.fee.as_ref().ok_or("fee")?;
+    assert_eq!((fee.gold, fee.include_bank), (50_000_000, true));
+    let bag = exchange.give.as_ref().ok_or("bag")?;
+    assert_eq!(
+        (bag.item.as_str(), bag.count),
+        ("oteryn:item.tibia.i43895", 1)
+    );
+    let loaded = crate::quest::loader::load_embedded_quest_state("content-1")
+        .map_err(|e| format!("{e:?}"))?;
+    assert!(loaded.catalogue().transition(&exchange.key).is_some());
+    Ok(())
+}
