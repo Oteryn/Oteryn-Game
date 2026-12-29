@@ -122,6 +122,29 @@ pub(super) fn caption(binding: &PreferenceBinding) -> String {
             "audio-mute" => "Wycisz dźwięk",
             "audio-up" => "Zwiększ głośność",
             "audio-down" => "Zmniejsz głośność",
+            "utility-toggle-creature-huds" => "Pokaż lub ukryj nazwy i paski życia stworzeń",
+            "utility-toggle-fps-lag-indicator" => "Pokaż lub ukryj wskaźnik FPS i opóźnienia",
+            "utility-toggle-diagnostics-overlay" => "Pokaż lub ukryj diagnostykę",
+            "utility-toggle-sound" => "Włącz lub wyłącz dźwięk",
+            "utility-toggle-fullscreen" => "Pełny ekran lub okno",
+            "utility-next-hotkey-preset" => "Następny zestaw skrótów",
+            "utility-clear-oldest-message" => "Usuń najstarszą wiadomość czatu",
+            "utility-show-ignore-list" => "Pokaż listy ignorowanych i zaufanych",
+            "utility-toggle-server-messages" => "Pokaż lub ukryj komunikaty serwera",
+            "utility-change-character" => "Zmień postać",
+            "utility-bug-report" => "Zgłoś błąd",
+            "utility-quick-loot-area" => "Zbierz łupy wokół postaci",
+            "utility-close-current-channel" => "Zamknij bieżący kanał",
+            "utility-next-channel" => "Następny kanał",
+            "utility-open-channel-list" => "Lista kanałów",
+            "utility-open-help-channel" => "Kanał pomocy",
+            "utility-previous-channel" => "Poprzedni kanał",
+            "utility-toggle-lens-help" => "Pokaż lub ukryj pomoc",
+            "utility-show-prey" => "Okno polowania",
+            "utility-toggle-vip-widget" => "Pokaż lub ukryj listę VIP",
+            "utility-toggle-skills-widget" => "Pokaż lub ukryj umiejętności",
+            "utility-show-options-hotkeys" => "Opcje skrótów",
+            "utility-toggle-manual-sort-mode" => "Ręczne sortowanie pojemników",
             _ => return binding.label(),
         };
         return name.into();
@@ -136,6 +159,7 @@ pub(super) fn caption(binding: &PreferenceBinding) -> String {
         .map_or(binding.id, |(_, name)| name);
     let mut label = raw
         .strip_prefix("paced-movement-")
+        .or_else(|| raw.strip_prefix("utility-"))
         .unwrap_or(raw)
         .replace('-', " ");
     if let Some(first) = label.get_mut(..1) {

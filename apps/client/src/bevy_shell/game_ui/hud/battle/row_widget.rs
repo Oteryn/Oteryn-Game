@@ -18,6 +18,7 @@ pub(super) fn spawn(
             bevy::picking::hover::Hovered::default(),
             Chord::default(),
             bevy::input_focus::tab_navigation::TabIndex(0),
+            crate::bevy_shell::primary_button::KeyActivated,
             HudAction {
                 generation,
                 command: Command::Attack(row.entity),
@@ -33,7 +34,6 @@ pub(super) fn spawn(
         ))
         .observe(click)
         .observe(press)
-        .observe(keyboard)
         .observe(release)
         .observe(drag_end)
         .id();

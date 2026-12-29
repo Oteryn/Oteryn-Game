@@ -98,9 +98,7 @@ pub(super) fn update_communication(
     let Some(play) = &owner.play else { return };
     let panel = play.link.chat_panel();
     let prefs = &panel.console.communication;
-    let names = |set: &std::collections::BTreeSet<String>| {
-        set.iter().cloned().collect::<Vec<_>>().join("\n")
-    };
+    let names = |set: &oteryn_client_ui::chat::NameList| set.iter().collect::<Vec<_>>().join("\n");
     for (part, mut text) in &mut parts {
         text.0 = match part {
             CommunicationPart::Ignored => names(&prefs.ignored),

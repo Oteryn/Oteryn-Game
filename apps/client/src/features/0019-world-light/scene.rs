@@ -8,7 +8,52 @@ type WorldSprites = (
     FloorQuads,
     Option<std::ops::Range<usize>>,
 );
+
+/// An actor `offset` tiles away from `tile` reaches into the tile it is leaving. North and west
+/// steps leave a tile that is painted later, whose ground would cover the actor.
+pub(super) fn painter_tile(tile: TileCoord, offset: [f32; 2]) -> TileCoord {
+    let [x, y] = offset.map(|v| v.max(0.).ceil() as i32);
+    TileCoord::new(tile.x.saturating_add(x), tile.y.saturating_add(y))
+}
+
 impl Scene {
+    /// The draws of an actor on `tile`, placed and lifted alike when `painted` emits them.
+    fn painted_from(
+        &self,
+        floor: i16,
+        tile: TileCoord,
+        painted: TileCoord,
+        draws: &[Draw],
+    ) -> Vec<Draw> {
+        if tile == painted {
+            return draws.to_vec();
+        }
+        let lift = |at: TileCoord| {
+            self.anchor
+                .and_then(|anchor| {
+                    self.world.floor_tile(
+                        floor,
+                        at.x.wrapping_add(anchor.x),
+                        at.y.wrapping_add(anchor.y),
+                    )
+                })
+                .map_or(0, |tile| tile.elevation)
+        };
+        let lift = lift(painted) - lift(tile);
+        let side = oteryn_client_domain::world::CELL_PX as i32;
+        let moved = [
+            lift - (painted.x - tile.x) * side,
+            lift - (painted.y - tile.y) * side,
+        ];
+        draws
+            .iter()
+            .map(|draw| Draw {
+                offset: [draw.offset[0] + moved[0], draw.offset[1] + moved[1]],
+                ..*draw
+            })
+            .collect()
+    }
+
     pub(crate) fn has_roof(&self) -> bool {
         let Some(anchor) = self.anchor else {
             return false;
@@ -48,12 +93,17 @@ impl Scene {
             if actor.residual != [0.; 2] {
                 for draw in &actor.draws {
                     residuals.insert(
-                        (actor.floor, actor.tile.x, actor.tile.y, draw.cell),
+                        (actor.floor, actor.painted.x, actor.painted.y, draw.cell),
                         actor.residual,
                     );
                 }
             }
         }
+        // The camera slides the map under the player, so the player is off its tile the other way.
+        let own_painted = painter_tile(
+            self.own,
+            self.scroll.map(|v| -v / self.view.tile_px() as f32),
+        );
         for floor in floors {
             let own_floor = floor == self.world.center().2;
             let start = sprites.len();
@@ -64,6 +114,7 @@ impl Scene {
             } else {
                 &[]
             };
+            let own_draws = self.painted_from(floor, self.own, own_painted, own_draws);
             {
                 let emit = &mut |(x, y), draw: Draw| {
                     if sprites.len() >= limit {
@@ -95,7 +146,7 @@ impl Scene {
                     }
                     // Elevation shifts a draw's offset, so the own outfit is told by its cell.
                     if pushed
-                        && (x, y) == (self.own.x, self.own.y)
+                        && (x, y) == (own_painted.x, own_painted.y)
                         && own_draws.iter().any(|own| own.cell == draw.cell)
                     {
                         player = Some(player.take().map_or(at..at + 1, |seen| seen.start..at + 1));
@@ -105,7 +156,7 @@ impl Scene {
                 visit_scene_entities(
                     (origin.x, origin.y),
                     self.anchor.map(|anchor| (anchor.x, anchor.y)),
-                    ((self.own.x, self.own.y), own_draws),
+                    ((own_painted.x, own_painted.y), &own_draws),
                     |x, y| self.world.floor_tile(floor, x, y),
                     |x, y| {
                         let tile = TileCoord::new(x, y);
@@ -150,8 +201,15 @@ impl Scene {
                             .chain(
                                 self.actor_draws
                                     .iter()
-                                    .filter(|actor| actor.floor == floor && actor.tile == tile)
-                                    .flat_map(|actor| actor.draws.iter().copied()),
+                                    .filter(|actor| actor.floor == floor && actor.painted == tile)
+                                    .flat_map(|actor| {
+                                        self.painted_from(
+                                            floor,
+                                            actor.tile,
+                                            actor.painted,
+                                            &actor.draws,
+                                        )
+                                    }),
                             )
                             .collect()
                     },

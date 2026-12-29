@@ -6,12 +6,22 @@ use std::collections::BTreeMap;
 use std::io::Read;
 use std::path::Path;
 
-/// The creature under attack.
+/// The creature under attack, or the one followed.
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct CombatTarget {
     pub(crate) current: Option<oteryn_session::EntityRef>,
+    pub(crate) follow: Option<oteryn_session::EntityRef>,
     /// A kill can clear the selection one network update before its damage arrives.
     pub(crate) cleared: Option<(oteryn_session::EntityRef, std::time::Instant)>,
+}
+
+/// The marks a hit leaves on the screen for a moment.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct HitMarks {
+    /// When the own character last took a hit from an attacker while attacking (N006).
+    pub(crate) flash: Option<std::time::Instant>,
+    /// When each attacker last wounded the own character; it wears a square until this is old.
+    pub(crate) attackers: BTreeMap<oteryn_session::EntityRef, std::time::Instant>,
 }
 
 pub const MAX_PENDING_SOUNDS: usize = 128;

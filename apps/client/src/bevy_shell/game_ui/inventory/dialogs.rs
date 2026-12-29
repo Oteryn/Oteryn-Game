@@ -94,6 +94,12 @@ pub(super) fn menu_entries(
             popup::Item::shortcut("Open in New Window", "Ctrl"),
             Control::Open(slot),
         ));
+        if more.trade {
+            rows.push((
+                popup::Item::entry("Trade with ..."),
+                Control::TradeWith(slot),
+            ));
+        }
         if more.manage {
             rows.push((
                 popup::Item::entry("Manage Containers"),
@@ -148,6 +154,12 @@ pub(super) fn menu_entries(
                 Control::OpenSeparate(slot),
             ));
         }
+    }
+    if more.trade {
+        entries.push((
+            popup::Item::entry("Trade with ..."),
+            Control::TradeWith(slot),
+        ));
     }
     if let Some(parent) = parent {
         entries.push((popup::Item::entry("Move up"), Control::MoveUp(slot, parent)));
@@ -213,7 +225,8 @@ pub(super) fn context(
             .position(|(_, control)| {
                 matches!(
                     control,
-                    Control::Write(_)
+                    Control::TradeWith(_)
+                        | Control::Write(_)
                         | Control::Timed(_)
                         | Control::QuickLoot(_)
                         | Control::LootList(..)

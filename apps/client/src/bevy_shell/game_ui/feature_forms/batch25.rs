@@ -1,0 +1,117 @@
+//! The generic feature forms under the player's pointer, on the whole client.
+use super::{Control, Field, FormWindow};
+use crate::bevy_shell::{
+    click_harness::{Client, TestResult},
+    game_ui::live_client_tests::texts,
+};
+use bevy::prelude::*;
+
+mod account_friends;
+mod achievements;
+mod arena;
+mod batch29_cast;
+mod batch29_hireling;
+mod batch29_hotkeys;
+mod batch29_memorial;
+mod batch29_premium;
+mod batch29_spells;
+mod batch30_communication;
+mod batch30_guild_guests;
+mod batch30_guild_pages;
+mod batch30_party_chat;
+mod batch30_sanctions;
+mod batch32_animus;
+mod batch32_podium;
+mod batch32_public_channels;
+mod batch32_raids;
+mod batch32_rotation;
+mod batch34_status;
+mod boss_difficulty;
+mod boss_rewards;
+mod every_form;
+mod friend_settings;
+mod furniture;
+mod guild;
+mod guild_bank;
+mod guild_founding;
+mod guild_war;
+mod guildhall;
+mod move_out;
+mod titles;
+mod welcome_back;
+
+/// A UUIDv7 of this byte.
+const fn id(marker: u8) -> [u8; 16] {
+    let mut bytes = [marker; 16];
+    bytes[6] = 0x70;
+    bytes[8] = 0x80;
+    bytes
+}
+
+/// The identifier as a player types it.
+fn typed(id: [u8; 16]) -> String {
+    id.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+/// The input field of this number in the shown form.
+fn field(app: &mut App, wanted: usize) -> Option<Entity> {
+    let world = app.world_mut();
+    world
+        .query::<(Entity, &Field)>()
+        .iter(world)
+        .find_map(|(entity, field)| (field.0 == wanted).then_some(entity))
+}
+
+/// The root node of the shown form.
+fn window(app: &mut App) -> Option<Entity> {
+    let shown = app.world().resource::<FormWindow>().shown.as_ref()?;
+    Some(shown.root)
+}
+
+/// The button of this number in the shown form; `None` is Close.
+fn button(app: &mut App, action: Option<usize>) -> Option<Entity> {
+    let root = window(app)?;
+    let world = app.world_mut();
+    world
+        .query::<(Entity, &Control)>()
+        .iter(world)
+        .find_map(|(entity, control)| {
+            (control.root == root && control.action == action).then_some(entity)
+        })
+}
+
+/// The button of the shown form that reads this.
+fn captioned(app: &mut App, caption: &str) -> Option<Entity> {
+    let root = window(app)?;
+    let world = app.world_mut();
+    let buttons: Vec<Entity> = world
+        .query::<(Entity, &Control)>()
+        .iter(world)
+        .filter_map(|(entity, control)| (control.root == root).then_some(entity))
+        .collect();
+    buttons
+        .into_iter()
+        .find(|button| texts(world, *button) == caption)
+}
+
+/// Clicks the button of the shown form that reads this.
+fn press(client: &mut Client, caption: &str) -> TestResult {
+    client.option_press(caption, |app| captioned(app, caption))
+}
+
+/// Types over the field of this number in the shown form.
+fn fill(client: &mut Client, number: usize, text: &str) -> TestResult {
+    client.option_type(&format!("field {number}"), |app| field(app, number), text)
+}
+
+/// Waits until the shown form reads this.
+fn reads(client: &mut Client, part: &str) -> TestResult {
+    let shown = |app: &mut App| window(app).map(|root| texts(app.world(), root));
+    let read = client.wait(part, |app| {
+        shown(app).is_some_and(|text| text.contains(part))
+    });
+    read.map_err(|error| {
+        let text = shown(&mut client.app).unwrap_or_else(|| "no form".to_owned());
+        format!("{error}; the form shows\n{text}").into()
+    })
+}

@@ -1,7 +1,12 @@
 //! Existing product input owners, shared with headless caller tests.
+#[path = "controls/classic.rs"]
+mod classic;
 #[path = "controls/container.rs"]
 mod container;
-use super::owner::HostOwner;
+use super::{
+    owner::HostOwner,
+    ui::{Control, toolbar::open_toolbar},
+};
 use crate::{input::MouseActions, spell::SpellHotkeys};
 use oteryn_input_actions::{InputError, Modifier, NormalizedInputEvent, RepeatPolicy};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -31,20 +36,48 @@ pub(super) struct ContainerToolRequest {
 pub(super) struct Controls {
     pub(super) highscores_generation: Option<u64>,
     mouse: MouseActions,
+    classic: classic::ClassicClicks,
     spells: SpellHotkeys,
     satellite: bool,
     container_tool: Option<ContainerToolRequest>,
     house: Option<u64>,
+    /// Requests to windows whose own system holds their state, with the session they are for.
+    windows: std::cell::RefCell<Vec<(u64, WindowRequest)>>,
+}
+/// What a key or a toolbar button asks of a window that keeps its own state.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum WindowRequest {
+    ToggleExpertPvp,
+    /// Close the window of this toolbar entry, as its Escape key does.
+    Close(&'static str),
+}
+/// The keys of the panels the control buttons open, by the button.
+fn panel_key(events: &[NormalizedInputEvent]) -> Option<Control> {
+    if oteryn_client_ui::battle::toggle_key(events) {
+        Some(Control::Panel("battle"))
+    } else if oteryn_client_ui::boss_encounter::open_key(events) {
+        Some(Control::Panel("bosstiary"))
+    } else if oteryn_client_ui::party_skull::open_key(events) {
+        Some(Control::UnjustifiedPoints)
+    } else if oteryn_client_ui::spell_action_bar::open_key(events) {
+        Some(Control::Shortcut("bars"))
+    } else if oteryn_client_ui::vip_presence::open_key(events) {
+        Some(Control::Panel("vip"))
+    } else {
+        None
+    }
 }
 impl Controls {
     pub fn new() -> Result<Self, InputError> {
         Ok(Self {
             highscores_generation: None,
             mouse: MouseActions::new()?,
+            classic: Default::default(),
             spells: SpellHotkeys::with_repeat_policy(RepeatPolicy::Ignore)?,
             satellite: false,
             container_tool: None,
             house: None,
+            windows: Default::default(),
         })
     }
     fn container(
@@ -95,6 +128,7 @@ impl HostOwner {
             return;
         }
         let _ = self.controls.mouse.route(&reset);
+        self.controls.classic = Default::default();
         // A release over a panel is not routed: end the held mouse atoms of the chords too.
         let chat = self
             .play
@@ -141,7 +175,8 @@ impl HostOwner {
             return;
         }
         let (routed, open) = self.settings.input_in_context(&controls, chat);
-        let clicks = self.controls.mouse.route(&routed);
+        let mut clicks = self.controls.mouse.route(&routed);
+        let released = self.controls.classic.route(&routed);
         let spells = self.controls.spells.route(&routed);
         let custom = self.settings.take_custom_actions();
         if open {
@@ -245,13 +280,7 @@ impl HostOwner {
             || self.controls.container(&play.link, &routed, generation)
             || play.link.player_trade_input(&routed)
             || play.link.item_forge_input(&routed)
-            || (routed.iter().any(|event| {
-                matches!(
-                    event,
-                    NormalizedInputEvent::Key { code, .. }
-                        if code.get() == 25 || *code == oteryn_input_actions::KeyCode::KEY_F
-                )
-            }) && play.link.vip_input(&routed))
+            || play.link.vip_input(&routed)
             || play.link.wheel_input(&routed)
         {
             return;
@@ -282,7 +311,6 @@ impl HostOwner {
             || play.link.training_input(&routed)
             || play.link.guild_bank_input(&routed)
             || play.link.timed_item_input(&routed)
-            || play.link.premium_overview_input(&routed)
             || play.link.character_info_input(&routed)
             || play.link.raid_schedule_input(&routed)
             || play.link.guild_war_input(&routed)
@@ -295,7 +323,34 @@ impl HostOwner {
         {
             return;
         }
-        if play.link.prey_input(&routed) {
+        if play.link.prey_input(&routed) || play.view.container_input(&play.link, &routed) {
+            return;
+        }
+        if oteryn_client_ui::cyclopedia_map::open_key(&routed) {
+            play.link.cyclopedia_atlas_open();
+            return;
+        }
+        if oteryn_client_ui::task_board::soulseals_key(&routed) {
+            play.link.open_soulseals();
+            return;
+        }
+        if oteryn_client_ui::pvp_expert::open_key(&routed) {
+            self.request_window(WindowRequest::ToggleExpertPvp);
+            return;
+        }
+        if oteryn_client_ui::loyalty_skills::open_key(&routed) {
+            // The loyalty bonus is a part of the skills widget.
+            self.settings
+                .run_utility(&play.link, crate::play::UtilityAction::ToggleSkillsWidget);
+            return;
+        }
+        if let Some(control) = panel_key(&routed) {
+            // The presence key opens the VIP list and leaves an open one alone.
+            let shown = matches!(control, Control::Panel("vip"))
+                && (self.settings.preferences.panel_visible("vip") || play.link.vip_is_open());
+            if !shown {
+                open_toolbar(self, control);
+            }
             return;
         }
         if oteryn_client_ui::highscores::open_key(&routed) {
@@ -336,7 +391,7 @@ impl HostOwner {
             play.link.store_toggle_open();
             return;
         }
-        if oteryn_client_ui::minimap::create_mark_key(&routed) && play.view.minimap_input(&routed) {
+        if play.view.minimap_input(&routed) {
             return;
         }
         play.view.cursor_spell_input(&routed);
@@ -369,16 +424,37 @@ impl HostOwner {
             .view
             .world_pointer_input(&play.link, &routed)
             .unwrap_or(true);
+        if self.controls.classic.both() {
+            // The release of the primary button must not attack or push.
+            play.view.cancel_creature_drag();
+        }
         play.view.observe_bar_pointer(&play.link);
         let mut context = None;
         let scheme = self.settings.preferences.controls.scheme;
+        if scheme == crate::play::MouseScheme::Classic {
+            clicks.retain(|click| {
+                let plain = click.shortcut.is_none();
+                if plain {
+                    self.controls.classic.press(click.secondary);
+                }
+                !plain
+            });
+        }
+        let look = released.as_ref().is_some_and(|release| release.both);
+        clicks.extend(released.map(|release| release.click));
         for click in clicks {
-            if click.secondary && play.view.secondary_click_cancels_targeting(&play.link) {
+            if (click.secondary || look) && play.view.secondary_click_cancels_targeting(&play.link)
+            {
                 continue;
             }
             let Some(tile) = play.view.click_tile(click.x, click.y) else {
                 continue;
             };
+            // Classic looks with both buttons together, whichever goes up first.
+            if look {
+                play.view.modifier_click(tile, &play.link, Modifier::Shift);
+                continue;
+            }
             // Classic uses Ctrl with either button for the menu. Keep Ctrl+secondary
             // available when a loot preference takes over the unmodified secondary click.
             if click.shortcut == Some(Modifier::Control)
@@ -430,6 +506,25 @@ impl HostOwner {
         }
     }
 
+    pub(super) fn request_window(&self, request: WindowRequest) {
+        self.controls
+            .windows
+            .borrow_mut()
+            .push((self.generation(), request));
+    }
+    /// Whether this session asked for it; the request is spent, an older session's too.
+    pub(super) fn take_window_request(&self, request: WindowRequest) -> bool {
+        let mut asked = false;
+        self.controls
+            .windows
+            .borrow_mut()
+            .retain(|(generation, waiting)| {
+                let taken = *waiting == request;
+                asked |= taken && *generation == self.generation();
+                !taken
+            });
+        asked
+    }
     pub(super) fn request_toolbar_map(&mut self) {
         self.controls.satellite = true;
     }
@@ -448,6 +543,7 @@ impl HostOwner {
     /// A shared popup may consume the OS release; clear its retained pointer state.
     pub(super) fn pointer_context_closed(&mut self) {
         self.controls.mouse.context_closed();
+        self.controls.classic = Default::default();
     }
 }
 

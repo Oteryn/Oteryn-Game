@@ -28,7 +28,9 @@ mod live_assets;
 mod login;
 pub(crate) mod maintenance;
 mod owner;
+mod pending_text;
 mod preview_selection;
+mod primary_button;
 #[cfg(test)]
 pub(crate) use owner::offline_training_logout_status;
 mod render_settings;
@@ -256,6 +258,9 @@ fn start_launcher_login(mut owner: NonSendMut<HostOwner>) {
         owner.login.launcher_needs_configuration = true;
     }
 }
+
+#[cfg(test)]
+mod clean_start_tests;
 
 #[cfg(test)]
 mod launcher_login_tests;

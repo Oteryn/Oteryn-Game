@@ -153,13 +153,9 @@ fn finish(
             .map(|action| action.kind)
     });
     let committed = widgets.fields.iter().all(|entity| {
-        fields.get(*entity).is_ok_and(|(_, editor)| {
-            editor.pending_paste.is_none()
-                && !editor
-                    .pending_edits
-                    .iter()
-                    .any(bevy::text::TextEdit::is_destructive)
-        })
+        fields
+            .get(*entity)
+            .is_ok_and(|(_, editor)| !super::super::pending_text::editing(editor))
     });
     let mut valid = committed;
     if committed {

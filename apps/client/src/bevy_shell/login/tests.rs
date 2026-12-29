@@ -663,6 +663,8 @@ fn c2a_sign_out_disarms_contended_login_save() -> TestResult {
     Ok(())
 }
 
+#[cfg(target_os = "linux")]
+mod player_sign_in;
 mod resubmit;
 #[test]
 fn only_an_unconfigured_client_uses_the_test_server() -> TestResult {

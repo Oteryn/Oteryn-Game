@@ -1,7 +1,7 @@
 use super::*;
 
 fn sorting_app(link: crate::play::PlayLink) -> Result<App, Box<dyn std::error::Error>> {
-    use bevy::input::keyboard::{Key as LogicalKey, KeyboardInput};
+    use bevy::input::keyboard::KeyboardInput;
     link.use_shared_frontend();
     link.bevy_house_auction_fixture();
     let mut owner = HostOwner::new(None)?;
@@ -20,19 +20,9 @@ fn sorting_app(link: crate::play::PlayLink) -> Result<App, Box<dyn std::error::E
     super::super::super::super::modal::install(&mut app);
     super::super::super::houses::install(&mut app);
     app.update();
-    {
-        let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
-        keys.press(KeyCode::ControlLeft);
-        keys.press(KeyCode::ShiftLeft);
-    }
-    app.world_mut().write_message(KeyboardInput {
-        key_code: KeyCode::KeyH,
-        logical_key: LogicalKey::Character("H".into()),
-        state: bevy::input::ButtonState::Pressed,
-        text: None,
-        repeat: false,
-        window: Entity::PLACEHOLDER,
-    });
+    app.world_mut()
+        .non_send_mut::<HostOwner>()
+        .request_toolbar_house();
     app.update();
     Ok(app)
 }

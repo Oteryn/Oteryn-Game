@@ -55,6 +55,10 @@ pub fn progress(
         cancel(state);
     } else if state.last_position != Some(own) || state.last_progress.is_none() {
         state.last_progress = Some(now);
+        if state.last_position != Some(own) {
+            // A walk that advances gets all its retries again for the next obstacle.
+            state.retries = 0;
+        }
     }
     state.last_position = Some(own);
 }
@@ -73,7 +77,8 @@ pub fn cancel(state: &mut WalkState) {
 }
 
 /// Like Tibia Global, a blocked step or a dropped walk asks the server again for a route to the
-/// same destination, at most `MAX_WALK_RETRIES` times; the server's answer decides what follows.
+/// same destination, at most `MAX_WALK_RETRIES` times until the next step; the server's
+/// answer decides what follows.
 pub fn retry(state: &mut WalkState, now: std::time::Instant) -> Option<ActorPosition> {
     let goal = state.goal?;
     if !state.selected || state.pending {

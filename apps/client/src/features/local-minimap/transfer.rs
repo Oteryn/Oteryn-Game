@@ -30,6 +30,18 @@ impl crate::play::PlayView {
     }
 }
 
+/// Unlocks before it closes. A child process that starts at that moment holds a duplicate of
+/// the file until its exec, and closing alone would keep the cache busy until then.
+#[derive(Debug)]
+pub(super) struct CacheLock(pub(super) std::fs::File);
+
+impl Drop for CacheLock {
+    fn drop(&mut self) {
+        // Closing the file still releases the lock if the unlock fails.
+        let _ = self.0.unlock();
+    }
+}
+
 impl CacheAccess {
     pub(super) fn open(path: &Path) -> Self {
         match Saved::lock_cache(path) {
@@ -51,7 +63,7 @@ impl Saved {
         }
     }
 
-    pub(super) fn lock_cache(path: &Path) -> io::Result<std::fs::File> {
+    pub(super) fn lock_cache(path: &Path) -> io::Result<CacheLock> {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
         }
@@ -66,7 +78,7 @@ impl Saved {
             std::fs::TryLockError::WouldBlock => cache_busy(),
             std::fs::TryLockError::Error(error) => error,
         })?;
-        Ok(lock)
+        Ok(CacheLock(lock))
     }
 
     pub(super) fn write_to(&self, path: &Path) -> io::Result<()> {

@@ -1,0 +1,149 @@
+//! The second owned familiar is chosen and saved with the mouse over a real session.
+use crate::bevy_shell::{
+    click_harness::{SIZES, TestResult, player_keys::button_captioned, scenario},
+    game_ui::live_client_tests::Live,
+};
+use oteryn_protocol_oteryn::appearance::{
+    Binding, CAPABILITY_APPEARANCE_V1, Catalogue, Context, EntityRef, Look, OutfitOption,
+    SNAPSHOT_TYPE_APPEARANCE, STATE_DOMAIN_APPEARANCE, Snapshot,
+    familiar::{CAPABILITY_FAMILIAR_APPEARANCE_V1, CHANGE, Change, Choice, QUERY, View},
+};
+use oteryn_session::test_support::wire::{CommandStatus, DomainSnapshot};
+
+const KEYS: [(&str, u32); 2] = [
+    ("oteryn:creature.knight_familiar", 991),
+    ("oteryn:creature.paladin_familiar", 992),
+];
+const SAVED: &str = "Knight Familiar (saved)";
+const CHOSEN: &str = "Paladin Familiar (selected)";
+
+/// `appearance_change/familiar.rs` of the items dispatch: the granted looks and the saved one.
+fn view(root_revision: u64, selected: usize) -> TestResult<Vec<u8>> {
+    let choice = |(key, look_type): (&str, u32)| Choice {
+        key: key.into(),
+        look_type,
+    };
+    let view = View {
+        root_revision,
+        choices: KEYS.map(choice).into(),
+        selected: KEYS.get(selected).copied().map(choice),
+    };
+    view.encode().ok_or_else(|| "familiar view".into())
+}
+
+/// The looks of "Knight" and "Ally", whom the server of [`Live`] shows, and the own wardrobe.
+fn looks() -> TestResult<Vec<u8>> {
+    let context = Context {
+        content_generation: [17; 32],
+        cosmetics_digest: [2; 32],
+    };
+    let bindings = [(1_u8, 1), (2, 7)].map(|(marker, generation)| {
+        let mut identity = [marker; 16];
+        identity[6] = 0x70;
+        identity[8] = 0x80;
+        Binding {
+            context,
+            appearance_ref: u32::from(marker),
+            entity: EntityRef {
+                identity,
+                generation,
+            },
+            root_revision: 4,
+            condition_revision: 1,
+            owner_time_us: 1,
+            look: Look::Outfit {
+                look_type: 131,
+                colours: [0; 4],
+                addons: 0,
+            },
+            selection_revision: None,
+            forge_stacks: None,
+        }
+    });
+    let snapshot = Snapshot {
+        catalogue: Catalogue {
+            context,
+            root_revision: 4,
+            selected: None,
+            palette: vec![[255; 3]],
+            outfits: vec![OutfitOption {
+                key: "knight".into(),
+                look_type: 131,
+                permitted_addons: 0,
+            }],
+            mounts: Vec::new(),
+        },
+        bindings: bindings.into(),
+        high_water: 2,
+    };
+    Ok(snapshot.encode().map_err(|error| format!("{error:?}"))?)
+}
+
+fn press(live: &mut Live, caption: &str) -> TestResult {
+    live.client
+        .click_scrolled(caption, |app| button_captioned(app, caption))
+}
+
+/// Clicks Save and returns the number of the change, which names the second familiar.
+fn save(live: &mut Live) -> TestResult<u64> {
+    press(live, "Save familiar")?;
+    let (id, payload) = live.request(CHANGE)?;
+    let change = Change {
+        root_revision: 4,
+        key: KEYS[1].0.into(),
+    };
+    assert_eq!(Change::decode(&payload), Some(change));
+    // The server has not answered: the old familiar is still the saved one.
+    live.shows("Saving familiar…")?;
+    assert!(live.says(SAVED) && live.says(CHOSEN));
+    Ok(id)
+}
+
+#[test]
+fn the_second_familiar_is_saved_only_by_the_answer_of_the_server() -> TestResult {
+    scenario(|| {
+        let looks = looks()?;
+        for size in SIZES {
+            let mut live = Live::new(
+                size,
+                &[
+                    6,
+                    CAPABILITY_APPEARANCE_V1,
+                    CAPABILITY_FAMILIAR_APPEARANCE_V1,
+                ],
+                &[DomainSnapshot {
+                    domain_id: STATE_DOMAIN_APPEARANCE,
+                    revision: 1,
+                    snapshot_type: SNAPSHOT_TYPE_APPEARANCE,
+                    payload: &looks,
+                }],
+            )?;
+            live.client.press_chord("Ctrl+Alt+A")?;
+            let (id, payload) = live.request(QUERY)?;
+            assert!(payload.is_empty());
+            live.reply(id, CommandStatus::Accepted, &view(4, 0)?)?;
+            live.shows(SAVED)?;
+            assert!(!live.says("Save familiar"));
+
+            press(&mut live, "Paladin Familiar")?;
+            live.shows(CHOSEN)?;
+            let id = save(&mut live)?;
+            live.reply(id, CommandStatus::Rejected, &[])?;
+            live.shows("The server refused the familiar change")?;
+            assert!(!live.says(CHOSEN));
+
+            press(&mut live, "Reload familiars")?;
+            let (id, payload) = live.request(QUERY)?;
+            assert!(payload.is_empty());
+            live.reply(id, CommandStatus::Accepted, &view(4, 0)?)?;
+            live.shows(SAVED)?;
+            press(&mut live, "Paladin Familiar")?;
+            live.shows(CHOSEN)?;
+            let id = save(&mut live)?;
+            live.reply(id, CommandStatus::Accepted, &view(5, 1)?)?;
+            live.shows("Paladin Familiar (saved)")?;
+            assert!(!live.says(SAVED) && !live.says("Save familiar"));
+        }
+        Ok(())
+    })
+}

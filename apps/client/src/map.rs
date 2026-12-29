@@ -219,4 +219,5 @@ mod tutorial_notice_tests;
 
 #[path = "features/local-world-view/world.rs"]
 mod live_map;
+pub(crate) use live_map::in_trailing_window;
 mod terrain;

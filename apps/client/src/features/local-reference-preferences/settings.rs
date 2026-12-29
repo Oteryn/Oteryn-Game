@@ -387,6 +387,9 @@ pub struct ReferencePreferences {
     /// Ordered Bevy toolbar buttons; None uses the complete built-in registry.
     #[serde(default)]
     pub toolbar_order: Option<Vec<String>>,
+    /// Characters the picker lists first, by character id, in the order they were pinned.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pinned_characters: Vec<String>,
 }
 impl Default for ReferencePreferences {
     fn default() -> Self {
@@ -504,6 +507,7 @@ impl Default for ReferencePreferences {
             ui_scale: default_scale(),
             visible_panels: default_panels(),
             toolbar_order: None,
+            pinned_characters: Vec::new(),
         }
     }
 }

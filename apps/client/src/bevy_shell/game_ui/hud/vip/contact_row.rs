@@ -24,6 +24,7 @@ pub(super) fn spawn(
             Hovered::default(),
             Name::new("vip.entry"),
             TabIndex(0),
+            crate::bevy_shell::primary_button::KeyActivated,
             Node {
                 width: percent(100.),
                 min_height: px(16.),
@@ -35,7 +36,6 @@ pub(super) fn spawn(
         ))
         .observe(input::activate)
         .observe(presentation::click)
-        .observe(presentation::key)
         .observe(row_click)
         .id();
     let glyph = commands

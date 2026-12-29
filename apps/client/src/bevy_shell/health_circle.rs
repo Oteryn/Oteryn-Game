@@ -301,6 +301,10 @@ pub(super) fn drawn_segments(world: &World) -> usize {
 }
 
 #[cfg(test)]
+#[path = "health_circle/batch14_live_arcs.rs"]
+mod batch14_live_arcs;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::bevy_shell::owner::{ActivePlay, HostOwner, Phase};

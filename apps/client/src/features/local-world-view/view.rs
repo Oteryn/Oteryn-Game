@@ -268,6 +268,7 @@ impl PlayView {
             self.appearances.clear();
             self.markers.clear();
             self.visuals.clear();
+            self.hit_marks.attackers.clear();
             self.sounds.clear();
             self.combat_line = None;
             self.movement = Default::default();
@@ -319,6 +320,7 @@ impl PlayView {
         before: (TileCoord, i16),
         was_prewalk: bool,
     ) -> Result<(), BatchError> {
+        let previous = self.walk;
         if let Some(position) = pushed.own {
             if let Some((origin, predicted)) = self.prewalk {
                 if position != origin
@@ -355,12 +357,19 @@ impl PlayView {
                     && !pushed.scope_changed
                 {
                     self.face_confirmed_step(before.0);
+                    // A step that arrives before the last one is drawn out goes on from there.
+                    let now = std::time::Instant::now();
                     self.walk = oteryn_client_simulation::walk::Glide::new(
                         before.0,
                         self.own,
                         std::time::Duration::from_millis(u64::from(motion.step_duration_ms)),
                     )
-                    .map(|glide| (glide, std::time::Instant::now()))
+                    .map(|glide| {
+                        let glide = previous.map_or(glide, |(old, start)| {
+                            glide.continuing(old, now.saturating_duration_since(start))
+                        });
+                        (glide, now)
+                    })
                     .or(self.walk);
                 }
             }
@@ -378,7 +387,10 @@ impl PlayView {
         let presentation_now = tokio::time::Instant::now().into_std();
         self.receive_presentation(&pushed.visuals, presentation_now);
         if pushed.own_hit_flash {
-            self.hit_flash = Some(presentation_now);
+            self.hit_marks.flash = Some(presentation_now);
+        }
+        for attacker in &pushed.attackers {
+            self.hit_marks.attackers.insert(*attacker, presentation_now);
         }
         self.rebuild()
     }

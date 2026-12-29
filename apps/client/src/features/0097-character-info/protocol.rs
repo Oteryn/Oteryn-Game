@@ -69,6 +69,12 @@ pub(in crate::play) fn apply(
         return;
     }
     panel.pending = false;
+    if std::mem::take(&mut panel.refreshing) {
+        if accepted(result) && let Ok(operation) = operation(panel, Intent::Query) {
+            oteryn_client_ui::character_info::apply_title_reply(panel, operation, &result.payload);
+        }
+        return;
+    }
     if panel.title_refusal_selected
         && matches!(result.status, CommandStatus::Rejected | CommandStatus::DuplicateReplay)
         && matches!(command.payload.as_slice(), [3, id]

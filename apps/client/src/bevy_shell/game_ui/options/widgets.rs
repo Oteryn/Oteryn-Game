@@ -168,9 +168,10 @@ pub(super) fn setup(
         .spawn((
             Feedback,
             source::text("", source::font(skins.font.clone(), true)),
+            // `project` opens the line for a text. A minimum height would be its measured height.
             Node {
                 width: percent(100.),
-                min_height: px(0.),
+                height: px(0.),
                 flex_shrink: 0.,
                 ..default()
             },
@@ -392,7 +393,6 @@ pub(super) fn page(
                 source::text("", source::font(skins.font.clone(), true)),
                 Node {
                     width: percent(100.),
-                    min_height: px(0.),
                     flex_shrink: 0.,
                     display: Display::None,
                     ..default()

@@ -1,4 +1,6 @@
 {
+ "Connection lost. Trying to reconnect in {}s.": "Connection lost. Trying to reconnect in {}s.",
+ "Connection lost. Reconnecting…": "Connection lost. Reconnecting…",
  "Account or character conflict (E1113). Check the selected account and character. If another session is open, log out or wait for it to end, then try again.": "Account or character conflict (E1113). Check the selected account and character. If another session is open, log out or wait for it to end, then try again.",
  "VIP presence is visible": "VIP presence is visible",
  "VIP presence is hidden": "VIP presence is hidden",
@@ -1208,5 +1210,6 @@
   "Filters": "Filters",
   "Any": "Any",
   "Journal filters active": "Journal filters active",
+  "Destination is out of range.": "Destination is out of range.",
   "Details unavailable": "Details unavailable"
 }

@@ -304,12 +304,7 @@ fn activate(
             let Some((_, text)) = fields.iter().find(|(field, _)| field.0 == slot) else {
                 return;
             };
-            if text.pending_paste.is_some()
-                || text
-                    .pending_edits
-                    .iter()
-                    .any(bevy::text::TextEdit::is_destructive)
-            {
+            if super::super::pending_text::editing(text) {
                 return;
             }
             let entered = text.value().to_string();

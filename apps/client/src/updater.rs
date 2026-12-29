@@ -213,6 +213,10 @@ pub fn requested(
     )
 }
 
+#[cfg(all(test, bevy_shell))]
+pub(crate) mod batch30_local_release;
+#[cfg(test)]
+mod changed_file_tests;
 #[cfg(test)]
 mod install_tests;
 

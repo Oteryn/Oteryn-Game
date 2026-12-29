@@ -8,6 +8,13 @@ use oteryn_session::{Admission, CLIENT_SUPPORTED_CAPABILITIES, Session};
 use std::time::Duration;
 use tokio::io::DuplexStream;
 
+#[path = "live_state_tests/batch27_scope.rs"]
+mod batch27_scope;
+#[path = "live_state_tests/batch27_status.rs"]
+mod batch27_status;
+#[path = "live_state_tests/rows.rs"]
+mod rows;
+
 pub(in crate::bevy_shell::game_ui) type TestResult = Result<(), Box<dyn std::error::Error>>;
 const DEADLINE: Duration = Duration::from_secs(5);
 const POSITION: oteryn_session::ActorPosition = oteryn_session::ActorPosition {
@@ -66,6 +73,12 @@ pub(in crate::bevy_shell::game_ui) async fn admit(
                     .map_err(oteryn_session::SessionError::WorldSpatial)?,
             );
         }
+    }
+    // Each look of the appearance domain has its own reference.
+    if caps.contains(&wire::appearance::CAPABILITY_APPEARANCE_V1)
+        && let spatial::EntityDetail::Actor { appearance_ref, .. } = &mut entities[1].detail
+    {
+        *appearance_ref = 2;
     }
     let spatial = spatial::encode_world_spatial_entities_snapshot_with_fields(
         &spatial::WorldSpatialEntitiesSnapshot {
@@ -128,6 +141,10 @@ pub(in crate::bevy_shell::game_ui) async fn admit(
         }
         Ok::<_, Box<dyn std::error::Error>>(())
     };
+    // The offer of the native sign-in.
+    let mut supported = CLIENT_SUPPORTED_CAPABILITIES.to_vec();
+    supported.extend(crate::native_entry::NATIVE_CAPABILITIES);
+    supported.sort_unstable();
     let admission = Session::admit(
         client,
         Admission {
@@ -136,8 +153,9 @@ pub(in crate::bevy_shell::game_ui) async fn admit(
             character_id: wire::CharacterId::decode(&own.identity)?,
             admission_material: b"native-battle-vitals-regression",
             client_build_id: "native-battle-vitals-regression",
-            supported_capabilities: CLIENT_SUPPORTED_CAPABILITIES,
-            deadline: DEADLINE,
+            supported_capabilities: &supported,
+            // The deadline of the real client: a slow client start must not end the session.
+            deadline: oteryn_session_tcp::connection::CONNECT_DEADLINE,
         },
     );
     let (session, server) = tokio::join!(admission, server);
@@ -146,14 +164,22 @@ pub(in crate::bevy_shell::game_ui) async fn admit(
 }
 
 pub(in crate::bevy_shell::game_ui) async fn command(
-    peer: &mut DuplexStream,
+    peer: &mut (impl tokio::io::AsyncRead + Unpin),
     id: u64,
     kind: u32,
     payload: &[u8],
 ) -> TestResult {
-    let frame = tokio::time::timeout(DEADLINE, oteryn_session::read_frame(peer))
-        .await
-        .map_err(|_| format!("native command {kind} did not reach the session"))??;
+    let frame = tokio::time::timeout(DEADLINE, async {
+        loop {
+            let frame = oteryn_session::read_frame(peer).await?;
+            let message = wire::decode_wire_envelope(&frame)?.message_type();
+            if message != wire::MessageType::LivenessAck {
+                return Ok::<_, oteryn_session::SessionError>(frame);
+            }
+        }
+    })
+    .await
+    .map_err(|_| format!("native command {kind} did not reach the session"))??;
     let command = wire::decode_wire_envelope(&frame)?.client_command(1)?;
     assert_eq!(
         (command.command_id, command.command_type, command.payload),

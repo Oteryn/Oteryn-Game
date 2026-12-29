@@ -550,7 +550,9 @@ fn review_owner_teardown_preserves_old_binding() -> Result<(), Box<dyn std::erro
             drop(view);
             send.send(()).map_err(|error| error.to_string())
         });
-        let closed = receive.recv_timeout(Duration::from_secs(2));
+        // The teardown writes and syncs the cache on this thread: the bound only catches a
+        // teardown that never ends, not a slow disk.
+        let closed = receive.recv_timeout(Duration::from_secs(30));
         worker.join().map_err(|_| "teardown worker panicked")??;
         closed?;
         let reopened = review_view(&root)?;

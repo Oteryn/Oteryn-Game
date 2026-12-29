@@ -1,17 +1,15 @@
-use oteryn_input_actions::{ButtonState, Modifier, NormalizedInputEvent};
+use oteryn_input_actions::NormalizedInputEvent;
 pub fn editor_key(events: &[NormalizedInputEvent]) -> bool {
-    events.iter().any(|e| matches!(e, NormalizedInputEvent::Key { code, state: ButtonState::Pressed, modifiers, repeat: false }
-        if code.get() == 16 && modifiers.contains(Modifier::Control) && modifiers.contains(Modifier::Alt) && modifiers.contains(Modifier::Shift) && !modifiers.contains(Modifier::Super)))
+    crate::registered_key::pressed("local-minimap-editor-open", events)
 }
 /// `Misc.: Create Mark`: Alt+Shift+M creates or edits the mark at the player's position.
 pub fn create_mark_key(events: &[NormalizedInputEvent]) -> bool {
-    events.iter().any(|e| matches!(e, NormalizedInputEvent::Key { code, state: ButtonState::Pressed, modifiers, repeat: false }
-        if code.get() == 16 && modifiers.contains(Modifier::Alt) && modifiers.contains(Modifier::Shift) && !modifiers.contains(Modifier::Control) && !modifiers.contains(Modifier::Super)))
+    crate::registered_key::pressed("local-minimap-create-mark", events)
 }
 #[cfg(test)]
 mod tests {
     use super::*;
-    use oteryn_input_actions::{KeyCode, Modifiers};
+    use oteryn_input_actions::{ButtonState, KeyCode, Modifier, Modifiers};
     #[test]
     fn editor_shortcut_requires_the_exact_chord_and_a_fresh_press()
     -> Result<(), oteryn_input_actions::InputError> {

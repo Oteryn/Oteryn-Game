@@ -358,6 +358,7 @@ fn roofless_underground_tile_at_native_floor_minus_8_uses_indoor_ambient() -> Te
     with_projection_runtime(async {
         let mut view = PlayView::new(TileCoord::new(100, 200), 7, &[])?;
         let mut preferences = view.preferences().clone();
+        preferences.graphics.ambient = 40;
         preferences.graphics.indoor = 50;
         view.set_preferences(preferences)?;
 
@@ -384,7 +385,7 @@ fn roofless_underground_tile_at_native_floor_minus_8_uses_indoor_ambient() -> Te
         );
         view.tick(&link).map_err(|error| format!("{error:?}"))?;
         assert_eq!(view.world_clock_text().as_deref(), Some("12:00"));
-        assert_eq!(view.scene().sprites().lighting.ambient, [100; 3]);
+        assert_eq!(view.scene().sprites().lighting.ambient, [51; 3]);
         Ok(())
     })
 }

@@ -23,7 +23,12 @@ impl PlayView {
         let indoors = underground || self.scene.has_roof();
         // A neutral palette entry stays neutral at night. Apply weather and
         // user brightness below, independently of local light sources.
-        let server = self.world_clock.map_or([255; 3], oteryn_client_ui::world_light::ambient_rgb);
+        // The World light does not reach under the ground at any hour.
+        let server = if underground {
+            [0; 3]
+        } else {
+            self.world_clock.map_or([255; 3], oteryn_client_ui::world_light::ambient_rgb)
+        };
         let minimum = (u16::from(self.preferences().ambient_brightness) * 255 / 100) as u8;
         self.scene.set_ambient(
             graphics

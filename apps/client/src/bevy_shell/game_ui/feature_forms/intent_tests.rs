@@ -7,6 +7,9 @@ use super::*;
 mod hotkey_reply;
 use oteryn_session::{CommandStatus, GatedCommandResult};
 
+#[path = "batch27_training.rs"]
+mod batch27_training;
+
 #[path = "boss_difficulty_tests.rs"]
 mod boss_difficulty_tests;
 

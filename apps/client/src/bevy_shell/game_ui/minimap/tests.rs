@@ -4,6 +4,16 @@ use crate::{
     play::{PlayView, play_channel},
 };
 use bevy::{asset::AssetPlugin, ui_widgets::Activate};
+#[path = "tests/batch15_out_of_range.rs"]
+mod batch15_out_of_range;
+#[path = "tests/batch20_navigation.rs"]
+mod batch20_navigation;
+#[path = "tests/batch31_personal_marks.rs"]
+mod batch31_personal_marks;
+#[path = "tests/batch31_subarea.rs"]
+mod batch31_subarea;
+#[path = "tests/batch33_mark_editor.rs"]
+mod batch33_mark_editor;
 #[path = "tests/drag_then_click.rs"]
 mod drag_then_click;
 #[path = "tests/layer_knob.rs"]

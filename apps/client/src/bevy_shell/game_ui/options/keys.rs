@@ -197,12 +197,20 @@ pub(super) fn filter(
 }
 
 /// Restores an action's default primary chord; an action without one becomes unbound again.
-/// Extra action-bar slots are unbound in their own action-bar storage.
+/// Extra action-bar slots are unbound in their own action-bar storage, and utility actions keep
+/// their first key with the custom hotkeys.
 fn restore(p: &mut ReferencePreferences, binding: &PreferenceBinding) -> Result<(), String> {
     if binding.is_extra_action_bar_slot() {
         p.rebind_secondary(binding.id, "")
             .map_err(|error| error.to_string())?;
         return p.rebind(binding.id, "").map_err(|error| error.to_string());
+    }
+    if let Some(chord) = binding.utility_default() {
+        p.rebind_secondary(binding.id, "")
+            .map_err(|error| error.to_string())?;
+        return p
+            .rebind(binding.id, &chord)
+            .map_err(|error| error.to_string());
     }
     if binding.default_chord.is_empty() {
         p.keybindings.remove(binding.id);

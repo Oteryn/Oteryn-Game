@@ -24,5 +24,5 @@ pub fn request(panel: &mut BattlePanel, action: Action) -> Option<CombatCommand>
 
 /// Alt+B toggles the battle panel; Ctrl+I remains available to inventory.
 pub fn toggle_key(events: &[NormalizedInputEvent]) -> bool {
-    events.iter().any(|event| matches!(event, NormalizedInputEvent::Key { code, state: ButtonState::Pressed, modifiers, repeat: false } if code.get() == 5 && *modifiers == Modifiers::one(Modifier::Alt)))
+    crate::registered_key::pressed("0017-battle-toggle", events)
 }

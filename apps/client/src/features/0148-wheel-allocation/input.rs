@@ -3,7 +3,7 @@ use crate::play::{
     PlayLink,
     mailbox::{Mailbox, lock},
 };
-use oteryn_client_ui::wheel_allocation::{Intent, request};
+use oteryn_client_ui::wheel_allocation::{Intent, gems, request};
 use oteryn_input_actions::NormalizedInputEvent;
 use tokio::sync::mpsc::UnboundedSender;
 
@@ -52,6 +52,7 @@ pub(in crate::play) fn enqueue(
     commands: &UnboundedSender<PlayCommand>,
     intent: Intent,
 ) {
+    gems::reshape_after_refresh(&mut mailbox.wheel, None);
     if mailbox.wheel.pending.is_some() {
         return;
     }
@@ -62,7 +63,7 @@ pub(in crate::play) fn enqueue(
     } else {
         intent
     };
-    let occurrence = if matches!(intent, Intent::Refresh | Intent::Retry) {
+    let occurrence = if matches!(intent, Intent::Refresh | Intent::Retry) && !refresh_reshape {
         [0; 16]
     } else if let Some(id) = occurrence() {
         id
@@ -74,7 +75,7 @@ pub(in crate::play) fn enqueue(
         intent,
         Intent::Reveal | Intent::Dismantle | Intent::Reshape | Intent::GradeUp
     ) {
-        oteryn_client_ui::wheel_allocation::gems::stage(&mut mailbox.wheel, intent, occurrence);
+        gems::stage(&mut mailbox.wheel, intent, occurrence);
         return;
     }
     if let Some(command) = request(&mut mailbox.wheel, intent, occurrence) {
@@ -84,6 +85,7 @@ pub(in crate::play) fn enqueue(
         } else if refresh_reshape {
             mailbox.wheel.feedback =
                 Some(oteryn_client_ui::wheel_allocation::RESHAPE_REFRESH_HINT);
+            gems::reshape_after_refresh(&mut mailbox.wheel, Some(occurrence));
         }
     }
 }

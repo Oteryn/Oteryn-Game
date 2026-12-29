@@ -1,4 +1,6 @@
 {
+ "Connection lost. Trying to reconnect in {}s.": "Conexión perdida. Nuevo intento de conexión en {} s.",
+ "Connection lost. Reconnecting…": "Conexión perdida. Reconectando…",
  "Account or character conflict (E1113). Check the selected account and character. If another session is open, log out or wait for it to end, then try again.": "Conflicto de cuenta o personaje (E1113). Comprueba la cuenta y el personaje seleccionados. Si hay otra sesión abierta, ciérrala o espera a que termine y vuelve a intentarlo.",
  "VIP presence is visible": "Estado VIP visible",
  "VIP presence is hidden": "Estado VIP oculto",
@@ -1208,5 +1210,6 @@
   "Filters": "Filtros",
   "Any": "Todos",
   "Journal filters active": "Filtros del diario activos",
+  "Destination is out of range.": "El destino está fuera de alcance.",
   "Details unavailable": "Sin detalles"
 }

@@ -169,6 +169,7 @@ pub(super) fn project(
     }
     let mut count = 0;
     for (index, quad, fade, minimap, source_index, source_layer) in ordered {
+        let quad = &inside_cell(quad, scene.atlas());
         let follows_player = camera != Vec2::ZERO
             && !minimap
             && index >= tile_count
@@ -269,6 +270,21 @@ pub(super) fn project(
     for entity in entities.drain(count..) {
         commands.entity(entity).despawn();
     }
+}
+/// Atlas cells touch each other. At a zoom with fractions, a screen pixel on the edge of a quad
+/// can sample exactly on the border and take the neighbouring cell, which draws a stray line.
+fn inside_cell(quad: &QuadInstance, atlas: &AtlasImage) -> QuadInstance {
+    const INSET: f32 = 1. / 64.;
+    let mut quad = *quad;
+    let [u0, v0, u1, v1] = &mut quad.uv;
+    for (low, high, texels) in [(u0, u1, atlas.width()), (v0, v1, atlas.height())] {
+        let texel = (texels as f32).recip();
+        if *high - *low >= texel {
+            *low += texel * INSET;
+            *high -= texel * INSET;
+        }
+    }
+    quad
 }
 #[derive(Clone, Copy, PartialEq)]
 struct QuadViewport {

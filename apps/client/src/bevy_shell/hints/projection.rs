@@ -51,11 +51,11 @@ pub(super) fn resolve(sources: Sources, mut state: ResMut<HintState>) {
     state.highlight = None;
     state.cursor = SystemCursorIcon::Default;
     let mut target = None;
+    let mut over_text = false;
     if let Ok((_, window)) = sources.windows.single()
         && window.focused
     {
         let mut over_ui = false;
-        let mut over_text = false;
         for (entity, hovered, text) in &sources.hovered {
             if !hovered.get() || !sources.guard.allows(entity) {
                 continue;
@@ -116,11 +116,15 @@ pub(super) fn resolve(sources: Sources, mut state: ResMut<HintState>) {
             }
         }
     }
-    if sources
-        .owner
-        .play
-        .as_ref()
-        .is_some_and(|play| play.link.use_with_armed())
+    // OTClient sets the system's text cursor over a field at any time; its own text cursor gives
+    // way to the crosshair (`uitextedit.cpp`, `onHoverChange`).
+    let text_cursor = over_text && sources.owner.settings.preferences.system_cursor;
+    if !text_cursor
+        && sources
+            .owner
+            .play
+            .as_ref()
+            .is_some_and(|play| play.link.use_with_armed())
     {
         state.cursor = SystemCursorIcon::Crosshair;
     }

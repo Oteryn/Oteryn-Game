@@ -17,6 +17,8 @@ pub(super) struct ItemExtras {
     pub(super) backpack: bool,
     pub(super) kind: MenuKind,
     pub(super) manage: bool,
+    /// The server supports trades between players.
+    pub(super) trade: bool,
     /// Add to or remove from the active Loot List; `true` when the item is listed.
     pub(super) loot: Option<(QuickLootFilterMode, bool)>,
     pub(super) stow: bool,
@@ -97,6 +99,7 @@ impl ItemExtras {
             kind,
             backpack,
             manage: backpack && loot_panel.selected,
+            trade: play.link.player_trade_panel().selected,
             loot,
             stow: carried && stackable,
             stow_matching: carried && stackable && stash.actions_selected,

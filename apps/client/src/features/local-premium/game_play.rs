@@ -32,16 +32,6 @@ impl PlayLink {
             submit(mailbox, commands);
         });
     }
-    pub fn premium_overview_input(
-        &self,
-        events: &[oteryn_input_actions::NormalizedInputEvent],
-    ) -> bool {
-        use oteryn_input_actions::{ButtonState, Modifier, Modifiers, NormalizedInputEvent};
-        let chord = Modifiers::one(Modifier::Control)
-            .with(Modifier::Alt)
-            .with(Modifier::Shift);
-        if events.iter().any(|event|matches!(event,NormalizedInputEvent::Key {code,state:ButtonState::Pressed,modifiers,repeat:false} if code.get()==19&&*modifiers==chord)) {self.premium_overview_open();true}else{false}
-    }
 }
 
 fn submit(

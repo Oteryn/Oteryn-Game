@@ -57,6 +57,7 @@ impl SettingsState {
         let mut room_change = None;
         let mut public_rooms = None;
         let conversations;
+        let communication;
         let guild_channel;
         use oteryn_session::ChatRoom;
         let chat_on = {
@@ -78,11 +79,18 @@ impl SettingsState {
                 && mailbox.chat.console.focus.is_none();
             let public = mailbox.chat_public.selected;
             let guild = oteryn_client_ui::chat_guild_room::available(&mailbox.chat);
-            let console = &mut mailbox.chat.console;
             if self.chat_mode_seen.is_some_and(|(seen, _)| seen != session) {
                 self.chat_mode_seen = None;
                 self.restore_closed_rooms = true;
             }
+            if self.chat_mode_seen.is_none() {
+                let mut lists = std::mem::take(&mut mailbox.chat.console.communication);
+                self.preferences.console.communication.restore(&mut lists);
+                mailbox.chat_private.communication = lists.clone();
+                mailbox.chat_party_room.communication = lists.clone();
+                mailbox.chat.console.communication = lists;
+            }
+            let console = &mut mailbox.chat.console;
             use oteryn_client_ui::chat::ChannelTab;
             let tabs = [ChannelTab::Loot, ChannelTab::ServerLog, ChannelTab::Npc];
             if self.chat_mode_seen.is_none() {
@@ -177,6 +185,11 @@ impl SettingsState {
                 .take(128);
             conversations = (!names.clone().eq(&self.preferences.console.conversations))
                 .then(|| names.cloned().collect());
+            communication = self
+                .preferences
+                .console
+                .communication
+                .changed(&console.communication);
             local_channels = tabs.map(|tab| console.channels.contains(&tab));
             match self.chat_mode_seen {
                 // A new play session starts in the character's saved chat mode.
@@ -211,11 +224,15 @@ impl SettingsState {
             || self.preferences.console.local_channels != local_channels
             || self.preferences.console.guild_channel != guild_channel
             || conversations.is_some()
+            || communication.is_some()
             || public_rooms.is_some_and(|rooms| rooms != self.preferences.console.public_rooms)
         {
             let mut preferences = self.preferences.clone();
             if let Some(names) = conversations {
                 preferences.console.conversations = names;
+            }
+            if let Some(lists) = communication {
+                preferences.console.communication = lists;
             }
             if let Some(rooms) = public_rooms {
                 preferences.console.public_rooms = rooms;

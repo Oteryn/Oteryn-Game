@@ -8,6 +8,7 @@ impl Outbox {
         let lines = session
             .chat_state()
             .map_or_else(Vec::new, |(_, lines)| lines);
+        let lines = mailbox.chat.console.metadata.accepted(lines);
         oteryn_client_ui::chat_private_channel::replace_state(
             &mut mailbox.chat_private,
             list,
@@ -76,3 +77,7 @@ impl Outbox {
         true
     }
 }
+
+#[cfg(all(test, bevy_shell))]
+#[path = "tests/listed_rooms.rs"]
+mod listed_rooms;

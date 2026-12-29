@@ -3,9 +3,17 @@ use crate::{
     bevy_shell::owner::{ActivePlay, Phase},
     play::{PlayView, play_channel},
 };
-use bevy::asset::AssetPlugin;
+use bevy::{asset::AssetPlugin, input::keyboard::KeyboardInput, input_focus::FocusedInput};
 
+mod batch10_side_bars;
+mod batch12_text;
+mod batch18_clear_and_arrows;
+mod batch18_gift_of_life;
+mod batch19_held_key;
+mod batch19_lock;
+mod batch20_slot_labels;
 mod layout;
+mod player_assignment;
 mod tooltips;
 
 #[path = "tests/focus.rs"]
@@ -732,7 +740,7 @@ fn unlocked_action_slot_still_executes_ordinary_activation() -> TestResult {
         KeyboardInput {
             key_code: KeyCode::Enter,
             logical_key: bevy::input::keyboard::Key::Enter,
-            state: ButtonState::Pressed,
+            state: bevy::input::ButtonState::Pressed,
             text: None,
             repeat: false,
             window,

@@ -42,12 +42,15 @@ pub(super) use inventory::initialize_item_pointer_test_state;
 pub(super) mod item_details;
 mod journal;
 pub(super) mod layout;
+#[cfg(test)]
+pub(super) mod live_client_tests;
 mod market;
 pub(super) mod minimap;
 pub(super) mod modal;
 mod npc_shop;
 pub(super) mod options;
 mod outfit;
+pub(super) use outfit::cancel_outfit;
 pub(super) mod party;
 mod prey;
 pub(in crate::bevy_shell) use prey::PreyTracker;

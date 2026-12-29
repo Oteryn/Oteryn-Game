@@ -395,11 +395,33 @@ impl World {
     }
 }
 
+/// How far outside the window the tiles just left stay drawn. The camera trails a step that
+/// arrives early, so it still shows them.
+const TRAILING_TILES: i32 = 2;
+
+/// Whether `position` is at most `TRAILING_TILES` outside the window around `origin`.
+pub(crate) fn in_trailing_window(
+    origin: oteryn_session::ActorPosition,
+    position: oteryn_session::ActorPosition,
+) -> bool {
+    let steps = [-TRAILING_TILES, 0, TRAILING_TILES];
+    steps.iter().any(|dx| {
+        steps.iter().any(|dy| {
+            let x = origin.x.saturating_add(*dx);
+            let y = origin.y.saturating_add(*dy);
+            oteryn_session::world_map::in_window(
+                oteryn_session::ActorPosition { x, y, ..origin },
+                position,
+            )
+        })
+    })
+}
+
 /// Retain the bounded supplied geometry, including floors needed during a fade.
 fn in_draw_window(map: &WorldMapViewSnapshot, position: oteryn_session::ActorPosition) -> bool {
     oteryn_session::world_map::floors_in_view(map.header.origin.floor)
         .is_some_and(|floors| floors.contains(&position.floor))
-        && oteryn_session::world_map::in_window(map.header.origin, position)
+        && in_trailing_window(map.header.origin, position)
 }
 
 impl World {

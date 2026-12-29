@@ -354,5 +354,206 @@ fn player_trade_choose_partner_keeps_win32_window_openable() {
     assert!(link.player_trade_panel().open);
 }
 
+/// A player beside the own character, and the view that shows them.
+#[cfg(bevy_shell)]
+fn view_with_player(partner: EntityRef) -> Result<crate::play::PlayView, Error> {
+    use oteryn_session::{ActorPosition, EntityDetail, EntityKind, WorldSpatialEntity};
+    Ok(
+        crate::play::PlayView::new(oteryn_renderer::TileCoord::new(0, 0), 0, &[])?.with_entities(
+            vec![WorldSpatialEntity {
+                motion: None,
+                display_name: None,
+                kind: EntityKind::Player,
+                entity: partner,
+                position: ActorPosition {
+                    x: 1,
+                    y: 0,
+                    floor: 0,
+                },
+                detail: EntityDetail::Actor {
+                    direction: StepDirection::South,
+                    appearance_ref: 1,
+                    health_percent: 100,
+                },
+            }],
+        )?,
+    )
+}
+
+/// Another player's offer arrives as soon as the client shows the clicked player as the partner.
+#[cfg(bevy_shell)]
+#[test]
+fn trade_with_offers_to_the_clicked_player_while_another_offer_arrives() -> Result<(), Error> {
+    use crate::{combat_input::PlayCommand, play::mailbox::lock};
+    use oteryn_client_ui::player_trade::{PlayerTradePanel, apply_projection};
+    use std::sync::{
+        Barrier,
+        atomic::{AtomicBool, Ordering},
+    };
+    const ROUNDS: u32 = 2_000;
+    let clicked = EntityRef {
+        identity: [4; 16],
+        generation: 2,
+    };
+    let incoming = player_trade::State {
+        partner: Some(EntityRef {
+            identity: [5; 16],
+            generation: 1,
+        }),
+        phase: 1,
+        ..Default::default()
+    };
+    let item = oteryn_session::ItemEntry {
+        appearance_id: 0,
+        handle: 7.try_into()?,
+        item_definition_ref: 123.try_into()?,
+        count: 1.try_into()?,
+        sub_type: 0,
+    };
+    let mut fresh = PlayerTradePanel {
+        selected: true,
+        ..Default::default()
+    };
+    fresh.items.inventory.entries.push(item);
+    let view = view_with_player(clicked)?;
+    let (link, mut commands, outbox) = play_channel();
+    for round in 0..ROUNDS {
+        lock(&outbox.0).player_trade = fresh.clone();
+        link.player_trade_pick_partner(item.handle);
+        let (start, done) = (Barrier::new(2), AtomicBool::new(false));
+        let consumed = std::thread::scope(|scope| {
+            scope.spawn(|| {
+                start.wait();
+                while !done.load(Ordering::Acquire) {
+                    let mut mailbox = lock(&outbox.0);
+                    if mailbox.player_trade.partner == Some(clicked) {
+                        apply_projection(&mut mailbox.player_trade, &incoming);
+                        return;
+                    }
+                    drop(mailbox);
+                    std::hint::spin_loop();
+                }
+            });
+            start.wait();
+            let consumed = view.use_with_click(oteryn_renderer::TileCoord::new(1, 0), &link);
+            done.store(true, Ordering::Release);
+            consumed
+        });
+        assert!(consumed, "round {round}");
+        let Ok(PlayCommand::PlayerTrade(command)) = commands.try_recv() else {
+            return Err(format!("round {round}: the click sent no offer").into());
+        };
+        assert_eq!(
+            command.intent,
+            player_trade::Intent::Offer {
+                partner: clicked,
+                item: 7,
+            },
+            "round {round}"
+        );
+        assert!(commands.try_recv().is_err());
+    }
+    Ok(())
+}
+
+/// Each way the client drops the player's gameplay requests also takes the trade crosshair away.
+#[cfg(bevy_shell)]
+#[test]
+fn an_armed_trade_ends_with_death_scope_change_logout_and_session_end() -> Result<(), Error> {
+    use crate::play::Outbox;
+    use oteryn_session::{
+        ActorVitals, AppliedDelta, GatedSnapshot,
+        activity_scope::{
+            ActivityScope, ActivityScopeSnapshot, STATE_DOMAIN_ACTIVITY_SCOPE,
+            encode_activity_scope,
+        },
+    };
+    type Cancel = fn(&PlayLink, &Outbox) -> Result<(), Error>;
+    fn pushed<T>(sequence: u64, value: T) -> AppliedDelta<T> {
+        AppliedDelta {
+            server_sequence: sequence,
+            base_revision: sequence - 1,
+            new_revision: sequence,
+            value,
+        }
+    }
+    let ways: [(&str, Cancel); 4] = [
+        ("death", |_, outbox| {
+            // The player dies and stands in the temple again before the next click.
+            for (sequence, health) in [(1, 0), (2, 150)] {
+                outbox.push(vec![SessionEvent::ActorVitals(pushed(
+                    sequence,
+                    ActorVitals {
+                        health,
+                        max_health: 150,
+                        ..Default::default()
+                    },
+                ))]);
+            }
+            Ok(())
+        }),
+        ("scope change", |_, outbox| {
+            let mut id = [1; 16];
+            id[6] = 0x70;
+            id[8] = 0x80;
+            let mut session = id;
+            session[15] = 2;
+            let payload = encode_activity_scope(&ActivityScopeSnapshot {
+                handoff: id,
+                source_session: id,
+                session,
+                scope: ActivityScope::Instance {
+                    world: id,
+                    instance: id,
+                },
+                scope_generation: 1,
+                connection_generation: 1,
+                lease_generation: 2,
+                selection: vec![49, 117],
+                requires_ack: false,
+            })
+            .map_err(|error| format!("{error:?}"))?;
+            outbox.push(vec![SessionEvent::GatedSnapshotReplaced(pushed(
+                1,
+                GatedSnapshot {
+                    domain_id: STATE_DOMAIN_ACTIVITY_SCOPE,
+                    snapshot_type: 1,
+                    revision: 1,
+                    payload,
+                },
+            ))]);
+            Ok(())
+        }),
+        ("logout", |link, _| {
+            link.request_logout();
+            Ok(())
+        }),
+        ("session end", |_, outbox| {
+            outbox.end(oteryn_platform_client::native_login::PublicClass::SessionUnavailable);
+            Ok(())
+        }),
+    ];
+    let view = view_with_player(EntityRef {
+        identity: [4; 16],
+        generation: 2,
+    })?;
+    let mut survived = Vec::new();
+    for (way, cancel) in ways {
+        let (link, _commands, outbox) = play_channel();
+        outbox.player_trade_initialize(true, None);
+        link.player_trade_pick_partner(7.try_into()?);
+        assert!(link.use_with_armed(), "{way}: no crosshair");
+        cancel(&link, &outbox)?;
+        // The next click on a player is an ordinary one.
+        if link.use_with_armed()
+            || view.use_with_click(oteryn_renderer::TileCoord::new(1, 0), &link)
+        {
+            survived.push(way);
+        }
+    }
+    assert!(survived.is_empty(), "the trade survived {survived:?}");
+    Ok(())
+}
+
 #[path = "e04_recorded.rs"]
 mod e04_recorded;

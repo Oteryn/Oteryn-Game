@@ -281,13 +281,10 @@ fn activate(
     if editor.generation != owner.generation() {
         return;
     }
-    if fields.iter().any(|(_, text)| {
-        text.pending_paste.is_some()
-            || text
-                .pending_edits
-                .iter()
-                .any(bevy::text::TextEdit::is_destructive)
-    }) {
+    if fields
+        .iter()
+        .any(|(_, text)| super::super::pending_text::editing(text))
+    {
         editor.feedback = "Text is still updating; try again".into();
         return;
     }

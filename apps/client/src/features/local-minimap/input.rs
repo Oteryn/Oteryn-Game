@@ -1,6 +1,9 @@
 use crate::play::PlayView;
 use oteryn_client_ui::minimap::{COLUMNS, ROWS, TILE_PX};
 
+/// The longest way in tiles that a minimap click walks; OTClient `uiminimap.lua:289`.
+const WALK_RANGE: i64 = 250;
+
 impl PlayView {
     /// Intentionally captures every click in the overlay rectangle before world selection.
     /// C24 owns negotiation and dispatch.
@@ -20,7 +23,11 @@ impl PlayView {
                 map.position((x / f64::from(TILE_PX)) as i32, (y / f64::from(TILE_PX)) as i32)
             })
         };
-        if let Some((x, y, floor)) = goal
+        if let Some((x, y, _)) = goal
+            && self.out_of_walk_range(x, y)
+        {
+            super::state::lock(&self.minimap).feedback = tr!("Destination is out of range.").into();
+        } else if let Some((x, y, floor)) = goal
             && floor == self.floor
         {
             let tile = oteryn_renderer::TileCoord::new(x, y);
@@ -29,6 +36,12 @@ impl PlayView {
             }
         }
         true
+    }
+
+    fn out_of_walk_range(&self, x: i32, y: i32) -> bool {
+        let dx = i64::from(x) - i64::from(self.own.x);
+        let dy = i64::from(y) - i64::from(self.own.y);
+        dx * dx + dy * dy > WALK_RANGE * WALK_RANGE
     }
 }
 
@@ -90,13 +103,15 @@ impl PlayView {
         super::state::lock(&self.minimap).bind_world(world);
     }
     pub fn minimap_input(&mut self, events: &[oteryn_input_actions::NormalizedInputEvent]) -> bool {
-        if oteryn_client_ui::minimap::create_mark_key(events) {
-            let own = (self.own.x, self.own.y, self.floor);
-            let mut map = super::state::lock(&self.minimap);
-            map.request_marker_edit(own);
-            return true;
+        // Both keys open the one marker editor, on the mark at the player's position.
+        if !oteryn_client_ui::minimap::create_mark_key(events)
+            && !oteryn_client_ui::minimap::editor_key(events)
+        {
+            return false;
         }
-        oteryn_client_ui::minimap::editor_key(events)
+        let own = (self.own.x, self.own.y, self.floor);
+        super::state::lock(&self.minimap).request_marker_edit(own);
+        true
     }
 }
 

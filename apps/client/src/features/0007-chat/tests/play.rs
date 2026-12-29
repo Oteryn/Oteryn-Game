@@ -158,6 +158,30 @@ fn n021_alt_d_selects_the_default_tab_and_keypad_enter_sets_temporary_mode()
     Ok(())
 }
 
+/// The reference opens the switched-off chat with Enter; an open chat keeps its own Enter.
+#[test]
+fn enter_opens_only_the_switched_off_chat() -> Result<(), Box<dyn std::error::Error>> {
+    use oteryn_client_ui::chat::ComposerMode;
+    use oteryn_input_actions::{ButtonState, KeyCode, Modifiers, NormalizedInputEvent};
+    let (link, _, _) = crate::play::play_channel();
+    let enter = [NormalizedInputEvent::Key {
+        code: KeyCode::new(40)?,
+        state: ButtonState::Pressed,
+        modifiers: Modifiers::NONE,
+        repeat: false,
+    }];
+    for (mode, after) in [
+        (ComposerMode::On, None),
+        (ComposerMode::Auto, None),
+        (ComposerMode::Off, Some(ComposerMode::Temporary)),
+    ] {
+        crate::play::mailbox::lock(&link.mailbox).chat.console.mode = mode;
+        assert_eq!(link.chat_input(&enter), after.is_some(), "{mode:?}");
+        assert_eq!(link.chat_panel().console.mode, after.unwrap_or(mode));
+    }
+    Ok(())
+}
+
 #[test]
 fn channel_dialog_opens_a_private_message_tab_by_name_and_cancels_cleanly() {
     use oteryn_client_ui::chat::ChannelTab;

@@ -2,7 +2,7 @@
 //! What is drawn is told by the pixels on the screen, never by the client's own actor state.
 use super::{
     TestResult,
-    mount_refusal::{CAPS, DEADLINE, id, send_join},
+    mount_refusal::{CAPS, DEADLINE, id, send_join_with},
 };
 use crate::play::{PlayEvent, PlayLink, PlayView, play_channel, run_session};
 use oteryn_client_assets::{
@@ -16,19 +16,46 @@ use oteryn_session::{
     write_frame,
 };
 use std::{
+    collections::BTreeMap,
     path::PathBuf,
     time::{Duration, Instant},
 };
 use tokio::io::DuplexStream;
-use wire::{world_spatial, world_spatial_entities as entities};
+use wire::{
+    entity_names::{CAPABILITY_WORLD_SPATIAL_ENTITIES_V2, EntityDisplayName},
+    world_map::WorldMapViewSnapshot,
+    world_spatial, world_spatial_entities as entities,
+};
 
+#[path = "anomalies.rs"]
+mod anomalies;
+#[path = "arrivals.rs"]
+mod arrivals;
+#[path = "batch31_object_marks.rs"]
+mod batch31_object_marks;
+#[path = "departures.rs"]
+mod departures;
+#[path = "map_stack.rs"]
+mod map_stack;
+#[path = "map_walk.rs"]
+mod map_walk;
 #[path = "marks_follow.rs"]
 mod marks_follow;
+#[path = "outfit_colours.rs"]
+mod outfit_colours;
 #[path = "own_walk.rs"]
 mod own_walk;
+#[path = "skulls.rs"]
+mod skulls;
 
 type Failure = Box<dyn std::error::Error + Send + Sync>;
 
+/// Where the player joins.
+const OWN: ActorPosition = ActorPosition {
+    x: 100,
+    y: 100,
+    floor: 7,
+};
 const RAT: u32 = 21;
 const MAGE: u32 = 130;
 const NORTH: (StepDirection, [i32; 2]) = (StepDirection::North, [0, -1]);
@@ -132,8 +159,8 @@ impl Remote {
         });
     }
 
-    /// The direction the drawn sprite faces and the screen position of the tile it stands on.
-    fn drawn(&self, view: &PlayView) -> Result<(u32, [f32; 2]), Failure> {
+    /// Everywhere the outfit is drawn: the direction it faces and the screen position of its tile.
+    fn sightings(&self, view: &PlayView) -> Result<Vec<(u32, [f32; 2])>, Failure> {
         let scene = view.scene();
         let side = scene.view().tile_px() as f32;
         let scale = side / 32.;
@@ -174,6 +201,12 @@ impl Remote {
                 }
             }
         }
+        Ok(found)
+    }
+
+    /// The direction the drawn sprite faces and the screen position of the tile it stands on.
+    fn drawn(&self, view: &PlayView) -> Result<(u32, [f32; 2]), Failure> {
+        let found = self.sightings(view)?;
         match found.as_slice() {
             [drawn] => Ok(*drawn),
             _ => Err(format!("outfit {} is drawn at {found:?}", self.look_type).into()),
@@ -181,8 +214,8 @@ impl Remote {
     }
 }
 
-/// A creature west of the player and an NPC east of it.
-fn remotes() -> Result<[Remote; 2], Failure> {
+/// The asset files as the client reads them.
+fn assets() -> Result<(AppearanceIndex, SpriteSheets), Failure> {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
     let store = AssetStore::open_pinned(
         &root.join("content/assets/files"),
@@ -191,7 +224,12 @@ fn remotes() -> Result<[Remote; 2], Failure> {
     )?;
     let catalog = Catalog::load(&store)?;
     let index = AppearanceIndex::load(&store, &catalog)?;
-    let mut sheets = SpriteSheets::new(store, catalog);
+    Ok((index, SpriteSheets::new(store, catalog)))
+}
+
+/// A creature west of the player and an NPC east of it.
+fn remotes() -> Result<[Remote; 2], Failure> {
+    let (index, mut sheets) = assets()?;
     let mut remote = |marker, kind, look_type, appearance_ref, direction, x| {
         Ok::<_, Failure>(Remote {
             entity: WorldSpatialEntity {
@@ -223,16 +261,41 @@ fn remotes() -> Result<[Remote; 2], Failure> {
     ])
 }
 
+/// What the server selects and sends when the player joins.
+struct Setup {
+    caps: &'static [u32],
+    /// Every outfit is sent with the first of these colours; white leaves the artwork as it is.
+    palette: &'static [[u8; 3]],
+    map: Option<WorldMapViewSnapshot>,
+    /// Whether the others are players too.
+    players: bool,
+}
+
+impl Default for Setup {
+    fn default() -> Self {
+        Self {
+            caps: CAPS,
+            palette: &[[0; 3]],
+            map: None,
+            players: false,
+        }
+    }
+}
+
 /// The client side of an admitted session, with the server's end of its connection.
 struct Client {
     peer: DuplexStream,
     link: PlayLink,
     view: PlayView,
-    revision: u64,
+    caps: &'static [u32],
+    /// The last sequence the server used.
+    sequence: u64,
+    /// The revision of each domain that the server changed since the join.
+    revisions: BTreeMap<u32, u64>,
 }
 
 impl Client {
-    async fn admit(mut view: PlayView, others: &[Remote]) -> Result<Self, Failure> {
+    async fn admit(mut view: PlayView, others: &[Remote], setup: &Setup) -> Result<Self, Failure> {
         let others: Vec<_> = others
             .iter()
             .map(|remote| (remote.entity, remote.look_type))
@@ -247,11 +310,17 @@ impl Client {
                     character_id: wire::CharacterId::decode(&id(4))?,
                     admission_material: b"grant",
                     client_build_id: "remote-actor-test",
-                    supported_capabilities: CAPS,
+                    supported_capabilities: setup.caps,
                     deadline: DEADLINE,
                 },
             ),
-            send_join(&mut peer, CAPS, &others),
+            send_join_with(
+                &mut peer,
+                setup.caps,
+                &others,
+                setup.palette,
+                setup.map.as_ref()
+            ),
         );
         joined?;
         let session = session?;
@@ -265,7 +334,9 @@ impl Client {
             peer,
             link,
             view,
-            revision: 1,
+            caps: setup.caps,
+            sequence: 0,
+            revisions: BTreeMap::new(),
         };
         client.poll()?;
         Ok(client)
@@ -276,56 +347,99 @@ impl Client {
         while let Some(event) = self.link.poll() {
             match event {
                 PlayEvent::Pushed(pushed) => self.view.apply_pushed(&pushed)?,
+                PlayEvent::Stepped(outcome) => self.view.apply(&outcome)?,
+                PlayEvent::ActionFeedback(_) => {}
                 other => return Err(format!("unexpected session event {other:?}").into()),
             }
         }
         Ok(())
     }
 
-    /// The server updates `remote` in one visibility delta; returns once the client applied it.
-    async fn receive(&mut self, remote: &Remote) -> TestResult {
-        let payload = entities::encode_world_spatial_entities_delta_with_fields(
-            &WorldSpatialEntitiesDelta {
-                content_generation: [1; 32],
-                actor_position: ActorPosition {
-                    x: 100,
-                    y: 100,
-                    floor: 7,
-                },
-                enter: Vec::new(),
-                update: vec![remote.entity],
-                leave: Vec::new(),
-            },
-            entities::EntityFields::selected(CAPS),
-            &entities::EntityLights::new(),
-        )
-        .map_err(|error| format!("visibility: {error:?}"))?;
-        let frame = wire::encode_state_delta(
-            1,
-            self.revision,
-            world_spatial::STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY,
-            self.revision,
-            self.revision + 1,
-            entities::DELTA_TYPE_WORLD_SPATIAL_ENTITIES_V2,
-            &payload,
-        )?;
-        self.revision += 1;
-        write_frame(&mut self.peer, &frame).await?;
-        while !self
-            .view
-            .appearances
-            .iter()
-            .any(|entry| entry.entity == remote.entity)
-        {
+    /// Polls until the client applied what the server sent.
+    async fn until(&mut self, done: impl Fn(&PlayView) -> bool) -> TestResult {
+        while !done(&self.view) {
             tokio::task::yield_now().await;
             self.poll()?;
         }
         Ok(())
     }
 
+    /// One whole shell tick, which also sends what the player asked for.
+    fn tick(&mut self) -> TestResult {
+        self.view
+            .tick(&self.link)
+            .map_err(|end| format!("the session ended: {end:?}").into())
+    }
+
+    /// Ticks until the client shows what the server sent.
+    async fn tick_until(&mut self, done: impl Fn(&PlayView) -> bool) -> TestResult {
+        loop {
+            self.tick()?;
+            if done(&self.view) {
+                return Ok(());
+            }
+            tokio::task::yield_now().await;
+        }
+    }
+
+    async fn send_delta(&mut self, domain: u32, delta_type: u32, payload: &[u8]) -> TestResult {
+        self.sequence += 1;
+        let revision = self.revisions.entry(domain).or_insert(1);
+        let frame = wire::encode_state_delta(
+            1,
+            self.sequence,
+            domain,
+            *revision,
+            *revision + 1,
+            delta_type,
+            payload,
+        )?;
+        *revision += 1;
+        write_frame(&mut self.peer, &frame).await?;
+        Ok(())
+    }
+
+    /// One visibility delta of the server, with the player at `own`.
+    async fn send_visibility(
+        &mut self,
+        own: ActorPosition,
+        enter: Vec<WorldSpatialEntity>,
+        update: Vec<WorldSpatialEntity>,
+        leave: Vec<EntityRef>,
+    ) -> TestResult {
+        let payload = entities::encode_world_spatial_entities_delta_with_fields(
+            &WorldSpatialEntitiesDelta {
+                content_generation: [1; 32],
+                actor_position: own,
+                enter,
+                update,
+                leave,
+            },
+            entities::EntityFields::selected(self.caps),
+            &entities::EntityLights::new(),
+        )
+        .map_err(|error| format!("visibility: {error:?}"))?;
+        self.send_delta(
+            world_spatial::STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY,
+            entities::DELTA_TYPE_WORLD_SPATIAL_ENTITIES_V2,
+            &payload,
+        )
+        .await
+    }
+
+    /// The server updates `remote` in one visibility delta; returns once the client applied it.
+    async fn receive(&mut self, remote: &Remote) -> TestResult {
+        let entity = remote.entity;
+        self.send_visibility(OWN, Vec::new(), vec![entity], Vec::new())
+            .await?;
+        self.until(|view| view.appearances.iter().any(|entry| entry.entity == entity))
+            .await
+    }
+
     /// Draws the frame of a shell tick at `now`.
     fn frame(&mut self, now: Instant) -> TestResult {
-        Ok(self.view.advance_presentation(now)?)
+        self.view.advance_presentation(now)?;
+        self.check_frame()
     }
 
     /// Where the server's tile of `remote` is on the screen.
@@ -367,6 +481,18 @@ impl Client {
         start: Instant,
         duration: u32,
     ) -> TestResult {
+        self.assert_slides_then(remote, [facing; 2], from, start, duration)
+    }
+
+    /// The same slide with one facing while it lasts and another once it is over.
+    fn assert_slides_then(
+        &mut self,
+        remote: &Remote,
+        [facing, after]: [StepDirection; 2],
+        from: [f32; 2],
+        start: Instant,
+        duration: u32,
+    ) -> TestResult {
         let to = self.tile(remote);
         for elapsed in [
             0,
@@ -385,7 +511,7 @@ impl Client {
             self.assert_drawn(remote, facing, at, &when)?;
         }
         self.frame(start + Duration::from_millis(u64::from(duration)))?;
-        self.assert_drawn(remote, facing, to, "when the step is over")?;
+        self.assert_drawn(remote, after, to, "when the step is over")?;
         assert_eq!(
             self.view.scene().actor_offset(remote.entity.entity),
             [0.; 2]
@@ -398,12 +524,33 @@ fn run<T>(scenario: impl FnOnce(Client, [Remote; 2]) -> T + Send + 'static) -> T
 where
     T: Future<Output = TestResult> + 'static,
 {
+    run_with(Setup::default(), scenario)
+}
+
+fn run_with<T>(
+    setup: Setup,
+    scenario: impl FnOnce(Client, [Remote; 2]) -> T + Send + 'static,
+) -> TestResult
+where
+    T: Future<Output = TestResult> + 'static,
+{
     std::thread::Builder::new()
         .stack_size(64 << 20)
         .spawn(move || -> TestResult {
-            let remotes = remotes()?;
+            let mut remotes = remotes()?;
+            for (remote, name) in remotes.iter_mut().zip(["Rat", "Mage"]) {
+                if setup.players {
+                    remote.entity.kind = EntityKind::Player;
+                }
+                if setup.caps.contains(&CAPABILITY_WORLD_SPATIAL_ENTITIES_V2) {
+                    let name = EntityDisplayName::new(name);
+                    remote.entity.display_name =
+                        Some(name.map_err(|error| format!("name: {error:?}"))?);
+                }
+            }
             // Load the artwork before the connection, whose silence deadline runs in real time.
             let mut view = PlayView::new(TileCoord::new(100, 100), 7, &[])?;
+            view.set_world(anomalies::ground()?)?;
             view.scene
                 .prime_visual_assets(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../.."));
             let runtime = tokio::runtime::Builder::new_current_thread()
@@ -411,7 +558,7 @@ where
                 .build()?;
             runtime.block_on(async {
                 tokio::time::timeout(Duration::from_secs(60), async {
-                    let client = Client::admit(view, &remotes).await?;
+                    let client = Client::admit(view, &remotes, &setup).await?;
                     scenario(client, remotes).await
                 })
                 .await?
@@ -508,13 +655,23 @@ fn a_turn_without_a_step_changes_only_the_facing() -> TestResult {
                 }
             }
 
-            // A turn in the middle of a step leaves the slide as it was.
+            // A turn in the middle of a step shows only when the step is over.
             remote.step(EAST, 400);
             client.receive(&remote).await?;
             client.frame(now + Duration::from_millis(100))?;
             remote.turn(StepDirection::North);
             client.receive(&remote).await?;
-            client.assert_slides(&remote, StepDirection::North, tile, now, 400)?;
+            let facings = [StepDirection::East, StepDirection::North];
+            client.assert_slides_then(&remote, facings, tile, now, 400)?;
+            now += Duration::from_millis(400);
+
+            // One delta may carry a step and the turn that followed it.
+            let tile = client.tile(&remote);
+            remote.step(EAST, 400);
+            remote.turn(StepDirection::West);
+            client.receive(&remote).await?;
+            let facings = [StepDirection::East, StepDirection::West];
+            client.assert_slides_then(&remote, facings, tile, now, 400)?;
             now += Duration::from_millis(400);
         }
         Ok(())

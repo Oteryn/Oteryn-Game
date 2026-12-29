@@ -646,3 +646,33 @@ fn escape_still_cancels_after_a_click_on_an_amount_button() -> TestResult {
     assert!(prompt.is_none(), "Escape did not reach the amount dialog");
     Ok(())
 }
+
+#[test]
+fn an_amount_button_counts_while_the_field_that_lost_the_focus_clears_its_ime() -> TestResult {
+    let (mut app, _commands, _, _) = app_with(true)?;
+    let field = field(&mut app)?;
+    let decrease = app
+        .world_mut()
+        .query::<(Entity, &Control)>()
+        .iter(app.world())
+        .find_map(|(entity, control)| matches!(control, Control::Count(_, -1)).then_some(entity))
+        .ok_or("decrease")?;
+    // The text widget queues this when the press moves the focus to the button.
+    app.world_mut()
+        .get_mut::<EditableText>(field)
+        .ok_or("editor")?
+        .queue_edit(bevy::text::TextEdit::clear_ime_compose());
+    app.world_mut().trigger(Activate { entity: decrease });
+    for _ in 0..2 {
+        app.update();
+        assert_eq!(
+            app.world()
+                .get::<EditableText>(field)
+                .ok_or("editor")?
+                .value()
+                .to_string(),
+            "8"
+        );
+    }
+    Ok(())
+}

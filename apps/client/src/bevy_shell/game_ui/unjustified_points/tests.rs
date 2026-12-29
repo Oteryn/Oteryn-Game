@@ -1,6 +1,7 @@
 use super::*;
 use crate::play::{PlayView, play_channel};
 use oteryn_client_runtime::{party_skull::PvpStatus, raw_feature::GatedCommandResult};
+mod batch11_points;
 type Result = std::result::Result<(), Box<dyn std::error::Error>>;
 #[test]
 fn toolbar_pvp_reply_projects_risk_timer_and_controls() -> Result {

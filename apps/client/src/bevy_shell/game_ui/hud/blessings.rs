@@ -294,7 +294,7 @@ fn project(
     skins: Res<Skins>,
     time: Res<Time<Real>>,
     hover: Res<Hover>,
-    widget: Option<Res<super::EquipmentWidget>>,
+    mut widget: Option<ResMut<super::EquipmentWidget>>,
     scale: Res<UiScale>,
     windows: Query<&Window, With<PrimaryWindow>>,
     mut panels: Query<(&Panel, &mut Node), Without<Tooltip>>,
@@ -307,6 +307,15 @@ fn project(
     let Ok((mut tooltip, mut text)) = tooltips.single_mut() else {
         return;
     };
+    // The Blessings key opens the panel of the session; the button closes both.
+    if let Some(widget) = widget.as_mut().filter(|widget| !widget.blessings)
+        && owner
+            .play
+            .as_ref()
+            .is_some_and(|play| play.link.blessings_panel().open)
+    {
+        widget.blessings = true;
+    }
     let Some((play, character)) = owner
         .play
         .as_ref()

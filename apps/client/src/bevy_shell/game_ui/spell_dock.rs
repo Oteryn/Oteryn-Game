@@ -1,5 +1,7 @@
 //! Compact catalogue browser. Spell casting, assignments and advanced filters
 //! stay in the shared journal, reachable through the expanded spell list.
+#[cfg(test)]
+mod batch28_dock;
 mod full;
 use super::{Sidebar, modal::ModalGuard, spell_art};
 use crate::bevy_shell::{owner::HostOwner, ui::Skins};

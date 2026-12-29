@@ -13,6 +13,10 @@ mod gallery;
 mod layout;
 mod presets;
 mod search;
+/// Closes the editor as its Cancel button does; the edited look is dropped.
+pub(in crate::bevy_shell) fn cancel_outfit(link: &crate::play::PlayLink) {
+    cancel(link);
+}
 const PARTS: [&str; 4] = ["Head", "Primary", "Secondary", "Detail"];
 #[derive(Component)]
 struct Window;

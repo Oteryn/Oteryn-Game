@@ -374,6 +374,10 @@ pub(super) fn render(
                     n.flex_wrap = FlexWrap::Wrap;
                 }
             });
+        if let Some(pins) = &state.pinned {
+            let pinned = pins.contains(&row.character.character_id);
+            pin::button(commands, entry, sans, request.id, index, pinned);
+        }
     }
     if state.order.is_empty() {
         label(

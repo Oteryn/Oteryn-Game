@@ -8,6 +8,7 @@ pub(in crate::bevy_shell::game_ui::chat) fn transcript_rows(
     let mut single = panel.clone();
     single.lines.clear();
     single.recipients.clear();
+    single.console.metadata.forget_refusals();
     let font_px = panel.console.display.font_px;
     let plain = |text: String| RenderedRow {
         text,
@@ -41,6 +42,9 @@ pub(in crate::bevy_shell::game_ui::chat) fn transcript_rows(
             .len()
             .saturating_sub(usize::from(panel.console.presentation.limit)),
     ) {
+        if panel.console.metadata.refused(index) {
+            continue;
+        }
         single.lines.clear();
         single.lines.push(line.clone());
         single.recipients.clear();
@@ -95,7 +99,10 @@ pub(in crate::bevy_shell::game_ui::chat) fn transcript_rows(
             if let Some(scope) =
                 crate::play::feature_0007_chat::view::transcript_notice_scope(console)
             {
-                rows.extend(notice_rows(console, scope).into_iter().map(plain));
+                let notices = notice_rows(console, scope);
+                let limit = usize::from(console.presentation.limit);
+                let oldest = notices.len().saturating_sub(limit);
+                rows.extend(notices.into_iter().skip(oldest).map(plain));
             }
         }
     }
