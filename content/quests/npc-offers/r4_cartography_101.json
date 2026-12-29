@@ -1,0 +1,51 @@
+{
+  "schema": 1,
+  "offers": [
+    {
+      "npc": "oteryn:npc.rotem_valos",
+      "keywords": [
+        "list"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "reward_order": "before",
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/cartography-101/assignment",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Near Port Hope, look for a shrine inside an iceberg, a flooded cave and spider caves with statues. In Tiquanda, seek a tall tower and a palace occupied by demons.",
+        "At Liberty Bay, explore deep underground, look for hive formations above ground and visit the grotto where creatures of the sea have settled.",
+        "Search the Kha'Zeel mountains for a shrine of fire and scarab caves. Near Ankrahmun, find an altar among ancient scarabs and a forbidden sanctuary to the east.",
+        "North of Edron, chart the ruined fortress and a small inhabited island. South of town, look for blood pools in an old tomb.",
+        "On Cormaya, find the witch's cauldron and the gardens around an earth elemental. Beneath the swamps of Venore, look for sulphur formations."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.rotem_valos",
+      "keywords": [
+        "map"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "reward_order": "before",
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/cartography-101/assignment",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Looks like you found all the locations! Feel free to return here any time you like, we may have additional {work} for you!"
+      ]
+    }
+  ]
+}

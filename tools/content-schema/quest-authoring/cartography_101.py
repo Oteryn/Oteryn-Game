@@ -16,6 +16,8 @@ ASSIGNMENT = TRACK + "assignment"
 COUNT = TRACK + "surveyed"
 BR = "https://www.tibiawiki.com.br/index.php?curid=36271&oldid=431843"
 EN = "https://tibia.fandom.com/index.php?curid=75152&oldid=926495"
+SPOILER = "https://tibia.fandom.com/wiki/Cartography_101_Quest/Spoiler"
+ACHIEVEMENT = "oteryn:achievement/cartography_101"
 CRYSTAL = "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/rotem_valos.lua:58-61"
 CANARY = "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/npc/rotem_valos.lua:116"
 
@@ -112,33 +114,46 @@ def build():
             "item_on_target": {"item": MAP, "count": 1, "replacement": None,
                                "target_replacement": None, "reusable": True,
                                "selected_instance": True},
-            "sources": [BR, EN, CRYSTAL, CANARY, f"BR {source_kind} anchor: {x},{y},{z}"],
+            "sources": [BR, EN, SPOILER, CRYSTAL, CANARY, f"BR {source_kind} anchor: {x},{y},{z}"],
             # A carried map USE charts the landmark from any tile within two of its anchor.
-            "effects": {"direct_use_area": [
+            "achievements": [ACHIEVEMENT],
+            "effects": {"achievement_at": {"track": COUNT, "minimum": total, "maximum": total},
+                        "direct_use_area": [
                 {**at, "x": at["x"] - REACH, "y": at["y"] - REACH},
                 {**at, "x": at["x"] + REACH, "y": at["y"] + REACH},
             ]},
         })
-        if name == "hive-outpost":
-            world[-1]["required_completed_quests"] = [
-                "oteryn:quest.authored.hive_outpost_mini_world_change"
-            ]
-            world[-1]["sources"].append("https://tibia.fandom.com/index.php?curid=76240&oldid=969491")
-            world[-1]["failure_message"] = (
-                "Complete the Hive Outpost survey and use your assigned map on an uncharted landmark."
-            )
+
+    # Fandom's transcript gives these hints on "list". The offer schema has
+    # no sources field, so keep the transcript URL with the NPC callbacks.
+    def dialogue(keyword, stage, *lines):
+        return {"npc": NPC, "keywords": [keyword], "topic": 0, "next_topic": 0,
+                "reward_order": "before",
+                "storage": [storage(ASSIGNMENT, stage, stage, stage, preserve=True)],
+                "reply": list(lines)}
+
+    offers = [
+        dialogue("list", 1,
+                 "Near Port Hope, look for a shrine inside an iceberg, a flooded cave and spider caves with statues. In Tiquanda, seek a tall tower and a palace occupied by demons.",
+                 "At Liberty Bay, explore deep underground, look for hive formations above ground and visit the grotto where creatures of the sea have settled.",
+                 "Search the Kha'Zeel mountains for a shrine of fire and scarab caves. Near Ankrahmun, find an altar among ancient scarabs and a forbidden sanctuary to the east.",
+                 "North of Edron, chart the ruined fortress and a small inhabited island. South of town, look for blood pools in an old tomb.",
+                 "On Cormaya, find the witch's cauldron and the gardens around an earth elemental. Beneath the swamps of Venore, look for sulphur formations."),
+        dialogue("map", 2,
+                 "Looks like you found all the locations! Feel free to return here any time you like, we may have additional {work} for you!"),
+    ]
 
     def callback(name, keys, guards, reply, **terms):
         return {"key": "oteryn:quest-reward/cartography-101/" + name,
                 "quest": QUEST, "npc": NPC, "keywords": keys, "topic": 0,
                 "next_topic": 0, "storage": guards, "take": [], "give": None,
                 "outfit": None, "achievement": None, "reply": [reply],
-                "sources": [BR, EN, CRYSTAL, CANARY], **terms}
+                "sources": [BR, EN, SPOILER, CRYSTAL, CANARY], **terms}
 
     gift = {"item": MAP, "count": 1, "contents": []}
     npc = [
         callback("assign", ["map"], [storage(ASSIGNMENT, 0, 0, 1)],
-                 "Take this map. Use it near each of the eighteen landmarks listed in your journal, then bring it back to me.",
+                 "Here is a map of Tibia. Ask me for a {list} of landmarks. Use the map at all eighteen places, then show me your survey.",
                  give=gift, requires_premium=True),
         callback("replace", ["lost"], [storage(ASSIGNMENT, 1, 1, 1, preserve=True)],
                  "Here is a replacement map. The entries you charted are still in your journal.",
@@ -146,21 +161,24 @@ def build():
                  inventory=[{"item": MAP, "minimum": 0, "maximum": 0}]),
         callback("report", ["map", "report"], [storage(ASSIGNMENT, 1, 1, 2),
                                                storage(COUNT, total, total, total, preserve=True)],
-                 "You charted all eighteen landmarks. Thank you for completing the guild survey.",
+                 "Looks like you found all the locations! A lot of the things we heard were true it seems - does that tell us something about rumours or not? You even marked some of the harder to reach landmarks - good job!",
                  present=[{"item": MAP, "count": 1}], completes=True,
-                 achievement="oteryn:achievement/cartography_101",
-                 failure_reply=["Bring your map back when the survey is complete."]),
+                 # Idempotent fallback for surveys already at 18 before the award moved.
+                 achievement=ACHIEVEMENT,
+                 failure_reply=["How is it going? Did you find anything worth charting? Make sure to show us the results once you have visited all the locations from our {list}."]),
     ]
     tracks = [track(ASSIGNMENT, 2), track(COUNT, total)]
     return {
         "npc-callbacks": {"schema": 1, "tracks": tracks, "callbacks": npc},
+        "npc-offers": {"schema": 1, "offers": offers},
         "world-callbacks": {"schema": 1, "callbacks": world},
     }
 
 
 if __name__ == "__main__":
     for family, data in build().items():
-        path = ROOT / "content/quests" / family / "cartography-101.json"
+        filename = "r4_cartography_101.json" if family == "npc-offers" else "cartography-101.json"
+        path = ROOT / "content/quests" / family / filename
         raw = json.dumps(data, indent=2) + "\n"
         if "--check" in sys.argv:
             if path.read_text() != raw:
