@@ -194,6 +194,7 @@
     {
       "npc": "oteryn:npc.taegen",
       "keywords": [
+        "mission",
         "sun catcher"
       ],
       "topic": 0,

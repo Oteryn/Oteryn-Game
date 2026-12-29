@@ -1,0 +1,878 @@
+//! One fresh character earns Feyrist access, the treasure and Maelyrra's rescue assignment.
+//! Compact contact tiles and travel between regions, external coins, gems, rake and teeth.
+//! All story items, kill credits and quest tracks are earned in the session.
+use super::classic_quests_fixtures::{install_positions, progress, talk, talk_expecting};
+use super::fixture::{Harness, debug, id, run};
+use super::{
+    AdmittedSession, ComposedFreshAdmission, Dependencies, TestResult, prepare_current_session,
+};
+use crate::foundation::{ChannelContentPin, ChannelRuntimeV1};
+use crate::gameplay_transport::capabilities::SelectedCapabilities;
+use crate::gameplay_transport::connection::{FirstEntryOutcome, FreshAdmissionAuthority};
+use oteryn_gameplay_quests::quest::{threatened_dreams as quest, world_callbacks::Position};
+use oteryn_protocol_oteryn::npc_service::NpcIntentDisposition;
+use oteryn_protocol_oteryn::world_object::UseDisposition;
+
+use super::quest_world_callbacks_fixtures::{input_item, local, wire};
+use oteryn_gameplay_quests::quest::world_callbacks::Offering;
+use oteryn_protocol_oteryn::world_object::{MapUseTarget, UseIntent, UseTarget};
+
+use super::threatened_dreams_treasure as fairy_treasure;
+
+use super::l6_native_signs_fixtures::relocate;
+use super::l6_paradox_native_fixtures::{at, step};
+use super::threatened_dreams_treasure::{MOSAIC, object_target as target, quantity, use_site};
+
+use oteryn_protocol_oteryn::world_object::{decode_use_result, encode_item_use_intent};
+use std::time::Instant;
+type EntityRef = oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
+const NOTES: &str = "oteryn:item.tibia.i25242";
+const FUR: &str = "oteryn:item.tibia.i25238";
+
+const BOOK: &str = "oteryn:item.tibia.i25235";
+const TALISMAN: &str = "oteryn:item.tibia.i25295";
+const PLATINUM: &str = "oteryn:item.tibia.i3035";
+
+#[test]
+fn fresh_feyrist_treasure_and_nightmare_hunt() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    let start = Instant::now();
+    let name = "threatened_dreams_hunt";
+    let result = super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(
+        name,
+        256 << 20,
+        move || scenario(&admin),
+    );
+    eprintln!(
+        "POSTGRES_CASE_COMPLETED {name} duration={:?} success={}",
+        start.elapsed(),
+        result.is_ok()
+    );
+    result
+}
+
+fn scenario(configured_admin: &str) -> TestResult {
+    let chest = super::quest_catalogue_chests_fixtures::cases()?
+        .into_iter()
+        .find(|chest| {
+            chest
+                .claim
+                .ends_with("threatened_dreams.mission01.poacher_chest")
+        })
+        .ok_or("poacher chest")?;
+    let loaded = oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
+        .map_err(debug)?;
+    let callbacks = oteryn_gameplay_quests::quest::world_callbacks::load_for(loaded.catalogue())?;
+    let feathers = source_callbacks(&callbacks, "swan-feather-");
+    let shrines = source_callbacks(&callbacks, "feyrist-");
+    assert_eq!(feathers.len(), 5);
+    assert_eq!(shrines.len(), 4);
+
+    let find = |suffix: &str| {
+        callbacks
+            .iter()
+            .find(|c| c.key.ends_with(suffix))
+            .ok_or("missing journey callback")
+    };
+    let site = |suffix: &str| find(suffix)?.selector.position.ok_or("missing site");
+    let table = site("/book-table-1")?;
+    let camp = west(table);
+    let trigger = camp;
+    let tent = *find("/wolf-tent")?
+        .selector
+        .position_aliases
+        .first()
+        .ok_or("tent")?;
+    let bones = site("/poacher-notes")?;
+    let stone = site("/weeping-stone")?;
+    let entry = find(quest::KROAZUR_ENTRY)?;
+    let exit = find("threatened-dreams-kroazur-exit")?;
+    let room_spec = entry.effects.encounter.as_ref().ok_or("Kroazur")?;
+    let player = room_spec.players.first().ok_or("destination")?;
+    let boss = room_spec.monsters.first().ok_or("boss")?;
+    let home = west(player.from);
+    let portal = exit.selector.native.as_ref().ok_or("exit")?;
+    let mut props = vec![
+        (bones, 2516, Default::default()),
+        (portal.position, portal.appearance, Default::default()),
+    ];
+    for suffix in [
+        "/book-table-1",
+        "/poacher-notes",
+        "/weeping-stone",
+        quest::KROAZUR_ENTRY,
+    ] {
+        props.push((
+            site(suffix)?,
+            find(suffix)?.selector.appearance.ok_or("appearance")?,
+            Default::default(),
+        ));
+    }
+    let mut tiles = vec![
+        camp,
+        tent,
+        south(tent),
+        west(stone),
+        home,
+        player.to,
+        boss.position,
+        west(boss.position),
+        west(portal.position),
+        exit.teleport.ok_or("return")?,
+    ];
+    for feather in &feathers {
+        let site = feather.selector.position.ok_or("feather position")?;
+        tiles.extend([site, south(site)]);
+    }
+    for shrine in &shrines {
+        let site = shrine.selector.position.ok_or("shrine position")?;
+        tiles.extend([west(site), shrine.teleport.ok_or("Feyrist destination")?]);
+        if shrine.key.ends_with("-ice") {
+            props.push((site, 7145, Default::default()));
+        }
+        props.push((
+            site,
+            shrine.selector.appearance.ok_or("shrine appearance")?,
+            Default::default(),
+        ));
+    }
+    {
+        use fairy_treasure::{AGARIC, BEDS, MOSAIC, STONES};
+        for (site, stack) in STONES.into_iter().chain(BEDS) {
+            tiles.push(west(site));
+            props.extend(
+                stack
+                    .iter()
+                    .map(|&appearance| (site, appearance, Default::default())),
+            );
+        }
+        for (site, appearance) in [(MOSAIC, 25380), (AGARIC, 25385)] {
+            tiles.push(west(site));
+            props.push((site, appearance, Default::default()));
+        }
+    }
+    let world = super::quest_catalogue_chests_fixtures::catalogue_source_worlds(
+        std::slice::from_ref(&chest),
+        &props,
+        &tiles,
+        false,
+    )?;
+    run(async |admin| {
+        assert!(
+            admin == configured_admin,
+            "fixture must use the configured PostgreSQL route"
+        );
+        let h = Harness::create_with_admission_seed(admin, "threatened_dreams_hunt", false, false)
+            .await?;
+        {
+            prepare_current_session(&h).await?;
+            let seal = h.recovery.seal_current().map_err(debug)?;
+            let authority = h
+                .root
+                .open_character_authority(&seal)
+                .await
+                .map_err(debug)?;
+            let mut deps = Dependencies::new()?;
+            let (controller, activated) =
+                super::death_ml_loss_composed_fixtures::production_generation_with_pin(
+                    deps.admitted.world_id,
+                    "content-1",
+                )?;
+            let generation = controller.active().ok_or("generation")?;
+            let cells = world
+                .movement_cells(activated.qualified_room().movement_cells())
+                .map_err(debug)?;
+            let pin = ChannelContentPin::from_activation(
+                deps.admitted.world_id,
+                1,
+                generation.identity().server_artifact_digest(),
+                generation.identity().client_artifact_digest(),
+                activated.frame_binding().digest(),
+                world.map_revision_digest(),
+                (
+                    i32::from(trigger.x),
+                    i32::from(trigger.y),
+                    -i16::from(trigger.floor),
+                ),
+            );
+            let room = activated
+                .qualified_room()
+                .bundle_view(
+                    cells.clone(),
+                    activated.frame_binding().digest(),
+                    world.map_revision_digest(),
+                    crate::content::NativeEntryStart {
+                        x: i32::from(trigger.x),
+                        y: i32::from(trigger.y),
+                        floor: -i16::from(trigger.floor),
+                    },
+                )
+                .ok_or("poacher bundle room")?;
+            let mut runtime = ChannelRuntimeV1::from_committed_assignment(
+                deps.admitted.world_id,
+                deps.admitted.channel_id,
+                crate::foundation::NodeId::decode(&id(1)).map_err(debug)?,
+                1,
+                1,
+                1,
+                "runtime-scope-assignment:1",
+                32,
+                pin,
+            )
+            .map_err(debug)?;
+            runtime.use_classic_creature_deaths().map_err(debug)?;
+            let reservation = runtime
+                .reserve_fresh_session(deps.admitted.game_session_id)
+                .map_err(debug)?;
+            deps.actor = runtime.commit_fresh_session(reservation).map_err(debug)?;
+            let origin = local(trigger);
+            runtime
+                .initialize_pinned_test_position(deps.actor, origin)
+                .map_err(debug)?;
+            deps.runtime = tokio::sync::Mutex::new(runtime);
+            let mut owner = deps.owner(&h, &authority);
+            owner.active_generation = Some(generation);
+            owner.movement_cells = (&cells).into();
+            owner.rooms = crate::gameplay_transport::SeamRooms::new(None, Some(&room));
+            owner.quest_catalogue = Some(std::sync::Arc::new(loaded.catalogue().clone()));
+            {
+                let journal =
+                    oteryn_gameplay_quests::quest::log::loader::load_embedded_quest_log(&loaded)?;
+                owner.quest_log_content = Some(
+                    crate::gameplay_transport::quest_log::QuestLogLines::new(journal.content)
+                        .ok_or("Feyrist journal line bounds")?,
+                );
+            }
+            let mut admitted = deps.admitted;
+            admitted.first_entry = FirstEntryOutcome::Positioned;
+            admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+                owner.offered_capabilities(),
+                &[
+                    oteryn_protocol_oteryn::item_view::CAPABILITY_ITEM_VIEW_MOVE_V1,
+                    oteryn_protocol_oteryn::world_spatial_entities::CAPABILITY_WORLD_SPATIAL_ENTITIES,
+                    oteryn_protocol_oteryn::world_interaction::CAPABILITY_WORLD_INTERACTION_V1,
+                    oteryn_protocol_oteryn::world_object::CAPABILITY_ITEM_USE_V1,
+                    oteryn_protocol_oteryn::world_map::CAPABILITY_WORLD_MAP_VIEW_V1,
+                    oteryn_protocol_oteryn::quest_log::CAPABILITY_QUEST_LOG_V1,
+                ],
+            )
+            .ok_or("poacher item-use capabilities")?;
+            let fence = owner
+                .current_quest_fence(admitted.game_session_id)
+                .await
+                .map_err(|()| "fence")?
+                .ok_or("fence")?;
+            admitted.item_fence = Some(fence.item_fence());
+            sqlx::query("INSERT INTO game_control_scope_grants VALUES (session_user, encode($1,'hex')::uuid, encode($2,'hex')::uuid, 4)")
+            .bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&h.pool).await?;
+            sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid, encode($2,'hex')::uuid, 1, NULL, $3, $4, $5)")
+            .bind(id(42).as_slice()).bind(id(43).as_slice()).bind(generation.identity().server_artifact_digest().as_slice())
+            .bind(generation.identity().client_artifact_digest().as_slice()).bind(activated.frame_binding().digest().as_slice()).execute(&h.pool).await?;
+            let fresh = super::fresh_fixture::fresh::Source::new(0)?.request()?;
+            h.root
+                .initialize_admission_equipment(
+                    &authority,
+                    &h.node,
+                    &fence.item_fence(),
+                    generation.identity().server_artifact_digest(),
+                    fresh.operation(),
+                )
+                .await
+                .map_err(debug)?;
+            let native = generation.native_gameplay().ok_or("native")?;
+            let template = crate::durability::starter_grant::StarterTemplate {
+                definition: crate::durability::item_mint::TypedDefinitionRef {
+                    family: "Item".into(),
+                    production_key: "oteryn:item.tibia.i2854".into(),
+                    revision_ref: "definition-r1".into(),
+                },
+                ..crate::durability::starter_grant::StarterTemplate::main()
+            };
+            h.root
+                .grant_starter_items(
+                    &authority,
+                    &h.node,
+                    &fence.item_fence(),
+                    &crate::gameplay_transport::item_ref_admission::NativeItemWeights(native),
+                    &template,
+                )
+                .await
+                .map_err(debug)?;
+            owner.admit_progression_session(&mut admitted).await;
+            deps.initialize(&owner).await;
+            owner.admit_quest_session(&admitted).await;
+
+            let pos = |i: u16| Position {
+                x: camp.x - 2 + i % 5,
+                y: camp.y + 1 + i / 5,
+                ..camp
+            };
+            let [
+                alkestios,
+                ahmet,
+                ikassis,
+                wolf,
+                irmana,
+                swan,
+                tereban,
+                tooth,
+                tree,
+                grumpy,
+                maelyrra,
+            ] = install_positions(
+                &owner,
+                &admitted,
+                [
+                    quest::ALKESTIOS,
+                    "oteryn:npc.ahmet",
+                    "oteryn:npc.ikassis",
+                    "oteryn:npc.ghostly_wolf",
+                    "oteryn:npc.irmana",
+                    "oteryn:npc.a_swan",
+                    "oteryn:npc.tereban",
+                    "oteryn:npc.tooth_fairy",
+                    "oteryn:npc.tired_tree",
+                    "oteryn:npc.grumpy_stone",
+                    "oteryn:npc.maelyrra",
+                ],
+                [
+                    pos(0),
+                    pos(1),
+                    pos(2),
+                    pos(3),
+                    pos(4),
+                    pos(5),
+                    pos(6),
+                    south(west(MOSAIC)),
+                    south(MOSAIC),
+                    Position {
+                        y: MOSAIC.y - 1,
+                        ..MOSAIC
+                    },
+                    south(home),
+                ],
+            )
+            .await?;
+            let session = admitted.game_session_id;
+            let actor = admitted.runtime_actor.ok_or("actor")?;
+            // The animal chapter uses the same NPC conversations across distant towns.
+            let mut command = 2100;
+            macro_rules! say {
+                ($npc:expr, $($word:literal),+) => {{
+                    $(command+=1;talk(&mut owner,&admitted,$npc,command,$word).await?;)+
+                }}
+            }
+            macro_rules! stage {
+                ($expected:expr) => {
+                    assert_eq!(
+                        progress(&owner, &admitted, &authority, quest::ANIMALS).await?,
+                        $expected
+                    )
+                };
+            }
+            stage!(0);
+            say!(alkestios, "hi", "mission", "yes");
+            stage!(1);
+            let (x, y, floor) = chest.position;
+            assert_eq!(
+                use_site(&mut owner, &admitted, Position { x, y, floor }, 2203).await?,
+                UseDisposition::Committed
+            );
+            assert_eq!(quantity(&h, BOOK).await?, 1);
+            supply(&owner, &admitted, camp, PLATINUM, 50, 1).await?;
+            say!(ahmet, "hi", "book", "yes");
+            stage!(2);
+            assert_eq!(quantity(&h, PLATINUM).await?, 0);
+            assert_eq!(quantity(&h, BOOK).await?, 1);
+            assert_eq!(
+                use_tool(&mut owner, &mut admitted, BOOK, table, 1).await?,
+                UseDisposition::Committed
+            );
+            stage!(3);
+            assert_eq!(quantity(&h, BOOK).await?, 0);
+            say!(alkestios, "hi", "mission", "yes");
+            stage!(4);
+            say!(ikassis, "hi", "mission", "yes");
+            stage!(5);
+            assert_eq!(quantity(&h, TALISMAN).await?, 1);
+            say!(wolf, "hi", "mission", "yes");
+            stage!(6);
+            relocate(&owner, actor, session, south(tent)).await?;
+            step(&mut owner, &mut admitted, 0, -1).await?;
+            stage!(7);
+            let notes =
+                oteryn_protocol_oteryn::world_object::encode_use_intent(&target(&owner, bones, 2)?)
+                    .map_err(debug)?;
+            let id = admitted.continuity.next_command_id;
+            assert_eq!(
+                decode_use_result(&wire(&owner, &mut admitted, id, 2, notes).await?)
+                    .map_err(debug)?,
+                UseDisposition::Committed
+            );
+            assert_eq!(quantity(&h, NOTES).await?, 1);
+            relocate(&owner, actor, session, camp).await?;
+            supply(&owner, &admitted, camp, PLATINUM, 10, 2).await?;
+            say!(irmana, "hi", "fur", "yes");
+            stage!(8);
+            assert_eq!(quantity(&h, PLATINUM).await?, 0);
+            assert_eq!(quantity(&h, FUR).await?, 1);
+            say!(wolf, "hi", "mission");
+            relocate(&owner, actor, session, west(stone)).await?;
+            assert_eq!(
+                use_tool(&mut owner, &mut admitted, FUR, stone, 1).await?,
+                UseDisposition::Committed
+            );
+            stage!(9);
+            assert_eq!(quantity(&h, FUR).await?, 0);
+            relocate(&owner, actor, session, camp).await?;
+            say!(wolf, "hi", "whelp");
+            stage!(10);
+            say!(ikassis, "hi", "mission");
+            stage!(11);
+            say!(swan, "hi", "mission", "yes");
+            stage!(12);
+            say!(tereban, "hi", "cloak");
+            stage!(13);
+            for (index, feather) in feathers.iter().enumerate() {
+                relocate(
+                    &owner,
+                    actor,
+                    session,
+                    south(feather.selector.position.ok_or("feather")?),
+                )
+                .await?;
+                step(&mut owner, &mut admitted, 0, -1).await?;
+                assert_eq!(
+                    quantity(&h, "oteryn:item.tibia.i25244").await?,
+                    i64::try_from(index + 1)?
+                );
+            }
+            stage!(14);
+            relocate(&owner, actor, session, camp).await?;
+            say!(swan, "hi", "mission");
+            assert_eq!(quantity(&h, "oteryn:item.tibia.i25244").await?, 0);
+            stage!(15);
+            say!(alkestios, "hi", "mission");
+            stage!(16);
+            for (index, shrine) in shrines.iter().enumerate() {
+                let gem = &shrine.item_on_target.as_ref().ok_or("gem")?.item;
+                let site = shrine.selector.position.ok_or("shrine")?;
+                supply(&owner, &admitted, camp, gem, 1, 3 + u64::try_from(index)?).await?;
+                relocate(&owner, actor, session, west(site)).await?;
+                assert_eq!(
+                    use_tool(
+                        &mut owner,
+                        &mut admitted,
+                        gem,
+                        site,
+                        u8::try_from(shrine.selector.ordinal.ok_or("ordinal")?)?
+                    )
+                    .await?,
+                    UseDisposition::Committed
+                );
+                assert_eq!(
+                    at(&owner, &admitted).await?,
+                    shrine.teleport.ok_or("landing")?
+                );
+                assert_eq!(quantity(&h, gem).await?, 0);
+                relocate(&owner, actor, session, camp).await?;
+            }
+            earn_and_claim_treasure(
+                &mut owner,
+                &mut admitted,
+                &h,
+                &authority,
+                [tooth, tree, grumpy],
+            )
+            .await?;
+            trade_collected_teeth(&mut owner, &admitted, &h, tooth).await?;
+            super::questpc7_native_deaths_fixtures::prepare_native_hunter(&owner, &admitted)
+                .await?;
+            relocate(&owner, actor, session, home).await?;
+            say!(maelyrra, "hi", "mission", "yes");
+            let facts: serde_json::Value = serde_json::from_str(include_str!(
+                "../../../../../../content/quests/mechanic-facts/threatened-dreams.json"
+            ))?;
+            let phase = facts["nightmare"].as_str().ok_or("hunt track")?;
+            assert_eq!(progress(&owner, &admitted, &authority, phase).await?, 1);
+            let total = facts["nightmare_target"].as_u64().ok_or("kill objective")?;
+            let monsters = [
+                "oteryn:creature.enfeebled_silencer",
+                "oteryn:creature.weakened_frazzlemaw",
+            ];
+            for n in 0..total {
+                super::creature_death_fixtures::death(
+                    &owner,
+                    &admitted,
+                    monsters[(n % 2) as usize],
+                    3000 + n,
+                )
+                .await?;
+            }
+            for counter in quest::NIGHTMARE_KILL_COUNTS {
+                assert_eq!(
+                    progress(&owner, &admitted, &authority, counter).await?,
+                    i64::try_from(total / 2)?
+                );
+            }
+            say!(maelyrra, "hi", "mission", "yes");
+            assert_eq!(
+                progress(&owner, &admitted, &authority, phase).await?,
+                1,
+                "Kroazur still lives"
+            );
+            step_east(&mut owner, &mut admitted).await?;
+            assert_eq!(at(&owner, &admitted).await?, player.to);
+            let defender = owner
+                .runtime
+                .lock()
+                .await
+                .positioned_melee_census()
+                .map_err(debug)?
+                .into_iter()
+                .find(|(_, at, session)| session.is_none() && at.position() == local(boss.position))
+                .ok_or("Kroazur spawn")?
+                .0;
+            relocate(&owner, actor, session, west(boss.position)).await?;
+            super::questpc7_native_deaths_fixtures::lethal_creature(
+                &owner,
+                &admitted,
+                defender,
+                4000,
+                &boss.creature,
+            )
+            .await?;
+            assert_eq!(
+                progress(
+                    &owner,
+                    &admitted,
+                    &authority,
+                    facts["kroazur_kill"].as_str().ok_or("boss track")?
+                )
+                .await?,
+                1
+            );
+            relocate(&owner, actor, session, west(portal.position)).await?;
+            step_east(&mut owner, &mut admitted).await?;
+            assert_eq!(at(&owner, &admitted).await?, exit.teleport.ok_or("return")?);
+            relocate(&owner, actor, session, home).await?;
+            say!(maelyrra, "hi", "mission", "yes");
+            assert_eq!(progress(&owner, &admitted, &authority, phase).await?, 2);
+            say!(maelyrra, "yes");
+            assert_eq!(progress(&owner, &admitted, &authority, phase).await?, 3);
+            eprintln!(
+                "PostgreSQL earned Feyrist, treasure, teeth and {total} nightmare kills plus Kroazur"
+            );
+        }
+        h.cleanup().await
+    })
+}
+
+async fn supply(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    position: Position,
+    item: &str,
+    count: u16,
+    ordinal: u64,
+) -> TestResult {
+    input_item(
+        owner,
+        admitted.item_fence.ok_or("item fence")?,
+        &Offering {
+            position,
+            item: item.into(),
+            count,
+        },
+        ordinal,
+        true,
+    )
+    .await
+}
+
+async fn use_tool(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    item: &str,
+    site: Position,
+    ordinal: u8,
+) -> TestResult<UseDisposition> {
+    owner.clock_origin -= std::time::Duration::from_secs(2);
+    let definition = owner
+        .active_generation
+        .and_then(|g| g.native_gameplay())
+        .and_then(|n| n.item_index())
+        .and_then(|i| i.definition_ref("Item", item, "definition-r1"))
+        .ok_or("tool definition")?;
+    let payload = encode_item_use_intent(&UseIntent {
+        target: UseTarget::ItemByDefinition(definition),
+        use_with: None,
+        use_with_map_item: Some(MapUseTarget::Object(target(owner, site, ordinal)?)),
+        use_with_position: None,
+    })
+    .map_err(debug)?;
+    let id = admitted.continuity.next_command_id;
+    decode_use_result(&wire(owner, admitted, id, 2, payload).await?).map_err(debug)
+}
+async fn earn_and_claim_treasure(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+    authority: &crate::durability::character_authority::ReconciledCharacterAuthority<'_, '_>,
+    [tooth_fairy, tree, stone]: [EntityRef; 3],
+) -> TestResult {
+    use super::quest_world_callbacks_fixtures::native_journal_description;
+    use super::rust_lottery_fixtures::exchange;
+    use fairy_treasure::{
+        COMPLETE_MAP, MAP_PARTS, MOSAIC, RAKE, STONE_TRACK, deliver_tooth_fairy_presents,
+        earn_map_fragments, use_site,
+    };
+
+    let actor = admitted.runtime_actor.ok_or("actor")?;
+    let session = admitted.game_session_id;
+    relocate(owner, actor, session, west(MOSAIC)).await?;
+    for part in MAP_PARTS {
+        assert_eq!(
+            quantity(h, part).await?,
+            0,
+            "a fresh journey owns no fragments"
+        );
+    }
+    assert_ne!(
+        use_site(owner, admitted, MOSAIC, 2380).await?,
+        UseDisposition::Committed
+    );
+    deliver_tooth_fairy_presents(owner, admitted, authority, h, tooth_fairy).await?;
+
+    let fence = owner
+        .current_quest_fence(session)
+        .await
+        .map_err(|()| "rake fence")?
+        .ok_or("rake fence")?;
+    input_item(
+        owner,
+        fence.item_fence(),
+        &Offering {
+            position: west(MOSAIC),
+            item: RAKE.into(),
+            count: 1,
+        },
+        11,
+        true,
+    )
+    .await?;
+    earn_map_fragments(owner, admitted, h, authority, [tree, stone]).await?;
+    for part in MAP_PARTS {
+        assert_eq!(
+            quantity(h, part).await?,
+            1,
+            "each fragment was earned on this character"
+        );
+    }
+    let part = owner
+        .active_generation
+        .and_then(|generation| generation.native_gameplay())
+        .and_then(|native| native.item_index())
+        .and_then(|index| index.definition_ref("Item", MAP_PARTS[0], "definition-r1"))
+        .ok_or("carried map fragment")?;
+    let assemble = encode_item_use_intent(&UseIntent {
+        target: UseTarget::Item(std::num::NonZeroU64::MIN),
+        use_with: None,
+        use_with_map_item: None,
+        use_with_position: None,
+    })
+    .map_err(debug)?;
+    let command = admitted.continuity.next_command_id;
+    let (session, disposition, _) =
+        exchange(owner, *admitted, command, &assemble, Some(part), None).await?;
+    *admitted = session;
+    assert_eq!(disposition, UseDisposition::Committed);
+    for part in MAP_PARTS {
+        assert_eq!(quantity(h, part).await?, 0);
+    }
+    assert_eq!(quantity(h, COMPLETE_MAP).await?, 1);
+    assert_eq!(progress(owner, admitted, authority, STONE_TRACK).await?, 4);
+
+    assert_eq!(
+        use_site(owner, admitted, MOSAIC, 2381).await?,
+        UseDisposition::Committed
+    );
+    assert_eq!(
+        use_site(owner, admitted, MOSAIC, 2382).await?,
+        UseDisposition::Rejected
+    );
+    assert_eq!(progress(owner, admitted, authority, STONE_TRACK).await?, 5);
+    for (item, count) in [
+        ("oteryn:item.tibia.i24390", 5),
+        ("oteryn:item.tibia.i25698", 1),
+        ("oteryn:item.tibia.i25737", 5),
+    ] {
+        assert_eq!(quantity(h, item).await?, count);
+    }
+    let journal = native_journal_description(
+        owner,
+        *admitted,
+        "Threatened Dreams Quest",
+        "Beset Stones",
+        true,
+    )
+    .await?;
+    assert!(
+        journal.to_ascii_lowercase().contains("treasure"),
+        "{journal:?}"
+    );
+    Ok(())
+}
+
+fn source_callbacks<'a>(
+    callbacks: &'a [oteryn_gameplay_quests::quest::world_callbacks::Callback],
+    stem: &str,
+) -> Vec<&'a oteryn_gameplay_quests::quest::world_callbacks::Callback> {
+    callbacks
+        .iter()
+        .filter(|callback| {
+            callback
+                .key
+                .strip_prefix("oteryn:quest-callback/authored-threatened-dreams/")
+                .is_some_and(|key| key.starts_with(stem))
+        })
+        .collect()
+}
+
+const fn south(site: Position) -> Position {
+    Position {
+        y: site.y + 1,
+        ..site
+    }
+}
+
+const fn west(site: Position) -> Position {
+    Position {
+        x: site.x - 1,
+        ..site
+    }
+}
+
+async fn step_east(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+) -> TestResult {
+    use oteryn_protocol_oteryn::world_spatial::{
+        COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT, StepDirection, encode_step_intent,
+    };
+    owner.clock_origin -= std::time::Duration::from_secs(2);
+    wire(
+        owner,
+        admitted,
+        admitted.continuity.next_command_id,
+        COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
+        encode_step_intent(StepDirection::East),
+    )
+    .await?;
+    Ok(())
+}
+
+const COLLECTION_TEETH: [&str; 6] = [
+    "oteryn:item.tibia.i10196",
+    "oteryn:item.tibia.i22649",
+    "oteryn:item.tibia.i9685",
+    "oteryn:item.tibia.i5893",
+    "oteryn:item.tibia.i10275",
+    "oteryn:item.tibia.i22052",
+];
+const WHITE_PEARL: &str = "oteryn:item.tibia.i3026";
+const TOOTHFAIRY_ASSISTANT: &str = "oteryn:achievement/toothfairy_assistant";
+
+async fn trade_collected_teeth(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    h: &Harness,
+    tooth_fairy: oteryn_protocol_oteryn::world_spatial_entities::EntityRef,
+) -> TestResult {
+    let fence = owner
+        .current_quest_fence(admitted.game_session_id)
+        .await
+        .map_err(|()| "tooth collection fence")?
+        .ok_or("tooth collection fence")?;
+    talk(owner, admitted, tooth_fairy, 2400, "hi").await?;
+    talk(owner, admitted, tooth_fairy, 2401, "cause").await?;
+    for (index, tooth) in COLLECTION_TEETH[..5].iter().enumerate() {
+        input_item(
+            owner,
+            fence.item_fence(),
+            &Offering {
+                position: west(MOSAIC),
+                item: (*tooth).into(),
+                count: 1,
+            },
+            2410 + u64::try_from(index)?,
+            true,
+        )
+        .await?;
+    }
+    talk_expecting(
+        owner,
+        admitted,
+        tooth_fairy,
+        2420,
+        "yes",
+        NpcIntentDisposition::Rejected,
+    )
+    .await?;
+    for tooth in &COLLECTION_TEETH[..5] {
+        assert_eq!(
+            quantity(h, tooth).await?,
+            1,
+            "a short collection consumes nothing"
+        );
+    }
+    assert_eq!(quantity(h, WHITE_PEARL).await?, 0);
+
+    input_item(
+        owner,
+        fence.item_fence(),
+        &Offering {
+            position: west(MOSAIC),
+            item: COLLECTION_TEETH[5].into(),
+            count: 1,
+        },
+        2421,
+        true,
+    )
+    .await?;
+    talk(owner, admitted, tooth_fairy, 2422, "yes").await?;
+    assert_eq!(
+        quantity(h, WHITE_PEARL).await?,
+        0,
+        "the refused hand-in closes its topic"
+    );
+    talk(owner, admitted, tooth_fairy, 2423, "cause").await?;
+    talk(owner, admitted, tooth_fairy, 2424, "yes").await?;
+    talk(owner, admitted, tooth_fairy, 2425, "yes").await?;
+    assert_eq!(
+        quantity(h, WHITE_PEARL).await?,
+        6,
+        "the complete collection earns six pearls"
+    );
+    for tooth in COLLECTION_TEETH {
+        assert_eq!(quantity(h, tooth).await?, 0);
+    }
+    let achievements: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM game_account_achievements WHERE achievement_key=$1",
+    )
+    .bind(TOOTHFAIRY_ASSISTANT)
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!(achievements, 1);
+    let collection =
+        "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/teeth_collection";
+    let collected: i64 =
+        sqlx::query_scalar("SELECT value FROM game_character_quest_tracks WHERE track_key=$1")
+            .bind(collection)
+            .fetch_one(&h.pool)
+            .await?;
+    assert_eq!(collected, 2);
+    Ok(())
+}
