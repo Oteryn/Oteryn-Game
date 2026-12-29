@@ -464,26 +464,6 @@
     {
       "npc": "oteryn:npc.percybald",
       "keywords": [
-        "disguise"
-      ],
-      "topic": 0,
-      "next_topic": 41,
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/quest/u8_2/the_thieves_guild_quest/mission04",
-          "minimum": 5,
-          "maximum": 5,
-          "set": 5,
-          "preserve": true
-        }
-      ],
-      "reply": [
-        "Grab a copy of the script from the prop room in the theatre cellar. Learn your lines and ask me about your test."
-      ]
-    },
-    {
-      "npc": "oteryn:npc.percybald",
-      "keywords": [
         "yes"
       ],
       "topic": 41,

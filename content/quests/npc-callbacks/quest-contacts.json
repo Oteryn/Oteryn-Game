@@ -1074,6 +1074,42 @@
       ]
     },
     {
+      "key": "oteryn:quest-reward/thieves-guild-percybald-script",
+      "quest": "oteryn:quest.the_thieves_guild_quest",
+      "npc": "oteryn:npc.percybald",
+      "keywords": [
+        "disguise"
+      ],
+      "topic": 0,
+      "next_topic": 41,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_2/the_thieves_guild_quest/theatre_script",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Grab a copy of the script from the prop room in the theatre cellar. Learn your lines and ask me about your test."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/percybald.lua:61-149:sha256:b617d51111abedf07a4b5de72acc938153152695517ef46b894b7b37873fdadc",
+        "https://tibia.fandom.com/wiki/The_Thieves_Guild_Quest/Spoiler#Mission_4:_Bridge_Robbery"
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_2/the_thieves_guild_quest/mission04",
+          "minimum": 5,
+          "maximum": 5
+        }
+      ]
+    },
+    {
       "key": "oteryn:quest-reward/thieves-guild-nurik-painting",
       "quest": "oteryn:quest.the_thieves_guild_quest",
       "npc": "oteryn:npc.nurik",

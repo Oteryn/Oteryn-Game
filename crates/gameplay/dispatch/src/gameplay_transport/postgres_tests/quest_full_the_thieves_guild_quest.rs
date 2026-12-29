@@ -18,16 +18,11 @@ use oteryn_gameplay_quests::quest::loader::load_embedded_quest_state;
 use std::sync::Arc;
 use std::time::Instant;
 
-use crate::foundation::{
-    MovementFacing, MovementLocalPosition, NpcPlacement, NpcPlacementTable, NpcPlacements,
-};
-
 use oteryn_gameplay_quests::quest::world_callbacks::Position;
 
 use oteryn_protocol_oteryn::npc_service::{NpcIntentDisposition, NpcTradeSide};
 use oteryn_protocol_oteryn::world_object::{
-    MapUseTarget, UseDisposition, UseIntent, UseTarget, WorldObjectTarget, decode_use_result,
-    encode_item_use_intent, encode_use_intent,
+    UseDisposition, WorldObjectTarget, decode_use_result, encode_use_intent,
 };
 
 const DORIAN: &str = "oteryn:npc.dorian";
@@ -294,53 +289,11 @@ async fn exercise(h: &Harness) -> TestResult {
             &[3, 4, 6, 11, 13, 15, 16, 18],
         )
         .ok_or("journey capabilities")?;
-    let model = crate::content::NpcDataCatalogue::load(
-        std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../content")),
-        std::ffi::OsStr::new("world"),
-        crate::content::npc_catalogue_preproduction_limits(),
-    )
-    .map_err(debug)?
-    .service_model_for_project()
-    .map_err(debug)?;
-    // The boot admits every NPC with a quest exchange (bundle_npcs.rs). Without that
-    // list Nurik has no talk entry: his only dialogue is the greeting of this quest.
-    let rewards = oteryn_gameplay_quests::quest::reward_callbacks::load().map_err(debug)?;
-    let native_npcs = rewards
-        .iter()
-        .filter(|reward| reward.carried_item.is_none())
-        .map(|reward| reward.npc.as_str())
-        .collect::<std::collections::BTreeSet<_>>()
-        .into_iter()
-        .collect::<Vec<_>>();
-    owner.states.chat.install_npc_talk(std::sync::Arc::new(
-        crate::gameplay_transport::npc_talk::NpcTalkBook::from_model_with_native_quests(
-            &model,
-            &native_npcs,
-        ),
-    ));
-    owner
-        .states
-        .chat
-        .admit(admitted.game_session_id, "Thieves Guild", owner.owner_now());
-    owner.states.chat.set_npc_service(admitted.game_session_id);
-    let npcs = npcs
-        .into_iter()
-        .map(|(key, position)| NpcPlacements {
-            key: key.into(),
-            placements: vec![NpcPlacement {
-                x: position.x,
-                y: position.y,
-                floor: position.floor,
-                direction: MovementFacing::North,
-            }],
-        })
-        .collect();
-    owner
-        .runtime
-        .lock()
-        .await
-        .place_npcs(&NpcPlacementTable { npcs }, |_| true, true)
-        .map_err(debug)?;
+    let (keys, positions): (Vec<_>, Vec<_>) = npcs.into_iter().unzip();
+    super::classic_quests_fixtures::install_npcs(owner, admitted, &keys, Some(&positions), |_| {
+        (0, 0)
+    })
+    .await?;
 
     let note = callbacks::callback("thieves-guild-cathedral-note")?;
     let quest = &note.quest;
@@ -364,6 +317,20 @@ async fn exercise(h: &Harness) -> TestResult {
         .claim;
     let object = |name: &str| objects.get(name).copied().ok_or("object");
 
+    // Check the production door predicates on stored values, not projected defaults.
+    let doors = async |expected: [bool; 3]| -> TestResult {
+        let state = h
+            .root
+            .read_character_quest_state(&authority, fence.character_id)
+            .await
+            .map_err(debug)?;
+        assert_eq!(
+            [41721, 41715, 41719].map(|action| state.meets_door_storage(action)),
+            expected
+        );
+        Ok(())
+    };
+    doors([false, false, false]).await?;
     expect(h, 0, &[(3044, 0), (7404, 0)]).await?;
     talk(owner, admitted, DORIAN, &["thieves", "yes"]).await?;
     expect(h, 1, &[(3044, 0)]).await?;
@@ -454,6 +421,7 @@ async fn exercise(h: &Harness) -> TestResult {
     talk(owner, admitted, AHMET, &["documents", "yes"]).await?;
     expect(h, 4, &[(7866, 1)]).await?;
     talk(owner, admitted, PERCYBALD, &["disguise"]).await?;
+    doors([true, false, false]).await?;
     use_at(owner, admitted, chest(8117)?, 1, None).await?;
     expect(h, 4, &[(8117, 1), (7865, 0)]).await?;
     talk(
@@ -498,6 +466,7 @@ async fn exercise(h: &Harness) -> TestResult {
     assert_eq!(actor, 1);
 
     talk(owner, admitted, DORIAN, &["mission"]).await?;
+    doors([true, true, false]).await?;
     use_at(owner, admitted, chest(7870)?, 1, None).await?;
     expect(h, 5, &[(7870, 1)]).await?;
     talk(owner, admitted, DORIAN, &["mission", "yes"]).await?;
@@ -568,6 +537,7 @@ async fn exercise(h: &Harness) -> TestResult {
     expect(h, 8, &[(7873, 0), (7404, 0)]).await?;
     talk(owner, admitted, DORIAN, &["mission", "yes"]).await?;
     expect(h, 9, &[(7404, 0)]).await?;
+    doors([true, true, true]).await?;
     journal(owner, admitted, quest_index, true).await?;
     buy(owner, admitted, h, BERT, 130, NpcIntentDisposition::Ok).await?;
     expect(h, 9, &[(7404, 0), (130, 1)]).await?;
@@ -725,16 +695,7 @@ async fn target_at(
     at: Position,
     ordinal: u8,
 ) -> TestResult<WorldObjectTarget> {
-    teleport(
-        owner,
-        admitted,
-        MovementLocalPosition {
-            x: i32::from(at.x - 1),
-            y: i32::from(at.y),
-            floor: -i16::from(at.floor),
-        },
-    )
-    .await?;
+    teleport(owner, admitted, local(Position { x: at.x - 1, ..at })).await?;
     let map = owner.bundle_map().ok_or("map")?;
     let key = oteryn_world_bundle::bundle::placement_key(at.floor, at.x, at.y, ordinal)
         .ok_or("source placement")?;
@@ -751,51 +712,13 @@ async fn use_at(
     admitted: &mut AdmittedSession,
     at: Position,
     ordinal: u8,
-    tool: Option<u32>,
-) -> TestResult<()> {
-    let target = target_at(owner, admitted, at, ordinal).await?;
-    owner.clock_origin -= std::time::Duration::from_secs(1);
-    let command = admitted.continuity.next_command_id;
-    let disposition = if let Some(item) = tool {
-        let reference = owner
-            .active_generation
-            .and_then(|generation| generation.native_gameplay())
-            .and_then(|native| native.item_index())
-            .and_then(|index| {
-                index.definition_ref(
-                    "Item",
-                    &format!("oteryn:item.tibia.i{item}"),
-                    "definition-r1",
-                )
-            })
-            .ok_or("carried tool definition")?;
-        let payload = encode_item_use_intent(&UseIntent {
-            target: UseTarget::Item(std::num::NonZeroU64::MIN),
-            use_with: None,
-            use_with_map_item: Some(MapUseTarget::Object(target)),
-            use_with_position: None,
-        })
-        .map_err(debug)?;
-        let (next, outcome, _) = super::item_craft_fixtures::exchange(
-            owner,
-            *admitted,
-            command,
-            &payload,
-            Some(reference),
-        )
-        .await?;
-        *admitted = next;
-        outcome
-    } else {
-        let result = wire(
-            owner,
-            admitted,
-            command,
-            2,
-            encode_use_intent(&target).map_err(debug)?,
-        )
-        .await?;
-        decode_use_result(&result).map_err(debug)?
+    tool: Option<u16>,
+) -> TestResult {
+    use super::classic_quest_native_fixtures::{use_object, use_tool};
+    teleport(owner, admitted, local(Position { x: at.x - 1, ..at })).await?;
+    let disposition = match tool {
+        Some(item) => use_tool(owner, admitted, item, at, ordinal, 0).await?,
+        None => use_object(owner, admitted, at, ordinal).await?,
     };
     assert_eq!(disposition, UseDisposition::Committed, "{at:?}");
     Ok(())
