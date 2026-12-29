@@ -149,9 +149,11 @@ pub(super) async fn exercise(
         floor: -10,
     };
     let target = object_target(owner, hole, 0)?;
+    // The startup action owns this USE even when the required tool is missing.
+    assert_eq!(quantity(h, 3456).await?, 0);
     assert_eq!(
         use_target(owner, admitted, 2, &target).await?,
-        UseDisposition::NothingToUse,
+        UseDisposition::Rejected,
         "opening the passage must require a carried pick"
     );
     assert_eq!(progress(h).await?, 1);
