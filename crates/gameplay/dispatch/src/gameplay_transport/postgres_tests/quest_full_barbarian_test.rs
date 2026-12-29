@@ -9,7 +9,7 @@ use super::{AdmittedSession, ComposedFreshAdmission, Dependencies, TestResult};
 use crate::content::channel_content_pin::ChannelContentPin;
 use crate::durability::{item_mint::TypedDefinitionRef, starter_grant::StarterTemplate};
 use crate::foundation::ChannelRuntimeV1;
-use crate::gameplay_transport::connection::{FirstEntryOutcome, FreshAdmissionAuthority};
+use crate::gameplay_transport::connection::FirstEntryOutcome;
 use crate::gameplay_transport::item_ref_admission::NativeItemWeights;
 use crate::gameplay_transport::map_door::WORLD_USE_WITH_COOLDOWN;
 use oteryn_gameplay_quests::quest::{barbarian_mead, loader, world_callbacks::Position};
@@ -327,6 +327,7 @@ async fn exercise(h: &Harness) -> TestResult {
         UseDisposition::Committed
     );
     assert_eq!(progress(owner, admitted, owner.character, story).await?, 5);
+    assert_eq!(awards(h).await?, (0, 0, 1));
     travel(owner, admitted, start).await?;
     speak(owner, admitted, sven, &["hi", "bearhugging"]).await?;
     assert_eq!(progress(owner, admitted, owner.character, story).await?, 6);
@@ -408,8 +409,9 @@ async fn exercise(h: &Harness) -> TestResult {
         1
     );
     assert_eq!(awards(h).await?, (1, 1, 1));
-    // A new conversation can be accepted but cannot commit a second award.
-    speak(owner, admitted, sven, &["hi", "mammoth"]).await?;
+    let replay =
+        wire_conversation(owner, admitted, sven, report, false, vec!["hi", "mammoth"]).await?;
+    assert_eq!(replay.0, NpcIntentDisposition::Rejected);
     assert_eq!(awards(h).await?, (1, 1, 1));
     assert_eq!(progress(owner, admitted, owner.character, story).await?, 8);
     let journal = native_journal_description_and_resume(
