@@ -105,8 +105,15 @@ async fn play(
         assert!(menu.contains(word), "{menu}");
     }
     let initial = counts(h).await?;
-    let (result, _, _) =
-        wire_conversation(owner, a, npc, base, false, vec!["armor", "yes"]).await?;
+    let (result, _, _) = wire_conversation(
+        owner,
+        a,
+        npc,
+        base,
+        false,
+        vec!["hail king", "outfit", "yes", "armor", "yes"],
+    )
+    .await?;
     assert_eq!(result, NpcIntentDisposition::Rejected, "unfunded armor");
     assert_eq!(counts(h).await?, initial);
     seed_bank(h).await?;
