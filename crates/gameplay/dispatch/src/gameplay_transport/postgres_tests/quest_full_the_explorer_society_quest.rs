@@ -1,0 +1,125 @@
+//! Fandom /Spoiler, Joining the Explorers and Missions for a Novice.
+//! Take the mine pickaxe alternative to Uzgod's errand. The existing field
+//! course covers the brooch route, which selects a different ice callback.
+use super::{
+    TestResult,
+    classic_quests_fixtures::{install, talk, talk_expecting},
+    m39_bone_journey_fixtures::{carried, stage},
+    quest_world_callbacks_fixtures::{input_item, scenario::quest_npc_scenario},
+};
+use oteryn_gameplay_quests::quest::world_callbacks::{Offering, Position};
+use oteryn_protocol_oteryn::npc_service::NpcIntentDisposition::Rejected;
+use std::time::Instant;
+
+const ANGUS: &str = "oteryn:npc.angus";
+
+fn approach() -> TestResult<Position> {
+    let placements: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../../content/world/npc-placements/placements-00000-00055.json"
+    ))?;
+    let npc = placements["records"]
+        .as_array()
+        .ok_or("placements")?
+        .iter()
+        .map(|row| &row["declaration"])
+        .find(|row| row["npc"] == ANGUS)
+        .ok_or("Angus")?;
+    let cell = &npc["cell"];
+    Ok(Position {
+        x: serde_json::from_value(cell["x"].clone())?,
+        y: serde_json::from_value::<u16>(cell["y"].clone())? - 1,
+        floor: -serde_json::from_value::<i8>(cell["floor"].clone())?,
+    })
+}
+
+#[test]
+fn explorer_society_mine_pickaxe_to_novice_slice() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    let name = "explorer-society-mine-pickaxe";
+    let start = Instant::now();
+    let result = super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(
+        name,
+        256 << 20,
+        || {
+            quest_npc_scenario(approach()?, Some(80), true, 16, |owner, player, h| {
+                Box::pin(async move {
+                    let bindings: serde_json::Value = serde_json::from_str(include_str!(
+                        "../../../../../../content/quests/authored-bindings/the-explorer-society.json"
+                    ))?;
+                    let tracks = bindings["quests"][0]["tracks"]
+                        .as_array()
+                        .ok_or("Society tracks")?;
+                    let track = |suffix: &str| {
+                        tracks
+                            .iter()
+                            .filter_map(|row| row["key"].as_str())
+                            .find(|key| key.ends_with(suffix))
+                            .ok_or("mission track")
+                    };
+                    let joining = track("/joining_the_explorers")?;
+                    let line = track("/quest_line")?;
+                    let ice = track("/the_ice_delivery")?;
+                    let plants = track("/the_plant_collection")?;
+                    let [angus] = install(owner, player, [ANGUS]).await?;
+                    talk(owner, player, angus, 1, "hi").await?;
+                    talk(owner, player, angus, 2, "join").await?;
+                    assert_eq!(stage(h, joining).await?, Some(1));
+                    assert_eq!(stage(h, line).await?, Some(1));
+                    talk(owner, player, angus, 3, "pickaxe").await?;
+                    talk_expecting(owner, player, angus, 4, "yes", Rejected).await?;
+                    assert_eq!(stage(h, joining).await?, Some(1));
+                    let fence = owner
+                        .current_quest_fence(player.game_session_id)
+                        .await
+                        .map_err(|_| "quest fence")?
+                        .ok_or("quest fence")?;
+                    input_item(
+                        owner,
+                        fence.item_fence(),
+                        &Offering {
+                            position: approach()?,
+                            item: "oteryn:item.tibia.i4845".into(),
+                            count: 1,
+                        },
+                        80,
+                        true,
+                    )
+                    .await?;
+                    assert_eq!(carried(h, 4845).await?, 1);
+                    talk(owner, player, angus, 5, "pickaxe").await?;
+                    let welcome = talk(owner, player, angus, 6, "yes").await?;
+                    assert!(welcome.iter().any(|s| s.contains("Novice")), "{welcome:?}");
+                    assert_eq!(carried(h, 4845).await?, 0);
+                    assert_eq!(stage(h, joining).await?, Some(5));
+                    assert_eq!(stage(h, line).await?, Some(5));
+                    // Fandom permits Plant Collection first. The ordered route
+                    // requires all three butterflies before issuing a container.
+                    talk_expecting(owner, player, angus, 7, "plant collection", Rejected).await?;
+                    assert_eq!(stage(h, plants).await?, None);
+                    assert_eq!(carried(h, 4867).await?, 0);
+                    talk(owner, player, angus, 8, "ice delivery").await?;
+                    talk(owner, player, angus, 9, "yes").await?;
+                    assert_eq!(stage(h, ice).await?, Some(6));
+                    assert_eq!(stage(h, line).await?, Some(6));
+                    assert_eq!(carried(h, 4872).await?, 1);
+                    talk_expecting(owner, player, angus, 10, "ice delivery", Rejected).await?;
+                    assert_eq!(stage(h, ice).await?, Some(6));
+                    assert_eq!(carried(h, 4872).await?, 1);
+                    assert_eq!(carried(h, 9605).await?, 0);
+                    eprintln!(
+                        "POSTGRES_EXECUTED mine pickaxe, Novice, plant gate and single ice pick"
+                    );
+                    Ok(())
+                })
+            })
+        },
+    );
+    eprintln!(
+        "POSTGRES_CASE_COMPLETED {name} duration={:?} success={}",
+        start.elapsed(),
+        result.is_ok()
+    );
+    result
+}

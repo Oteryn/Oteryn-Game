@@ -246,7 +246,8 @@
       "npc": "oteryn:npc.angus",
       "shared_with": "oteryn:npc.mortimer",
       "keywords": [
-        "giant smith hammer"
+        "giant smith hammer",
+        "giant smithhammer"
       ],
       "topic": 0,
       "next_topic": 34,
@@ -812,7 +813,7 @@
         }
       ],
       "reply": [
-        "Do you have the item for pickaxe?"
+        "Did you get the requested pickaxe from Uzgod in Kazordoon?"
       ]
     },
     {
