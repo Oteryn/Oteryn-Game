@@ -11,6 +11,8 @@ use bevy::{
     window::{PrimaryWindow, WindowCloseRequested},
 };
 
+#[cfg(test)]
+mod player_click_tests;
 mod template;
 #[cfg(test)]
 mod tests;

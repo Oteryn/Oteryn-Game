@@ -9,6 +9,8 @@ use oteryn_client_ui::npc_shop::{LiveShop, NpcTradeSide, Quote};
 use oteryn_client_ui_bevy as source;
 mod amount;
 mod conversation;
+#[cfg(test)]
+mod player_click_tests;
 mod sales;
 mod submission;
 #[cfg(test)]
