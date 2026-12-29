@@ -176,7 +176,7 @@ fn field(app: &mut App, value: &str) -> Option<Entity> {
     world
         .query::<(Entity, &EditableText)>()
         .iter(world)
-        .find_map(|(entity, text)| (text.value().to_string() == value).then_some(entity))
+        .find_map(|(entity, text)| (text.value() == value).then_some(entity))
 }
 
 /// Header menu, Edit Lists, the order's field, Save list, Close.
