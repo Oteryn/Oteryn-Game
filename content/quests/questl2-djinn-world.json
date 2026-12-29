@@ -109,6 +109,7 @@
       "item_on_target": null,
       "return_on_failure": false,
       "failure_message": null,
+      "success_message": "You have found a tear of daraman.",
       "effects": {
         "item_reward": {
           "item": "oteryn:item.tibia.i3233",

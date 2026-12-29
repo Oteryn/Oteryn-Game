@@ -188,6 +188,7 @@ def world_callbacks(inputs, pin):
                      'minimum': 1, 'maximum': 1, 'set': 2}],
         'offerings': [], 'item_on_target': None, 'return_on_failure': False,
         'failure_message': None,
+        'success_message': 'You have found a tear of daraman.',
         'effects': {'item_reward': {'item': 'oteryn:item.tibia.i3233',
                     'count': 1, 'contents': []}},
         'sources': [f'crystalserver:{pin}:{fountain}:3-13:sha256:{hashlib.sha256(inputs[fountain]).hexdigest()}'],
