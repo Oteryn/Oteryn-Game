@@ -1,7 +1,11 @@
 //! The second slot of the second weapon modified, ranked, reshaped and cleared by the player's
 //! mouse over a real session.
+use super::{
+    super::{Kind, Page, State as Window},
+    window_clicks::{tap, weapon},
+};
 use crate::bevy_shell::{
-    click_harness::{SIZES, TestResult, player_keys::button_captioned, scenario},
+    click_harness::{SIZES, TestResult, scenario},
     game_ui::live_client_tests::batch17_script::{Answer, Played, fault, visible_texts},
 };
 use oteryn_client_runtime::{
@@ -18,6 +22,7 @@ use oteryn_client_runtime::{
         COMMAND_TYPE_WEAPON_PROFICIENCY_STATE, Slot, State, decode_request,
     },
 };
+use oteryn_client_ui::weapon_proficiency::Intent;
 use std::num::NonZeroU32;
 
 /// The definition and name of each weapon; the second one is shaped.
@@ -28,6 +33,10 @@ const WEAPONS: [(NonZeroU32, &str); 2] = [
 const AXE: NonZeroU32 = WEAPONS[1].0;
 /// Enough for the first two perk levels.
 const EXPERIENCE: u32 = 700;
+/// The sword has a little more, so the window opens with it.
+fn experience(definition: NonZeroU32) -> u32 {
+    EXPERIENCE + u32::from(definition != AXE)
+}
 const THRESHOLDS: [u32; 9] = [100, 500, 1500, 4000, 9000, 18000, 32000, 50000, 80000];
 const PERKS: [&str; 2] = ["Attack +1", "Life leech 2%"];
 const OFFERS: [&str; 3] = ["Armor +1", "Mana leech 1%", "Critical 4%"];
@@ -70,7 +79,7 @@ impl Track {
                         definition: definition.get(),
                         weapon: "test:weapon".into(),
                         name: (*name).into(),
-                        experience: EXPERIENCE,
+                        experience: experience(*definition),
                         thresholds: THRESHOLDS,
                         levels: PERKS
                             .iter()
@@ -91,7 +100,7 @@ impl Track {
                     .map(|(definition, name)| ProficiencyRow {
                         definition: *definition,
                         name: (*name).into(),
-                        experience: EXPERIENCE,
+                        experience: experience(*definition),
                         level: 2,
                         selections: vec![Some(0), Some(0)],
                     })
@@ -213,12 +222,23 @@ fn quiet(played: &Played) {
     }
 }
 
-/// Waits until the chosen second slot reads so on this revision.
-fn second(played: &mut Played, revision: u64, slot: &str) -> TestResult {
-    let revision = format!("Shaping (revision {revision})");
-    let slot = format!("> Slot 2: {slot}");
-    played.texts(&slot, |texts| {
-        texts.contains(&revision) && texts.iter().any(|text| text.starts_with(&slot))
+/// Waits until the window shows this revision with the second slot chosen, which reads so.
+fn second(played: &mut Played, revision: u64, lines: &[&str]) -> TestResult {
+    played.wait(&format!("{lines:?} at revision {revision}"), |app| {
+        let panel = app.world().resource::<Window>().snapshot.as_ref();
+        let current = panel.is_some_and(|panel| {
+            let shaping = panel.shaping.as_ref();
+            panel.slot == 2
+                && !panel.pending
+                && shaping.is_some_and(|shaping| {
+                    (shaping.definition, shaping.revision) == (AXE.get(), revision)
+                })
+        });
+        let texts = visible_texts(app);
+        current
+            && lines
+                .iter()
+                .all(|line| texts.iter().any(|text| text == line))
     })
 }
 
@@ -236,53 +256,52 @@ fn the_second_slot_of_the_chosen_weapon_is_shaped_and_cleared_only_after_confirm
                 track.answer(kind, payload)
             })?;
             played.open("proficiency")?;
-            played.client.option_press("Frost Axe", |app| {
-                let caption = visible_texts(app)
-                    .into_iter()
-                    .find(|text| text.starts_with("Frost Axe — Level 2\n"))?;
-                button_captioned(app, &caption)
-            })?;
-            played.press("Select slot 2")?;
-            second(&mut played, 30, "empty")?;
+            weapon(&mut played, "Frost Axe")?;
+            tap(&mut played, Kind::Page(Page::Shaping))?;
+            tap(&mut played, Kind::Slot(2))?;
+            second(&mut played, 30, &["Empty"])?;
 
-            played.press("Modify slot with level 2 perk")?;
+            tap(&mut played, Kind::Modify(1))?;
             changed(&mut played, 30, ModificationOperation::Modify { level: 1 })?;
-            second(&mut played, 31, "level 2, rank 0\nCurrent: Life leech 2%\n")?;
-            played.press("Rank up")?;
+            let shaped = ["Shapes level 2", "Rank 0 of 10", "Now: Life leech 2%"];
+            second(&mut played, 31, &shaped)?;
+            tap(&mut played, Kind::Shape(Intent::RankUp))?;
             changed(&mut played, 31, ModificationOperation::RankUp)?;
-            second(&mut played, 32, "level 2, rank 1\n")?;
+            second(&mut played, 32, &["Rank 1 of 10"])?;
 
             // Without an orb the rank stays; the next try has one.
-            played.press("Rank up with orb")?;
+            tap(&mut played, Kind::Shape(Intent::OrbRank))?;
             changed(&mut played, 32, ModificationOperation::OrbRank)?;
-            played.reads("Modification: NoOrb")?;
-            second(&mut played, 32, "level 2, rank 1\n")?;
-            played.press("Rank up with orb")?;
+            played.reads("You do not have an orb.")?;
+            second(&mut played, 32, &["Rank 1 of 10"])?;
+            tap(&mut played, Kind::Shape(Intent::OrbRank))?;
             changed(&mut played, 32, ModificationOperation::OrbRank)?;
-            second(&mut played, 33, "level 2, rank 2\n")?;
+            second(&mut played, 33, &["Rank 2 of 10"])?;
 
-            played.press("Request reshape offers")?;
+            tap(&mut played, Kind::Shape(Intent::ReshapeOffer))?;
             changed(&mut played, 33, ModificationOperation::ReshapeOffer)?;
-            second(&mut played, 34, "level 2, rank 2\nCurrent: Life leech 2%\n")?;
-            played.press("Offer 3: Critical 4%")?;
-            played.reads("Chosen: Offer 3: Critical 4%")?;
+            second(&mut played, 34, &["Now: Life leech 2%", "Critical 4%"])?;
+            tap(&mut played, Kind::Offer(2))?;
+            played.wait("the chosen offer", |app| {
+                let panel = app.world().resource::<Window>().snapshot.as_ref();
+                panel.is_some_and(|panel| panel.shaping_choice == 2)
+            })?;
             quiet(&played);
-            played.press("Choose selected offer")?;
+            tap(&mut played, Kind::Shape(Intent::ReshapeChoose))?;
             let choice = ModificationOperation::ReshapeChoose { choice: Some(2) };
             changed(&mut played, 34, choice)?;
-            second(&mut played, 35, "level 2, rank 2\nCurrent: Critical 4%\n")?;
+            second(&mut played, 35, &["Rank 2 of 10", "Now: Critical 4%"])?;
 
-            // Clear asks first and Cancel keeps the slot.
-            let confirm = "Confirm clear (15 clear dust)";
-            played.press("Clear slot")?;
-            played.reads(confirm)?;
-            played.press("Cancel clear")?;
-            played.reads("Clear slot")?;
+            // Clear asks first and No keeps the slot.
+            tap(&mut played, Kind::Shape(Intent::Clear))?;
+            played.reads("Do you want to clear slot 2? This costs 15 dust.")?;
+            played.press("No")?;
+            second(&mut played, 35, &["Rank 2 of 10"])?;
             quiet(&played);
-            played.press("Clear slot")?;
-            played.press(confirm)?;
+            tap(&mut played, Kind::Shape(Intent::Clear))?;
+            played.press("Yes")?;
             changed(&mut played, 35, ModificationOperation::Clear)?;
-            second(&mut played, 36, "empty")?;
+            second(&mut played, 36, &["Empty"])?;
             quiet(&played);
         }
         Ok(())

@@ -1,8 +1,13 @@
 //! A perk build of one of two weapons picked and applied by the player's mouse over a real session.
-use crate::bevy_shell::{
-    click_harness::{SIZES, TestResult, player_keys::button_captioned, scenario},
-    game_ui::live_client_tests::batch17_script::{Answer, Played, fault, visible_texts},
+use super::{
+    super::{Control, Kind, draft},
+    window_clicks::{tap, weapon},
 };
+use crate::bevy_shell::{
+    click_harness::{SIZES, TestResult, scenario},
+    game_ui::live_client_tests::batch17_script::{Answer, Played, fault},
+};
+use bevy::{ecs::query::Has, ui::Checked};
 use oteryn_client_runtime::weapon_proficiency::{
     COMMAND_TYPE_PROFICIENCY_BROWSE, COMMAND_TYPE_PROFICIENCY_CATALOGUE,
     COMMAND_TYPE_PROFICIENCY_SELECT_PERK, ProficiencyCatalogueEntry, ProficiencyCatalogueLevel,
@@ -19,6 +24,10 @@ const WEAPONS: [(NonZeroU32, &str); 2] = [
 const AXE: NonZeroU32 = WEAPONS[1].0;
 /// Enough for the first two perk levels.
 const EXPERIENCE: u32 = 700;
+/// The sword has a little more, so the window opens with it.
+fn experience(definition: NonZeroU32) -> u32 {
+    EXPERIENCE + u32::from(definition != AXE)
+}
 const THRESHOLDS: [u32; 9] = [100, 500, 1500, 4000, 9000, 18000, 32000, 50000, 80000];
 const PERKS: [&[&str]; 3] = [
     &["Attack +1", "Axe Fighting +1"],
@@ -49,7 +58,7 @@ impl Tracks {
                             definition: definition.get(),
                             weapon: "test:weapon".into(),
                             name: (*name).into(),
-                            experience: EXPERIENCE,
+                            experience: experience(*definition),
                             thresholds: THRESHOLDS,
                             levels: PERKS
                                 .iter()
@@ -73,7 +82,7 @@ impl Tracks {
                     .map(|((definition, name), selections)| ProficiencyRow {
                         definition: *definition,
                         name: (*name).into(),
-                        experience: EXPERIENCE,
+                        experience: experience(*definition),
                         level: 2,
                         selections: selections.into(),
                     })
@@ -123,13 +132,19 @@ fn choice(level: u8, perk: u8) -> [u8; 6] {
     .encode()
 }
 
-/// Waits until exactly these perks carry the mark of a selected one.
+/// Waits until the tree shows exactly these perks as chosen.
 fn selected(played: &mut Played, perks: &[&str]) -> TestResult {
-    played.texts(&format!("the selected perks {perks:?}"), |texts| {
-        PERKS.iter().flat_map(|level| level.iter()).all(|perk| {
-            let marked = format!("Selected: {perk}");
-            perks.contains(perk) == texts.contains(&marked)
-        })
+    played.wait(&format!("the chosen perks {perks:?}"), |app| {
+        let world = app.world_mut();
+        let shown: Vec<_> = world
+            .query::<(&Control, Has<Checked>)>()
+            .iter(world)
+            .filter_map(|(control, chosen)| match control.kind {
+                Kind::Perk(level, perk) if chosen => PERKS.get(level)?.get(perk).copied(),
+                _ => None,
+            })
+            .collect();
+        shown.len() == perks.len() && perks.iter().all(|perk| shown.contains(perk))
     })
 }
 
@@ -145,36 +160,32 @@ fn the_perk_build_of_the_chosen_weapon_is_applied_level_by_level() -> TestResult
                 tracks.answer(kind, payload)
             })?;
             played.open("proficiency")?;
-            played.client.option_press("Frost Axe", |app| {
-                let caption = visible_texts(app)
-                    .into_iter()
-                    .find(|text| text.starts_with("Frost Axe — Level 2\n"))?;
-                button_captioned(app, &caption)
-            })?;
+            weapon(&mut played, "Frost Axe")?;
             selected(&mut played, &["Life leech 2%"])?;
 
-            played.press("Axe Fighting +1")?;
-            played.press("Critical 4%")?;
+            tap(&mut played, Kind::Perk(0, 1))?;
+            tap(&mut played, Kind::Perk(1, 2))?;
             selected(&mut played, &["Axe Fighting +1", "Critical 4%"])?;
             let early = played.unread(COMMAND_TYPE_PROFICIENCY_SELECT_PERK);
             assert!(early.is_empty(), "sent before Apply: {early:?}");
 
             // The free level is taken; the taken one cannot change outside a protection zone.
-            played.press("Apply draft")?;
+            tap(&mut played, Kind::Apply)?;
             for wanted in [choice(0, 1), choice(1, 2)] {
                 assert_eq!(played.sent(COMMAND_TYPE_PROFICIENCY_SELECT_PERK)?, wanted);
             }
-            played.reads("The server did not confirm the draft")?;
-            played.press("Reset draft")?;
+            played.reads("You can change perks only in a protection zone.")?;
+            played.reads("The server did not save the perk.")?;
+            // The refused choice is gone from the tree.
             selected(&mut played, &["Axe Fighting +1", "Life leech 2%"])?;
 
-            played.press("Critical 4%")?;
-            played.press("Apply draft")?;
+            tap(&mut played, Kind::Perk(1, 2))?;
+            tap(&mut played, Kind::Apply)?;
             assert_eq!(
                 played.sent(COMMAND_TYPE_PROFICIENCY_SELECT_PERK)?,
                 choice(1, 2)
             );
-            played.reads("Draft confirmed by the server.")?;
+            played.reads(draft::SAVED)?;
             selected(&mut played, &["Axe Fighting +1", "Critical 4%"])?;
             let more = played.unread(COMMAND_TYPE_PROFICIENCY_SELECT_PERK);
             assert!(more.is_empty(), "sent twice: {more:?}");

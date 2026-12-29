@@ -1,4 +1,5 @@
-//! A reviewed local build is applied one fenced perk command at a time.
+//! The perks the player chose but did not apply yet. Apply sends them one fenced command at a
+//! time, each after the server confirmed the one before.
 use super::*;
 use oteryn_client_runtime::weapon_proficiency::{
     COMMAND_TYPE_PROFICIENCY_BROWSE, ProficiencyCatalogueEntry,
@@ -13,18 +14,22 @@ pub(super) struct Draft {
     pub(super) applying: bool,
     // A pending Close can have been requested with no notice visible.
     close: Option<Option<RecoveryPresentation>>,
-    ask_close: bool,
-    feedback: String,
+    pub(super) feedback: String,
     /// The click made during the periodic progress read and the choices the player saw then.
     queued: Option<(Kind, WeaponProficiencyPanel)>,
 }
 impl Draft {
-    pub(super) fn controls(&self) -> (bool, bool, String) {
-        (
-            !self.choices.is_empty(),
-            self.ask_close,
-            self.feedback.clone(),
-        )
+    /// Whether the player chose perks that are not saved.
+    pub(super) fn unsaved(&self) -> bool {
+        !self.choices.is_empty()
+    }
+    /// Gives the choices up and says why.
+    fn abandon(&mut self, feedback: &str) {
+        *self = Self {
+            generation: self.generation,
+            feedback: feedback.into(),
+            ..Self::default()
+        };
     }
     pub(super) fn queued(&self) -> bool {
         self.queued.is_some()
@@ -115,15 +120,57 @@ pub(super) fn perform(
         return;
     };
     let link = &play.link;
-    let recovery_control = matches!(kind, Kind::AcknowledgeNotice | Kind::LogoutToReconnect);
-    let d = &mut state.draft;
     let generation = link.proficiency_draft_generation();
-    if d.generation != Some(generation) {
-        *d = Draft {
+    if state.draft.generation != Some(generation) {
+        state.draft = Draft {
             generation: Some(generation),
             ..Draft::default()
         };
     }
+    // What only chooses the shown rows and page never waits for the server.
+    match kind {
+        Kind::Filter(change) => {
+            state.filters.change(change);
+            state.top = true;
+            state.dirty = true;
+            return;
+        }
+        Kind::Page(page) => {
+            state.page = page;
+            state.dirty = true;
+            let current = link.weapon_proficiency_panel();
+            if page == Page::Shaping && current.shaping.is_none() && current.weapon != 0 {
+                state.wanted = Some(current.weapon);
+                switch(link, state);
+            }
+            return;
+        }
+        Kind::Weapon(row) => {
+            let entry = panel
+                .catalogue
+                .as_ref()
+                .and_then(|page| page.entries.get(row));
+            if let Some(entry) = entry.filter(|entry| entry.definition != 0) {
+                // As in OTClient, another weapon drops the choices without a question.
+                if !state.draft.applying && entry.definition != panel.weapon {
+                    state.draft.abandon("");
+                }
+                state.wanted = Some(entry.definition);
+                switch(link, state);
+            }
+            state.dirty = true;
+            return;
+        }
+        _ => {}
+    }
+    let recovery_control = matches!(kind, Kind::AcknowledgeNotice | Kind::LogoutToReconnect);
+    let d = &mut state.draft;
+    // Ok saves what is not saved yet and closes.
+    let kind = match kind {
+        Kind::Ok if d.unsaved() && !d.applying => Kind::SaveClose,
+        Kind::Ok => Kind::Close,
+        kind => kind,
+    };
     if d.applying && !recovery_control {
         if matches!(kind, Kind::Close) {
             d.close.get_or_insert_with(|| state.recovery_notice.clone());
@@ -132,18 +179,14 @@ pub(super) fn perform(
         }
         return;
     }
-    // Save and close records the intent against the displayed draft; advance rechecks
+    // Saving at the close records the intent against the displayed choices; advance rechecks
     // the catalogue before sending, even if the refresh reply has already arrived.
     let save_after_refresh = panel.pending && matches!(kind, Kind::SaveClose);
-    // A filter only chooses the rows shown here, so a refresh in flight must not lose its click.
-    if !recovery_control && !matches!(kind, Kind::Filter(_)) {
+    if !recovery_control {
         let current = link.weapon_proficiency_panel();
         let refused = (!save_after_refresh && current != *panel)
             || (panel.pending
-                && !matches!(
-                    kind,
-                    Kind::Close | Kind::SaveClose | Kind::DiscardClose | Kind::CancelClose
-                ));
+                && !matches!(kind, Kind::Close | Kind::SaveClose | Kind::DiscardClose));
         // The last click counts.
         d.queued = (refused && only_polled(panel, &current)).then(|| (kind, choices(panel)));
         if refused {
@@ -152,6 +195,8 @@ pub(super) fn perform(
     }
     state.dirty = true;
     match kind {
+        // Handled above.
+        Kind::Filter(_) | Kind::Page(_) | Kind::Weapon(_) | Kind::Ok => {}
         Kind::AcknowledgeNotice => {
             if let Some(record) = &state.recovery_notice {
                 link.acknowledge_weapon_proficiency_recovery(record);
@@ -174,7 +219,6 @@ pub(super) fn perform(
                 }
             }
         }
-        Kind::Filter(change) => state.filters.change(change),
         Kind::Perk(level, perk) => {
             let Some(entry) = panel.weapon_entry() else {
                 return;
@@ -193,7 +237,10 @@ pub(super) fn perform(
                 return;
             }
             d.base.get_or_insert_with(|| entry.clone());
-            if entry.levels[level].selected.map(usize::from) == Some(perk) {
+            // A second click takes the choice back; a saved perk itself only yields to another.
+            if entry.levels[level].selected.map(usize::from) == Some(perk)
+                || d.choices.get(&level) == Some(&Some(perk))
+            {
                 d.choices.remove(&level);
             } else {
                 d.choices.insert(level, Some(perk));
@@ -201,59 +248,54 @@ pub(super) fn perform(
             if d.choices.is_empty() {
                 d.base = None;
             }
-            d.feedback = "Preview only; Apply sends the reviewed build.".into();
+            d.feedback.clear();
         }
-        Kind::ResetCommitted => {
+        Kind::Reset => {
             let Some(entry) = panel
                 .weapon_entry()
                 .filter(|_| panel.selected && !panel.mutation_uncertain)
             else {
                 return;
             };
+            d.abandon("");
             d.choices = entry
                 .levels
                 .iter()
                 .enumerate()
                 .filter_map(|(level, data)| data.selected.map(|_| (level, None)))
                 .collect();
-            d.base = (!d.choices.is_empty()).then(|| entry.clone());
-            d.feedback = "Apply to clear the selected weapon’s committed perks.".into();
+            if d.unsaved() {
+                d.base = Some(entry.clone());
+                d.applying = true;
+                send_next(link, d, panel);
+            }
         }
+        Kind::Apply | Kind::SaveClose if !d.unsaved() => {}
         Kind::Apply | Kind::SaveClose => {
-            // New experience, as the progress read brings it, does not change the reviewed build.
+            // New experience, as the progress read brings it, does not change the build.
             if d.base
                 .as_ref()
                 .zip(panel.weapon_entry())
                 .is_none_or(|(base, current)| !same_catalogue(base, current, false))
             {
-                d.feedback = "Server state changed; reset and review the draft again.".into();
+                d.abandon("The weapon changed on the server. Choose the perks again.");
                 return;
             }
             d.applying = true;
             d.close = matches!(kind, Kind::SaveClose).then(|| state.recovery_notice.clone());
-            d.ask_close = false;
             if panel.pending {
                 d.feedback = tr!("Waiting for the server").into();
             } else {
                 send_next(link, d, panel);
             }
         }
-        Kind::Reset | Kind::CancelClose => {
-            if matches!(kind, Kind::Reset) {
-                *d = Draft::default();
-            } else {
-                d.ask_close = false;
-            }
-        }
-        Kind::Close if !d.choices.is_empty() => d.ask_close = true,
+        Kind::Close if d.unsaved() => state.ask = Some(Question::Save),
         Kind::DiscardClose | Kind::Close => {
             *d = Draft::default();
             link.close_weapon_proficiency(panel, state.recovery_notice.as_ref());
         }
-        Kind::Slot(_) | Kind::Offer(_) | Kind::Modify(_) | Kind::Shape(_)
-            if !d.choices.is_empty() =>
-        {
-            d.feedback = "Apply or Reset the draft before shaping a slot.".into()
+        Kind::Modify(_) | Kind::Shape(_) if d.unsaved() => {
+            d.feedback = "Apply your perks before you shape a slot.".into();
         }
         Kind::Slot(slot) => {
             link.weapon_proficiency_action_bound(panel, ModelAction::Slot(slot));
@@ -264,42 +306,72 @@ pub(super) fn perform(
         Kind::Modify(level) => {
             link.weapon_proficiency_action_bound(panel, ModelAction::Modify(level));
         }
+        Kind::Shape(Intent::Clear) => {
+            state.ask = shaping::clearing(panel).map(Question::Clear);
+        }
+        Kind::Shape(Intent::ConfirmClear) => {
+            // The dust is spent only on the slot the question was about.
+            if state.confirmed.take() == shaping::clearing(panel)
+                && link.weapon_proficiency_action_bound(panel, ModelAction::Shape(Intent::Clear))
+            {
+                link.weapon_proficiency_action_bound(
+                    &link.weapon_proficiency_panel(),
+                    ModelAction::Shape(Intent::ConfirmClear),
+                );
+            } else {
+                d.feedback = "The slot changed on the server. It was not cleared.".into();
+            }
+        }
         Kind::Shape(intent) => {
             link.weapon_proficiency_action_bound(panel, ModelAction::Shape(intent));
         }
-        Kind::Refresh | Kind::Weapon(_) if !d.choices.is_empty() => {
-            d.feedback = "Apply or Reset the draft before changing weapons or refreshing.".into()
-        }
         Kind::Refresh => {
-            *d = Draft::default();
+            d.feedback.clear();
             link.weapon_proficiency_action_bound(panel, ModelAction::Refresh);
         }
-        Kind::Weapon(row) => {
-            *d = Draft::default();
-            link.weapon_proficiency_action_bound(panel, ModelAction::Weapon(row));
-        }
     }
+}
+/// Shows the wanted weapon as soon as no answer is on its way. Returns whether the panel changed.
+pub(super) fn switch(link: &crate::play::PlayLink, state: &mut State) -> bool {
+    let Some(wanted) = state.wanted.filter(|_| !state.draft.applying) else {
+        return false;
+    };
+    let panel = link.weapon_proficiency_panel();
+    let row = panel.catalogue.as_ref().and_then(|page| {
+        page.entries
+            .iter()
+            .position(|entry| entry.definition == wanted)
+    });
+    let here = panel.weapon == wanted && (panel.shaping.is_some() || !panel.state_selected);
+    if panel.pending && !here {
+        return false;
+    }
+    state.wanted = None;
+    let Some(row) = row.filter(|_| !here) else {
+        return false;
+    };
+    if panel.weapon != wanted {
+        state.draft.abandon("");
+    }
+    link.weapon_proficiency_action_bound(&panel, ModelAction::Weapon(row))
 }
 fn send_next(link: &crate::play::PlayLink, d: &mut Draft, panel: &WeaponProficiencyPanel) {
     if let Some((&level, &perk)) = d.choices.first_key_value() {
         if link.weapon_proficiency_action_bound(panel, ModelAction::Perk(level, perk)) {
             d.waiting = Some((level, perk));
         } else {
-            d.applying = false;
-            d.close = None;
-            d.feedback =
-                "The server observation no longer permits this draft. Reset and review it again."
-                    .into();
+            d.abandon("The server no longer allows these perks. Choose them again.");
         }
     } else {
         d.applying = false;
         d.base = None;
-        d.feedback = "Draft confirmed by the server.".into();
+        d.feedback = SAVED.into();
         if let Some(observed) = d.close.take() {
             link.close_weapon_proficiency(panel, observed.as_ref());
         }
     }
 }
+pub(super) const SAVED: &str = "The server saved your perks.";
 fn same_catalogue(
     base: &ProficiencyCatalogueEntry,
     current: &ProficiencyCatalogueEntry,
@@ -319,7 +391,7 @@ pub(super) fn advance(
     state: &mut State,
     panel: Option<&WeaponProficiencyPanel>,
 ) {
-    if state.key.generation != owner.generation() || panel.is_none() {
+    if state.generation != owner.generation() || panel.is_none() {
         state.draft = Draft::default();
         return;
     }
@@ -331,22 +403,16 @@ pub(super) fn advance(
         || d.generation
             .is_some_and(|generation| generation != play.link.proficiency_draft_generation())
     {
-        state.dirty |= !d.choices.is_empty() || d.applying || d.ask_close;
+        state.dirty |= d.unsaved() || d.applying;
         *d = Draft::default();
         return;
     }
-    if !d.applying {
+    if !d.applying || panel.pending {
         return;
     }
-    if panel.pending {
-        return;
-    }
+    state.dirty = true;
     if panel.recovery_guidance.is_some() && d.waiting.is_some() {
-        d.applying = false;
-        d.close = None;
-        d.waiting = None;
-        d.feedback.clear();
-        state.dirty = true;
+        d.abandon("");
         return;
     }
     if d.base
@@ -354,14 +420,9 @@ pub(super) fn advance(
         .zip(panel.weapon_entry())
         .is_none_or(|(base, current)| !same_catalogue(base, current, d.waiting.is_some()))
     {
-        d.applying = false;
-        d.close = None;
-        d.waiting = None;
-        d.feedback = "The weapon catalogue changed; remaining choices were not sent.".into();
-        state.dirty = true;
+        d.abandon("The weapon changed on the server. The other perks were not sent.");
         return;
     }
-    state.dirty = true;
     if let Some((level, perk)) = d.waiting.take() {
         if panel
             .weapon_entry()
@@ -370,55 +431,10 @@ pub(super) fn advance(
             .map(usize::from)
             != perk
         {
-            d.applying = false;
-            d.close = None;
-            d.feedback =
-                "The server did not confirm the draft; remaining choices were not sent.".into();
+            d.abandon("The server did not save the perk. The other perks were not sent.");
             return;
         }
         d.choices.remove(&level);
     }
     send_next(&play.link, d, panel);
-}
-pub(super) fn render(
-    commands: &mut Commands,
-    skin: &Skins,
-    widgets: &widgets::Widgets,
-    key: Key,
-    (dirty, ask_close, feedback): (bool, bool, String),
-) {
-    use oteryn_client_ui_bevy as source;
-    let parent = widgets.content.unwrap_or(widgets.window);
-    let label = commands
-        .spawn(source::button_caption(feedback, skin.font.clone()))
-        .id();
-    commands.entity(parent).add_child(label);
-    let actions = if ask_close {
-        vec![
-            (Kind::SaveClose, tr!("Save draft and close")),
-            (Kind::DiscardClose, tr!("Discard draft and close")),
-            (Kind::CancelClose, tr!("Keep editing")),
-        ]
-    } else if dirty {
-        vec![
-            (Kind::Apply, tr!("Apply draft")),
-            (Kind::Reset, tr!("Reset draft")),
-        ]
-    } else {
-        Vec::new()
-    };
-    for (kind, label) in actions {
-        let e = commands
-            .spawn((
-                source::button(skin.buttons.clone(), 220.),
-                Control { key, kind },
-            ))
-            .observe(super::activate)
-            .id();
-        let text = commands
-            .spawn(source::button_caption(label, skin.font.clone()))
-            .id();
-        commands.entity(e).add_child(text);
-        commands.entity(parent).add_child(e);
-    }
 }

@@ -1,4 +1,5 @@
 //! The weapon filters by the player's mouse, from the server's description of each weapon.
+use super::window_clicks::{category, cells, listed};
 use crate::bevy_shell::{
     click_harness::{SIZES, TestResult, scenario},
     game_ui::live_client_tests::batch17_script::{Answer, Played, fault},
@@ -171,14 +172,15 @@ fn question(name: &str) -> Result<Vec<u8>, String> {
     encode_request(Request::Catalogue(weapon.definition.get())).map_err(fault)
 }
 
-/// Waits until the list names exactly these weapons.
+/// Waits until the list shows exactly these weapons, a cell for each.
 fn lists(played: &mut Played, wanted: &[&str]) -> TestResult {
-    played.texts(&format!("the weapons {wanted:?}"), |texts| {
-        texts.iter().any(|text| text == "3 / 3 weapons")
-            && WEAPONS.iter().all(|weapon| {
-                let row = format!("{} — Level ", weapon.name);
-                wanted.contains(&weapon.name) == texts.iter().any(|text| text.contains(&row))
-            })
+    played.wait(&format!("the weapons {wanted:?}"), |app| {
+        let shown = listed(app);
+        cells(app) == wanted.len()
+            && shown.len() == wanted.len()
+            && wanted
+                .iter()
+                .all(|name| shown.iter().any(|weapon| weapon == name))
     })
 }
 
@@ -203,32 +205,40 @@ fn each_weapon_filter_lists_the_weapons_the_server_describes_and_can_be_undone()
             let all = [SWORD, AXE, ROD];
             played.open("proficiency")?;
             lists(&mut played, &all)?;
-            // Without a filter nobody has to be asked.
+            // Without a filter only the shown weapon, the first by name, is asked about.
+            assert_eq!(played.sent(COMMAND_TYPE_INSPECTION)?, question(AXE)?);
             assert!(played.unread(COMMAND_TYPE_INSPECTION).is_empty());
 
-            played.press("Weapons: All")?;
-            for name in all {
+            // The filter asks again for the weapon whose question was refused.
+            category(&mut played, "Weapons: Axes")?;
+            for name in [AXE, SWORD, ROD] {
                 assert_eq!(played.sent(COMMAND_TYPE_INSPECTION)?, question(name)?);
             }
-            lists(&mut played, &[SWORD])?;
-            // The next filter asks again for the weapon whose question was refused.
-            played.press("Weapons: Sword")?;
-            assert_eq!(played.sent(COMMAND_TYPE_INSPECTION)?, question(AXE)?);
             lists(&mut played, &[AXE])?;
+            // The axe is not for a druid.
+            played.reads("Perks are inactive because you don't meet the requirements")?;
 
-            let steps: [(&str, &[&str]); 12] = [
-                ("Weapons: Axe", &[]),
-                ("Weapons: Club", &[]),
-                ("Weapons: Distance", &[ROD]),
-                ("Weapons: Wand", &[]),
-                ("Weapons: Fist", &all),
-                ("Hands: All", &[AXE, ROD]),
-                ("Hands: One", &[SWORD]),
-                ("Hands: Two", &all),
-                ("Usable at my level", &[SWORD, AXE]),
-                ("Usable by my vocation", &[SWORD]),
-                ("All character levels", &[SWORD, ROD]),
-                ("All vocations", &all),
+            let steps: [(&str, &[&str]); 6] = [
+                ("Weapons: Clubs", &[]),
+                ("Weapons: Distance", &[]),
+                ("Weapons: Swords", &[SWORD]),
+                ("Weapons: Fist", &[]),
+                ("Weapons: Wands", &[ROD]),
+                ("Weapons: All", &all),
+            ];
+            for (option, wanted) in steps {
+                category(&mut played, option)?;
+                lists(&mut played, wanted).map_err(|error| format!("after {option:?}: {error}"))?;
+            }
+            let steps: [(&str, &[&str]); 7] = [
+                ("1H", &[AXE, ROD]),
+                // One hand and two hands exclude each other.
+                ("2H", &[SWORD]),
+                ("2H", &all),
+                ("Level", &[SWORD, AXE]),
+                ("Voc.", &[]),
+                ("Level", &[ROD]),
+                ("Voc.", &all),
             ];
             for (button, wanted) in steps {
                 played.press(button)?;

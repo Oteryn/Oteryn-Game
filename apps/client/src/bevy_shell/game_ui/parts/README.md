@@ -52,4 +52,6 @@ Rules:
 - `ValueChange<u32>` with `is_final: false` comes while the slider moves; ask the server on the final one.
 - There is no picture for a bare item definition id: the client has no such list. Use `Picture::Item`
   with the appearance the server sent, else `Picture::Unknown`.
+- `Picture::item_key(key, count)` is the picture of a content key such as `oteryn:item.tibia.i3447`,
+  whose number is the appearance; any other key is `Picture::Unknown`.
 - Layers: window at most 300, question 320, combo menu 330, hover text 340.

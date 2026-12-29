@@ -1,0 +1,416 @@
+//! The right column: the levels as stars, the progress to mastery, the perks of each level and
+//! what the chosen ones do.
+use super::{
+    shell::{DARK, RIGHT, boxed, group, hover, label, metal, star},
+    weapons::mastered,
+    wording::{grouped, perk},
+    *,
+};
+use bevy::{picking::hover::Hovered, ui::Checked};
+use oteryn_client_runtime::weapon_proficiency::ProficiencyCatalogueEntry as Entry;
+use oteryn_client_ui::weapon_proficiency::mastery_target;
+
+/// OTClient's tree has seven columns.
+const LEVELS: usize = 7;
+const COLUMN: f32 = RIGHT / LEVELS as f32;
+const PERKS: f32 = 354.;
+const EDGE: Color = Color::srgb_u8(96, 96, 96);
+const GROUND: Color = Color::srgb_u8(64, 64, 64);
+const REACHED: Color = Color::srgb_u8(86, 86, 78);
+const BAR: Color = Color::srgb_u8(54, 112, 60);
+const LOCK: Color = Color::srgb_u8(128, 128, 128);
+
+#[derive(PartialEq)]
+struct Progress {
+    experience: u32,
+    /// The experience that ends each level.
+    goals: Vec<u32>,
+    mastery: u32,
+    mastered: bool,
+}
+#[derive(PartialEq)]
+struct Level {
+    unlocked: bool,
+    selected: Option<usize>,
+    perks: Vec<String>,
+}
+pub(super) struct Tree {
+    stars: Region<Option<Progress>>,
+    /// How far each column is filled, in percent.
+    fills: Region<Vec<u32>>,
+    perks: Region<Vec<Level>>,
+    warning: Region<bool>,
+    details: Region<Vec<Level>>,
+}
+
+pub(super) fn build(commands: &mut Commands, skins: &Skins, parent: Entity) -> Tree {
+    let stars = group(
+        commands,
+        parent,
+        Node {
+            width: px(RIGHT),
+            flex_shrink: 0.,
+            height: px(39.),
+            flex_direction: FlexDirection::Column,
+            row_gap: px(3.),
+            ..default()
+        },
+    );
+    let area = boxed(
+        commands,
+        skins,
+        parent,
+        Node {
+            width: px(RIGHT),
+            height: px(PERKS),
+            flex_shrink: 0.,
+            ..default()
+        },
+    );
+    let layer = |commands: &mut Commands, height: Val| {
+        group(
+            commands,
+            area,
+            Node {
+                position_type: PositionType::Absolute,
+                left: px(0.),
+                top: px(0.),
+                width: percent(100.),
+                height,
+                ..default()
+            },
+        )
+    };
+    let fills = layer(commands, percent(100.));
+    let perks = layer(commands, percent(100.));
+    let warning = layer(commands, px(17.));
+    let details = group(
+        commands,
+        parent,
+        Node {
+            width: px(RIGHT),
+            height: px(77.),
+            flex_shrink: 0.,
+            ..default()
+        },
+    );
+    Tree {
+        stars: Region::new(stars),
+        fills: Region::new(fills),
+        perks: Region::new(perks),
+        warning: Region::new(warning),
+        details: Region::new(details),
+    }
+}
+
+/// How much of the level that ends at `goals[index]` is done, in percent.
+fn filled(experience: u32, goals: &[u32], index: usize) -> u32 {
+    let from = index
+        .checked_sub(1)
+        .and_then(|last| goals.get(last))
+        .copied()
+        .unwrap_or_default();
+    let Some(goal) = goals.get(index).copied().filter(|goal| *goal > from) else {
+        return 0;
+    };
+    let done = u64::from(experience.clamp(from, goal) - from);
+    (done * 100 / u64::from(goal - from)) as u32
+}
+fn levels(entry: &Entry) -> Vec<Level> {
+    entry
+        .levels
+        .iter()
+        .zip(entry.thresholds)
+        .take(LEVELS)
+        .map(|(level, threshold)| Level {
+            unlocked: entry.experience >= threshold,
+            selected: level.selected.map(usize::from),
+            perks: level.perks.clone(),
+        })
+        .collect()
+}
+
+impl Tree {
+    pub fn show(&mut self, commands: &mut Commands, draw: &Draw) {
+        let skins = draw.skins;
+        let entry = draw.panel.weapon_entry();
+        let progress = entry.map(|entry| Progress {
+            experience: entry.experience,
+            goals: entry.thresholds.iter().copied().take(LEVELS).collect(),
+            mastery: mastery_target(entry),
+            mastered: mastered(entry),
+        });
+        let fills = progress.as_ref().map_or_else(Vec::new, |progress| {
+            (0..progress.goals.len())
+                .map(|index| filled(progress.experience, &progress.goals, index))
+                .collect()
+        });
+        let place = self.stars.entity;
+        self.stars.show(commands, progress, |commands, progress| {
+            if let Some(progress) = progress {
+                bars(commands, skins, place, progress);
+            }
+        });
+        let place = self.fills.entity;
+        self.fills.show(commands, fills, |commands, fills| {
+            for index in 0..LEVELS {
+                let share = fills.get(index).copied().unwrap_or_default();
+                let column = commands
+                    .spawn((
+                        Node {
+                            width: px(COLUMN),
+                            height: percent(100.),
+                            border: px(1.).right(),
+                            align_items: AlignItems::End,
+                            ..default()
+                        },
+                        BackgroundColor(GROUND),
+                        BorderColor::all(EDGE),
+                        ChildOf(place),
+                    ))
+                    .id();
+                commands.spawn((
+                    Node {
+                        width: percent(100.),
+                        height: percent(share as f32),
+                        ..default()
+                    },
+                    BackgroundColor(REACHED),
+                    ChildOf(column),
+                ));
+            }
+        });
+        let place = self.perks.entity;
+        let next = entry.map(levels).unwrap_or_default();
+        self.perks.show(commands, next, |commands, levels| {
+            for (level, data) in levels.iter().enumerate() {
+                column(commands, skins, place, level, data);
+            }
+        });
+        let place = self.details.entity;
+        let next = entry.map(levels).unwrap_or_default();
+        self.details.show(commands, next, |commands, levels| {
+            for index in 0..LEVELS {
+                detail(commands, skins, place, levels.get(index));
+            }
+        });
+        let place = self.warning.entity;
+        let warned = entry.is_some() && draw.state.filters.usable == Some(false);
+        self.warning.show(commands, warned, |commands, warned| {
+            if *warned {
+                warning(commands, skins, place);
+            }
+        });
+    }
+}
+
+fn bars(commands: &mut Commands, skins: &Skins, parent: Entity, progress: &Progress) {
+    let row = group(
+        commands,
+        parent,
+        Node {
+            width: percent(100.),
+            height: px(20.),
+            align_items: AlignItems::Center,
+            flex_shrink: 0.,
+            ..default()
+        },
+    );
+    for (index, goal) in progress.goals.iter().enumerate() {
+        let cell = group(
+            commands,
+            row,
+            Node {
+                width: px(COLUMN),
+                height: px(20.),
+                align_items: AlignItems::Center,
+                column_gap: px(3.),
+                padding: px(2.).horizontal(),
+                ..default()
+            },
+        );
+        let color = if progress.experience >= *goal {
+            metal(progress.mastered)
+        } else {
+            DARK
+        };
+        star(commands, cell, 14., color);
+        let share = filled(progress.experience, &progress.goals, index);
+        let holder = group(
+            commands,
+            cell,
+            Node {
+                flex_grow: 1.,
+                flex_basis: px(0.),
+                ..default()
+            },
+        );
+        let bar = parts::progress(commands, skins, holder, (share.into(), 100), "", BAR);
+        hover(
+            commands,
+            bar,
+            format!("{} / {}", grouped(progress.experience), grouped(*goal)),
+        );
+    }
+    let total = (progress.experience.into(), progress.mastery.into());
+    let bar = parts::progress(commands, skins, parent, total, "", BAR);
+    hover(
+        commands,
+        bar,
+        format!(
+            "{} / {}",
+            grouped(progress.experience),
+            grouped(progress.mastery)
+        ),
+    );
+}
+
+fn column(commands: &mut Commands, skins: &Skins, parent: Entity, level: usize, data: &Level) {
+    let (edge, spread) = match data.perks.len() {
+        1 => (0., JustifyContent::Center),
+        2 => (49., JustifyContent::SpaceBetween),
+        3 => (20., JustifyContent::SpaceBetween),
+        _ => (4., JustifyContent::SpaceEvenly),
+    };
+    let column = group(
+        commands,
+        parent,
+        Node {
+            width: px(COLUMN),
+            height: percent(100.),
+            padding: px(edge).vertical(),
+            flex_direction: FlexDirection::Column,
+            align_items: AlignItems::Center,
+            justify_content: spread,
+            ..default()
+        },
+    );
+    for (index, description) in data.perks.iter().enumerate() {
+        let perk = perk(description);
+        let chosen = data.selected == Some(index);
+        let lit = chosen && data.unlocked;
+        let icon = commands
+            .spawn((
+                bevy::ui_widgets::Button,
+                Hovered::default(),
+                Control {
+                    kind: Kind::Perk(level, index),
+                },
+                Node {
+                    width: px(76.),
+                    height: px(76.),
+                    flex_shrink: 0.,
+                    border: px(if lit { 3. } else { 1. }).all(),
+                    align_items: AlignItems::Center,
+                    justify_content: JustifyContent::Center,
+                    ..default()
+                },
+                BackgroundColor(if lit { perk.ground } else { DARK }),
+                BorderColor::all(if lit { metal(true) } else { EDGE }),
+                ChildOf(column),
+            ))
+            .observe(activate)
+            .id();
+        if chosen {
+            commands.entity(icon).try_insert(Checked);
+        }
+        hover(commands, icon, perk.hint());
+        let ink = if lit { Color::WHITE } else { LOCK };
+        let letters = label(commands, skins, icon, perk.letters, Some(ink));
+        commands
+            .entity(letters)
+            .try_insert(bevy::picking::Pickable::IGNORE);
+        if !data.unlocked {
+            let place = Node {
+                position_type: PositionType::Absolute,
+                bottom: px(2.),
+                ..default()
+            };
+            lock(commands, icon, place);
+        }
+    }
+}
+
+/// The lock of a level the weapon has not reached.
+fn lock(commands: &mut Commands, parent: Entity, place: Node) {
+    let lock = commands
+        .spawn((
+            Node {
+                width: px(14.),
+                height: px(18.),
+                ..place
+            },
+            bevy::picking::Pickable::IGNORE,
+            ChildOf(parent),
+        ))
+        .id();
+    let part = |left: f32, top: f32, width: f32, height: f32| Node {
+        position_type: PositionType::Absolute,
+        left: px(left),
+        top: px(top),
+        width: px(width),
+        height: px(height),
+        ..default()
+    };
+    for node in [
+        part(3., 0., 8., 2.),
+        part(3., 2., 2., 6.),
+        part(9., 2., 2., 6.),
+        part(0., 8., 14., 10.),
+    ] {
+        parts::mark(commands, lock, node, LOCK);
+    }
+}
+
+fn detail(commands: &mut Commands, skins: &Skins, parent: Entity, level: Option<&Level>) {
+    let panel = commands
+        .spawn((
+            Node {
+                width: px(COLUMN),
+                height: percent(100.),
+                border: px(1.).all(),
+                padding: px(3.).all(),
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
+                overflow: Overflow::clip(),
+                ..default()
+            },
+            BackgroundColor(GROUND),
+            BorderColor::all(EDGE),
+            ChildOf(parent),
+        ))
+        .id();
+    let Some(level) = level else { return };
+    if !level.unlocked {
+        lock(commands, panel, Node::default());
+    } else if let Some(description) = level.selected.and_then(|index| level.perks.get(index)) {
+        let text = label(commands, skins, panel, perk(description).text, None);
+        commands
+            .entity(text)
+            .try_insert(TextLayout::justify(Justify::Center));
+    }
+}
+
+fn warning(commands: &mut Commands, skins: &Skins, parent: Entity) {
+    let strip = commands
+        .spawn((
+            Node {
+                width: percent(100.),
+                height: percent(100.),
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
+                ..default()
+            },
+            BackgroundColor(Color::srgb_u8(255, 152, 84)),
+            bevy::picking::Pickable::IGNORE,
+            ChildOf(parent),
+        ))
+        .id();
+    label(
+        commands,
+        skins,
+        strip,
+        "Perks are inactive because you don't meet the requirements to use this weapon.",
+        Some(Color::BLACK),
+    );
+}

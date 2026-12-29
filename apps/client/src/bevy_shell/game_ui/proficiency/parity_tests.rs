@@ -8,36 +8,19 @@ fn proficiency_search_edits_filter_rows_without_changing_identity() -> Result {
         .single_mut(app.world_mut())?
         .editor_mut()
         .set_text("AxE");
+    // The field reports the text in the first frame at the latest, the list follows in the next.
     app.update();
-    let rows: Vec<_> = app
-        .world_mut()
-        .query::<&Control>()
-        .iter(app.world())
-        .filter_map(|control| match control.kind {
-            Kind::Weapon(row) => Some(row),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(rows, [1]);
+    app.update();
+    assert_eq!(app.world().resource::<State>().order, [1]);
     Ok(())
 }
 
 #[test]
-fn reset_committed_weapon_perks_requires_apply_and_clears_selected_level() -> Result {
+fn reset_clears_the_selected_level_at_once() -> Result {
     let (mut app, mut commands, outbox) = app()?;
     click(&mut app, |kind| matches!(kind, Kind::Weapon(0)))?;
     app.update();
-    let label = app
-        .world_mut()
-        .query::<(Entity, &Text)>()
-        .iter(app.world())
-        .find_map(|(entity, text)| (text.0 == "Reset committed perks").then_some(entity))
-        .ok_or("missing reset committed perks")?;
-    let entity = app.world().get::<ChildOf>(label).ok_or("button")?.parent();
-    app.world_mut().trigger(Activate { entity });
-    app.update();
-    assert!(commands.try_recv().is_err());
-    click(&mut app, |kind| matches!(kind, Kind::Apply))?;
+    click(&mut app, |kind| matches!(kind, Kind::Reset))?;
     let sent = command(&outbox, &mut commands)?;
     let selection = SelectPerkRequest::decode(&sent.payload).ok_or("perk request")?;
     assert_eq!(
@@ -201,48 +184,30 @@ fn weapon_filters_use_inspected_requirements_and_keep_catalogue_identity() -> Re
             .map_err(|_| "encode")?,
         });
     }
-    let press = |app: &mut App, caption: &str| -> Result {
-        let label = app
-            .world_mut()
-            .query::<(Entity, &Text)>()
-            .iter(app.world())
-            .find_map(|(e, t)| (t.0 == caption).then_some(e))
-            .ok_or_else(|| format!("missing {caption}"))?;
-        let entity = app.world().get::<ChildOf>(label).ok_or("button")?.parent();
-        app.world_mut().trigger(Activate { entity });
+    use filters::Change;
+    let toggle = |app: &mut App, change: Change| -> Result {
+        click(app, |kind| kind == Kind::Filter(change))?;
         app.update();
         Ok(())
     };
-    let rows = |app: &mut App| -> Vec<_> {
-        app.world_mut()
-            .query::<&Control>()
-            .iter(app.world())
-            .filter_map(|c| {
-                if let Kind::Weapon(i) = c.kind {
-                    Some(i)
-                } else {
-                    None
-                }
-            })
-            .collect()
-    };
-    press(&mut app, "Usable by my vocation")?;
-    let mut visible = rows(&mut app);
-    visible.sort_unstable();
-    assert_eq!(
-        visible,
-        [0, 1],
-        "both weapons have no profession restriction"
+    let rows = |app: &App| app.world().resource::<State>().order.clone();
+    toggle(&mut app, Change::Vocation)?;
+    assert!(
+        rows(&app).is_empty(),
+        "OTClient lists swords and axes for knights only"
     );
-    press(&mut app, "All vocations")?;
-    press(&mut app, "Usable at my level")?;
-    assert_eq!(rows(&mut app), [0]);
-    press(&mut app, "Weapons: All")?;
-    assert_eq!(rows(&mut app), [0]);
-    press(&mut app, "Hands: All")?;
-    assert!(rows(&mut app).is_empty());
-    press(&mut app, "Hands: One")?;
-    assert_eq!(rows(&mut app), [0]);
+    toggle(&mut app, Change::Vocation)?;
+    toggle(&mut app, Change::Level)?;
+    assert_eq!(rows(&app), [0]);
+    toggle(&mut app, Change::OneHand)?;
+    assert!(rows(&app).is_empty());
+    toggle(&mut app, Change::TwoHands)?;
+    assert_eq!(rows(&app), [0]);
+    assert!(!chosen(&mut app, |kind| kind == Kind::Filter(Change::OneHand)));
+    assert!(chosen(&mut app, |kind| kind == Kind::Filter(Change::TwoHands)));
+    toggle(&mut app, Change::TwoHands)?;
+    toggle(&mut app, Change::Level)?;
+    assert_eq!(rows(&app), [0, 1]);
     Ok(())
 }
 
@@ -282,9 +247,19 @@ fn review_summary_row_requires_inspecting_the_weapon() -> Result {
         })
         .map_err(|_| "reply")?,
     });
-    click(&mut app, |kind| {
-        matches!(kind, Kind::Filter(filters::Change::Class))
-    })?;
+    let swords = filters::CATEGORIES
+        .iter()
+        .position(|(_, word)| *word == "sword")
+        .ok_or("the swords")?;
+    let world = app.world_mut();
+    let source = world
+        .query_filtered::<Entity, With<parts::Combo>>()
+        .single(world)?;
+    world.trigger(ValueChange {
+        source,
+        value: swords,
+        is_final: true,
+    });
     app.update();
     assert_eq!(
         link.inspection_panel().last_request,
