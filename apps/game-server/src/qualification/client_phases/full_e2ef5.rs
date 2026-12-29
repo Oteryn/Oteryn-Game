@@ -4813,25 +4813,16 @@ async fn walk_away_from_companion(
             route_avoiding(world, from, away, |at| !standing.contains(&at))
                 .or_else(|| route_avoiding(world, from, away, |at| at != companion))
         });
-        match path {
-            Some(path) => match walk(client, world, &path).await {
-                Ok(()) => return Ok(()),
-                Err(error) => last = Some(error),
-            },
-            None => last = Some("no ordinary companion follow route".into()),
-        }
-        let occupied = tile(creature(client, owned)?.position)?;
-        let owner = tile(client.world_spatial().actor_position)?;
-        if occupied
-            .x
-            .abs_diff(owner.x)
-            .max(occupied.y.abs_diff(owner.y))
-            > 1
-        {
-            break;
+        if let Some(path) = path {
+            if walk_rat_site(client, world, &path, &[]).await? {
+                return Ok(());
+            }
+            last = Some("companion follow route blocked".into());
+        } else {
+            last = Some("no ordinary companion follow route".into());
         }
         client.service_liveness(Duration::from_secs(1)).await?;
-    }
+        client.take_events();
     Err(last.unwrap_or_else(|| "no ordinary companion follow route".into()))
 }
 
@@ -4950,8 +4941,10 @@ async fn companion_attack(
         },
         |at| !standing.contains(&at),
     );
-    if let Some(path) = path.filter(|path| path.len() <= 8) {
-        walk(client, world, &path).await?;
+    if let Some(path) = path.filter(|path| path.len() <= 8)
+        && !walk_rat_site(client, world, &path, &[owned]).await?
+    {
+        return Ok(Err((victim.entity, "companion attack route blocked".into())));
     }
     client.take_events();
     let initial_hp = match creature(client, victim.entity) {
@@ -5039,6 +5032,7 @@ async fn walk_rat_site(
         let has_spatial_delta = outcome.world_spatial_delta.is_some();
         if rat_step_blocked(outcome.disposition, before, after, has_spatial_delta) {
             evidence(&format!("E2EF5_HUNT site-route-blocked direction={direction:?} from={before:?}"));
+            client.take_events();
             return Ok(false);
         }
         if outcome.disposition != StepDisposition::Moved
@@ -5103,6 +5097,7 @@ async fn open_ground(
             return Ok(());
         }
         client.service_liveness(Duration::from_millis(500)).await?;
+        client.take_events();
     }
     Err(format!(
         "companion: creatures kept the way to open ground blocked; closed-at={closed:?}"
@@ -5128,6 +5123,7 @@ async fn companions_beside(
                 break;
             }
             client.service_liveness(Duration::from_millis(50)).await?;
+            client.take_events();
         }
     }
     Ok(())
@@ -5224,17 +5220,26 @@ async fn rat_hunt(
             };
             let Some(path) = path else { continue };
             reachable += 1;
-            let steps = path.iter().map(|action| match action {
-                TownAction::Step(direction) => Some(*direction),
-                _ => None,
-            }).collect::<Option<Vec<_>>>();
-            if let Some(steps) = steps {
-                if !walk_rat_site(client, world, &steps, companions).await? {
-                    client.service_liveness(Duration::from_millis(50)).await?;
+            // A floor change or door must not send the rest of the hunt through
+            // town combat recovery. The blocker may be the prey or our companion.
+            let mut steps = Vec::new();
+            let mut blocked = false;
+            for action in path {
+                if let TownAction::Step(direction) = action {
+                    steps.push(direction);
                     continue;
                 }
-            } else {
-                walk_town_actions(client, world, &path).await?;
+                if !walk_rat_site(client, world, &steps, companions).await? {
+                    blocked = true;
+                    break;
+                }
+                steps.clear();
+                walk_town_actions(client, world, &[action]).await?;
+            }
+            if blocked || !walk_rat_site(client, world, &steps, companions).await? {
+                client.service_liveness(Duration::from_millis(50)).await?;
+                client.take_events();
+                continue;
             }
             let visit_deadline = deadline.min(tokio::time::Instant::now() + Duration::from_secs(2));
             loop {
@@ -5248,6 +5253,7 @@ async fn rat_hunt(
                     break;
                 }
                 client.service_liveness(Duration::from_millis(50)).await?;
+                client.take_events();
             }
         }
         if reachable == 0 {
@@ -5274,6 +5280,7 @@ async fn rat_hunt(
             if ever && tokio::time::Instant::now() < deadline {
                 evidence(&format!("E2EF5_HUNT passage-held from={here:?}"));
                 client.service_liveness(Duration::from_secs(1)).await?;
+                client.take_events();
                 continue;
             }
             return Err("earned hunt requires a reachable compiled Rat spawn outside PZ".into());
