@@ -84,23 +84,58 @@ enum ReadCase {
 }
 
 pub(super) fn run_missing_partner() -> TestResult {
-    run_trade_case(false, false, Some(ReadCase::MissingPartner), false, false, None)
+    run_trade_case(
+        false,
+        false,
+        Some(ReadCase::MissingPartner),
+        false,
+        false,
+        None,
+    )
 }
 
 pub(super) fn run_accept_during_movement() -> TestResult {
-    run_trade_case(false, false, Some(ReadCase::AcceptDuringMovement), false, false, None)
+    run_trade_case(
+        false,
+        false,
+        Some(ReadCase::AcceptDuringMovement),
+        false,
+        false,
+        None,
+    )
 }
 
 pub(super) fn run_look_during_movement() -> TestResult {
-    run_trade_case(false, false, Some(ReadCase::LookDuringMovement), false, false, None)
+    run_trade_case(
+        false,
+        false,
+        Some(ReadCase::LookDuringMovement),
+        false,
+        false,
+        None,
+    )
 }
 
 pub(super) fn run_sight_with_stale_partner_fence() -> TestResult {
-    run_trade_case(false, false, Some(ReadCase::StalePartnerFence), false, false, None)
+    run_trade_case(
+        false,
+        false,
+        Some(ReadCase::StalePartnerFence),
+        false,
+        false,
+        None,
+    )
 }
 
 pub(super) fn run_recover_after_movement() -> TestResult {
-    run_trade_case(false, false, Some(ReadCase::RecoverAfterMovement), false, false, None)
+    run_trade_case(
+        false,
+        false,
+        Some(ReadCase::RecoverAfterMovement),
+        false,
+        false,
+        None,
+    )
 }
 
 pub(super) fn run_capacity_interleaving(case: CapacityCase) -> TestResult {
@@ -190,18 +225,24 @@ pub(super) fn run_quest_hand_in_trade() -> TestResult {
 pub(super) fn run_antidup_trade(interrupt_commit: bool) -> TestResult {
     let admin = fixture::configured_admin().ok_or("anti-duplication PostgreSQL route")?;
     fixture::runtime().map_err(debug)?.block_on(async move {
-        let h = Harness::create(admin, "antidup_trade", true).await.map_err(debug)?;
-        let result = scenario(&h, ScenarioParams {
-            inspection: false,
-            offer_contention: false,
-            read_priority: None,
-            contents: false,
-            check_capacity: false,
-            quest_hand_in: false,
-            capacity_case: None,
-            interrupt_commit: Some(interrupt_commit),
-            client: None,
-        }).await;
+        let h = Harness::create(admin, "antidup_trade", true)
+            .await
+            .map_err(debug)?;
+        let result = scenario(
+            &h,
+            ScenarioParams {
+                inspection: false,
+                offer_contention: false,
+                read_priority: None,
+                contents: false,
+                check_capacity: false,
+                quest_hand_in: false,
+                capacity_case: None,
+                interrupt_commit: Some(interrupt_commit),
+                client: None,
+            },
+        )
+        .await;
         h.cleanup().await.map_err(debug)?;
         result
     })
@@ -233,25 +274,39 @@ pub(super) async fn seed_trade_backpack(
     Ok(())
 }
 
-type ClientTradeDriver = for<'a> fn(
-    &'a Harness,
-    &'a crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
-    [AdmittedSession; 2],
-    [EntityRef; 2],
-) -> std::pin::Pin<Box<dyn std::future::Future<Output = TestResult> + 'a>>;
+type ClientTradeDriver =
+    for<'a> fn(
+        &'a Harness,
+        &'a crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+        [AdmittedSession; 2],
+        [EntityRef; 2],
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = TestResult> + 'a>>;
 
 pub(super) fn run_client(client: ClientTradeDriver) -> TestResult {
     let Some(admin) = fixture::configured_admin() else {
         return Ok(());
     };
-    super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack("client-e2e-trade", 256 << 20, move || {
-        fixture::runtime().map_err(debug)?.block_on(async move {
-            let h = Harness::create(admin, "client_e2e_trade", true).await.map_err(debug)?;
-            let result = Box::pin(scenario(&h, ScenarioParams { client: Some(client), ..Default::default() })).await;
-            h.cleanup().await.map_err(debug)?;
-            result
-        })
-    })
+    super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(
+        "client-e2e-trade",
+        256 << 20,
+        move || {
+            fixture::runtime().map_err(debug)?.block_on(async move {
+                let h = Harness::create(admin, "client_e2e_trade", true)
+                    .await
+                    .map_err(debug)?;
+                let result = Box::pin(scenario(
+                    &h,
+                    ScenarioParams {
+                        client: Some(client),
+                        ..Default::default()
+                    },
+                ))
+                .await;
+                h.cleanup().await.map_err(debug)?;
+                result
+            })
+        },
+    )
 }
 
 #[derive(Default)]
@@ -819,10 +874,11 @@ async fn scenario(h: &Harness, params: ScenarioParams) -> TestResult {
     // Match the listener's holder owner per connection. Polled on one
     // fixture thread, these peers would otherwise share the lane's no-wait guard.
     let serving = join_two(
-        DurabilityRoot::with_holder_owner(ROPE_HOLDER_REGISTRATIONS.scope(
-            registrations,
-            async move { serve_admitted(&mut server_a, a_admitted, owner_ref, IDLE_LIVENESS).await },
-        )),
+        DurabilityRoot::with_holder_owner(
+            ROPE_HOLDER_REGISTRATIONS.scope(registrations, async move {
+                serve_admitted(&mut server_a, a_admitted, owner_ref, IDLE_LIVENESS).await
+            }),
+        ),
         DurabilityRoot::with_holder_owner(async move {
             ready_b.await.ok()?;
             Some(serve_admitted(&mut server_b, b_admitted, owner_ref, IDLE_LIVENESS).await)
@@ -948,6 +1004,8 @@ async fn scenario(h: &Harness, params: ScenarioParams) -> TestResult {
                 NpcIntentDisposition::Ok
             );
             let session = admitted[0].game_session_id;
+            // The prerequisites were stored behind the owner, which keeps its own copy.
+            owner.refresh_quest_session(session, false).await;
             assert!(owner.states.player_trades.open(session));
             let payload = talk("nupi")?;
             let (status, result) = a
@@ -1375,7 +1433,8 @@ async fn scenario(h: &Harness, params: ScenarioParams) -> TestResult {
             let (a, b) = join_two(
                 a.trade(Intent::Accept { trade_id }),
                 b.trade(Intent::Accept { trade_id }),
-            ).await;
+            )
+            .await;
             Ok((a?, b?))
         };
         let (accepted_a, accepted_b) = if let Some(request) = &contender {
@@ -1690,25 +1749,30 @@ async fn scenario(h: &Harness, params: ScenarioParams) -> TestResult {
         let before = antidup::totals(&h.pool).await?;
         let exchange = join_two(serving, driving);
         if interrupted {
-            antidup::interrupt(
-                &h.pool, TRADE_WRITE_LOCK, exchange,
-            ).await?;
+            antidup::interrupt(&h.pool, TRADE_WRITE_LOCK, exchange).await?;
             assert_eq!(
                 sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_player_trades")
-                    .fetch_one(&h.pool).await?,
+                    .fetch_one(&h.pool)
+                    .await?,
                 0,
             );
         } else {
-            let (_, result) = tokio::time::timeout(std::time::Duration::from_secs(60), exchange).await?;
+            let (_, result) =
+                tokio::time::timeout(std::time::Duration::from_secs(60), exchange).await?;
             result?;
         }
         antidup::unchanged_after(&h.pool, &before, async {
             antidup::relogin_character(
-                &h.pool, &h.root, admitted[0], *currents[0].commit().character_id().as_bytes(),
+                &h.pool,
+                &h.root,
+                admitted[0],
+                *currents[0].commit().character_id().as_bytes(),
                 id(110),
-            ).await?;
+            )
+            .await?;
             Ok(())
-        }).await?;
+        })
+        .await?;
         return Ok(());
     }
     let (_, result) = tokio::time::timeout(
@@ -1850,7 +1914,10 @@ async fn read_priority_case(
     assert_eq!(state.phase, 2);
     let trade_id = state.trade_id.ok_or("trade id")?;
     if matches!(case, ReadCase::StalePartnerFence) {
-        let room = owner.rooms().gate_attack_target().ok_or("trade sight room")?;
+        let room = owner
+            .rooms()
+            .gate_attack_target()
+            .ok_or("trade sight room")?;
         let actors = [
             admitted[0].runtime_actor.ok_or("first actor")?,
             admitted[1].runtime_actor.ok_or("partner actor")?,
@@ -1858,11 +1925,18 @@ async fn read_priority_case(
         let sight = {
             let runtime = owner.runtime.lock().await;
             let objects = owner.door.lock().await;
-            let from = runtime.read_actor_position(actors[0]).map_err(debug)?.position();
-            let to = runtime.read_actor_position(actors[1]).map_err(debug)?.position();
+            let from = runtime
+                .read_actor_position(actors[0])
+                .map_err(debug)?
+                .position();
+            let to = runtime
+                .read_actor_position(actors[1])
+                .map_err(debug)?
+                .position();
             crate::durability::native_world_read::TradeSightRead::prepare(
                 room, &runtime, &*objects, from, to,
-            ).map_err(debug)?
+            )
+            .map_err(debug)?
         };
         let fences = [
             admitted[0].item_fence.ok_or("first fence")?,
@@ -1873,22 +1947,48 @@ async fn read_priority_case(
                 admitted[side].game_session_id,
                 CommandId::new(2).map_err(debug)?,
             );
-            let result = sight.read(owner.root, owner.character, owner.holder, room, &fences, command).await?;
+            let result = sight
+                .read(
+                    owner.root,
+                    owner.character,
+                    owner.holder,
+                    room,
+                    &fences,
+                    command,
+                )
+                .await?;
             assert_eq!(result, Some(true));
             let mut stale_fences = fences;
             stale_fences[1 - side].character_lease_generation += 1;
-            let result = sight.read(owner.root, owner.character, owner.holder, room, &stale_fences, command).await?;
+            let result = sight
+                .read(
+                    owner.root,
+                    owner.character,
+                    owner.holder,
+                    room,
+                    &stale_fences,
+                    command,
+                )
+                .await?;
             assert_eq!(result, None);
         }
         return Ok(());
     }
     if matches!(case, ReadCase::MissingPartner) {
-        owner.states.player_trades.remove_live_for_test(admitted[1].game_session_id)
+        owner
+            .states
+            .player_trades
+            .remove_live_for_test(admitted[1].game_session_id)
             .ok_or("partner live state")?;
         let session = admitted[0].game_session_id;
-        let (_, state, inventory_changed) =
-            owner.trade_observation(session).await.ok_or("closed trade state")?;
-        assert_eq!((state.phase, state.reason, inventory_changed), (4, 4, false));
+        let (_, state, inventory_changed) = owner
+            .trade_observation(session)
+            .await
+            .ok_or("closed trade state")?;
+        assert_eq!(
+            (state.phase, state.reason, inventory_changed),
+            (4, 4, false)
+        );
         assert!(!owner.states.player_trades.open(session));
         return Ok(());
     }
@@ -1896,26 +1996,42 @@ async fn read_priority_case(
         // A busy holder restarts the whole Look on fresh positions, so stop the
         // first attempt inside its own SQL read, after it captured the positions.
         let mut locker = h.pool.begin().await?;
-        let pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()").fetch_one(&mut *locker).await?;
+        let pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+            .fetch_one(&mut *locker)
+            .await?;
         sqlx::query("LOCK TABLE game_durability_admission_account_guards IN ACCESS EXCLUSIVE MODE")
             .execute(&mut *locker)
             .await?;
         let mut look = std::pin::pin!(reserved_trade_command(
-            owner, admitted[0], &mut streams[0], 2,
-            Intent::Look { trade_id, counter_offer: true }, None,
+            owner,
+            admitted[0],
+            &mut streams[0],
+            2,
+            Intent::Look {
+                trade_id,
+                counter_offer: true
+            },
+            None,
         ));
         tokio::select! {
             result = &mut look => return Err(format!("Look returned before movement: {:?}", result?).into()),
             result = wait_for_trade_sql_lock(&h.pool, pid) => result?,
         }
         {
-            let mut runtime = owner.runtime.try_lock().map_err(|_| "Look held the runtime")?;
+            let mut runtime = owner
+                .runtime
+                .try_lock()
+                .map_err(|_| "Look held the runtime")?;
             let partner = admitted[1].runtime_actor.ok_or("partner")?;
             let prior = runtime.read_actor_position(partner).map_err(debug)?;
             let at = prior.position();
-            runtime.borrow_movement_position().commit_cardinal(
-                prior, crate::foundation::MovementLocalPosition { y: at.y + 1, ..at },
-            ).map_err(debug)?;
+            runtime
+                .borrow_movement_position()
+                .commit_cardinal(
+                    prior,
+                    crate::foundation::MovementLocalPosition { y: at.y + 1, ..at },
+                )
+                .map_err(debug)?;
         }
         locker.rollback().await?;
         assert_eq!(look.await?, ResultCode::Stale);
@@ -1924,19 +2040,29 @@ async fn read_priority_case(
     }
     if matches!(case, ReadCase::AcceptDuringMovement) {
         let mut locker = h.pool.begin().await?;
-        let pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()").fetch_one(&mut *locker).await?;
+        let pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+            .fetch_one(&mut *locker)
+            .await?;
         sqlx::query("LOCK TABLE game_durability_admission_account_guards IN ACCESS EXCLUSIVE MODE")
             .execute(&mut *locker)
             .await?;
         let mut accept = std::pin::pin!(reserved_trade_command(
-            owner, admitted[0], &mut streams[0], 2, Intent::Accept { trade_id }, None,
+            owner,
+            admitted[0],
+            &mut streams[0],
+            2,
+            Intent::Accept { trade_id },
+            None,
         ));
         tokio::select! {
             result = &mut accept => return Err(format!("accept ended during SQL contention: {:?}", result?).into()),
             result = wait_for_trade_sql_lock(&h.pool, pid) => result?,
         }
         {
-            let mut runtime = owner.runtime.try_lock().map_err(|_| "accept held the runtime during SQL")?;
+            let mut runtime = owner
+                .runtime
+                .try_lock()
+                .map_err(|_| "accept held the runtime during SQL")?;
             move_trade_partner_away(&mut runtime, admitted[1])?;
         }
         locker.rollback().await?;
@@ -1983,13 +2109,20 @@ async fn read_priority_case(
     );
     if matches!(case, ReadCase::RecoverAfterMovement) {
         let mut locker = h.pool.begin().await?;
-        let pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()").fetch_one(&mut *locker).await?;
+        let pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+            .fetch_one(&mut *locker)
+            .await?;
         sqlx::query("LOCK TABLE game_player_trades IN SHARE MODE")
             .execute(&mut *locker)
             .await?;
         {
             let mut accept = std::pin::pin!(reserved_trade_command(
-                owner, admitted[1], &mut streams[1], 2, Intent::Accept { trade_id }, None,
+                owner,
+                admitted[1],
+                &mut streams[1],
+                2,
+                Intent::Accept { trade_id },
+                None,
             ));
             tokio::select! {
                 result = &mut accept => return Err(format!("accept ended before its exchange was interrupted: {:?}", result?).into()),
@@ -1999,7 +2132,10 @@ async fn read_priority_case(
             // Dropping the in-flight command here rolls back its writer.
         }
         {
-            let mut runtime = owner.runtime.try_lock().map_err(|_| "exchange held the runtime during SQL")?;
+            let mut runtime = owner
+                .runtime
+                .try_lock()
+                .map_err(|_| "exchange held the runtime during SQL")?;
             move_trade_partner_away(&mut runtime, admitted[1])?;
         }
         locker.rollback().await?;
@@ -2166,7 +2302,8 @@ async fn trade_inspection_and_look_finish_in_fifo_order(
     use std::sync::Arc;
     use tokio::sync::Notify;
 
-    let held = crate::gameplay_transport::fixture_checkout(h.root.checkout_background_semantic_pass())?;
+    let held =
+        crate::gameplay_transport::fixture_checkout(h.root.checkout_background_semantic_pass())?;
     let registered = Arc::new(Notify::new());
     let barrier = Arc::new((Notify::new(), Notify::new()));
     let inspection = DurabilityRoot::with_holder_owner(HOLDER_TICKET_REGISTERED.scope(
@@ -2247,7 +2384,9 @@ async fn trade_command_handoff(
 ) -> TestResult<ResultCode> {
     use std::{future::Future, task::Poll};
     let root = &h.root;
-    let held = crate::gameplay_transport::fixture_checkout(root.checkout_background_semantic_pass()).map_err(debug)?;
+    let held =
+        crate::gameplay_transport::fixture_checkout(root.checkout_background_semantic_pass())
+            .map_err(debug)?;
     let command = DurabilityRoot::with_holder_owner(command);
     let mut command = std::pin::pin!(command);
     let first = std::future::poll_fn(|cx| Poll::Ready(command.as_mut().poll(cx))).await;
@@ -2462,7 +2601,9 @@ impl Peer {
             attempts.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
             loop {
                 attempts.tick().await;
-                let reply = self.command(wire::COMMAND_TYPE_INSPECTION, &payload).await?;
+                let reply = self
+                    .command(wire::COMMAND_TYPE_INSPECTION, &payload)
+                    .await?;
                 let reply = wire::decode_reply(&reply).map_err(debug)?;
                 if !retry_unavailable || reply.status != 2 {
                     return Ok(reply);

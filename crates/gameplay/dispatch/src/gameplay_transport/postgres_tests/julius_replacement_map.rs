@@ -7,25 +7,29 @@ use super::quest_world_callbacks_fixtures::scenario::quest_npc_scenario;
 use super::rottin_rewards_fixtures::seed_tracks;
 use oteryn_gameplay_quests::quest::world_callbacks::Position;
 
+const NPC: &str = "oteryn:npc.julius";
+
+fn placement() -> TestResult<Position> {
+    let row = published(NPC)?.ok_or("Julius placement")?;
+    let part = |key: &str| row["cell"][key].as_i64().ok_or("published cell");
+    Ok(Position {
+        x: u16::try_from(part("x")?)?,
+        y: u16::try_from(part("y")?)?,
+        floor: i8::try_from(-part("floor")?)?,
+    })
+}
+
 #[test]
 fn julius_replaces_missing_map_without_advancing_mission() -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
-    const NPC: &str = "oteryn:npc.julius";
-    let row = published(NPC)?.ok_or("Julius placement")?;
-    let part = |key: &str| row["cell"][key].as_i64().ok_or("published cell");
-    let at = Position {
-        x: u16::try_from(part("x")?)?,
-        y: u16::try_from(part("y")?)?,
-        floor: i8::try_from(-part("floor")?)?,
-    };
-    run_with_stack("julius-replacement-map", 256 << 20, move || {
-        quest_npc_scenario(at, Some(40), true, 16, move |owner, admitted, h| {
+    run_with_stack("julius-replacement-map", 256 << 20, || {
+        quest_npc_scenario(placement()?, Some(40), true, 16, |owner, admitted, h| {
             Box::pin(async move {
                 let mission = "oteryn:quest-progress/quest/u8_4/blood_brothers/mission04";
                 seed_tracks(h, owner, admitted, &[(mission, 1)]).await?;
-                let [actor] = install_positions(owner, admitted, [NPC], [at]).await?;
+                let [actor] = install_positions(owner, admitted, [NPC], [placement()?]).await?;
                 talk(owner, admitted, actor, 600, "hi").await?;
                 assert_eq!(carried(h, 8200).await?, 0);
                 talk(owner, admitted, actor, 601, "map").await?;

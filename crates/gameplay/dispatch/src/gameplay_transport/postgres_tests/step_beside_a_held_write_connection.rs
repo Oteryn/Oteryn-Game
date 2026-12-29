@@ -28,7 +28,7 @@ fn an_ordinary_step_and_a_view_refresh_ask_the_database_nothing_postgres() -> Te
 
 async fn exercise(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
-    _harness: &Harness,
+    harness: &Harness,
     [player, _]: [AdmittedSession; 2],
 ) -> TestResult {
     let actor = player.runtime_actor.ok_or("actor")?;
@@ -43,6 +43,9 @@ async fn exercise(
         (step.map(|(step, _)| step.disposition), passes)
     };
     let ground = &owner.states.loop_ground;
+    // A World names its field policy before play. Without one every step asks for it again.
+    let world = owner.runtime.lock().await.binding().runtime_scope();
+    super::full_world_support::publish_pvp_field_policy(harness, world).await?;
 
     // The first step of a Channel reads the casks retired before its start, once. The steps
     // measured below come after it.

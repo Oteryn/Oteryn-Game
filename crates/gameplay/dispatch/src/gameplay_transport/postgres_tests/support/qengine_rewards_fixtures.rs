@@ -1739,6 +1739,20 @@ pub(super) async fn exercise(
         || key.starts_with("l1-yalaharian-")
         || key == "elane-gloves-sale"
     {
+        if key.starts_with("l1-yalaharian-")
+            && let Some(minimum) = callback.minimum_level
+        {
+            let mut tx = h.pool.begin().await?;
+            sqlx::query("SET LOCAL session_replication_role = replica")
+                .execute(&mut *tx)
+                .await?;
+            sqlx::query("UPDATE game_character_progression_state SET level=GREATEST(level,$1) WHERE character_id=encode($2,'hex')::uuid")
+                .bind(i64::from(minimum))
+                .bind(super::fixture::id(41).as_slice())
+                .execute(&mut *tx)
+                .await?;
+            tx.commit().await?;
+        }
         // Keep the production catalogue so either addon and its completion branch
         // can be reached after the first exchange.
         let mut prerequisites = setup

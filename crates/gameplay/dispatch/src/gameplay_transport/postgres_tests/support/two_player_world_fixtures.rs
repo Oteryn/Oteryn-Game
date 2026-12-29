@@ -141,6 +141,13 @@ fn scenario(
             .find(|tile| tile.x == 7)
             .ok_or("field")?;
         tile.items.truncate(1);
+        let field = tile.items.clone();
+        if name == ATTACK_FIELD {
+            // The attacker stands beside the field, and its own tile needs the facts as well.
+            for beside in sector.tiles.iter_mut().filter(|tile| tile.x == 6) {
+                beside.items.clone_from(&field);
+            }
+        }
         if name == STEP_FIELD {
             let mut free = tile.clone();
             free.x += 1;
