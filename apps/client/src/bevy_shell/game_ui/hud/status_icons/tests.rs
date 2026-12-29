@@ -572,3 +572,37 @@ fn rest_icons_follow_the_rest_option() -> TestResult {
     assert!(keys(&mut app)?.is_empty());
     Ok(())
 }
+
+#[test]
+fn a_state_icon_tells_its_name_beside_the_pointer() -> TestResult {
+    use crate::bevy_shell::click_harness::{Client, SIZES, scenario};
+    scenario(|| {
+        let mut client = Client::new(SIZES[1], |owner, _| {
+            owner.settings.preferences.tooltips_enabled = true;
+            Ok(())
+        })?;
+        client.link()?.bevy_status_fixture(
+            conditions(&[(1, 0), (13, 0)]),
+            default(),
+            default(),
+            default(),
+        );
+        let icon = |name: &'static str| {
+            move |app: &mut App| {
+                let row = row(app).ok()?;
+                let world = app.world();
+                world.get::<Children>(row)?.iter().find(|icon| {
+                    world
+                        .get::<Name>(*icon)
+                        .is_some_and(|shown| shown.as_str() == name)
+                })
+            }
+        };
+        client.wait("the icons", |app| icon("Poison")(app).is_some())?;
+        assert_eq!(
+            client.tooltip_of("the poison icon", icon("Poison"))?,
+            "You are poisoned"
+        );
+        Ok(())
+    })
+}

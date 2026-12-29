@@ -334,7 +334,7 @@ fn gap_0605_actor_live_follow_and_mana_shield() -> TestResult {
                 .await?;
                 result(&mut peer, 2, 2, &312_u32.to_le_bytes()).await?;
                 until(&mut app, "confirmed follow and shield", |world| {
-                    has_text(world, "Following") && has_text(world, "312")
+                    has_text(world, "Following") && has_text(world, "312") && shield_bar(world)
                 })
                 .await?;
 
@@ -352,7 +352,7 @@ fn gap_0605_actor_live_follow_and_mana_shield() -> TestResult {
                 .await?;
                 result(&mut peer, 4, 4, &[0; 4]).await?;
                 until(&mut app, "cleared follow and shield", |world| {
-                    !has_text(world, "Following") && !has_text(world, "312")
+                    !has_text(world, "Following") && !has_text(world, "312") && !shield_bar(world)
                 })
                 .await?;
                 task.abort();
@@ -373,6 +373,16 @@ fn gap_6372_mana_shield_query_refusal_is_visible() -> TestResult {
         "Mana shield query was refused.",
         "No mana shield remaining.",
     )
+}
+
+/// Whether the mana bar shows the shield.
+fn shield_bar(world: &mut World) -> bool {
+    world
+        .query::<(&Name, &Node)>()
+        .iter(world)
+        .any(|(name, node)| {
+            name.as_str() == "Status bar mana shield" && node.display == Display::Flex
+        })
 }
 
 fn actor_live_refusal(follow: bool, refusal: &'static str, empty: &'static str) -> TestResult {

@@ -20,6 +20,7 @@ pub(super) struct EquipmentWidget {
     pub minimised: bool,
     pub blessings: bool,
 }
+mod shield_bar;
 #[path = "hud/skills.rs"]
 mod skills;
 #[path = "hud/status_icons.rs"]
@@ -142,7 +143,8 @@ pub(super) fn install(app: &mut App) {
     app.init_resource::<DevOverlay>()
         .init_resource::<ExpertVisibility>()
         .init_resource::<battle::Menu>()
-        .init_resource::<EquipmentWidget>();
+        .init_resource::<EquipmentWidget>()
+        .init_resource::<shield_bar::ManaShield>();
     vip::install(app);
     app.add_systems(
         Startup,
@@ -163,8 +165,11 @@ pub(super) fn install(app: &mut App) {
             battle::portrait::project,
             status_icons::project_live_feedback,
             status_icons::project,
+            status_icons::monk_hint,
             top_bar::equipped_weapon,
+            shield_bar::observe,
             top_bar::project,
+            shield_bar::project,
             top_bar::project_skills,
             top_bar::project_style,
         )

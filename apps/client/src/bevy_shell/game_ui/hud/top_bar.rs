@@ -7,6 +7,11 @@ use bevy::{prelude::*, ui_widgets::Activate};
 /// The value text of the health (false) or mana (true) bar.
 #[derive(Component)]
 pub(super) struct BarText(bool);
+impl BarText {
+    pub(super) fn is_mana(&self) -> bool {
+        self.0
+    }
+}
 #[derive(Component)]
 pub(super) struct BarRoot;
 #[derive(Component)]
@@ -31,7 +36,7 @@ pub(super) enum BarLine {
 pub(super) struct VitalTrack;
 
 /// Line heights of the large style (about 27 px for the two lines).
-const VITAL_HEIGHT: f32 = 14.;
+pub(super) const VITAL_HEIGHT: f32 = 14.;
 const XP_LINE: f32 = 13.;
 const XP_BAR: f32 = 5.;
 const BOOST: Vec2 = Vec2::new(50., 13.);
@@ -107,7 +112,12 @@ pub(super) fn setup(commands: &mut Commands, skins: &Skins, parent: Entity) -> E
             .spawn((BarText(mana), source::text("—", font.clone())))
             .try_insert(TextColor(Color::WHITE))
             .id();
-        commands.entity(track).add_children(&[fill, text]);
+        commands.entity(track).add_child(fill);
+        if mana {
+            let shield = super::shield_bar::spawn(commands, skins);
+            commands.entity(track).add_child(shield);
+        }
+        commands.entity(track).add_child(text);
         commands.entity(vitals).add_child(track);
     }
     let experience = commands
@@ -222,6 +232,7 @@ fn xp_boost(event: On<Activate>, owner: NonSend<HostOwner>, modal: ModalGuard) {
 #[allow(clippy::type_complexity)]
 pub(super) fn project(
     owner: NonSend<HostOwner>,
+    shield: Res<super::shield_bar::ManaShield>,
     mut texts: Query<(&mut Text, Option<&BarText>), Or<(With<BarText>, With<LevelText>)>>,
     mut roots: Query<&mut Node, (With<BarRoot>, Without<BarFill>, Without<XpFill>)>,
     mut fills: Query<(&mut Node, Option<&BarFill>), Or<(With<BarFill>, With<XpFill>)>>,
@@ -257,7 +268,14 @@ pub(super) fn project(
         let next = match bar {
             Some(bar) => value(bar.0).map_or_else(
                 || "—".into(),
-                |(current, maximum)| format!("{current}/{maximum}"),
+                |(current, maximum)| {
+                    let number = format!("{current}/{maximum}");
+                    if bar.0 && !super::shield_bar::large(&owner) {
+                        shield.after_mana(number)
+                    } else {
+                        number
+                    }
+                },
             ),
             None => level.map_or_else(|| "—".into(), |level| level.to_string()),
         };
