@@ -192,10 +192,13 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "The enemy uses a crystal ball to spy on us. Take this mirror to the top of Elvenbane and turn the ball’s power against itself."
+        "Recently we found out that they are in the possession of a scrying crystal ball. They can hear all our discussions about tactics and upcoming attacks. ...",
+        "No wonder that they always have been so well prepared. Now you come into play, destroy the scrying crystal ball in Elvenbane. It should be on the top floor. ...",
+        "We don't really know how to destroy it but we suppose it may work if you reflect the invisible power of the ball. The beam should be adjusted to Ab'Dendriel. Take this mirror and give it a try. Good luck."
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/eroth.lua:76-89"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/eroth.lua:72-81",
+        "https://tibia.fandom.com/wiki/To_Blind_the_Enemy_Quest/Spoiler"
       ]
     },
     {
@@ -229,10 +232,11 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "We heard the crystal break from here. Thank you for searching the four caches and ending their surveillance."
+        "I heard the blow! The reflection must have caused a overcharge of magical energy leading to the contraction and the implosion. Just like I hoped! Please take this as a reward. Thank you very much."
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/eroth.lua:64-70"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/eroth.lua:64-70",
+        "https://tibia.fandom.com/wiki/To_Blind_the_Enemy_Quest/Spoiler"
       ],
       "required_claims": [
         "oteryn:reward-claim.quest.u8_1.to_blind_the_enemy.bp1",
