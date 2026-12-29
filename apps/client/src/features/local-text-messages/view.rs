@@ -164,7 +164,7 @@ pub(in crate::play) fn record_look(
         .chat
         .console
         .notices
-        .push(oteryn_client_ui::chat::NoticeClass::Status, text, received);
+        .push(oteryn_client_ui::chat::NoticeClass::Look, text, received);
 }
 
 #[cfg(all(test, bevy_shell))]

@@ -32,7 +32,7 @@ impl ConsoleFilters {
             NoticeClass::Event => self.events,
             NoticeClass::Status => self.status,
             NoticeClass::Store => self.store,
-            NoticeClass::Loot => self.information,
+            NoticeClass::Loot | NoticeClass::Look => self.information,
             NoticeClass::Warning => true,
         }
     }
@@ -56,6 +56,8 @@ pub enum NoticeClass {
     Status,
     /// A server warning; no option hides it.
     Warning,
+    /// What the player looked at.
+    Look,
     Store,
     /// Loot results; they have their own tab and fold into the others while it is closed.
     Loot,
@@ -143,7 +145,7 @@ impl ConsoleNotices {
             };
             let label = match notice.class {
                 NoticeClass::Event => "Event",
-                NoticeClass::Status | NoticeClass::Warning => "Status",
+                NoticeClass::Status | NoticeClass::Warning | NoticeClass::Look => "Status",
                 NoticeClass::Store => "Store",
                 NoticeClass::Loot => "Loot",
             };
