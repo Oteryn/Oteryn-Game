@@ -37,6 +37,7 @@ pub(super) struct Orb {
     #[serde(deserialize_with = "leaked")]
     pub(super) input: Key,
     consumed: bool,
+    requires_premium: bool,
 }
 
 fn orbs() -> &'static [Orb] {
@@ -59,7 +60,7 @@ pub fn callbacks() -> Vec<Callback> {
         reward_bundle: false,
         achievements: Vec::new(),
         activation: None,
-        requirements: None,track_initials: Default::default(),required_completed_quests:Vec::new(),admission: None, requires_premium: false,actor_kind: Default::default(), opening_only: false, requires_world_admission: false, facing: None, state_ops: Vec::new(), world_requirements: Vec::new(),
+        requirements: None,track_initials: Default::default(),required_completed_quests:Vec::new(),admission: None, requires_premium: orb.requires_premium,actor_kind: Default::default(), opening_only: false, requires_world_admission: false, facing: None, state_ops: Vec::new(), world_requirements: Vec::new(),
         key:orb.key.into(),quest:QUEST.into(),trigger:Trigger::Use,
 use_range:1,disguise:None,completes:false,premium_required:false,present:vec![],required_travel:vec![],
         selector:Selector{ target_definition: None, position_aliases: Vec::new(),ordinal:None,native: None,position:Some(orb.position),unique:None,action:None,appearance:Some(orb.appearance)},

@@ -12,6 +12,7 @@
       },
       "appearance": 21804,
       "input": "oteryn:item.tibia.i3062",
+      "requires_premium": true,
       "consumed": true
     },
     {
@@ -25,6 +26,7 @@
       },
       "appearance": 21812,
       "input": "oteryn:item.tibia.i21747",
+      "requires_premium": true,
       "consumed": true
     },
     {
@@ -38,6 +40,7 @@
       },
       "appearance": 21805,
       "input": "oteryn:item.tibia.i21803",
+      "requires_premium": true,
       "consumed": false
     }
   ]
