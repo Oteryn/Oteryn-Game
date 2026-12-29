@@ -975,13 +975,10 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
                         harm_locks(&facts, (source, source_session), (target, target_session))
                             .into();
                     let hit = window.attempt();
-                    use crate::foundation::runtime_actor_spell_types::PlayerBatchProof;
                     let damage = hit
                         .player
-                        .health_receipt(target, write.effect_ordinal)
+                        .pvp_damage(target, write.effect_ordinal)
                         .ok_or(DurabilityError::Unavailable)?;
-                    let damage = u32::try_from(damage.health_before - damage.health_after)
-                        .map_err(|_| DurabilityError::Unavailable)?;
                     if let Err(refusal) = storage::record_live_pvp_harm_in_transaction(
                         &mut tx,
                         &authority,
@@ -1383,7 +1380,6 @@ pub async fn plan_spell_harm(
     pvp: SpellPvp<'_>,
     field_cast: bool,
 ) -> Result<Vec<SpellHarm>, SpellCastDisposition> {
-    use crate::foundation::runtime_actor_spell_types::PlayerBatchProof;
     let mut pvp_locks = Vec::new();
     let mut harm = Vec::new();
     if field_cast {
@@ -1441,11 +1437,9 @@ pub async fn plan_spell_harm(
         let damage = if paralysis {
             0
         } else {
-            let receipt = player
-                .health_receipt(effect.target, effect.sub_ordinal)
-                .ok_or(SpellCastDisposition::Rejected)?;
-            u32::try_from(receipt.health_before - receipt.health_after)
-                .map_err(|_| SpellCastDisposition::Rejected)?
+            player
+                .pvp_damage(effect.target, effect.sub_ordinal)
+                .ok_or(SpellCastDisposition::Rejected)?
         };
         let binding = Sha256::digest(format!("{batch:?}").as_bytes()).into();
         let (_, target_session, target_state) = states

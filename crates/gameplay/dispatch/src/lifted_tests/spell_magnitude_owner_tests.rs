@@ -2710,6 +2710,7 @@ fn pvp_target_block_precedes_attacker_wheel_and_requires_exact_numerical_owner_p
 enum SplitSpellCase {
     Reduction,
     Shield,
+    Gift,
     Outgoing,
 }
 
@@ -2721,6 +2722,11 @@ fn crystal_equipment_split_spell_pvp_reduces_each_component() {
 #[test]
 fn crystal_equipment_split_spell_reports_health_after_shield() {
     pvp_magnitude_fixture(Some(SplitSpellCase::Shield));
+}
+
+#[test]
+fn pvp_split_spell_records_damage_when_gift_raises_health() {
+    pvp_magnitude_fixture(Some(SplitSpellCase::Gift));
 }
 
 #[test]
@@ -2827,6 +2833,14 @@ fn pvp_magnitude_fixture(case: Option<SplitSpellCase>) {
                     0,
                 )
                 .expect("real mana shield");
+            }
+            SplitSpellCase::Gift => {
+                let mut effects =
+                    oteryn_gameplay_progression::wheel_effects::WheelRuntimeEffects::default();
+                effects.revelation_stages.insert("gift_of_life".into(), 1);
+                target_state.install_wheel_effects(effects);
+                target_state.restore_saved_vitals(10, 0);
+                assert!(target_state.restore_wheel_gift(0, 0));
             }
             SplitSpellCase::Outgoing => {
                 let definition = ConditionDefinition::new(
@@ -2997,6 +3011,11 @@ fn pvp_magnitude_fixture(case: Option<SplitSpellCase>) {
                 &proof, target, 0,
             )
             .expect("split hit receipt");
+        if case == SplitSpellCase::Gift {
+            assert!(receipt.health_after > receipt.health_before);
+            assert_eq!(proof.pvp_damage(target, 0).map(i64::from), Some(magnitude));
+            return;
+        }
         if case == SplitSpellCase::Reduction {
             assert_eq!(magnitude, 42, "each 44 → PvP22 → baseline21");
             assert_eq!(receipt.health_after, 462);
@@ -3005,6 +3024,7 @@ fn pvp_magnitude_fixture(case: Option<SplitSpellCase>) {
                 receipt.health_after, 992,
                 "shield absorbed the primary and ten of the secondary"
             );
+            assert_eq!(proof.pvp_damage(target, 0), Some(38));
             proof.grant_test_pvp_target(target, session);
             states.open_analyser_for_test(f.caster, f.session);
             let staged = f

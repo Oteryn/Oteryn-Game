@@ -283,6 +283,7 @@ impl CreatureBiteVitals for PlayerBiteVitals<'_> {
             return Some(CreatureHit {
                 damage: crate::ability::creature_bite::CreatureDamage {
                     applied: receipt.applied,
+                    shield_mana_spent: 0,
                     health_after: receipt.health_after,
                 },
                 vitals_revision: receipt.vitals_revision,
@@ -340,6 +341,7 @@ impl CreatureBiteVitals for PlayerBiteVitals<'_> {
             return Some(CreatureHit {
                 damage: crate::ability::creature_bite::CreatureDamage {
                     applied: receipt.applied,
+                    shield_mana_spent: 0,
                     health_after: receipt.health_after,
                 },
                 vitals_revision: receipt.vitals_revision,

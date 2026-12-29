@@ -71,6 +71,7 @@ pub struct PlayerBatchPreflight {
     replacements: Vec<Replacement>,
     pub wheel_shielding: Vec<(ExactActorRef, u32)>,
     preprocessed_caster: Option<(usize, ExactActorRef, GameSessionId, PlayerSpellState)>,
+    damage_taken: Vec<(ExactActorRef, u16, u32, u32)>,
     health_receipts: Vec<crate::foundation::runtime_actor_spell_types::EffectReceipt>,
     pub deaths: Vec<(ExactActorRef, GameSessionId, super::PlayerDeath)>,
     pub pvp_locks: Vec<(ExactActorRef, GameSessionId, bool)>,
@@ -128,6 +129,14 @@ impl crate::foundation::runtime_actor_spell_types::PlayerBatchProof for PlayerBa
 }
 
 impl PlayerBatchPreflight {
+    pub fn pvp_damage(&self, target: ExactActorRef, ordinal: u16) -> Option<u32> {
+        let &(_, _, health, mana) = self
+            .damage_taken
+            .iter()
+            .find(|(actor, sub_ordinal, ..)| *actor == target && *sub_ordinal == ordinal)?;
+        health.checked_add(mana)
+    }
+
     /// Attach a condition to the already staged survivor, retaining it with the
     /// damage successor if the PvP transaction needs reconciliation.
     pub fn stage_pvp_hit_condition(
@@ -1024,6 +1033,7 @@ pub fn stage_player_batch_inner(
         None
     };
     let mut deaths = Vec::new();
+    let mut damage_taken = Vec::new();
     let mut health_receipts = Vec::new();
     health_receipts
         .try_reserve(batch.effects.len())
@@ -1186,6 +1196,12 @@ pub fn stage_player_batch_inner(
                     )?
                 };
                 replacement.next = next;
+                damage_taken.push((
+                    *actor,
+                    effect.sub_ordinal,
+                    damage.applied,
+                    damage.shield_mana_spent,
+                ));
                 health_receipts.push(
                     crate::foundation::runtime_actor_spell_types::EffectReceipt {
                         target: *actor,
@@ -1275,6 +1291,7 @@ pub fn stage_player_batch_inner(
         replacements,
         wheel_shielding,
         preprocessed_caster,
+        damage_taken,
         health_receipts,
         deaths,
         pvp_locks: Vec::new(),
