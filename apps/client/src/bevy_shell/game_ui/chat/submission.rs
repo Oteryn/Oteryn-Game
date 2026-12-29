@@ -23,8 +23,6 @@ pub(super) struct Awaiting {
     generation: u64,
     send: crate::play::feature_0007_chat::input::ChatSubmission,
     submitted: String,
-    /// The sent text was edited away while waiting, so the editor holds a new line.
-    replaced: bool,
     drafts: u64,
 }
 
@@ -46,7 +44,7 @@ pub(super) fn request(
     let Some(play) = &owner.play else {
         return false;
     };
-    if state.pending.is_some() || (field == Field::Message && state.awaiting.is_some()) {
+    if state.pending.is_some() {
         return false;
     }
     let panel = play.link.chat_panel();
@@ -71,7 +69,7 @@ fn perform(
     owner: &HostOwner,
     state: &mut ChatState,
     pending: &Pending,
-    text: &EditableText,
+    text: &mut EditableText,
 ) -> bool {
     let Some(play) = &owner.play else {
         return false;
@@ -79,6 +77,11 @@ fn perform(
     match pending.field {
         Field::Message => {
             let submitted = text.value().to_string();
+            // A line of blanks is not sent; OTClient clears it.
+            if submitted.trim().is_empty() {
+                set_text(text, "");
+                return false;
+            }
             let Some(send) = commands::submit(
                 &play.link,
                 pending.generation,
@@ -94,12 +97,15 @@ fn perform(
             if pending.channel.is_none() {
                 state.mode = widgets::after_local_send(pending.mode, &submitted);
             }
-            state.awaiting = Some(Awaiting {
+            // `sendCurrentMessage` of OTClient's console clears the field and remembers the line
+            // at once, so the next line does not wait for the server.
+            set_text(text, &send.retained);
+            state.history.sent(submitted.clone());
+            state.awaiting.push(Awaiting {
                 entity: pending.entity,
                 generation: pending.generation,
                 send,
                 submitted,
-                replaced: false,
                 drafts: state.drafts,
             });
             true
@@ -141,17 +147,17 @@ pub(super) fn finish(
     {
         return;
     }
-    let Ok((_, field, text)) = fields.get(pending.entity) else {
+    let Ok((_, field, mut text)) = fields.get_mut(pending.entity) else {
         return;
     };
     if *field != pending.field {
         return;
     }
-    if editing(text) {
+    if editing(&text) {
         state.pending = Some(pending);
         return;
     }
-    let sent = perform(&owner, &mut state, &pending, text);
+    let sent = perform(&owner, &mut state, &pending, &mut text);
     // Chat Auto: a parked send hands the keyboard back to the game once it has been made.
     if pending.field == Field::Message
         && !pending.focus_message
@@ -170,50 +176,43 @@ pub(super) fn finish(
     }
 }
 
+/// A line that the server refused, or that never reached it, returns to an empty field.
 pub(super) fn finish_history(
     owner: NonSend<HostOwner>,
     mut state: ResMut<ChatState>,
     mut fields: Query<(&Field, &mut EditableText)>,
 ) {
-    let Some(mut awaiting) = state.awaiting.take() else {
+    if state.awaiting.is_empty() {
         return;
-    };
+    }
     let Some(play) = &owner.play else {
+        state.awaiting.clear();
         return;
     };
-    let panel = play.link.chat_panel();
-    if awaiting.generation != owner.generation() || awaiting.send.scope != panel.scope {
-        return;
-    }
-    if let Ok((Field::Message, text)) = fields.get(awaiting.entity)
-        && !text.value().to_string().starts_with(&awaiting.submitted)
-    {
-        awaiting.replaced = true;
-    }
-    let Some(accepted) = awaiting.send.completion.accepted() else {
-        state.awaiting = Some(awaiting);
-        return;
-    };
-    if !accepted {
-        return;
-    }
-    if state.drafts == awaiting.drafts
-        && let Ok((Field::Message, mut text)) = fields.get_mut(awaiting.entity)
-    {
-        if editing(&text) {
-            state.awaiting = Some(awaiting);
-            return;
+    let scope = play.link.chat_panel().scope;
+    for awaiting in std::mem::take(&mut state.awaiting) {
+        if awaiting.generation != owner.generation() {
+            continue;
         }
-        // What was typed after the sent text is the next draft, to the same recipient.
-        let typed = text.value().to_string();
-        if !awaiting.replaced
-            && let Some(rest) = typed.strip_prefix(awaiting.submitted.as_str())
+        let accepted = match awaiting.send.completion.accepted() {
+            Some(accepted) => accepted,
+            None if awaiting.send.scope != scope => false,
+            None => {
+                state.awaiting.push(awaiting);
+                continue;
+            }
+        };
+        if !accepted
+            && state.drafts == awaiting.drafts
+            && let Ok((Field::Message, mut text)) = fields.get_mut(awaiting.entity)
+            && !editing(&text)
+            && text.value() == awaiting.send.retained.as_str()
         {
-            set_text(&mut text, &format!("{}{rest}", awaiting.send.retained));
+            set_text(&mut text, &awaiting.submitted);
         }
     }
-    state.history.sent(awaiting.submitted);
 }
 pub(super) fn install_history(app: &mut App) {
-    app.add_systems(PostUpdate, finish_history.after(submission::finish));
+    app.add_systems(PostUpdate, finish_history.after(submission::finish))
+        .add_systems(Last, history::save_at_exit);
 }

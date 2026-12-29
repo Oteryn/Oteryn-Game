@@ -30,7 +30,7 @@ impl PlayLink {
         let mut mailbox = lock(&self.mailbox);
         // `drafts` is the count the editor's text belongs to: a text the server's channel close
         // discarded since then is not sent.
-        if mailbox.chat.pending || mailbox.chat.console.drafts != drafts {
+        if mailbox.chat.console.drafts != drafts {
             return None;
         }
         mailbox.chat.text = text.to_owned();
@@ -40,7 +40,10 @@ impl PlayLink {
             true,
         );
         let completion = ChatCompletion::default();
+        // The session sends the lines in order, so a second one does not wait for the answer.
+        let waiting = std::mem::take(&mut mailbox.chat.pending);
         if !enqueue_message(&mut mailbox, &self.commands, mode, "", Some(&completion)) {
+            mailbox.chat.pending |= waiting;
             return None;
         }
         let retained = if mailbox.chat.text.starts_with('*') && mailbox.chat.text != text {

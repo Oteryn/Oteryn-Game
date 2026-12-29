@@ -28,7 +28,13 @@ fn composer_sends_once_through_the_real_session_owner() -> Result<(), Box<dyn st
             text: "hello".into()
         }
     );
-    assert!(submit(&link, 7, 7, Mode::Say, "duplicate", 0).is_none());
+    // The next line does not wait for the answer to the first one.
+    assert!(submit(&link, 7, 7, Mode::Say, "second", 0).is_some());
+    let next = std::iter::from_fn(|| commands.try_recv().ok()).find_map(|command| match command {
+        PlayCommand::ChatComposer(ChatIntent::Say { text, .. }, _) => Some(text),
+        _ => None,
+    });
+    assert_eq!(next.as_deref(), Some("second"));
     assert!(commands.try_recv().is_err());
     assert!(
         link.chat_panel().lines.is_empty(),
@@ -937,6 +943,7 @@ mod npc_keyword;
 mod player_modes;
 mod player_rooms;
 mod review;
+mod sent_lines;
 mod typed_keys;
 mod walk_keys;
 

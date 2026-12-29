@@ -17,6 +17,7 @@ use oteryn_client_ui_bevy as source;
 mod channels;
 mod commands;
 mod console_clicks;
+mod history;
 mod keys;
 #[cfg(test)]
 mod layout_tests;
@@ -43,7 +44,8 @@ struct ChatState {
     drafts: u64,
     pending: Option<submission::Pending>,
     history: SentHistory,
-    awaiting: Option<submission::Awaiting>,
+    /// The sent lines the server has not answered yet, oldest first.
+    awaiting: Vec<submission::Awaiting>,
     rows: Vec<widgets::RenderedRow>,
     row_entities: Vec<Entity>,
     selection: Option<Entity>,
@@ -65,7 +67,7 @@ impl Default for ChatState {
             drafts: 0,
             pending: None,
             history: default(),
-            awaiting: None,
+            awaiting: Vec::new(),
             rows: Vec::new(),
             row_entities: Vec::new(),
             selection: None,
@@ -76,54 +78,7 @@ impl Default for ChatState {
         }
     }
 }
-#[derive(Default)]
-struct SentHistory {
-    lines: std::collections::VecDeque<String>,
-    cursor: Option<usize>,
-    draft: String,
-}
-impl SentHistory {
-    fn sent(&mut self, value: String) {
-        if self.lines.back() != Some(&value) {
-            if self.lines.len() == 100 {
-                self.lines.pop_front();
-            }
-            self.lines.push_back(value);
-        }
-        self.leave();
-    }
-    /// Stops browsing and forgets the draft kept meanwhile; the sent lines stay.
-    fn leave(&mut self) {
-        self.cursor = None;
-        self.draft.clear();
-    }
-    fn navigate(&mut self, older: bool, text: &mut EditableText) {
-        if self.lines.is_empty() {
-            return;
-        }
-        if older {
-            let index = match self.cursor {
-                Some(index) => index.saturating_sub(1),
-                None => {
-                    self.draft = text.value().to_string();
-                    self.lines.len() - 1
-                }
-            };
-            self.cursor = Some(index);
-            if let Some(value) = self.lines.get(index) {
-                set_text(text, value);
-            }
-        } else if let Some(index) = self.cursor {
-            if let Some(value) = self.lines.get(index + 1) {
-                self.cursor = Some(index + 1);
-                set_text(text, value);
-            } else {
-                self.cursor = None;
-                set_text(text, &self.draft);
-            }
-        }
-    }
-}
+use history::SentHistory;
 use submission::{install_history, request};
 #[derive(Component)]
 struct ChatRoot;
@@ -343,7 +298,6 @@ fn keyboard(
                 }) =>
             {
                 if state.pending.is_none()
-                    && state.awaiting.is_none()
                     && let Some(entity) = focused
                     && let Ok((_, Field::Message, mut text)) = fields.get_mut(entity)
                     && !crate::bevy_shell::pending_text::editing(&text)
@@ -495,8 +449,11 @@ fn project(
                 }
             }
             state.value.clear();
-            state.history = default();
-            state.awaiting = None;
+            state
+                .history
+                .save(owner.settings.sent_lines_path().as_deref());
+            state.history.leave();
+            state.awaiting.clear();
             state.focus = false;
         }
         return;
@@ -507,8 +464,11 @@ fn project(
         state.mode = Mode::Say;
         state.focus = false;
         state.value.clear();
-        state.history = default();
-        state.awaiting = None;
+        state
+            .history
+            .load(owner.settings.sent_lines_path().as_deref());
+        state.history.leave();
+        state.awaiting.clear();
         state.tabs.clear();
         state.rows.clear();
         if let Some(menu) = state.menu.take() {
@@ -735,13 +695,7 @@ fn project(
                 state.focus = focused;
             }
             // Poll unchanged input too so a rate-limited typing start can retry.
-            // A sent line stays in the input until answered; it is no longer being typed.
-            let typed = if state.awaiting.is_some() {
-                String::new()
-            } else {
-                state.value.clone()
-            };
-            play.link.chat_composer(focused, typed);
+            play.link.chat_composer(focused, state.value.clone());
         }
     }
     *previous = Some(panel);

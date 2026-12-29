@@ -365,7 +365,7 @@ fn copy_then_insert_and_enter_wait_for_the_new_draft() -> TestResult {
 }
 
 #[test]
-fn lane03_refused_chat_preserves_draft_and_excludes_it_from_history() -> TestResult {
+fn lane03_refused_chat_returns_to_the_empty_field_and_stays_in_the_history() -> TestResult {
     let (mut app, editor, mut commands) = app()?;
     key(&mut app, KeyCode::Enter, Key::Enter, None);
     app.update();
@@ -376,7 +376,7 @@ fn lane03_refused_chat_preserves_draft_and_excludes_it_from_history() -> TestRes
             .get::<EditableText>(editor)
             .ok_or("editor")?
             .value(),
-        "hell"
+        ""
     );
     super::answer_composer(&app, &sent, oteryn_session::ChatDisposition::Rejected)?;
     app.update();
@@ -387,7 +387,7 @@ fn lane03_refused_chat_preserves_draft_and_excludes_it_from_history() -> TestRes
             .value(),
         "hell"
     );
-    assert!(app.world().resource::<ChatState>().history.lines.is_empty());
+    assert_eq!(app.world().resource::<ChatState>().history.lines, ["hell"]);
     Ok(())
 }
 
@@ -434,11 +434,7 @@ fn composer_history_uses_its_own_reply_when_a_text_hotkey_also_completes() -> Te
         app.update();
         let draft = app.world().get::<EditableText>(editor).ok_or("editor")?;
         assert_eq!(draft.value(), if accepted { "" } else { "hell" });
-        let history = &app.world().resource::<ChatState>().history.lines;
-        assert_eq!(history.len(), usize::from(accepted));
-        if accepted {
-            assert_eq!(history.front().map(String::as_str), Some("hell"));
-        }
+        assert_eq!(app.world().resource::<ChatState>().history.lines, ["hell"]);
     }
     Ok(())
 }

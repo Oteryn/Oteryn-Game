@@ -21,6 +21,13 @@ impl SettingsState {
         }
     }
 
+    /// Where the chat keeps the lines the player sent, for every character of this client.
+    #[cfg(bevy_shell)]
+    pub(crate) fn sent_lines_path(&self) -> Option<std::path::PathBuf> {
+        let base = self.base_path.as_ref()?;
+        Some(base.with_extension("sent-lines.json"))
+    }
+
     #[cfg(bevy_shell)]
     pub(crate) fn finish_device_opt_out(&mut self) {
         self.preferences.miscellaneous.remember_device = false;
