@@ -2,11 +2,7 @@
 //! for windows that ask on their own at a pace the test does not know.
 use super::{Live, Server};
 use crate::bevy_shell::{
-    click_harness::{
-        TestResult,
-        options_page::named,
-        player_keys::{PlayerKey, button_captioned},
-    },
+    click_harness::{TestResult, options_page::named, player_keys::button_captioned},
     ui::toolbar::grid::ControlButton,
 };
 use bevy::prelude::*;
@@ -330,10 +326,6 @@ impl Played {
             .shown(caption, |app| button_captioned(app, caption));
         let (_, place) = self.explain(place)?;
         self.client.player_click_at(place.center())
-    }
-
-    pub fn enter(&mut self) -> TestResult {
-        self.client.player_key(PlayerKey::ENTER)
     }
 
     /// Waits until the window shows a text with this part.
