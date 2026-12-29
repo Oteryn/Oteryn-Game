@@ -7,6 +7,7 @@ use crate::bevy_shell::{
     game_ui::live_client_tests::{Live, Server},
     ui::toolbar::grid::ControlButton,
 };
+use crate::play::PlayLink;
 use oteryn_client_runtime::container_tree::{ContainerView, ContainerViews};
 use oteryn_session::{
     ItemEntry,
@@ -187,6 +188,37 @@ fn set_gold(app: &mut App) -> Option<Entity> {
     })
 }
 
+fn shows(app: &mut App, caption: &str) -> bool {
+    let world = app.world_mut();
+    world
+        .query::<(&Text, &InheritedVisibility)>()
+        .iter(world)
+        .any(|(text, visible)| visible.get() && text.0 == caption)
+}
+
+/// Clicks an item of the open windows while the loot window waits hidden behind the crosshair.
+fn point_at(live: &mut Live, handle: u64) -> TestResult {
+    use crate::bevy_shell::game_ui::{LootPick, inventory::slot_showing};
+    let handle = handle.try_into()?;
+    live.client.wait("the crosshair", |app| {
+        let picking = app
+            .world()
+            .get_resource::<LootPick>()
+            .is_some_and(LootPick::active);
+        picking && !shows(app, "Distribute items")
+    })?;
+    let point = slot_showing(&mut live.client.app, handle)
+        .and_then(|slot| {
+            live.client
+                .app
+                .world()
+                .get::<bevy::ui::UiGlobalTransform>(slot)
+        })
+        .ok_or("the slot of the item")?
+        .translation;
+    live.client.player_click_at(point)
+}
+
 fn says(app: &mut App, caption: &str, expected: [&str; 2]) -> bool {
     line(app, caption).is_some_and(|said| said == expected)
 }
@@ -210,6 +242,7 @@ fn the_skip_list_and_the_gold_container_are_set_by_clicks() -> TestResult {
             })?;
             review(&mut live, 1, Recipient::MainContainer)?;
 
+            let skipped = item_facts::label(&item_facts::Names::default(), 2002);
             live.client.option_click("quick_loot.add.skip")?;
             live.client.option_click("quick_loot.pick.12")?;
             waits_for_the_server(&mut live)?;
@@ -227,8 +260,32 @@ fn the_skip_list_and_the_gold_container_are_set_by_clicks() -> TestResult {
             .map_err(|error| format!("{error:?}"))?;
             live.server.accept(2, &saved)?;
             live.client.wait("the skipped item", |app| {
-                button_captioned(app, "Remove #2002 from skip").is_some()
+                button_captioned(app, &format!("Remove {skipped} from skip")).is_some()
             })?;
+            let row = named(&mut live.client.app, "quick_loot.remove.skip.2002").ok_or("row")?;
+            assert_eq!(
+                item_facts::pictures_in(&live.client.app, row),
+                PlayLink::definition_appearance(2002)
+                    .into_iter()
+                    .collect::<Vec<_>>(),
+                "the row shows the picture of the item"
+            );
+            // The list is searched by the name as well.
+            for (typed, display) in [
+                ("no such item", Display::None),
+                (skipped.as_str(), Display::Flex),
+            ] {
+                live.client.option_type(
+                    "the search",
+                    |app| named(app, "quick_loot.search"),
+                    typed,
+                )?;
+                live.client.wait("the searched list", |app| {
+                    named(app, "quick_loot.remove.skip.2002")
+                        .and_then(|row| app.world().get::<Node>(row))
+                        .is_some_and(|node| node.display == display)
+                })?;
+            }
             for other in [
                 "quick_loot.remove.skip.2001",
                 "quick_loot.remove.accept.2002",
@@ -242,9 +299,23 @@ fn the_skip_list_and_the_gold_container_are_set_by_clicks() -> TestResult {
                 says(app, "Gold", ["Main", "—"])
             })?;
             live.client.option_press("Set for gold", set_gold)?;
-            live.client.option_press("the bag", |app| {
-                button_captioned(app, "Container #2003 (200)")
+            // What is no container is refused, and the window comes back to say so.
+            point_at(&mut live, 11)?;
+            live.client.wait("the refusal", |app| {
+                shows(
+                    app,
+                    "You can only select containers you carry in your inventory.",
+                )
             })?;
+            assert!(
+                Live::play(&live.client.app).is_some_and(|play| play
+                    .link
+                    .quick_loot_panel()
+                    .pending
+                    .is_none())
+            );
+            live.client.option_press("Set for gold", set_gold)?;
+            point_at(&mut live, BAG)?;
             waits_for_the_server(&mut live)?;
             // The fallback stays as it is saved.
             let assign = encode_quick_loot_view_request(

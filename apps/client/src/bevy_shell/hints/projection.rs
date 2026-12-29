@@ -23,6 +23,7 @@ pub(super) struct Sources<'w, 's> {
     viewport: Res<'w, WorldViewport>,
     regions: Res<'w, GameRegions>,
     guard: ModalGuard<'w, 's>,
+    pick: Option<Res<'w, crate::bevy_shell::game_ui::LootPick>>,
     windows: Query<'w, 's, (Entity, &'static Window), With<PrimaryWindow>>,
     hovered: Query<'w, 's, (Entity, &'static Hovered, Has<EditableText>)>,
     grips: Query<
@@ -125,7 +126,9 @@ pub(super) fn resolve(sources: Sources, mut state: ResMut<HintState>) {
     // OTClient sets the system's text cursor over a field at any time; its own text cursor gives
     // way to the crosshair (`uitextedit.cpp`, `onHoverChange`).
     let text_cursor = over_text && sources.owner.settings.preferences.system_cursor;
+    let choosing = sources.pick.as_ref().is_some_and(|pick| pick.active());
     if dragging
+        || choosing
         || !text_cursor
             && sources
                 .owner

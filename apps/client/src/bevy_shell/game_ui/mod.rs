@@ -60,6 +60,7 @@ mod proficiency;
 mod projection;
 pub(super) use projection::project;
 mod quick_loot;
+pub(super) use quick_loot::LootPick;
 #[cfg(test)]
 mod refusal_tests;
 mod reward_wall;

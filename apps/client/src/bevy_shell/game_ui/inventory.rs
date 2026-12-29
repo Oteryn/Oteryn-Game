@@ -324,6 +324,41 @@ pub(super) fn current_drag_item(
     })
 }
 
+/// The item of a slot, for a window that lets the player point at one.
+#[derive(bevy::ecs::system::SystemParam)]
+pub(super) struct ItemUnder<'w, 's> {
+    slots: Query<'w, 's, &'static Slot>,
+    parents: Query<'w, 's, &'static ChildOf>,
+}
+impl ItemUnder<'_, '_> {
+    /// The item of the slot that this entity is or lies in.
+    pub(super) fn handle(
+        &self,
+        entity: Entity,
+        owner: &HostOwner,
+    ) -> Option<oteryn_session::ItemHandle> {
+        let slot = self.slots.get(entity).ok().or_else(|| {
+            self.parents
+                .iter_ancestors(entity)
+                .find_map(|parent| self.slots.get(parent).ok())
+        })?;
+        slot.current(owner)?.map(|item| item.handle)
+    }
+}
+/// The slot that shows this item, for the tests of other windows.
+#[cfg(test)]
+pub(super) fn slot_showing(app: &mut App, handle: oteryn_session::ItemHandle) -> Option<Entity> {
+    let world = app.world_mut();
+    world
+        .query::<(Entity, &Slot, &ComputedNode)>()
+        .iter(world)
+        .find_map(|(entity, slot, node)| {
+            (slot.item.is_some_and(|item| item.handle == handle)
+                && node.size().cmpgt(Vec2::ZERO).all())
+            .then_some(entity)
+        })
+}
+
 /// Every item this session carries: the backpack, its entries, equipment and open containers.
 pub(super) fn carried_items(link: &crate::play::PlayLink) -> Vec<ItemEntry> {
     let inventory = link.inventory_panel();

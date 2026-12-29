@@ -133,7 +133,7 @@ pub(super) fn render(
         skins,
         footer,
         key,
-        Choice::Open(Purpose::Distribute, choices),
+        Choice::Distribute(choices),
         "Distribute items",
     );
     let Some(saved) = &panel.saved_destinations else {
@@ -260,7 +260,7 @@ pub(super) fn render(
                 skins,
                 row,
                 key,
-                Choice::Open(Purpose::Destination(kind, category), choices),
+                Choice::Set(kind, category, choices),
                 "Set",
             );
             if kind == DestinationKind::Loot
@@ -296,14 +296,11 @@ struct Picker {
 
 #[derive(Clone, Copy)]
 enum Choice {
-    Open(Purpose, Entity),
-    Pick(Purpose, ItemHandle),
-}
-
-#[derive(Clone, Copy)]
-enum Purpose {
-    Destination(DestinationKind, Option<Category>),
-    Distribute,
+    /// The container of a category; the entity takes the answer to the player.
+    Set(DestinationKind, Option<Category>, Entity),
+    /// Lists the containers to empty below this entity.
+    Distribute(Entity),
+    From(ItemHandle),
 }
 
 fn choice_button(
@@ -319,9 +316,9 @@ fn choice_button(
             source::button(
                 skins.buttons.clone(),
                 match choice {
-                    Choice::Open(Purpose::Destination(..), _) => 28.,
-                    Choice::Open(Purpose::Distribute, _) => 120.,
-                    Choice::Pick(..) => 221.,
+                    Choice::Set(..) => 28.,
+                    Choice::Distribute(_) => 120.,
+                    Choice::From(_) => 221.,
                 },
             ),
             Picker { key, choice },
@@ -335,7 +332,7 @@ fn choice_button(
     commands.entity(parent).add_child(entity);
 }
 
-fn carried_containers(
+pub(super) fn carried_containers(
     play: &crate::bevy_shell::owner::ActivePlay,
 ) -> BTreeMap<ItemHandle, Option<NonZeroU32>> {
     let inventory = play.link.inventory_panel();
@@ -390,16 +387,21 @@ fn carried_containers(
         .collect()
 }
 
+#[allow(
+    clippy::too_many_arguments,
+    reason = "the press reads the session and starts the choice on the screen"
+)]
 fn choose(
     event: On<Activate>,
     guard: ModalGuard,
-    controls: Query<(&Picker, &ChildOf)>,
+    controls: Query<&Picker>,
     owner: NonSend<HostOwner>,
     state: Res<State>,
+    mut pick: ResMut<LootPick>,
     mut commands: Commands,
     skins: Res<Skins>,
 ) {
-    let (Ok((picker, picker_parent)), Some((key, panel)), Some(play)) =
+    let (Ok(picker), Some((key, panel)), Some(play)) =
         (controls.get(event.entity), &state.snapshot, &owner.play)
     else {
         return;
@@ -415,9 +417,22 @@ fn choose(
     {
         return;
     }
-    let containers = carried_containers(play);
     match picker.choice {
-        Choice::Open(purpose, choices) => {
+        Choice::Set(kind, category, notes) => pick::begin(
+            &mut commands,
+            &skins,
+            play,
+            state.widgets.as_ref().map(|widgets| widgets.overlay),
+            &mut pick,
+            pick::Target {
+                key: *key,
+                kind,
+                category,
+                notes,
+            },
+        ),
+        Choice::Distribute(choices) => {
+            let containers = carried_containers(play);
             commands.entity(choices).despawn_children();
             if containers.is_empty() {
                 text(
@@ -433,7 +448,7 @@ fn choose(
                     &skins,
                     choices,
                     *key,
-                    Choice::Pick(purpose, handle),
+                    Choice::From(handle),
                     &definition.map_or_else(
                         || format!("{} ({handle})", label_for("Container")),
                         |definition| format!("{} #{definition} ({handle})", label_for("Container")),
@@ -441,36 +456,12 @@ fn choose(
                 );
             }
         }
-        Choice::Pick(purpose, handle) => {
-            if matches!(
-                purpose,
-                Purpose::Destination(DestinationKind::Obtain, _)
-                    | Purpose::Destination(DestinationKind::Loot, Some(_))
-            ) {
-                let (selected, premium) = play.link.quick_loot_premium();
-                if selected && premium != Some(true) {
-                    let choices = picker_parent.parent();
-                    commands.entity(choices).despawn_children();
-                    text(
-                        &mut commands,
-                        &skins,
-                        choices,
-                        oteryn_client_ui::localization::tr(
-                            "Premium access has expired or could not be confirmed.",
-                        ),
-                    );
-                    return;
-                }
-            }
-            if containers.contains_key(&handle) {
-                let edit = match purpose {
-                    Purpose::Destination(kind, category) => {
-                        DestinationEdit::Set(kind, category, Some(handle))
-                    }
-                    Purpose::Distribute => DestinationEdit::Distribute(handle),
-                };
-                play.link
-                    .quick_loot_dispatch_bound(panel, Kind::Request(Action::Managed(edit)));
+        Choice::From(handle) => {
+            if carried_containers(play).contains_key(&handle) {
+                play.link.quick_loot_dispatch_bound(
+                    panel,
+                    Kind::Request(Action::Managed(DestinationEdit::Distribute(handle))),
+                );
             }
         }
     }
