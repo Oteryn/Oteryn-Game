@@ -9,6 +9,7 @@ enum Case {
     Full,
     Replay,
     Throttle,
+    StarterIsland,
 }
 
 #[test]
@@ -48,6 +49,14 @@ fn sender_throttle_preserves_parcel_until_the_window_expires() -> TestResult {
     run(
         "sender_throttle_preserves_parcel_until_the_window_expires",
         Case::Throttle,
+    )
+}
+
+#[test]
+fn starter_island_neither_sends_nor_receives_a_parcel() -> TestResult {
+    run(
+        "starter_island_neither_sends_nor_receives_a_parcel",
+        Case::StarterIsland,
     )
 }
 
@@ -304,6 +313,27 @@ async fn exercise(h: &native::Harness, case: Case) -> TestResult {
             );
             assert_eq!(footprint(h, *first).await?, before);
         }
+        Case::StarterIsland => {
+            let before = footprint(h, *first).await?;
+            // The recipient has not left the island, then the sender has not.
+            set_starter_town(h, native::id(RECIPIENT), None).await?;
+            assert_eq!(
+                post(31, *first).await?,
+                refused(MailPostRefusal::RecipientCannotReceiveParcels)
+            );
+            assert_eq!(footprint(h, *first).await?, before);
+            set_starter_town(h, native::id(RECIPIENT), Some(34)).await?;
+            set_starter_town(h, *fence.character_id.as_bytes(), Some(33)).await?;
+            assert_eq!(
+                post(32, *first).await?,
+                refused(MailPostRefusal::NotMailable)
+            );
+            assert_eq!(footprint(h, *first).await?, before);
+            // Both have departed.
+            set_starter_town(h, *fence.character_id.as_bytes(), Some(34)).await?;
+            assert_eq!(post(33, *first).await?, MailPostOutcome::Posted);
+            assert_delivery(h, *first, *first_label).await?;
+        }
         Case::Replay | Case::Throttle => {
             assert_eq!(post(31, *first).await?, MailPostOutcome::Posted);
             assert_delivery(h, *first, *first_label).await?;
@@ -415,6 +445,36 @@ async fn seed_recipient(
     fence.game_session_id =
         crate::foundation::GameSessionId::decode(&session).map_err(native::debug)?;
     Ok(fence)
+}
+
+/// A Character born on the starter island, with this stored home town.
+async fn set_starter_town(
+    h: &native::Harness,
+    character: [u8; 16],
+    town: Option<i32>,
+) -> TestResult {
+    let mut fixture = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *fixture)
+        .await?;
+    sqlx::query("UPDATE game_character_roots SET starter_template_revision='newhaven-starter-r1' WHERE character_id=encode($1,'hex')::uuid")
+        .bind(character.as_slice())
+        .execute(&mut *fixture)
+        .await?;
+    // The fence accepts another starter revision only when the World registered it.
+    sqlx::query("INSERT INTO game_world_registered_starter_revisions(world_id,starter_template_revision,interpretation_revision) VALUES(encode($1,'hex')::uuid,'newhaven-starter-r1',1) ON CONFLICT DO NOTHING")
+        .bind(native::id(native::WORLD).as_slice())
+        .execute(&mut *fixture)
+        .await?;
+    if let Some(town) = town {
+        sqlx::query("INSERT INTO game_character_home_towns(character_id,town_id) VALUES(encode($1,'hex')::uuid,$2) ON CONFLICT (character_id) DO UPDATE SET town_id=EXCLUDED.town_id")
+            .bind(character.as_slice())
+            .bind(town)
+            .execute(&mut *fixture)
+            .await?;
+    }
+    fixture.commit().await?;
+    Ok(())
 }
 
 async fn set_receipt_age(h: &native::Harness, age: &str) -> TestResult {

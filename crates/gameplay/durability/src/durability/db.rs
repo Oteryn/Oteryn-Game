@@ -1943,6 +1943,8 @@ pub struct DurabilityRoot {
     /// Recent acknowledged equipment placements, for databases without commit timestamps.
     pub(super) equipment_placements:
         Arc<StdMutex<super::character_equipment::EquipmentPlacementTimes>>,
+    /// Coin reservation attempts of a scheduling write without an acknowledged COMMIT.
+    pub(super) unsent_coin_attempts: super::coin_market::UnsentAttempts,
     _root_i_charge: Option<Arc<RootICharge>>,
     pub(super) staff_trust: Arc<
         std::sync::OnceLock<Option<Arc<oteryn_gameplay_durability::durability::staff::StaffTrust>>>,
@@ -2147,6 +2149,7 @@ impl DurabilityRoot {
             retained_receipt_publisher_pool: Arc::default(),
             read_pool,
             equipment_placements: Arc::default(),
+            unsent_coin_attempts: Arc::default(),
             _root_i_charge: root_i_charge,
             staff_trust: Arc::default(),
         })
@@ -2308,6 +2311,7 @@ impl DurabilityRoot {
             retained_receipt_publisher_pool: Arc::default(),
             read_pool: Arc::new(read_pool::ReadPool::new(0)),
             equipment_placements: Arc::default(),
+            unsent_coin_attempts: Arc::default(),
             _root_i_charge: None,
             staff_trust: Arc::default(),
         })

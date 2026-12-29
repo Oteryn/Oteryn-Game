@@ -13,7 +13,11 @@ use oteryn_gameplay_native_admission_source::coins::{ReceiptProof, Request as Pl
 use oteryn_protocol_oteryn::coin_market::Request;
 use serde_json::{Value, json};
 use sqlx::{PgConnection, Row};
-use std::{future::Future, pin::Pin};
+use std::{
+    future::Future,
+    pin::Pin,
+    sync::{Arc, Mutex},
+};
 #[path = "coin_market/finish.rs"]
 mod finish;
 #[path = "coin_market/gift.rs"]
@@ -54,6 +58,31 @@ pub struct Pending {
     pub request: PlatformRequest,
     reservation_attempt: Option<String>,
     refund_due: bool,
+}
+/// A reservation attempt that never went to Platform: World, operation and attempt id.
+type UnsentAttempt = (WorldId, String, String);
+pub(super) type UnsentAttempts = Arc<Mutex<Vec<UnsentAttempt>>>;
+/// The attempt that one scheduling write records. Without an acknowledged COMMIT the
+/// caller sends nothing, so on drop the attempt joins the unsent ones.
+struct ScheduledAttempt {
+    unsent: UnsentAttempts,
+    attempt: Mutex<Option<UnsentAttempt>>,
+}
+impl ScheduledAttempt {
+    fn record(&self, attempt: Option<UnsentAttempt>) -> Result<()> {
+        *self.attempt.lock().map_err(|_| invalid())? = attempt;
+        Ok(())
+    }
+}
+impl Drop for ScheduledAttempt {
+    fn drop(&mut self) {
+        if let Ok(attempt) = self.attempt.get_mut()
+            && let Some(attempt) = attempt.take()
+            && let Ok(mut unsent) = self.unsent.lock()
+        {
+            unsent.push(attempt);
+        }
+    }
 }
 impl DurabilityRoot {
     pub fn coin_owner(
@@ -111,8 +140,36 @@ impl CoinOwner {
             .await
     }
     pub async fn pending(&self) -> Result<Option<Pending>> {
-        let pending = self.run(|tx, id| {
+        let world = self.world;
+        let unsent: Vec<UnsentAttempt> = self
+            .root
+            .unsent_coin_attempts
+            .lock()
+            .map_err(|_| invalid())?
+            .iter()
+            .filter(|(of, ..)| *of == world)
+            .cloned()
+            .collect();
+        let retired = unsent.clone();
+        let scheduled = Arc::new(ScheduledAttempt {
+            unsent: Arc::clone(&self.root.unsent_coin_attempts),
+            attempt: Mutex::new(None),
+        });
+        let recorded = Arc::clone(&scheduled);
+        let pending = self.run(move |tx, id| {
             Box::pin(async move {
+                // Their scheduling COMMIT may have succeeded, but Platform never saw them.
+                for (_, operation, attempt) in &unsent {
+                    sqlx::query(
+                        "UPDATE game_coin_operations
+                            SET reservation_attempts=array_remove(reservation_attempts,$2::uuid)
+                          WHERE operation_id=$1::uuid AND $2::uuid=ANY(reservation_attempts)",
+                    )
+                    .bind(operation)
+                    .bind(attempt)
+                    .execute(&mut *tx)
+                    .await?;
+                }
                 let row = sqlx::query(
                     "SELECT operation_id::text,kind,account_id::text,seller::text,buyer::text,
                         reservation_id::text,amount,price,phase
@@ -144,9 +201,20 @@ impl CoinOwner {
                 .bind(!pending.refund_due && matches!(pending.request, PlatformRequest::Reserve { .. }))
                 .fetch_one(tx)
                 .await?;
+                recorded.record(pending.reservation_attempt.clone().map(|attempt| {
+                    (world, pending.operation.clone(), attempt)
+                }))?;
                 Ok(Some(pending))
             })
         }).await?;
+        scheduled.record(None)?;
+        if !retired.is_empty() {
+            self.root
+                .unsent_coin_attempts
+                .lock()
+                .map_err(|_| invalid())?
+                .retain(|attempt| !retired.contains(attempt));
+        }
         match pending {
             Some(p) if p.refund_due => {
                 self.refund_fee(p.operation).await?;

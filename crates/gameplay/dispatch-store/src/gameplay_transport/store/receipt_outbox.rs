@@ -43,8 +43,12 @@ async fn run_v1_receipt_outbox(
     loop {
         tick.tick().await;
         publish_pending(root, &mut client).await;
+        if let Some(delay) = client.take_rate_limit() {
+            wait(&mut tick, delay);
+            continue;
+        }
         services.tick(root, authority, &mut client).await;
-        if let Some(delay) = services.paused() {
+        if let Some(delay) = services.paused().or(client.take_rate_limit()) {
             wait(&mut tick, delay);
             continue;
         }
@@ -79,7 +83,7 @@ async fn run_v1_receipt_outbox(
                     reconcile_operation(root, Some(authority), None, &mut client, kind, id).await;
                 }
             }
-            if let Some(delay) = services.paused() {
+            if let Some(delay) = services.paused().or(client.take_rate_limit()) {
                 wait(&mut tick, delay);
                 break;
             }
@@ -131,7 +135,8 @@ pub async fn run_retained_store_reconciliation(
         tick.tick().await;
         // A restore notice has a finite retry budget. Drain pages before
         // waiting for another poll, and skip states unrelated to this restore.
-        while let Ok(page) = client.reconcile(&cursor).await {
+        let _ = client.take_rate_limit();
+        'pages: while let Ok(page) = client.reconcile(&cursor).await {
             let Some(last) = page.operations.last() else {
                 cursor = OperationCursor::default();
                 break;
@@ -150,12 +155,18 @@ pub async fn run_retained_store_reconciliation(
                     &entry.operation_id,
                 )
                 .await;
+                if client.rate_limit().is_some() {
+                    break 'pages;
+                }
             }
             cursor = OperationCursor {
                 after_source_revision: last.source_revision.clone(),
                 after_operation_id: last.operation_id.clone(),
             };
             tokio::task::yield_now().await;
+        }
+        if let Some(delay) = client.take_rate_limit() {
+            wait(&mut tick, delay);
         }
     }
 }
@@ -171,7 +182,10 @@ pub(super) fn worker_tick() -> tokio::time::Interval {
     tick
 }
 
+/// One page of receipts. A rate limit stops the page and stays on the client; it is no
+/// failed attempt of the receipt.
 pub async fn publish_pending(root: &DurabilityRoot, client: &mut StoreClient) {
+    let _ = client.take_rate_limit();
     let Ok(receipts) = root.list_unacknowledged_store_receipts(16).await else {
         return;
     };
@@ -193,6 +207,9 @@ pub async fn publish_pending(root: &DurabilityRoot, client: &mut StoreClient) {
         }
         .await
         .is_some();
+        if client.rate_limit().is_some() {
+            return;
+        }
         let _ = root.record_store_receipt_attempt(id, acknowledged).await;
     }
 }
@@ -453,6 +470,9 @@ async fn recover_cosmetic(
                     .await
                     .ok()?
                     .then_some(());
+            }
+            if client.rate_limit().is_some() {
+                return None;
             }
         }
     }

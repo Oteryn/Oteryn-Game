@@ -91,6 +91,145 @@ fn house_rent_after_released_eviction_reaches_current_tenure() -> TestResult {
 }
 
 #[test]
+fn house_rent_leaves_a_frozen_departure_uncharged() -> TestResult {
+    let Some(admin) = configured_admin() else {
+        return Ok(());
+    };
+    runtime()?.block_on(async move {
+        let h = Harness::create(admin, "house_rent_frozen").await?;
+        seed_due_rent(&h, 1).await?;
+        let mut tx = h.pool.begin().await?;
+        tx.execute("SET LOCAL session_replication_role=replica").await?;
+        sqlx::query(
+            "INSERT INTO game_account_bank_balances
+             SELECT owner_account_id,world_id,100,game_character_uuid_v7() FROM game_house_properties WHERE house_key=$1",
+        ).bind(HOUSE).execute(&mut *tx).await?;
+        sqlx::query(
+            "INSERT INTO game_house_dispositions(world_id,house_key,owner_character_id,
+              ownership_revision,state,cause,noticed_at,due_at,frozen_at,census_count,census_digest)
+             SELECT world_id,house_key,owner_character_id,ownership_generation,2,'MOVE_OUT',
+              1,86400001,86400002,0,sha256(''::bytea) FROM game_house_properties WHERE house_key=$1",
+        ).bind(HOUSE).execute(&mut *tx).await?;
+        tx.commit().await?;
+        let seal = h.recovery.seal_current().map_err(debug)?;
+        let authority = h.root.open_character_authority(&seal).await.map_err(debug)?;
+        let advanced = h.root.advance_house_rent(&authority, &h.node, scope()?, 1).await?;
+        let after: (i64, i64) = sqlx::query_as(
+            "SELECT (SELECT sum(balance)::bigint FROM game_account_bank_balances),
+                    (SELECT count(*) FROM game_house_rent_payments WHERE house_key=$1)",
+        ).bind(HOUSE).fetch_one(&h.pool).await?;
+        drop(authority);
+        drop(seal);
+        h.cleanup().await?;
+        assert_eq!((advanced, after), (false, (100, 0)), "a frozen departure is no longer charged");
+        println!("PG_MARKER frozen departure keeps its rent gold");
+        Ok(())
+    })
+}
+
+async fn seed_unanswered_offer(h: &Harness, due_in_hours: i64) -> TestResult {
+    let mut tx = h.pool.begin().await?;
+    tx.execute("SET LOCAL session_replication_role=replica").await?;
+    sqlx::query(
+        "INSERT INTO game_house_sale_offers(offer_id,world_id,house_key,seller,seller_account,recipient,
+          recipient_account,ownership_revision,price,rent,due_at,created_at,state,last_event)
+         SELECT game_character_uuid_v7(),world_id,house_key,owner_character_id,owner_account_id,
+          game_character_uuid_v7(),game_character_uuid_v7(),ownership_generation,200,rent_gold,
+          t+$2::bigint*3600000,t+$2::bigint*3600000-172800000,1,game_character_uuid_v7()
+         FROM game_house_properties CROSS JOIN LATERAL
+          (SELECT floor(extract(epoch FROM statement_timestamp())*1000)::bigint AS t) now_ms
+         WHERE house_key=$1",
+    )
+    .bind(HOUSE)
+    .bind(due_in_hours)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+async fn offer_and_audits(h: &Harness) -> TestResult<(i16, i64)> {
+    Ok(sqlx::query_as(
+        "SELECT o.state,(SELECT count(*) FROM game_house_sale_events e
+           JOIN game_house_sale_audit_outbox a USING(event_id) WHERE e.offer_id=o.offer_id AND e.action=8)
+         FROM game_house_sale_offers o WHERE o.house_key=$1",
+    )
+    .bind(HOUSE)
+    .fetch_one(&h.pool)
+    .await?)
+}
+
+#[test]
+fn house_sale_unanswered_offer_ends_at_its_deadline() -> TestResult {
+    let Some(admin) = configured_admin() else {
+        return Ok(());
+    };
+    runtime()?.block_on(async move {
+        let h = Harness::create(admin, "house_offer_deadline").await?;
+        seed_due_rent(&h, -240).await?;
+        seed_unanswered_offer(&h, 1).await?;
+        let seal = h.recovery.seal_current().map_err(debug)?;
+        let authority = h.root.open_character_authority(&seal).await.map_err(debug)?;
+        let early = h.root.advance_house_rent(&authority, &h.node, scope()?, 1).await?;
+        let open = offer_and_audits(&h).await?;
+        let mut tx = h.pool.begin().await?;
+        tx.execute("SET LOCAL session_replication_role=replica").await?;
+        sqlx::query("UPDATE game_house_sale_offers SET due_at=due_at-7200000,created_at=created_at-7200000 WHERE house_key=$1")
+            .bind(HOUSE).execute(&mut *tx).await?;
+        tx.commit().await?;
+        let due = h.root.advance_house_rent(&authority, &h.node, scope()?, 1).await?;
+        let ended = offer_and_audits(&h).await?;
+        let again = h.root.advance_house_rent(&authority, &h.node, scope()?, 1).await?;
+        drop(authority);
+        drop(seal);
+        h.cleanup().await?;
+        assert_eq!((early, open), (false, (1, 0)), "an offer before its deadline stays open");
+        assert_eq!((due, ended, again), (true, (3, 1), false), "the deadline ends it once with its audit");
+        println!("PG_MARKER unanswered house offer deadline");
+        Ok(())
+    })
+}
+
+#[test]
+fn house_sale_unanswered_offer_ends_with_the_evicted_ownership() -> TestResult {
+    let Some(admin) = configured_admin() else {
+        return Ok(());
+    };
+    runtime()?.block_on(async move {
+        let h = Harness::create(admin, "house_offer_eviction").await?;
+        seed_due_rent(&h, -240).await?;
+        seed_unanswered_offer(&h, 24).await?;
+        let mut tx = h.pool.begin().await?;
+        tx.execute("SET LOCAL session_replication_role=replica").await?;
+        sqlx::query(
+            "INSERT INTO game_house_dispositions(world_id,house_key,owner_character_id,
+              ownership_revision,state,cause,noticed_at,due_at)
+             SELECT world_id,house_key,owner_character_id,ownership_generation,1,'EVICTION',1,1
+             FROM game_house_properties WHERE house_key=$1",
+        ).bind(HOUSE).execute(&mut *tx).await?;
+        tx.commit().await?;
+        let seal = h.recovery.seal_current().map_err(debug)?;
+        let authority = h.root.open_character_authority(&seal).await.map_err(debug)?;
+        let permit = crate::durability::spell_owner_commit::SpellLanePermit::of_fresh_scope(scope()?)
+            .await.map_err(debug)?;
+        for _ in 0..2 {
+            h.root.drain_house_dispositions(&permit, &authority, &h.node, scope()?, 1).await.map_err(debug)?;
+        }
+        let vacant: bool = sqlx::query_scalar(
+            "SELECT owner_character_id IS NULL AND state=1 FROM game_house_properties WHERE house_key=$1",
+        ).bind(HOUSE).fetch_one(&h.pool).await?;
+        let ended = offer_and_audits(&h).await?;
+        drop(authority);
+        drop(seal);
+        h.cleanup().await?;
+        assert!(vacant, "the eviction releases the house");
+        assert_eq!(ended, (3, 1), "the release ends the open offer with its audit");
+        println!("PG_MARKER unanswered house offer after eviction");
+        Ok(())
+    })
+}
+
+#[test]
 fn house_rent_expiry_supersedes_later_move_out_with_both_audits() -> TestResult {
     let Some(admin) = configured_admin() else {
         return Ok(());

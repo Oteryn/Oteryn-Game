@@ -299,7 +299,7 @@ pub(in crate::durability) async fn write_actor_disposition_audit(tx: &mut Transa
     audit::write(tx,node,&p,operation).await
 }
 
-fn scope_payload(scope: RuntimeScopeRefV1, generation: u64) -> Result<Value> {
+pub(super) fn scope_payload(scope: RuntimeScopeRefV1, generation: u64) -> Result<Value> {
     let RuntimeScopeRefV1::Channel {
         world_id,
         channel_id,

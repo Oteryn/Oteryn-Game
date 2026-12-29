@@ -646,6 +646,130 @@ fn limits_admit_their_maximum_and_refuse_one_more_before_any_write() -> TestResu
 }
 
 #[test]
+fn starter_island_refuses_bank_use_until_the_departure() -> TestResult {
+    let Some(admin) = configured_admin() else {
+        return Ok(());
+    };
+    runtime()?.block_on(async move {
+        let harness = Harness::create(admin, "bank_starter_island", false).await?;
+        // Opened before the fixture adds roots outside the Character authority records.
+        let seal = harness.recovery.seal_current().map_err(debug)?;
+        let authority = harness
+            .root
+            .open_character_authority(&seal)
+            .await
+            .map_err(debug)?;
+        seed_bank(&harness).await?;
+        stack(&harness, 100, GOLD, 50, 1).await?;
+        seed_balance(&harness, ACCOUNT, CHARACTER, 500).await?;
+        let (root, node) = (&harness.root, &harness.node);
+        let name =
+            || crate::domain::character_name::CharacterName::parse("Bank Friend").map_err(debug);
+        // Both characters were born on the island; neither has a departure on record.
+        seed(
+            &harness.pool,
+            &format!(
+                "INSERT INTO game_world_registered_starter_revisions(world_id, \
+                   starter_template_revision, interpretation_revision) \
+                 VALUES ({}, 'newhaven-starter-r1', 1); \
+                 UPDATE game_character_roots SET starter_template_revision='newhaven-starter-r1' \
+                  WHERE character_id IN ({}, {});",
+                uuid(WORLD),
+                uuid(CHARACTER),
+                uuid(FRIEND)
+            ),
+        )
+        .await?;
+        let values = value_snapshot(&harness.pool).await?;
+        let preview = root
+            .preview_npc_bank(&authority, node, fence()?, Some(coins()), Some(name()?))
+            .await
+            .map_err(debug)?;
+        assert!(preview.junior);
+        assert_eq!(
+            preview.recipient_refusal,
+            Some(BankResult::RecipientCannotReceiveTransfers)
+        );
+        let refused = [
+            committed(
+                root.bank_deposit(&authority, node, fence()?, deposit(10, 50)?)
+                    .await
+                    .map_err(debug)?,
+            )?,
+            committed(
+                root.bank_withdraw(&authority, node, fence()?, withdraw(11, 100)?)
+                    .await
+                    .map_err(debug)?,
+            )?,
+            committed(
+                root.bank_transfer(
+                    &authority,
+                    node,
+                    fence()?,
+                    transfer(12, 100, FRIEND, "bankfriend")?,
+                )
+                .await
+                .map_err(debug)?,
+            )?,
+        ];
+        for record in refused {
+            assert_eq!(record.result, BankResult::JuniorAccount);
+        }
+        // The sender departs; the recipient is still on the island.
+        seed(
+            &harness.pool,
+            &format!(
+                "INSERT INTO game_character_home_towns(character_id, town_id) VALUES ({}, 34);",
+                uuid(CHARACTER)
+            ),
+        )
+        .await?;
+        let record = committed(
+            root.bank_transfer(
+                &authority,
+                node,
+                fence()?,
+                transfer(13, 100, FRIEND, "bankfriend")?,
+            )
+            .await
+            .map_err(debug)?,
+        )?;
+        assert_eq!(record.result, BankResult::RecipientCannotReceiveTransfers);
+        assert_eq!(value_snapshot(&harness.pool).await?, values);
+        // Both departed.
+        seed(
+            &harness.pool,
+            &format!(
+                "INSERT INTO game_character_home_towns(character_id, town_id) VALUES ({}, 34);",
+                uuid(FRIEND)
+            ),
+        )
+        .await?;
+        let preview = root
+            .preview_npc_bank(&authority, node, fence()?, Some(coins()), Some(name()?))
+            .await
+            .map_err(debug)?;
+        assert!(!preview.junior);
+        assert_eq!(preview.recipient_refusal, None);
+        let record = committed(
+            root.bank_transfer(
+                &authority,
+                node,
+                fence()?,
+                transfer(14, 100, FRIEND, "bankfriend")?,
+            )
+            .await
+            .map_err(debug)?,
+        )?;
+        assert_eq!(record.result, BankResult::Ok);
+        assert_eq!(balance(&harness.pool, FRIEND_ACCOUNT).await?, 100);
+        drop(authority);
+        drop(seal);
+        harness.cleanup().await
+    })
+}
+
+#[test]
 fn typed_refusals_write_only_their_operation_row_and_replay() -> TestResult {
     let Some(admin) = configured_admin() else {
         return Ok(());

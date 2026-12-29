@@ -24,6 +24,7 @@ pub const MAIL_INBOX_ITEM_CEILING: u64 = 50_000;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MailPostRefusal {
     UnknownRecipient,
+    RecipientCannotReceiveParcels,
     NotMailable,
     RecipientInboxFull,
     Exhausted,
@@ -281,6 +282,16 @@ impl crate::durability::DurabilityRoot {
                 return Ok(MailPostOutcome::Refused(MailPostRefusal::NotMailable));
             }
             if !lock_mail_recipient_root(&mut tx, world, recipient, &address).await? { return Ok(MailPostOutcome::Refused(MailPostRefusal::UnknownRecipient)); }
+            if key == MAIL_SUPPLIES.parcel {
+                // MAIL-0 §5: parcels neither leave nor reach the starter island; letters do.
+                use super::bank::{is_junior, starter_island_fact};
+                if is_junior(starter_island_fact(&mut tx, fence.character_id).await?) {
+                    return Ok(MailPostOutcome::Refused(MailPostRefusal::NotMailable));
+                }
+                if is_junior(starter_island_fact(&mut tx, recipient).await?) {
+                    return Ok(MailPostOutcome::Refused(MailPostRefusal::RecipientCannotReceiveParcels));
+                }
+            }
             let ids: (Vec<u8>, Vec<u8>) = sqlx::query_as("SELECT uuid_send(game_character_uuid_v7()),uuid_send(game_character_uuid_v7())").fetch_one(&mut *tx).await?;
             let mut mail_id=[0;16]; mail_id.copy_from_slice(&ids.0);
             let mut transaction_id=[0;16]; transaction_id.copy_from_slice(&ids.1);

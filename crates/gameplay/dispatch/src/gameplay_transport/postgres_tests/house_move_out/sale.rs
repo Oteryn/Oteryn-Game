@@ -204,6 +204,12 @@ async fn first_transfer(
     assert!(owner.premium_gate(account).await.premium_current());
     // Use the same Premium registration boundary as logout and fresh entry.
     owner.release_premium(account, session);
+    // With no recipient session here, the durable Premium evidence decides the offer.
+    let offline = send(owner, seller, &offer).await?;
+    assert_eq!(offline.rows[0].transfer_state, 1, "an offline Premium recipient gets the offer");
+    let page = send(owner, seller, &action(4, &offline.rows[0])).await?;
+    assert_eq!(page.rows[0].transfer_state, 0);
+    offer.expected_revision = page.rows[0].revision;
     owner.admit_premium(account, session);
     consumer.load(&h.root, account).await?;
     let payload = sale::encode_request(&offer).map_err(debug)?;
