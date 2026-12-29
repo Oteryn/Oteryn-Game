@@ -785,4 +785,7 @@ mod tracked_drops;
 #[path = "audit_cases.rs"]
 mod audit_cases;
 
+#[path = "tests/live_areas.rs"]
+mod live_areas;
+
 mod loot_cases;
