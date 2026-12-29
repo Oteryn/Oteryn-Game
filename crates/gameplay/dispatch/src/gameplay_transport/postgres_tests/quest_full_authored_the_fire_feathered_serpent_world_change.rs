@@ -304,6 +304,12 @@ async fn play(h: &Harness) -> TestResult {
         talk(&mut owner, &admitted, actor, 104, topic).await?,
         [dialogue["complete"].as_str().ok_or("completion")?]
     );
+    for item in [16119, 16120, 16121, 3098] {
+        *inventory
+            .entry(format!("oteryn:item.tibia.i{item}"))
+            .or_default() += 1;
+    }
+    assert_eq!(carried(h).await?, inventory);
     let after = state().await?;
     assert_eq!(after["stage"], 3);
     assert_eq!(after["condition"], true);
@@ -340,6 +346,15 @@ async fn play(h: &Harness) -> TestResult {
     .fetch_one(&h.pool)
     .await?;
     assert_eq!(completions, 1);
+    for achievement in ["mind_the_step", "snake_charmer"] {
+        let awards: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM game_account_achievements WHERE achievement_key=$1",
+        )
+        .bind(format!("oteryn:achievement/{achievement}"))
+        .fetch_one(&h.pool)
+        .await?;
+        assert_eq!(awards, 1, "{achievement}");
+    }
     assert_eq!(state().await?, after);
     assert_eq!(carried(h).await?, inventory);
     hunt(awake + 1..awake + reset, 3, 1).await?;

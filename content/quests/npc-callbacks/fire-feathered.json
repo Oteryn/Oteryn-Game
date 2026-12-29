@@ -14,7 +14,7 @@
       ],
       "topic": 0,
       "next_topic": 0,
-      "requires_premium": true,
+      "requires_premium": false,
       "completes": true,
       "storage": [
         {
