@@ -172,9 +172,19 @@ impl AdmissionOwners<'_, '_, '_> {
             .corpses
             .iter()
             .filter(|corpse| {
-                corpse
-                    .decay_at_unix_ms
-                    .is_some_and(|deadline| deadline <= schedule.database_now_unix_ms)
+                corpse.decay_at_unix_ms.is_some_and(|deadline| {
+                    let now = schedule.database_now_unix_ms;
+                    // The store counts on through a hold of the Channel, this owner does not.
+                    self.states
+                        .journal
+                        .get()
+                        .map_or(deadline <= now, |journal| {
+                            journal.stored_corpse_is_over(
+                                (corpse.materialized_at_unix_ms, deadline),
+                                now,
+                            )
+                        })
+                })
             })
             .collect();
         // A corpse that cannot be retired must not stand in the way of the others: every pass

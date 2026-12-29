@@ -25,6 +25,8 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
         loop {
             let mut wake = Instant::now() + DISCOVERY;
             let mut ready = Vec::new();
+            // Asked before the guards: the end of a hold takes them for a moment.
+            let still = self.host.stands_still();
             if let (Ok(runtime), Ok(states)) =
                 (self.runtime.try_lock(), self.states.spell_states.try_lock())
             {
@@ -32,7 +34,6 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
                     return;
                 }
                 let now = self.host.owner_now().get();
-                let still = self.host.stands_still();
                 for (actor, session, state) in &states.actors {
                     let Some(due) = state.owned_conditions().next_damage_tick_at() else {
                         continue;
@@ -95,6 +96,10 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
         session: GameSessionId,
         clock: impl FnOnce() -> oteryn_simulation_determinism::SemanticTimeMicros,
     ) -> Option<(u64, ActorVitals)> {
+        // The refresh of a connection comes here as well, and nobody is hurt during a hold.
+        if self.host.stands_still() {
+            return None;
+        }
         let deadline = oteryn_gameplay_dispatch_core::gameplay_transport::operation_deadline(
             oteryn_gameplay_dispatch_core::gameplay_transport::COMMAND_HOLDER_WINDOW,
         );
@@ -136,6 +141,7 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
         }
         // Keep the condition timestamp and remaining world window on the same turn.
         let now = clock();
+        states.settle_held_time(actor, session, now.get());
         states
             .get_mut(&runtime, actor, session)?
             .expire_owner_premium(now.get())

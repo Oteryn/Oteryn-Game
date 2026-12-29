@@ -475,8 +475,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let on_premium_tile = self.saved_premium_tile(&decided).await;
         let temple = match account {
             Some(account) => {
-                self.premium_ended_entry_temple(account, game_session_id, on_premium_tile)
+                match self
+                    .premium_ended_entry_temple(account, game_session_id, on_premium_tile)
                     .await
+                {
+                    Ok(temple) => temple,
+                    Err(cause) => return phase.unavailable(cause),
+                }
             }
             None => None,
         };
@@ -487,9 +492,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 if temple.is_none()
                     && !fight_stored(saved_conditions.as_ref(), std::time::Instant::now()) =>
             {
-                self.store_teleport_temple(game_session_id, &decided)
-                    .await
-                    .map(|(town, temple)| (purchase, town, temple))
+                match self.store_teleport_temple(game_session_id, &decided).await {
+                    Ok(temple) => temple.map(|(town, temple)| (purchase, town, temple)),
+                    Err(cause) => return phase.unavailable(cause),
+                }
             }
             _ => None,
         };

@@ -303,6 +303,7 @@ mod equipped_invisibility;
 pub use equipped_invisibility::EquippedWear;
 mod equipped_regeneration;
 mod gate;
+mod held_time;
 mod level_up_vitals;
 mod live_skill;
 mod prepare;

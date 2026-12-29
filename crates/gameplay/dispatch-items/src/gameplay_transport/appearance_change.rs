@@ -326,8 +326,8 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
                 return Some(wire::ChangeResult::Committed(receipt.committed_character_revision.get()));
             },
             Ok(None) => {},
-            Err(AppearanceWriteError::Unavailable(_) | AppearanceWriteError::Fence(crate::durability::character_progression::CharacterProgressionError::Unavailable(_))) => {
-                oteryn_gameplay_dispatch_core::gameplay_transport::command_write::record_read_failed();
+            Err(AppearanceWriteError::Unavailable(error) | AppearanceWriteError::Fence(crate::durability::character_progression::CharacterProgressionError::Unavailable(error))) => {
+                oteryn_gameplay_dispatch_core::gameplay_transport::command_write::park_cancelled_preparation(&error);
                 return Some(wire::ChangeResult::Rejected);
             }
             Err(_) => return Some(wire::ChangeResult::Rejected),
@@ -368,8 +368,8 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
             ).await {
                 Ok(Some(fence)) => fence,
                 Ok(None) => return Some(wire::ChangeResult::Rejected),
-                Err(_) => {
-                    oteryn_gameplay_dispatch_core::gameplay_transport::command_write::record_read_failed();
+                Err(error) => {
+                    oteryn_gameplay_dispatch_core::gameplay_transport::command_write::park_cancelled_preparation(&error);
                     return Some(wire::ChangeResult::Rejected);
                 }
             };
@@ -396,8 +396,8 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
                     .await
                 {
                     Ok(state) => state,
-                    Err(AppearanceWriteError::Unavailable(_) | AppearanceWriteError::Fence(crate::durability::character_progression::CharacterProgressionError::Unavailable(_))) => {
-                oteryn_gameplay_dispatch_core::gameplay_transport::command_write::record_read_failed();
+                    Err(AppearanceWriteError::Unavailable(error) | AppearanceWriteError::Fence(crate::durability::character_progression::CharacterProgressionError::Unavailable(error))) => {
+                oteryn_gameplay_dispatch_core::gameplay_transport::command_write::park_cancelled_preparation(&error);
                 return Some(wire::ChangeResult::Rejected);
             }
                     Err(_) => return Some(wire::ChangeResult::Rejected),

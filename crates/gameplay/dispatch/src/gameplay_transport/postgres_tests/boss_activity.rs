@@ -80,6 +80,7 @@ enum Case {
     NonRewardDefeat,
     Recovery,
     RecoveryCancelled,
+    RecoveryLostAtStop,
     RecoveryProtection,
     CapabilityMismatch,
     OfflineDeathMismatch,
@@ -184,6 +185,11 @@ fn boss_activity_postgres_authenticated_recovery_keeps_exact_native_state() -> T
 #[test]
 fn boss_activity_postgres_cancelled_committed_recovery_returns_and_releases() -> TestResult {
     run_scenario(Case::RecoveryCancelled)
+}
+
+#[test]
+fn boss_activity_postgres_recovery_with_a_loss_is_refused_once_the_node_stops() -> TestResult {
+    run_scenario(Case::RecoveryLostAtStop)
 }
 
 #[test]
@@ -1296,6 +1302,9 @@ fn scenario(case: Case) -> TestResult {
             Case::Recovery => recovery::assert_recovery(&h, &owner, old, admitted).await?,
             Case::RecoveryCancelled => {
                 recovery::assert_cancelled_recovery(&h, &owner, old, admitted).await?
+            }
+            Case::RecoveryLostAtStop => {
+                recovery::assert_refused_at_stop(&h, &owner, old, admitted).await?
             }
             Case::RecoveryProtection => {
                 recovery::assert_inherited_protection(

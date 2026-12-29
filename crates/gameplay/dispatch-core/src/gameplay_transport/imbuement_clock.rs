@@ -383,6 +383,23 @@ impl ImbuementClock {
         self.publish_availability();
     }
 
+    /// The last `by` passed in a hold and use nothing.
+    pub fn shift_held_time(&mut self, by: u64, now: u64) {
+        self.at_us = self
+            .at_us
+            .saturating_add(by.min(now.saturating_sub(self.at_us)));
+        {
+            let mut state = self.live.state();
+            let fight = &mut state.fight;
+            let by = by.min(now.saturating_sub(fight.at));
+            fight.at = fight.at.saturating_add(by);
+            for deadline in fight.deadlines.iter_mut().filter(|until| **until != 0) {
+                *deadline = deadline.saturating_add(by);
+            }
+        }
+        self.publish_availability();
+    }
+
     pub fn fail_write(&mut self, now: u64) {
         self.settle(now);
         self.write_failed = true;
@@ -666,6 +683,17 @@ fn pending_featherweight_and_snake_skin() -> (ImbuementClock, Vec<EquippedImbuem
     clock.serial = 1;
     clock.fail_write(0);
     (clock, worn)
+}
+
+#[cfg(test)]
+#[test]
+fn a_hold_uses_no_imbuement() {
+    let (mut clock, _) = pending_featherweight_and_snake_skin();
+    clock.live.transition(0, FightSource::Pve, 60_000_000);
+    clock.settle(20_000_000);
+    clock.shift_held_time(10_000_000, 30_000_000);
+    clock.settle(31_000_000);
+    assert_eq!(clock.worn[1].used_us, 21_000_000);
 }
 
 #[cfg(test)]

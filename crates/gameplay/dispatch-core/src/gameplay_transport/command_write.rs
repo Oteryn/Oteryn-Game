@@ -218,6 +218,18 @@ pub fn record_prewrite_read_error(error: &crate::durability::DurabilityError) {
     }
 }
 
+/// As [`record_prewrite_read_error`], and a statement that PostgreSQL cancelled is repeated too.
+/// Only for the reads of a preparation: none of its passes may have issued a write.
+pub fn park_cancelled_preparation(error: &crate::durability::DurabilityError) {
+    use crate::durability::{DurabilityError as E, SqlxFailureClass};
+    if matches!(error, E::Database(SqlxFailureClass::RetryableStatement)) {
+        let _ = PREWRITE_CHECKOUT.try_with(|parked| parked.set(true));
+        super::park_command(super::HolderBusy::deadline());
+    } else {
+        record_prewrite_read_error(error);
+    }
+}
+
 pub fn prewrite_checkout_parked() -> bool {
     PREWRITE_CHECKOUT.try_with(Cell::get).unwrap_or(false)
 }
@@ -379,5 +391,28 @@ pub async fn test_use_cursor_read<F: Future>(read: F) -> F::Output {
         output
     } else {
         read.await
+    }
+}
+
+#[cfg(test)]
+mod park_tests {
+    use super::park_cancelled_preparation;
+    use crate::durability::{DurabilityError, SqlxFailureClass};
+    use crate::gameplay_transport::detect_parked_command;
+
+    #[tokio::test]
+    async fn only_a_cancelled_preparation_is_parked() {
+        let cancelled = DurabilityError::Database(SqlxFailureClass::RetryableStatement);
+        assert!(
+            detect_parked_command(async { park_cancelled_preparation(&cancelled) })
+                .await
+                .is_err()
+        );
+        let invalid = DurabilityError::InvalidStoredState;
+        assert!(
+            detect_parked_command(async { park_cancelled_preparation(&invalid) })
+                .await
+                .is_ok()
+        );
     }
 }

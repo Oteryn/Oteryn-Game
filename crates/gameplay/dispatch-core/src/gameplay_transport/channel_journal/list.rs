@@ -506,6 +506,9 @@ impl ShorterSaves for Prefixes {
     }
 }
 
+/// A corpse lies for a few minutes, and a hold with its countdown takes some seconds at least.
+const KEPT_HOLDS: usize = 32;
+
 pub struct List {
     scope: RuntimeScopeRefV1,
     generation: ScopeOwnershipGeneration,
@@ -520,6 +523,8 @@ pub struct List {
     waiting: VecDeque<Entry>,
     /// The earliest `born` of all entries. Every step and hit asks for it, so it is kept.
     oldest: Option<Instant>,
+    /// The age of what another writer has not saved yet, see [`super::ChannelJournal::unsaved_beside`].
+    pub(super) beside: Option<Instant>,
     flights: Vec<Flight>,
     tails: BTreeMap<CharacterId, Tail>,
     /// The newest session of every Character that was here.
@@ -568,6 +573,12 @@ pub struct List {
     credited: SavedCredits,
     drops: VecDeque<Instant>,
     held_since: Option<Instant>,
+    /// Play stands still since then, and the clocks of play have not left that time out yet.
+    stood_since: Option<Instant>,
+    /// The last holds that are over, for the deadlines that the store keeps.
+    holds: VecDeque<(Instant, Instant)>,
+    /// A look told that a place is as old as play may get.
+    told_left_out: bool,
     resume_at: Option<Instant>,
     early: bool,
     stopping: bool,
@@ -626,7 +637,11 @@ impl List {
             credited: SavedCredits::default(),
             drops: VecDeque::new(),
             oldest: None,
+            beside: None,
             held_since: None,
+            stood_since: None,
+            holds: VecDeque::new(),
+            told_left_out: false,
             resume_at: None,
             early: false,
             stopping: false,
@@ -665,6 +680,23 @@ impl List {
     ) -> Result<(), NotRecorded> {
         self.may_push(&sessions, &change, now)?;
         self.add(sessions, change, now);
+        Ok(())
+    }
+
+    /// As [`Self::push`], for a value that may have changed at any time after `since`.
+    pub(super) fn push_since(
+        &mut self,
+        sessions: Vec<SaveSession>,
+        change: Change,
+        now: Instant,
+        since: Instant,
+    ) -> Result<(), NotRecorded> {
+        self.push(sessions, change, now)?;
+        if let Some(entry) = self.waiting.back_mut() {
+            entry.born = entry.born.min(since);
+            let born = entry.born;
+            self.oldest = Some(self.oldest.map_or(born, |oldest| oldest.min(born)));
+        }
         Ok(())
     }
 
@@ -1013,11 +1045,13 @@ impl List {
 
     /// How play may go on. The clock is the age of the oldest thing that is not saved.
     pub fn play(&mut self, now: Instant) -> Play {
-        let age = self.oldest.map_or(std::time::Duration::ZERO, |born| {
+        let oldest = self.oldest.into_iter().chain(self.beside).min();
+        let age = oldest.map_or(std::time::Duration::ZERO, |born| {
             now.saturating_duration_since(born)
         });
         if age >= self.timing.hold {
             let since = *self.held_since.get_or_insert(now);
+            self.stood_since.get_or_insert(now);
             self.resume_at = None;
             return if now.saturating_duration_since(since) >= self.timing.disconnect {
                 Play::HeldTooLong
@@ -1027,6 +1061,7 @@ impl List {
         }
         if self.held_since.take().is_some() {
             self.resume_at = Some(now + self.timing.countdown);
+            self.told_left_out = false;
         }
         if self.resume_at.is_some_and(|resume| now < resume) {
             return Play::Held;
@@ -1037,6 +1072,57 @@ impl List {
         } else {
             Play::Normal
         }
+    }
+
+    /// A hold is over, and the clocks of play still count it.
+    pub(super) const fn hold_to_end(&self) -> bool {
+        self.stood_since.is_some()
+    }
+
+    /// The hold ends now, once: how long it was. The bodies in memory did not age in it.
+    pub(super) fn end_hold(&mut self, now: Instant) -> std::time::Duration {
+        let Some(since) = self.stood_since.take() else {
+            return std::time::Duration::ZERO;
+        };
+        let by = now.saturating_duration_since(since);
+        self.held.shift(by, now);
+        if self.holds.len() >= KEPT_HOLDS {
+            self.holds.pop_front();
+        }
+        self.holds.push_back((since, now));
+        by
+    }
+
+    /// Whether the time of a stored corpse is over when the holds that it lay through do not
+    /// count. The store has its deadline by its own clock, which reads `database_now` now.
+    pub(super) fn stored_corpse_is_over(
+        &self,
+        (materialized_at, decay_at): (i64, i64),
+        database_now: i64,
+        now: Instant,
+    ) -> bool {
+        if decay_at > database_now {
+            return false;
+        }
+        let at = |moment: Instant| {
+            let ago = now.saturating_duration_since(moment).as_millis();
+            database_now.saturating_sub(i64::try_from(ago).unwrap_or(i64::MAX))
+        };
+        let mut over = decay_at;
+        let running = self.stood_since.map(|since| (since, now));
+        for (since, until) in self.holds.iter().copied().chain(running) {
+            let (since, until) = (at(since).max(materialized_at), at(until));
+            if since < until && over > since {
+                over = over.saturating_add(until - since);
+            }
+        }
+        over <= database_now
+    }
+
+    /// Whether to tell that a place nobody can save is so old that it holds play: once per hold.
+    pub(super) fn tells_left_out(&mut self, since: Instant, now: Instant) -> bool {
+        now.saturating_duration_since(since) >= self.timing.hold
+            && !std::mem::replace(&mut self.told_left_out, true)
     }
 
     /// A new session may enter: no brake and fewer than three dropped entries in ten minutes.
@@ -1784,6 +1870,10 @@ impl List {
 
     /// The clock ticked: what is over goes, and others may look older.
     pub(super) fn age_held(&mut self, now: Instant) -> AgedCorpses {
+        // Nothing ages in a hold.
+        if self.stood_since.is_some() {
+            return AgedCorpses::default();
+        }
         self.held.age(now)
     }
 

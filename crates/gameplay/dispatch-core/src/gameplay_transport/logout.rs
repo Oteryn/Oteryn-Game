@@ -463,8 +463,16 @@ impl AdmissionOwners<'_, '_, '_> {
 
 impl AdmissionOwners<'_, '_, '_> {
     pub async fn logout_zones(&self, actor: ExactActorRef) -> Option<LogoutZones> {
+        self.logout_zones_in(&mut *self.runtime.lock().await, actor)
+    }
+
+    /// [`Self::logout_zones`] for a caller that holds the runtime lock.
+    pub fn logout_zones_in(
+        &self,
+        runtime: &mut crate::foundation::ChannelRuntimeV1,
+        actor: ExactActorRef,
+    ) -> Option<LogoutZones> {
         use crate::content::native_cell_lookup::NativeMovementCollisionIndex;
-        let mut runtime = self.runtime.lock().await;
         // This format has no OTBM zones; retain its existing logout behavior, including
         // engineering runtimes whose synthetic content pin does not bind a map projection.
         if matches!(
@@ -474,7 +482,7 @@ impl AdmissionOwners<'_, '_, '_> {
             return Some(LogoutZones {
                 no_logout: false,
                 protection_zone: super::actor_spell::qualified_protection_zone(
-                    &mut runtime,
+                    runtime,
                     self.movement_cells(),
                     actor,
                 ),
@@ -498,7 +506,7 @@ impl AdmissionOwners<'_, '_, '_> {
             y: position.y,
             z: i32::from(position.floor),
         };
-        self.logout_zones_for_cell(&runtime, cell)
+        self.logout_zones_for_cell(runtime, cell)
     }
 }
 

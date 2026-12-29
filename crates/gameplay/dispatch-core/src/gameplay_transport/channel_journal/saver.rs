@@ -186,6 +186,7 @@ impl ChannelJournal {
             return RunEnd::Off;
         };
         let mut stop_by = None;
+        let mut looked = Instant::now();
         loop {
             let attempt = Instant::now() + self.timing.attempt;
             match store.open(scope, generation, attempt).await {
@@ -207,6 +208,11 @@ impl ChannelJournal {
             }
             if self.stopping(owner, shutdown, &mut stop_by) {
                 return self.stopped();
+            }
+            // Players may walk meanwhile. Without a look nothing would tell how old that is.
+            if stop_by.is_none() && looked.elapsed() >= self.timing.save {
+                self.look(owner).await;
+                looked = Instant::now();
             }
             tokio::time::sleep(self.timing.retry).await;
         }

@@ -132,6 +132,10 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
         if now < next.load(Ordering::Relaxed) {
             return;
         }
+        // Nothing is used up and no body decays while the Channel holds.
+        if self.stands_still() {
+            return;
+        }
         next.store(now.saturating_add(1_000), Ordering::Relaxed);
 
         // Prune against a census taken under the same lane that moves a House clock.
