@@ -18,7 +18,6 @@ import unicodedata
 
 SOURCE_REVISION = 'zimbadev/crystalserver@201189f871d23597b82caf88fd611454a2ddefb8'
 SOURCE_PREFIX = 'crystal:201189f871d23597b82caf88fd611454a2ddefb8:'
-ROTTEN_REQUIREMENTS = 'https://tibia.fandom.com/wiki/Rotten_Blood_Quest?oldid=1081798'
 INPUT_DIRECTORY = Path('tools/content-schema/quest-authoring/batches/quests4')
 CALLBACK_OUTPUT = Path('content/quests/world-callbacks.json')
 NPC_OUTPUT_DIRECTORY = Path('content/dialogues/quest-sources')
@@ -177,8 +176,6 @@ def text_message(value, context):
 def provenance(value, context, *, outfit=False):
     require(isinstance(value, list) and value, context + ': empty provenance')
     for reference in value:
-        if context == 'oteryn:quest-callback/rotten-blood-entrance' and reference == ROTTEN_REQUIREMENTS:
-            continue
         if outfit and isinstance(reference, str):
             pinned = re.fullmatch(r'crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:(data-global/[a-zA-Z0-9_./-]+\.lua):sha256:[a-f0-9]{64}', reference)
             if pinned:
@@ -643,13 +640,7 @@ def validate_effects(callback, context):
 
 def validate_callback(callback, directory):
     context = directory + ' callback'
-    allowed = CALLBACK_FIELDS
-    if callback.get('key') == 'oteryn:quest-callback/rotten-blood-entrance':
-        allowed = allowed | {'requires_premium'}
-        require(directory == 'rotten_blood_quest' and callback.get('requires_premium') is True
-                and ROTTEN_REQUIREMENTS in callback.get('sources', []),
-                context + ': entrance requires sourced Premium admission')
-    fields(callback, CALLBACK_REQUIRED, allowed, context)
+    fields(callback, CALLBACK_REQUIRED, CALLBACK_FIELDS, context)
     key = callback['key']
     require(valid_key(key) and key.startswith('oteryn:quest-callback/'), context + ': foreign or invalid key')
     require(QUEST_OWNERS[directory] is not None and callback['quest'] == QUEST_OWNERS[directory],

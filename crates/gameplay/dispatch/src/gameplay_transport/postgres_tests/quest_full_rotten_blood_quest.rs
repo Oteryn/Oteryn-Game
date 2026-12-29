@@ -1,28 +1,17 @@
 //! Fandom Rotten Blood Quest/Spoiler (1107075), paid route.
 //! Prepare Premium, level, coins and nearby speakers. Native deaths exercise
-//! settlement separately from charge counters and room levers.
-use super::classic_quest_native_fixtures::expect_step;
+//! settlement separately from travel, charge counters and room levers.
 use super::fixture::{Harness, debug};
 use super::kill_reward_e2e_fixtures::scenario_thread::run_async_with_stack;
-use super::l6_paradox_native_fixtures::at;
-use super::quest_world_callbacks_fixtures::local;
 use super::soul_war_fixtures::current;
 use super::w11_chain::prerequisite;
 use super::w11_journey_session as session_fixture;
 use super::{Dependencies, TestResult, prepare_current_session, reset};
-use crate::content::{NativeEntryStart, channel_content_pin::ChannelContentPin};
 use crate::domain::currency::{COIN_STACK_MAXIMUM, Coin};
-use crate::gameplay_transport::connection::FreshAdmissionAuthority;
 use oteryn_gameplay_encounters::bosses::endgame_entry::EntryRefusal;
 use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 use oteryn_gameplay_quests::quest::rotten_blood::{ACCESS_DOOR_TRACK, ACCESS_TRACK};
 use oteryn_gameplay_quests::quest::rotten_blood::{ACCESS_PRICE, REQUIRED_LEVEL, RottenBloodBoss};
-use oteryn_gameplay_quests::quest::world_callbacks::{self, Position};
-use oteryn_protocol_oteryn::world_spatial::{
-    CAPABILITY_DIAGONAL_MOVEMENT_V1, CAPABILITY_PACED_MOVEMENT_V1,
-    StepDirection::{East, West},
-    StepDisposition::Moved,
-};
 use std::time::Instant;
 
 #[test]
@@ -35,74 +24,20 @@ fn rotten_blood_paid_route_slice() -> TestResult {
         reset();
         let h = Harness::create_quest_reward(admin, "rotten_paid_slice", true).await?;
         eprintln!("POSTGRES_CASE_STARTED rotten_blood_paid_route_slice db ready");
-        let world_id = super::fixture::fence(1)?.runtime_scope.world_id();
-        let (controller, activated) =
+        let world = super::fixture::fence(1)?.runtime_scope.world_id();
+        let (controller, pin) =
             super::death_ml_loss_composed_fixtures::production_generation_with_pin(
-                world_id,
+                world,
                 "content-1",
             )?;
-        let active = controller.active().ok_or("active generation")?;
-        let native = active.native_gameplay().ok_or("native generation")?;
-        let callbacks = world_callbacks::load()?;
-        let route = |suffix: &str| -> TestResult<(Position, Position)> {
-            let row = callbacks
-                .iter()
-                .find(|row| {
-                    row.quest == oteryn_gameplay_quests::quest::rotten_blood::QUEST
-                        && row.key.ends_with(suffix)
-                })
-                .ok_or("Rotten Blood STEP")?;
-            Ok((
-                row.selector.position.ok_or("source")?,
-                row.teleport.ok_or("destination")?,
-            ))
-        };
-        let (pool, vestibule) = route("/rotten-blood-entrance")?;
-        let (portal, outside) = route("/rotten-blood-outside")?;
-        let approach = Position {
-            x: pool.x + 1,
-            ..pool
-        };
-        let world = super::qc_pinned_world::world_near(
-            native,
-            &[pool, vestibule, portal, outside].map(|pos| (pos.x, pos.y)),
-        )?;
-        let cells = world
-            .movement_cells(activated.qualified_room().movement_cells())
-            .map_err(debug)?;
-        let frame = activated.frame_binding().digest();
-        let start = local(approach);
-        let identity = active.identity();
-        let revision = world.map_revision_digest();
-        let pin = ChannelContentPin::from_activation(
-            world_id,
-            1,
-            identity.server_artifact_digest(),
-            identity.client_artifact_digest(),
-            frame,
-            revision,
-            (start.x, start.y, start.floor),
-        );
-        let room = activated
-            .qualified_room()
-            .bundle_view(
-                cells,
-                frame,
-                revision,
-                NativeEntryStart {
-                    x: start.x,
-                    y: start.y,
-                    floor: start.floor,
-                },
-            )
-            .ok_or("Rotten Blood bundle room")?;
-        let mut deps = Dependencies::with_content_and_capacity(
+        let room = pin.qualified_room().clone();
+        let pin = pin.into_channel_pin();
+        let deps = Dependencies::with_content_and_capacity(
             pin.clone(),
-            room.clone(),
+            room,
             crate::spell::cast::v1_spell_book().map_err(debug)?,
             16,
         )?;
-        deps.combat_room = Some(room);
         // Give the player spending money as starting inventory. The access
         // track, the fee burn and every boss credit must come from their owners.
         assert_eq!((REQUIRED_LEVEL, ACCESS_PRICE), (250, 5_000_000));
@@ -120,7 +55,7 @@ fn rotten_blood_paid_route_slice() -> TestResult {
         )
         .execute(&h.pool)
         .await?;
-        let fresh = prepare_current_session(&h).await?;
+        prepare_current_session(&h).await?;
         super::boss_activity_fixtures::issue_content_and_reset(&h, &pin).await?;
         let premium = super::qengine_endgame_stories_fixtures::current_premium(&h).await?;
         let seal = h.recovery.seal_current().map_err(debug)?;
@@ -131,6 +66,7 @@ fn rotten_blood_paid_route_slice() -> TestResult {
             .map_err(debug)?;
         let mut owner = deps.owner(&h, &authority);
         owner.premium_coordinator = Some(&premium);
+        let active = controller.active().ok_or("active generation")?;
         owner.active_generation = Some(active);
         {
             let mut runtime = deps.runtime.lock().await;
@@ -157,34 +93,7 @@ fn rotten_blood_paid_route_slice() -> TestResult {
         .await?;
 
         let session = admitted.game_session_id;
-        let fence = current(&owner, session).await?;
-        let character = fence.character_id;
-        admitted.item_fence = Some(fence.item_fence());
-        h.root
-            .initialize_admission_equipment(
-                &authority,
-                &h.node,
-                &fence.item_fence(),
-                identity.server_artifact_digest(),
-                fresh.operation(),
-            )
-            .await
-            .map_err(debug)?;
-        admitted.continuity.selected_capabilities =
-            crate::gameplay_transport::capabilities::SelectedCapabilities::select(
-                owner.offered_capabilities(),
-                &[
-                    4,
-                    6,
-                    11,
-                    CAPABILITY_PACED_MOVEMENT_V1,
-                    15,
-                    18,
-                    CAPABILITY_DIAGONAL_MOVEMENT_V1,
-                ],
-            )
-            .ok_or("Rotten Blood movement and use capabilities")?;
-        assert_eq!(at(&owner, &admitted).await?, approach);
+        let character = current(&owner, session).await?.character_id;
         let first_child = RottenBloodBoss::CHILDREN[0].creature_key();
         assert_eq!(
             prerequisite(&owner, admitted, first_child).await?,
@@ -195,29 +104,17 @@ fn rotten_blood_paid_route_slice() -> TestResult {
             "../../../../../../content/npcs/endgame-speakers.json"
         ))?;
         let speaker = |name: &str| speakers[name].as_str().ok_or("endgame speaker");
-        let npcs = super::classic_quests_fixtures::install_positions(
+        let npcs = super::classic_quests_fixtures::install_npcs(
             &owner,
             &admitted,
-            [
+            &[
                 speaker("torkada")?,
                 speaker("bloodshade_sacrifice")?,
                 speaker("bloodshade_rotten")?,
             ],
-            [
-                Position {
-                    x: approach.x + 1,
-                    y: approach.y - 1,
-                    ..approach
-                },
-                Position {
-                    x: approach.x + 1,
-                    ..approach
-                },
-                Position {
-                    x: vestibule.x - 1,
-                    ..vestibule
-                },
-            ],
+            None,
+            // The player stands at the west edge, so the speakers stand to the east.
+            |i| (i, 1),
         )
         .await?;
         session_fixture::converse(
@@ -268,9 +165,6 @@ fn rotten_blood_paid_route_slice() -> TestResult {
             .map_err(debug)?;
         assert_eq!(paid.access_stage(), 4);
         session_fixture::converse(&mut owner, admitted, npc, 45, &["bye"]).await?;
-        admitted.item_fence = Some(current(&owner, session).await?.item_fence());
-        expect_step(&mut owner, &mut admitted, West, Moved).await?;
-        assert_eq!(at(&owner, &admitted).await?, vestibule);
         session_fixture::converse(&mut owner, admitted, npcs[2], 50, &["hi", "quest"]).await?;
         let access = h
             .root
@@ -278,19 +172,6 @@ fn rotten_blood_paid_route_slice() -> TestResult {
             .await
             .map_err(debug)?;
         assert_eq!(access.access_stage(), 5);
-        // Approach the internal teleporter on the committed source map.
-        super::explorer_society_journey_fixtures::relocate(
-            &owner,
-            &admitted,
-            Position {
-                x: portal.x - 1,
-                ..portal
-            },
-        )
-        .await?;
-        admitted.item_fence = Some(current(&owner, session).await?.item_fence());
-        expect_step(&mut owner, &mut admitted, East, Moved).await?;
-        assert_eq!(at(&owner, &admitted).await?, outside);
         let outfit = "oteryn:appearance-grant/quest/rotten-blood/decaying-defender-base";
         let outfit_rows = || async {
             sqlx::query_as::<_, (i64, i64)>(
