@@ -269,6 +269,34 @@ fn npc_position(client: &DevClientSession, actor: EntityRef) -> TestResult<TileP
     tile(entity.position)
 }
 
+/// Stand close to the wandering NPC, so its next step does not end the talk range.
+async fn walk_beside(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+    actor: EntityRef,
+) -> TestResult {
+    let mut last = String::new();
+    for _ in 0..5 {
+        let here = tile(client.world_spatial().actor_position)?;
+        let at = npc_position(client, actor)?;
+        let near = |cell: TilePos| {
+            cell != at
+                && cell.floor == at.floor
+                && at.x.abs_diff(cell.x).max(at.y.abs_diff(cell.y)) <= 2
+        };
+        if near(here) {
+            return Ok(());
+        }
+        let taken = visible_blocking_tiles(client);
+        let path = route_avoiding(world, here, near, |cell| !taken.contains(&cell))
+            .ok_or("no walkable tile beside the NPC")?;
+        if let Err(error) = walk(client, world, &path).await {
+            last = error.to_string();
+        }
+    }
+    Err(format!("the walk did not end beside the NPC: {last}").into())
+}
+
 async fn walk_out(
     client: &mut DevClientSession,
     world: &BundleWorld,
@@ -279,9 +307,9 @@ async fn walk_out(
     let path = route(world, here, |cell| {
         cell.floor == at.floor
             && u32::from(at.x.abs_diff(cell.x).max(at.y.abs_diff(cell.y)))
-                == npc::TALK_RANGE_TILES + 1
+                == npc::TALK_RANGE_TILES + 2
     })
-    .ok_or("no walkable tile just outside talk range")?;
+    .ok_or("no walkable tile two steps outside talk range")?;
     walk(client, world, &path).await?;
     let here = tile(client.world_spatial().actor_position)?;
     let at = npc_position(client, actor)?;
@@ -301,6 +329,7 @@ async fn check(
     actor: EntityRef,
     book: &crate::gameplay_transport::NpcTalkBook,
 ) -> TestResult {
+    walk_beside(client, world, actor).await?;
     match step {
         Step::Wandering | Step::TalkingStopsWander => {
             return Err("walking step routed as dialogue".into());
@@ -362,6 +391,7 @@ async fn check(
             let mut windows = 0;
             let limited = loop {
                 windows += 1;
+                walk_beside(client, world, actor).await?;
                 let started = tokio::time::Instant::now();
                 greet(client, actor).await?;
                 // Four distinct talk intents fit in the owner's one-second window, including hi.

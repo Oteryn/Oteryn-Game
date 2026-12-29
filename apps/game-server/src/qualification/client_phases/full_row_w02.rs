@@ -138,7 +138,7 @@ pub(super) async fn supplied_knight(clients: &SeamClients<'_>) -> TestResult<Dev
     drop(seed);
     for tag in [0xb3, 0xb4] {
         let mut seed = connect_world(clients, tag).await?;
-        character_prep::grant_items(&seed, &HEALTH_POTIONS.map(|potion| (potion, 100))).await?;
+        character_prep::grant_items(&seed, &POTIONS.map(|potion| (potion, 100))).await?;
         harness_support::seed_logout(&mut seed).await?;
     }
     let mut client = connect_world(clients, 0xb2).await?;
@@ -310,6 +310,9 @@ const TILES: [(u16, u16); 13] = [
 /// Great, ultimate and supreme health potions; the strongest is drunk first. The boss closes
 /// and heals itself twice, so one stack does not last for the fight.
 const HEALTH_POTIONS: [u32; 3] = [239, 7643, 23375];
+/// The potions of one admission in ascending ids: the mana potion pays for the healing words.
+const POTIONS: [u32; 4] = [239, MANA_POTION, 7643, 23375];
+const MANA_POTION: u32 = 268;
 /// Strong armour: the first kit has four points in all.
 const ARMOUR: [(u32, oteryn_protocol_oteryn::item_view::EquipmentSlot); 4] = [
     (3364, oteryn_protocol_oteryn::item_view::EquipmentSlot::Legs),
@@ -407,7 +410,10 @@ pub(super) async fn defeat_faceless_bane(
         .iter()
         .map(|&potion| provisioning::item_reference(&index, potion))
         .collect::<TestResult<Vec<_>>>()?;
+    let mana_potion = provisioning::item_reference(&index, MANA_POTION)?;
     let mut fight = Fight {
+        mana_potion,
+        next_great_heal: tokio::time::Instant::now(),
         boss,
         killed: false,
         health: 100,
@@ -448,6 +454,9 @@ pub(super) async fn defeat_faceless_bane(
 }
 
 struct Fight {
+    mana_potion: std::num::NonZeroU32,
+    /// When the strongest healing words may be spoken again.
+    next_great_heal: tokio::time::Instant,
     boss: oteryn_dev_client::EntityRef,
     killed: bool,
     /// The last shown health of the boss in percent.
@@ -511,27 +520,41 @@ impl Fight {
         {
             self.shown_health = vitals.health;
             evidence(&format!(
-                "W02_FIGHT second={} health={}/{} boss-health={}% drunk={}",
+                "W02_FIGHT second={} health={}/{} mana={} boss-health={}% drunk={}",
                 self.started.elapsed().as_secs(),
                 vitals.health,
                 vitals.max_health,
+                vitals.mana,
                 self.health,
                 self.drunk
             ));
         }
         if let Some(vitals) = vitals
-            && u64::from(vitals.health) * 10 < u64::from(vitals.max_health) * 8
+            && let hurt = u64::from(vitals.health) * 10 < u64::from(vitals.max_health) * 8
+            && (hurt || vitals.mana * 2 < vitals.max_mana)
             && tokio::time::Instant::now() >= self.next_heal
         {
             self.next_heal = tokio::time::Instant::now() + Duration::from_millis(1_200);
-            client
-                .chat(&oteryn_protocol_oteryn::chat::ChatIntent::Say {
-                    mode: oteryn_protocol_oteryn::chat::ChatSpeechMode::Say,
-                    text: "exura ico".into(),
-                })
-                .await?;
+            let great = u64::from(vitals.health) * 2 < u64::from(vitals.max_health)
+                && tokio::time::Instant::now() >= self.next_great_heal;
+            if great {
+                self.next_great_heal = tokio::time::Instant::now() + Duration::from_secs(600);
+            }
+            if hurt {
+                client
+                    .chat(&oteryn_protocol_oteryn::chat::ChatIntent::Say {
+                        mode: oteryn_protocol_oteryn::chat::ChatSpeechMode::Say,
+                        text: if great { "exura gran ico" } else { "exura ico" }.into(),
+                    })
+                    .await?;
+            }
+            let wanted = if hurt {
+                self.potions.as_slice()
+            } else {
+                std::slice::from_ref(&self.mana_potion)
+            };
             let carried = client.inventory().and_then(|inventory| {
-                self.potions.iter().rev().find_map(|potion| {
+                wanted.iter().rev().find_map(|potion| {
                     inventory
                         .entries
                         .iter()
@@ -601,8 +624,9 @@ impl Fight {
                 self.observe(client, Duration::from_millis(250)).await?;
                 continue;
             };
-            // A monster can step into the way; then the next round picks another tile.
-            if let Err(error) = walk(client, world, &path).await {
+            // One step at a time: the fighter also heals on the way. A monster can step into the
+            // way; then the next round picks another tile.
+            if let Err(error) = walk(client, world, &path[..path.len().min(1)]).await {
                 self.last_walk = Some(error.to_string());
             }
             let reached = tile(client.world_spatial().actor_position)?;

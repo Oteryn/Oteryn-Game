@@ -754,7 +754,10 @@ async fn refuse_illusion(
         }
         if tokio::time::Instant::now() >= deadline {
             return Err(
-                format!("C17c refusal missing exact Game feedback: {expected_feedback}").into(),
+                format!(
+                    "C17c refusal missing exact Game feedback: {expected_feedback}; creature={name:?} reply={refused:?} messages={messages:?}"
+                )
+                .into(),
             );
         }
         pump(client, &mut appearance_sequence, &mut messages).await?;
