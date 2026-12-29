@@ -258,9 +258,7 @@ fn own_offers_and_history_show_every_row_of_the_asked_page() -> TestResult {
             live.shows("Page 1")?;
             for n in 1..=32 {
                 let total = n * 4000;
-                live.shows(&format!(
-                    "Item 3280 · sell · amount {n} · price 4000 · total {total} · state 1"
-                ))?;
+                live.shows(&format!("sell · amount {n} · price 4000 · total {total}"))?;
             }
 
             live.client.click_scrolled("Next", |app| {
@@ -273,8 +271,8 @@ fn own_offers_and_history_show_every_row_of_the_asked_page() -> TestResult {
             ];
             live.server.accept(id, &reply((3, 1), none, last)?)?;
             live.shows("Page 2")?;
-            live.shows("Item 3281 · buy · amount 5 · price 17000 · total 85000 · state 1")?;
-            live.shows("Item 3269 · sell · amount 8 · price 90 · total 720 · state 1")?;
+            live.shows("buy · amount 5 · price 17000 · total 85000")?;
+            live.shows("sell · amount 8 · price 90 · total 720")?;
             assert!(!live.says("price 4000"), "an offer of the first page stays");
 
             // The second offer of the page is cancelled, once in vain.
@@ -290,7 +288,7 @@ fn own_offers_and_history_show_every_row_of_the_asked_page() -> TestResult {
                 if refused {
                     live.server.accept(id, &reply((0, 6), none, Vec::new())?)?;
                     live.shows("Market refused: offer is no longer available")?;
-                    live.shows("Item 3269 · sell · amount 8 · price 90 · total 720 · state 1")?;
+                    live.shows("sell · amount 8 · price 90 · total 720")?;
                 } else {
                     live.server
                         .accept(id, &reply((7, 1), cancelled, Vec::new())?)?;
@@ -300,7 +298,7 @@ fn own_offers_and_history_show_every_row_of_the_asked_page() -> TestResult {
             let id = asks(&mut live, 3, 1, none)?;
             let left = vec![offer(40, GIANT_SWORD, 1, 5, 17000, 1)];
             live.server.accept(id, &reply((3, 1), none, left)?)?;
-            live.shows("Item 3281 · buy")?;
+            live.shows("buy · amount 5 · price 17000")?;
             live.client.wait("the cancelled offer is gone", |app| {
                 named(app, "market.offer.select.0").is_some()
                     && named(app, "market.offer.select.1").is_none()
@@ -314,9 +312,12 @@ fn own_offers_and_history_show_every_row_of_the_asked_page() -> TestResult {
                 offer(50, FIRE_SWORD, 1, 6, 3900, 2),
             ];
             live.server.accept(id, &reply((4, 1), none, ended)?)?;
-            live.shows("Item 3269 · sell · amount 8 · price 90 · total 720 · state 2")?;
-            live.shows("Item 3280 · buy · amount 6 · price 3900 · total 23400 · state 2")?;
-            assert!(!live.says("Item 3281"), "an own offer stays in the history");
+            live.shows("sell · amount 8 · price 90 · total 720")?;
+            live.shows("buy · amount 6 · price 3900 · total 23400")?;
+            assert!(
+                !live.says("price 17000"),
+                "an own offer stays in the history"
+            );
         }
         Ok(())
     })

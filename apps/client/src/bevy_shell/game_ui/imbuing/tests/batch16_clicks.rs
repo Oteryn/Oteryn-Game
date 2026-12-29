@@ -1,8 +1,10 @@
 //! The imbuing shrine opened, filled in and clicked over a real session.
+use super::super::{Control, Kind};
 use crate::bevy_shell::{
     click_harness::{SIZES, TestResult, player_keys::button_captioned, scenario},
     game_ui::live_client_tests::Live,
 };
+use bevy::prelude::*;
 use oteryn_session::{
     CharacterInventory, ItemEntry, ItemHandle,
     test_support::wire::{
@@ -136,14 +138,33 @@ fn window(slot_count: u8, applied: &[(u8, u8, u8)]) -> Option<ImbuementWindow> {
 }
 
 /// Picks the sword, whose first slot holds a Strike.
+/// The button of the item in the open list; its caption does not matter.
+fn listed(app: &mut App, item: u64) -> Option<Entity> {
+    let world = app.world_mut();
+    world
+        .query::<(Entity, &Control)>()
+        .iter(world)
+        .find_map(|(entity, control)| match control.kind {
+            Kind::Item(found) => (ItemHandle::new(item) == Some(found)).then_some(entity),
+            _ => None,
+        })
+}
+
+/// Clicks the item in the list, where the other item must be missing.
+fn pick(live: &mut Live, item: u64, other: u64) -> TestResult {
+    live.client
+        .wait("the list of items", |app| listed(app, item).is_some())?;
+    assert!(
+        listed(&mut live.client.app, other).is_none(),
+        "{other} beside {item}"
+    );
+    live.client
+        .option_press("the item", |app| listed(app, item))
+}
+
 fn pick_sword(live: &mut Live) -> TestResult {
     press(live, "Pick Item")?;
-    live.shows("Item #71 — 3280 × 1")?;
-    assert!(
-        !live.says("Blank imbuement scroll #72"),
-        "a scroll among the items"
-    );
-    press(live, "Item #71 — 3280 × 1")?;
+    pick(live, SWORD, SCROLL)?;
     let id = asks(live, COMMAND_TYPE_IMBUEMENT, SWORD, ImbuementAction::Query)?;
     answers(live, id, ImbuementResult::Ok, window(3, &[(0, STRIKE, 1)]))?;
     live.shows("Slot 1: family Strike, tier 1, 72000 seconds left")
@@ -213,9 +234,7 @@ fn a_blank_scroll_is_inscribed_with_the_chosen_imbuement() -> TestResult {
     scenario(|| {
         let mut live = open(SIZES[0], &[])?;
         press(&mut live, "Imbue Scroll")?;
-        live.shows("Blank imbuement scroll #72 × 1")?;
-        assert!(!live.says("Item #71"), "a sword among the scrolls");
-        press(&mut live, "Blank imbuement scroll #72 × 1")?;
+        pick(&mut live, SCROLL, SWORD)?;
         let id = asks(
             &mut live,
             COMMAND_TYPE_IMBUEMENT,
