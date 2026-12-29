@@ -13,6 +13,9 @@ use oteryn_client_runtime::cyclopedia_character::{StoreSummary, TabView};
 const CHARACTER_TAB: u32 = 388;
 /// The tab that carries the blessings: tab 6 of the own character, first page of twenty rows.
 const STORE_SUMMARY: [u8; 4] = [6, 0, 0, 20];
+/// The HUD's own read of the stamina (`stamina_command` in play/resource_hud.rs): tab 1, first
+/// page of one row, on entering the game and every thirty seconds after that.
+const HUD_STAMINA: [u8; 4] = [1, 0, 0, 1];
 /// In the server's order, one from the middle of the catalogue and the last one.
 const HELD: [(&str, &str); 2] = [
     (
@@ -37,6 +40,16 @@ fn blessing_server(kind: u32, payload: &[u8], refused: &mut bool) -> Result<Answ
     .encode()
     .map(Answer::accept)
     .map_err(fault)
+}
+
+/// The next Character tab request, apart from the HUD's stamina read, is for the blessings.
+fn blessings_asked(played: &mut Played) -> TestResult {
+    let mut asked = played.sent(CHARACTER_TAB)?;
+    while asked == HUD_STAMINA {
+        asked = played.sent(CHARACTER_TAB)?;
+    }
+    assert_eq!(asked, STORE_SUMMARY);
+    Ok(())
 }
 
 /// Clicks the Blessings button of the inventory widget.
@@ -70,7 +83,7 @@ fn a_held_blessing_is_lit_and_the_ankh_lists_it_as_owned() -> TestResult {
                 blessing_server(kind, payload, &mut refused)
             })?;
             toggle(&mut played)?;
-            assert_eq!(played.sent(CHARACTER_TAB)?, STORE_SUMMARY);
+            blessings_asked(&mut played)?;
             played.press("Ankh — blessing details")?;
             played.texts("the refusal", |texts| {
                 texts
@@ -85,7 +98,7 @@ fn a_held_blessing_is_lit_and_the_ankh_lists_it_as_owned() -> TestResult {
             // Closed and opened again, the widget asks at once.
             toggle(&mut played)?;
             toggle(&mut played)?;
-            assert_eq!(played.sent(CHARACTER_TAB)?, STORE_SUMMARY);
+            blessings_asked(&mut played)?;
             played.texts("the owned blessings", |texts| {
                 texts.iter().any(|text| {
                     BLESSINGS.iter().all(|(_, _, name)| {

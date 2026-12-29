@@ -238,10 +238,25 @@ fn result(status: CommandStatus, payload: Vec<u8>) -> GatedCommandResult {
 /// The next read of the window, with exactly the bytes of the tab.
 fn requested(client: &mut Client, tab: Tab) -> TestResult<FeatureCommand> {
     let (capability, kind, bytes) = read(tab);
-    let command = client.command("character read", |command| match command {
-        PlayCommand::Feature(command) if command.capability == capability => Some(command),
-        _ => None,
-    })?;
+    let outbox = client.outbox.clone();
+    // The window's reads wait in its own queue until the session asks for its next command.
+    let (_, idle) = tokio::sync::mpsc::unbounded_channel();
+    let mut commands = std::mem::replace(&mut client.commands, idle);
+    let mut found = None;
+    let sent = client.wait(&format!("the read of {tab:?}"), |_| {
+        while let Ok(command) = outbox.poll_cyclopedia_command(&mut commands) {
+            if let PlayCommand::Feature(command) = command
+                && command.capability == capability
+            {
+                found = Some(command);
+                return true;
+            }
+        }
+        false
+    });
+    client.commands = commands;
+    sent?;
+    let command = found.ok_or("no character read")?;
     assert_eq!(command.kind, kind, "{tab:?}");
     assert_eq!(command.payload, bytes, "{tab:?}");
     Ok(command)
@@ -345,9 +360,7 @@ fn every_tab_shows_its_own_rows_and_none_of_the_tab_before() -> TestResult {
                 Ok(())
             })?;
             client.drain();
-            client
-                .link()?
-                .window_toggle("0199-cyclopedia-character-open", &[]);
+            open_cyclopedia(&mut client.app)?;
             // The window opens on the general page and reads it at once.
             for tab in tabs() {
                 if tab == Tab::Titles {

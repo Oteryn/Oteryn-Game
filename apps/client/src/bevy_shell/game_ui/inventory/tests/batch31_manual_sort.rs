@@ -59,6 +59,11 @@ fn the_sort_key_makes_a_drag_in_a_bag_keep_the_cell_until_it_is_pressed_again() 
         for size in SIZES {
             for (presses, kept) in [(0, None), (1, Some(5)), (2, None)] {
                 let mut client = client(size)?;
+                // The game starts with the chat on, and then Shift+S is a letter for the chat.
+                client
+                    .link()?
+                    .chat_set_mode(oteryn_client_ui::chat::ComposerMode::Off);
+                client.app.update();
                 for _ in 0..presses {
                     client.press_chord("SHIFT+S")?;
                     client.app.update();

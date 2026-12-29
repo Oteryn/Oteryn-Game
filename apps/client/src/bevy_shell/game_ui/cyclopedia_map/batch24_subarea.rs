@@ -9,8 +9,9 @@ use oteryn_client_runtime::{
 const HARBOUR: u32 = 1;
 const QUAYS: u32 = 2;
 const WAREHOUSE: u32 = 3;
-const QUAYS_BOUNDS: [u16; 4] = [100, 100, 102, 100];
-const WAREHOUSE_BOUNDS: [u16; 4] = [300, 200, 309, 200];
+// Both rows lie where the pinned map art covers floor 7: without art the map gives way to a message.
+const QUAYS_BOUNDS: [u16; 4] = [32340, 32200, 32342, 32200];
+const WAREHOUSE_BOUNDS: [u16; 4] = [32300, 32150, 32309, 32150];
 
 /// A button that takes a click now.
 fn ready_control(app: &mut App, kind: Kind) -> Option<Entity> {
@@ -113,6 +114,8 @@ fn the_map_goes_to_the_picked_subarea_after_a_refused_try() -> TestResult {
                 outbox.bevy_cyclopedia_map_selected();
                 Ok(())
             })?;
+            client.app.world_mut().resource_mut::<terrain::Cache>().root =
+                Some(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."));
             let accepted = CommandStatus::Accepted;
             client.link()?.cyclopedia_atlas_open();
             let regions = request(&mut client, 0, 127)?;

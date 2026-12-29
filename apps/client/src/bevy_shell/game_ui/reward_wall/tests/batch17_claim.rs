@@ -28,8 +28,8 @@ fn reward_server(
         COMMAND_TYPE => {
             let mut details = Details::empty(42);
             for (number, day) in (1..=7).zip(&mut details.days) {
-                day.free.prey_wildcards = number;
-                day.premium.prey_wildcards = number + 10;
+                day.free.cosmetic_tokens = number;
+                day.premium.cosmetic_tokens = number + 10;
             }
             details.encode()?
         }
@@ -83,13 +83,13 @@ fn a_day_is_previewed_and_the_reward_is_claimed_once() -> TestResult {
             assert_eq!(played.sent(COMMAND_TYPE_USE_INTENT)?, shrine);
             assert!(played.sent(COMMAND_TYPE_DAILY_REWARD_QUERY)?.is_empty());
             played.reads("Day 2 - today")?;
-            played.reads("Free: 2 Prey Wildcards")?;
+            played.reads("Free: 2 Cosmetic Tokens")?;
 
             // Another day only shows its reward; Collect does not take it.
             played.press_named("reward_wall.free.4")?;
             played.reads("Day 4 - preview")?;
-            played.reads("Free: 4 Prey Wildcards")?;
-            played.reads("Premium: 14 Prey Wildcards")?;
+            played.reads("Free: 4 Cosmetic Tokens")?;
+            played.reads("Premium: 14 Cosmetic Tokens")?;
             played.press_at("Collect")?;
             played.press("Rewards")?;
             played.reads("Day 2 - today")?;

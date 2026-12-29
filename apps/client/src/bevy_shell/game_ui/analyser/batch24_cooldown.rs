@@ -32,6 +32,16 @@ fn refresh_button(app: &mut App) -> Option<Entity> {
         })
 }
 
+/// The part of the docked tracker that scrolls on its own; its buttons lie under the list.
+fn tracker_page(app: &mut App) -> Option<Entity> {
+    let mut current = refresh_button(app)?;
+    let world = app.world();
+    while world.get::<bevy::ui_widgets::ScrollArea>(current).is_none() {
+        current = world.get::<ChildOf>(current)?.parent();
+    }
+    Some(current)
+}
+
 /// The first page of the cooldown list, `query_taints("")`: field 2 is on and no key is set.
 fn expect_query(client: &mut Client) -> TestResult {
     let payload = client.command("boss cooldowns", |command| match command {
@@ -85,8 +95,9 @@ fn a_boss_cooldown_runs_down_to_ready_and_a_refused_refresh_keeps_it() -> TestRe
             cooldown(app).starts_with("Ready")
         })?;
 
-        client.scroll_sidebar_to("Refresh cooldowns", refresh_button)?;
-        client.click("Refresh cooldowns", refresh_button)?;
+        // The sidebar's wheel brings the tracker up, the wheel over the tracker its button.
+        client.scroll_sidebar_to("the boss tracker", tracker_page)?;
+        client.click_scrolled("Refresh cooldowns", refresh_button)?;
         expect_query(&mut client)?;
         answer(&client, 2, CommandStatus::Rejected, Vec::new());
         client.wait("the refusal", |app| {

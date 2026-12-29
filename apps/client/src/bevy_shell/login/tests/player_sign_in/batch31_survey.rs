@@ -91,7 +91,10 @@ fn a_survey_is_sent_once_and_only_after_consent() -> TestResult {
         // The menu entry alone approves nothing.
         let mut client = login_screen(root, &saved)?;
         client.click("the help button", |app| named(app, "login.toggle_top_bar"))?;
-        client.click("Ankieta", |app| button_captioned(app, "Ankieta"))?;
+        // The help button opens the short help; its last button opens the account menu.
+        for caption in ["O kliencie", "Pomoc techniczna i konto", "Ankieta"] {
+            client.click(caption, |app| button_captioned(app, caption))?;
+        }
         client.shown("the note about the survey", |app| {
             let world = app.world_mut();
             world
@@ -125,7 +128,8 @@ fn a_survey_is_sent_once_and_only_after_consent() -> TestResult {
         })?);
         let text = std::fs::read_to_string(&approved)?;
         assert!(last.starts_with(&text), "{last}");
-        assert!(text.contains("Easy"), "{text}");
+        // A player without saved options has the Polish client; the answer is "Easy".
+        assert!(text.contains("\nOdpowiedź : Łatwo\n"), "{text}");
         assert_eq!(surveys(&sent), Vec::<Vec<u8>>::new());
         enter(&mut client, root, &stack)?;
         client.wait("the delivery of the survey", |_| !approved.exists())?;
