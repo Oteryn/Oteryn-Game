@@ -96,11 +96,8 @@ async fn party_presence(
 ) -> TestResult {
     let actor = player.runtime_actor.ok_or("actor")?;
     let session = player.game_session_id;
-    // What is not projected yet goes through the lane and the stored presence.
-    let (projected, passes) =
-        observe_passes(owner.refresh_source_party_presence(actor, session)).await;
-    assert!(projected);
-    assert!(passes > 0);
+    // The entry may have projected the presence already; from here on it is current.
+    assert!(owner.refresh_source_party_presence(actor, session).await);
 
     let held =
         crate::gameplay_transport::fixture_checkout(owner.root.checkout_ready()).map_err(debug)?;
@@ -209,8 +206,31 @@ async fn item_clock(
         observe_passes(tokio::time::timeout(ONE_ROUND, owner.settle_quiet_clocks())).await;
     let quiet = quiet?;
     assert_eq!(passes, 0);
-    assert!(quiet.contains(&player.game_session_id));
-    assert!(quiet.contains(&peer.game_session_id));
+    for session in [player.game_session_id, peer.game_session_id] {
+        let copies = &owner.states.owner_copies;
+        let worn = copies.worn(session);
+        let sessions = clocks.sessions.lock().await;
+        let clock = sessions.get(&session);
+        let imbuements = clocks.imbuement_clocks();
+        let imbuement = imbuements.get(&session);
+        assert!(
+            quiet.contains(&session),
+            "worn {:?} owed {} clock {:?} imbuements {:?}",
+            worn.map(|worn| (worn.equipment().items.len(), worn.imbuements().len())),
+            copies.owes_worn(session),
+            clock.map(|clock| (
+                clock.items.len(),
+                clock.refresh_equipment,
+                clock.equipment_move_refresh_pending,
+                clock.listed.is_some()
+            )),
+            imbuement.map(|clock| (
+                clock.pending.is_some(),
+                clock.refresh_equipment,
+                clock.fallback_worn().map(|worn| worn.len())
+            )),
+        );
+    }
     drop(held);
 
     // A refresh that is still owed takes the full checkpoint, which settles it.

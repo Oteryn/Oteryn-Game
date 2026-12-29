@@ -737,6 +737,39 @@ fn typed_refusals_write_only_their_operation_row_and_replay() -> TestResult {
             );
             assert_eq!(value_snapshot(&harness.pool).await?, values, "case {n}");
         }
+        // The backpack has free slots, but it already carries 500 items with those in its bags.
+        let nested = "FROM (SELECT ('019f0000-0000-7000-8000-' || lpad(to_hex(n), 12, '0'))::uuid \
+                      AS item, n FROM generate_series(1, 499) n) extra";
+        seed(
+            &harness.pool,
+            &format!(
+                "INSERT INTO game_item_instances(item_instance_id, world_id, definition_family, \
+                   definition_production_key, definition_revision_ref, quantity, lifecycle, \
+                   minted_transaction_id) \
+                 SELECT item, {world}, 'Item', '{GOLD}', 'rev-1', 1, 1, item {nested}; \
+                 INSERT INTO game_item_nested_entries(item_instance_id, world_id, \
+                   parent_item_instance_id, placement_ordinal, placed_transaction_id) \
+                 SELECT item, {world}, {parent}, n, item {nested};",
+                world = uuid(WORLD),
+                parent = uuid(100),
+            ),
+        )
+        .await?;
+        let values = value_snapshot(&harness.pool).await?;
+        let record = committed(
+            root.bank_withdraw(&authority, node, fence()?, withdraw(22, 1)?)
+                .await
+                .map_err(debug)?,
+        )?;
+        assert_eq!(record.result, BankResult::NoRoom);
+        assert_eq!(value_snapshot(&harness.pool).await?, values);
+        seed(
+            &harness.pool,
+            "DELETE FROM game_item_instances WHERE item_instance_id IN \
+               (SELECT item_instance_id FROM game_item_nested_entries); \
+             DELETE FROM game_item_nested_entries;",
+        )
+        .await?;
         // A full backpack: no room for a withdrawal.
         for n in 0..19_u8 {
             stack(&harness, 110 + 3 * n, PLATINUM, 1, 10 + u64::from(n)).await?;
@@ -754,7 +787,7 @@ fn typed_refusals_write_only_their_operation_row_and_replay() -> TestResult {
         )
         .fetch_all(&harness.pool)
         .await?;
-        assert_eq!(outcomes, vec![2, 2, 3, 4, 6, 6, 6, 8, 8]);
+        assert_eq!(outcomes, vec![2, 2, 3, 4, 6, 6, 6, 8, 8, 8]);
 
         // A stale fence is rejected and writes nothing.
         let before = snapshot(&harness.pool).await?;

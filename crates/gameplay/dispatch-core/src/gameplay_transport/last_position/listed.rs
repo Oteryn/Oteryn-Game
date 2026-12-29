@@ -57,7 +57,7 @@ impl AdmissionOwners<'_, '_, '_> {
         let saved = Saved::of(&capture.record);
         let known = positions
             .tracked(session)
-            .is_some_and(|now| now.actor == track.actor && now.written == Some(saved));
+            .is_some_and(|now| now.actor == track.actor && now.holds(saved));
         if known {
             positions.settled(session, track.actor, None, capture.at);
             return;

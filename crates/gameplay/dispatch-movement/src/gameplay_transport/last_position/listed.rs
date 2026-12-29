@@ -45,7 +45,7 @@ impl<'o, 'a, 'f, 's, H: MovementHost> MovementOwner<'o, 'a, 'f, 's, H> {
             // The periodic writer writes these two.
             if capture.house.is_some() || capture.pending_vocation_refill.is_some() {
                 if capture.pending_vocation_refill.is_some()
-                    || track.written != Some(Saved::of(&capture.record))
+                    || !track.holds(Saved::of(&capture.record))
                 {
                     journal.values_left_out();
                 }

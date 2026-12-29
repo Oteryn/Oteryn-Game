@@ -104,6 +104,7 @@ struct HolderCheckout {
     owner: HolderOwner,
     slot: Arc<StdMutex<Option<HolderOwner>>>,
     queue: Arc<StdMutex<HolderQueue>>,
+    priority: Arc<HolderPriority>,
     recovery: Arc<HolderRecovery>,
     generation: u64,
     disposition: PoolConnectionReturnDisposition,
@@ -117,6 +118,7 @@ impl Drop for HolderCheckout {
         {
             *current = None;
         }
+        self.priority.returned(Instant::now());
         if let Ok(mut queue) = self.queue.lock() {
             queue.returned(TokioInstant::now());
         }
@@ -2628,6 +2630,7 @@ impl DurabilityRoot {
             owner,
             slot: Arc::clone(&self.holder_owner),
             queue: Arc::clone(&self.holder_queue),
+            priority: Arc::clone(&self.holder_priority),
             recovery: Arc::clone(&self.recovery),
             generation,
             disposition: PoolConnectionReturnDisposition::NoEvidence,

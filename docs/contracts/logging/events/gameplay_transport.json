@@ -1577,6 +1577,14 @@
       "note": "A pick used on a stone was answered Rejected: player (control_loss, dead or spell_busy), read, plan or store, with the error name. No player identity."
     },
     {
+      "event": "player_death_dropped_with_unsaved_play",
+      "level": "warn",
+      "span": false,
+      "fields": [],
+      "codes": [],
+      "note": "A death was dropped at release because the play it belongs to was refused by storage and went back. No player identity."
+    },
+    {
       "event": "player_trade_refused",
       "level": "warn",
       "span": false,
@@ -1616,6 +1624,16 @@
       ],
       "codes": [],
       "note": "Fresh admission already committed; the promotion snapshot holder stayed busy through the bounded retry, so the session is kept with the snapshot unset. reason is busy_holder. No account or session identifiers."
+    },
+    {
+      "event": "push_refused",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "stage"
+      ],
+      "codes": [],
+      "note": "A push ended before its rules were asked: the source map, the spell lane, the wire frame, the wire floor or the state of the pusher."
     },
     {
       "event": "pvp_refresh_refused",

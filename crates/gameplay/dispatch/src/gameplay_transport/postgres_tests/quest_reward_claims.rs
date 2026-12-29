@@ -1,6 +1,5 @@
 //! N--Q source chests through the production USE dispatcher and durable item owner.
-//! These cases qualify reward execution from committed map selectors; they do not
-//! certify the entire source quest journey.
+//! They qualify reward execution from committed map selectors, not whole quest journeys.
 use super::classic_quest_source_fixtures::committed_attrs;
 use super::fixture::{Harness, debug, id, run};
 use super::quest_callbacks_fixtures::{source_world, wire_use_targets, wire_use_targets_retained};
@@ -220,6 +219,7 @@ const PHASE_A_CONTAINERS: &[Chest] = &[
         quantity: 1,
         contents: &[
             ("oteryn:item.tibia.i3448", 30, 0),
+            ("oteryn:item.tibia.i3299", 1, 0),
             ("oteryn:item.tibia.i3299", 1, 0),
         ],
         text_digest: None,

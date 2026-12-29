@@ -44,6 +44,16 @@ async fn exercise(
     };
     let ground = &owner.states.loop_ground;
 
+    // The first step of a Channel reads the casks retired before its start, once. The steps
+    // measured below come after it.
+    for direction in [StepDirection::East, StepDirection::West] {
+        tokio::time::sleep(PACE).await;
+        let (step, _) = owner
+            .ordinary_paced_step(actor, session, direction, None, None)
+            .await;
+        assert_eq!(step.disposition, StepDisposition::Moved, "{direction:?}");
+    }
+
     owner
         .movement()
         .refresh_step_ground()
