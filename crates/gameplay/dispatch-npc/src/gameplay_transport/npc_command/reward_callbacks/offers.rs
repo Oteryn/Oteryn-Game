@@ -314,13 +314,29 @@ mod tests {
 
     #[test]
     fn offer_budget_covers_train_nine_with_the_shaman_candidate_shard() -> Result<(), String> {
+        let shaman =
+            include_str!("../../../../../../../content/quests/npc-offers/shaman-outfits.json");
         let mut sources = SOURCES.to_vec();
-        sources.push(include_str!(
-            "../../../../../../../content/quests/npc-offers/shaman-outfits.json"
-        ));
-        let composed = parse(&sources, crate::r4_entries::R4_NPC_OFFERS)
-            .ok_or("train 9 offer catalogue exceeds its budget")?;
+        sources.push(shaman);
+        let entries = crate::r4_entries::R4_NPC_OFFERS;
+        // Chondur's any-topic Stampor prompt overlaps the held Shaman phrases.
+        // Production must reject that collision even though the fixture fits.
+        assert_eq!(
+            compose(&sources, entries).err().as_deref(),
+            Some(
+                r#"same_event entry=r4_stampor_mount.json npc=oteryn:npc.chondur keywords=["stampor", "mount"] topic=0"#
+            )
+        );
+        let base = compose(&sources, &[])?;
         let live = embedded().ok_or("registered quest offers")?;
+        let mut composed = compose(SOURCES, entries)?;
+        let candidate = parse_document(shaman)?;
+        assert_eq!(candidate.offers.len(), 10);
+        // As in load(), fixture offers are appended after the live entry checks.
+        composed.offers.extend(candidate.offers);
+        assert!(valid(&composed.offers, MAX_OFFERS + MAX_ENTRY_OFFERS));
+        assert_eq!(composed.offers.len(), live.offers.len() + 10);
+        assert_eq!(base.offers.len(), compose(SOURCES, &[])?.offers.len() + 10);
         assert!(composed.offers.len() > live.offers.len());
         Ok(())
     }

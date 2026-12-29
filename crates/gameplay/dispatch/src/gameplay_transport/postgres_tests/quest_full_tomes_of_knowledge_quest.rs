@@ -5,14 +5,14 @@ use super::{
     classic_quests_fixtures::{install_with_offsets, travel},
     fixture::{Harness, debug, id, run},
     m39_bone_journey_fixtures::{carried, grant, stage, use_at},
-    m39_tomes_journey_fixtures::{FRONTIER, world},
+    m39_tomes_journey_fixtures::{FRONTIER, prerequisites, world},
     prepare_current_session,
     qengine_outfit_stories_fixtures::commit_fixture,
     qengine_rewards_fixtures::wire_conversation,
     quest_world_callbacks_fixtures::{callback, input_item, local},
     rottin_rewards_fixtures::experience,
 };
-use crate::foundation::{ChannelContentPin, ChannelRuntimeV1, CommandId, CommandRef};
+use crate::foundation::{ChannelContentPin, ChannelRuntimeV1};
 
 use crate::gameplay_transport::{
     connection::{FirstEntryOutcome, FreshAdmissionAuthority},
@@ -25,9 +25,6 @@ use oteryn_gameplay_quests::quest::{
 };
 use oteryn_protocol_oteryn::{npc_service::NpcIntentDisposition, world_object::UseDisposition};
 use std::time::Instant;
-
-#[path = "support/m39_tomes_journey/prerequisites.rs"]
-mod prerequisites;
 
 #[test]
 fn tomes_sources_handins_and_exchanges() -> TestResult {

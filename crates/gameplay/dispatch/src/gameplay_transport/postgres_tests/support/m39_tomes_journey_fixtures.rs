@@ -1,5 +1,5 @@
-use crate::gameplay_transport::connection::FreshAdmissionAuthority;
 use super::fixture::{Harness, debug, id};
+use crate::gameplay_transport::connection::FreshAdmissionAuthority;
 
 use super::m39_bone_journey_fixtures::{carried, grant, stage, use_at};
 
@@ -21,7 +21,7 @@ use oteryn_protocol_oteryn::{
 mod extra;
 
 #[path = "m39_tomes_journey/prerequisites.rs"]
-mod prerequisites;
+pub(super) mod prerequisites;
 
 #[path = "m39_tomes_journey/world.rs"]
 pub(crate) mod world;
@@ -41,7 +41,13 @@ pub(super) async fn exercise(
         .await?;
     println!("POSTGRES_PLAYER_JOURNEY m39a-tomes server_version={version}");
     // Crystal NpcHandler:setInteraction creates topic zero on greeting.
-    assert_eq!(owner.states.npc_conversations.fixture_optional_quest_topic(admitted.game_session_id)?, None);
+    assert_eq!(
+        owner
+            .states
+            .npc_conversations
+            .fixture_optional_quest_topic(admitted.game_session_id)?,
+        None
+    );
     assert_eq!(stage(h, COUNTER).await?, None);
     assert_eq!(carried(h, 10217).await?, 0, "no seeded books");
     let shared_claim = name.ends_with("-legacy-first") || name.ends_with("-world-first");
@@ -529,16 +535,23 @@ async fn refuse_busy_offer(
     Ok(())
 }
 
-
-async fn elapse_tome_interval(h: &Harness, owner: &mut ComposedFreshAdmission<'_, '_, '_>, admitted: &AdmittedSession) -> TestResult {
+async fn elapse_tome_interval(
+    h: &Harness,
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+) -> TestResult {
     let mut tx = h.pool.begin().await?;
-    sqlx::query("SET LOCAL session_replication_role=replica").execute(&mut *tx).await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
     let changed = sqlx::query(
         "UPDATE game_character_quest_tracks SET value=value-72000 WHERE track_key=$1 AND value>=72000"
     ).bind("oteryn:quest-progress/quest/u8_54/the_new_frontier/last_tome_delivery")
         .execute(&mut *tx).await?;
     assert_eq!(changed.rows_affected(), 1);
     tx.commit().await?;
-    owner.refresh_quest_session(admitted.game_session_id, false).await;
+    owner
+        .refresh_quest_session(admitted.game_session_id, false)
+        .await;
     Ok(())
 }
