@@ -268,7 +268,10 @@ def append(add, callbacks, offers, declarations, inputs, pin):
         else:
             callback["repeatable"] = True
         tome_offers.append({
-            "npc": callback["npc"], "keywords": [word], "crystal_keyword": True,
+            "npc": callback["npc"],
+            # Exact transcript phrases keep these turns disjoint from the
+            # any-topic Tome prompt (including the Dragon Throne Kit alias).
+            "keywords": [word, "red piece of cloth"] if word == "cloth" else [word],
             "topic": 0, "any_topic": True,
             "next_topic": topic, "storage": guard, "reply": [prompt],
         })

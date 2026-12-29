@@ -4,9 +4,9 @@
     {
       "npc": "oteryn:npc.cael",
       "keywords": [
-        "cloth"
+        "cloth",
+        "red piece of cloth"
       ],
-      "crystal_keyword": true,
       "topic": 0,
       "any_topic": true,
       "next_topic": 66,
@@ -28,7 +28,6 @@
       "keywords": [
         "lantern"
       ],
-      "crystal_keyword": true,
       "topic": 0,
       "any_topic": true,
       "next_topic": 65,
@@ -604,7 +603,6 @@
       "keywords": [
         "rice"
       ],
-      "crystal_keyword": true,
       "topic": 0,
       "any_topic": true,
       "next_topic": 1,
