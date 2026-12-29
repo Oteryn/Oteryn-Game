@@ -155,6 +155,8 @@ const PERFECT_SHOTS: [Stat; 7] = [
 ];
 
 /// The skill modifiers in the order of the Skill Display page.
+// FIRE, ICE, EARTH, ENERGY, DEATH, HOLY and HEALING_MAGIC_LEVEL_POINTS have no
+// individual levels in SkillDisplay or CombatStat. AttackElement identifies damage only.
 const SKILL_BONUSES: [&str; 7] = [
     "MAGIC_LEVEL_POINTS",
     "SKILL_FIST",
