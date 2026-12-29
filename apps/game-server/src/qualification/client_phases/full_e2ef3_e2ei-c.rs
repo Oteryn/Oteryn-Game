@@ -77,10 +77,17 @@ async fn walk_to_approach(
     sources: &BTreeSet<&str>,
     deadline: Instant,
 ) -> TestResult<Result<(), usize>> {
+    let closed_until = deadline.min(Instant::now() + Duration::from_secs(30));
     loop {
         let from = tile(client.world_spatial().actor_position)?;
         let path = match spawn_route(client, world, from, approaches).await? {
             Ok(path) => path,
+            // Bodies can close the only way out for a moment; they move on.
+            Err(_) if Instant::now() < closed_until && !occupied_tiles(client).is_empty() => {
+                client.service_liveness(Duration::from_millis(500)).await?;
+                client.take_events();
+                continue;
+            }
             Err(visited) => return Ok(Err(visited)),
         };
         let goal = path.iter().try_fold(from, |at, action| match *action {

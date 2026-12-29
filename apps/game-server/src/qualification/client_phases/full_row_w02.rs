@@ -152,7 +152,29 @@ pub(super) async fn supplied_knight(clients: &SeamClients<'_>) -> TestResult<Dev
                 full_row_c02::equip(&mut seed, key, slot).await?;
             }
         }
-        character_prep::grant_items(&seed, &POTIONS.map(|potion| (potion, 100))).await?;
+        let held = seed
+            .inventory()
+            .ok_or("boss knight inventory missing")?
+            .entries
+            .len();
+        let free = BACKPACK_SLOTS.saturating_sub(held);
+        if tag == 0xb3 && free < POTIONS.len() {
+            return Err(format!("boss knight backpack holds {held} entries").into());
+        }
+        // The second supply takes the strongest potions that still fit.
+        let supply: Vec<_> = POTIONS
+            .iter()
+            .rev()
+            .take(free)
+            .map(|&potion| (potion, 100))
+            .collect();
+        evidence(&format!(
+            "W02_SUPPLY session={tag:#x} held={held} stacks={}",
+            supply.len()
+        ));
+        if !supply.is_empty() {
+            character_prep::grant_items(&seed, &supply).await?;
+        }
         harness_support::seed_logout(&mut seed).await?;
     }
     connect_world(clients, 0xb2).await
@@ -321,6 +343,8 @@ const HEALTH_POTIONS: [u32; 3] = [239, 7643, 23375];
 /// The potions of one admission in ascending ids: the mana potion pays for the healing words.
 const POTIONS: [u32; 4] = [MANA_POTION, 239, 7643, 23375];
 const MANA_POTION: u32 = 237;
+/// Slots of the starter main backpack.
+const BACKPACK_SLOTS: usize = 20;
 /// Knight armour against the fire, death and physical blows of the boss; it also raises the axe
 /// skill.
 const ARMOUR: [(u32, oteryn_protocol_oteryn::item_view::EquipmentSlot); 5] = [

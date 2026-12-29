@@ -938,20 +938,33 @@ async fn build_harmony(
     client: &mut DevClientSession,
     spell: NonZeroU32,
 ) -> TestResult {
-    let target = hunt.target(client).await?;
-    let own = own_entity(client)?;
-    let position = client.world_spatial().actor_position;
-    super::client_row_c12::build_harmony(
-        client.session_mut(),
-        own,
-        target,
-        position,
-        spell,
-        0,
-        false,
-    )
-    .await?;
-    Ok(())
+    // The previous cast can still hold the attack group; a player presses again after it.
+    let ready_by = tokio::time::Instant::now() + COMMAND_BUDGET;
+    loop {
+        let target = hunt.target(client).await?;
+        let own = own_entity(client)?;
+        let position = client.world_spatial().actor_position;
+        let built = super::client_row_c12::build_harmony(
+            client.session_mut(),
+            own,
+            target,
+            position,
+            spell,
+            0,
+            false,
+        )
+        .await;
+        match built {
+            Ok(_) => return Ok(()),
+            Err(error)
+                if error.to_string().contains("CoolingDown")
+                    && tokio::time::Instant::now() < ready_by =>
+            {
+                client.service_liveness(Duration::from_millis(500)).await?;
+            }
+            Err(error) => return Err(error),
+        }
+    }
 }
 
 async fn restore_cast_mana(client: &mut DevClientSession) -> TestResult {

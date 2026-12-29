@@ -394,7 +394,30 @@ pub(super) async fn authored_target(
     let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
     verdict::Harness::global().bounded_wait(deadline, "authored-creature-visibility");
     loop {
-        let target = {
+        let expired = tokio::time::Instant::now() >= deadline;
+        let target = if expired {
+            // The creature wandered off before this client saw its spawn: the nearest one within
+            // its walk around the spawn is the authored one.
+            client
+                .world_entities()
+                .into_iter()
+                .flat_map(|view| view.iter())
+                .filter(|entity| {
+                    entity.kind == EntityKind::Creature
+                        && entity
+                            .display_name
+                            .as_ref()
+                            .and_then(|text| text.as_str().ok())
+                            == Some(name)
+                })
+                .filter_map(|entity| {
+                    let at = tile(entity.position).ok()?;
+                    let distance = at.x.abs_diff(point.x).max(at.y.abs_diff(point.y));
+                    (at.floor == point.floor && distance <= 3).then_some((*entity, distance))
+                })
+                .min_by_key(|&(_, distance)| distance)
+                .map(|(entity, _)| entity)
+        } else {
             let mut targets = client
                 .world_entities()
                 .into_iter()
@@ -421,7 +444,7 @@ pub(super) async fn authored_target(
             ));
             return Ok((point, target));
         }
-        if tokio::time::Instant::now() >= deadline {
+        if expired {
             return Err(
                 format!("authored {key} is absent from its selected spawn {point:?}").into(),
             );

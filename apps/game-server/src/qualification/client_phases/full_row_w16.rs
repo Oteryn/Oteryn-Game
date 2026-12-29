@@ -146,6 +146,20 @@ pub(super) async fn run_packet(
     let result = verdict::indexed_timeout(
         Duration::from_secs(1_800),
         verdict::observe(async {
+            let (accounts, characters) =
+                character_prep::dedicated_slots(clients, &[(1, "NODE_BOOT_W16_ACCOUNT")]).await?;
+            let clients = &SeamClients {
+                accounts: &accounts,
+                characters: &characters,
+                ..*clients
+            };
+            character_prep::declare_seeded(
+                "W16.full",
+                "level 650 knight, two completed earlier quests, Make Believe story 3, each boss stage and its initial entry flag where present, a start beside the entry",
+                "the summer population and the boss entries are under test, not the way to their level or quests",
+            );
+            // A new character dies beside the summer monsters.
+            character_prep::prepare_build(clients, 1, 650, "p04-task-board").await?;
             let population = journey(clients, fixture).await;
             // The rooms are entered whatever the population steps showed.
             match (population, summer_bosses(clients).await) {
@@ -349,19 +363,6 @@ async fn journey(
 
 async fn summer_bosses(clients: &SeamClients<'_>) -> TestResult {
     let world = full_e2ef7::qualification_world(clients)?;
-    let (accounts, characters) =
-        character_prep::dedicated_slots(clients, &[(1, "NODE_BOOT_W16_ACCOUNT")]).await?;
-    let clients = &SeamClients {
-        accounts: &accounts,
-        characters: &characters,
-        ..*clients
-    };
-    character_prep::declare_seeded(
-        "W16.full",
-        "level 650 knight, two completed earlier quests, Make Believe story 3, each boss stage and its initial entry flag where present, a start beside the entry",
-        "the boss entries are under test, not the quests that lead to them",
-    );
-    character_prep::prepare_build(clients, 1, 650, "p04-task-board").await?;
     let mut failures = Vec::new();
     for boss in &BOSSES {
         let result = enter_boss(clients, world, boss).await;
