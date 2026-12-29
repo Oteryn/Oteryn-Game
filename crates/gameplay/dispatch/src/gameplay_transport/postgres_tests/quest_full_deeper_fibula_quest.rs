@@ -2,8 +2,7 @@
 //! XP and travel between sites. Earn both keys, all loot and the expedition.
 use super::{
     Dependencies, TestResult,
-    annihilator_route_fixtures::step,
-    annihilator_route_fixtures::use_target,
+    annihilator_route_fixtures::{step, use_target},
     explorer_society_journey_fixtures::relocate,
     fixture::{Harness, debug, id, run},
     l6_world_pickups_fixtures::{ExpectedTeleport, NativeCrop, native_scene},
@@ -114,18 +113,29 @@ async fn play(h: &Harness) -> TestResult {
         crop(
             include_bytes!("../../../../../../content/world/placements/region-z08-x125-y126.b3"),
             (8, 125, 126),
-            (32172, 32431, 32191, 32440),
+            (entrance.x, 32429, entrance.x + 1, entrance.y + 2),
+        ),
+        crop(
+            include_bytes!("../../../../../../content/world/placements/region-z08-x125-y126.b3"),
+            (8, 125, 126),
+            (32172, 32439, 32173, 32440),
+        ),
+        crop(
+            include_bytes!("../../../../../../content/world/placements/region-z09-x125-y126.b3"),
+            (9, 125, 126),
+            (entrance.x, 32429, entrance.x + 1, 32431),
+        ),
+        crop(
+            include_bytes!("../../../../../../content/world/placements/region-z09-x125-y126.b3"),
+            (9, 125, 126),
+            (32210, 32436, 32211, 32438),
         ),
         crop(
             include_bytes!("../../../../../../content/world/placements/region-z09-x125-y126.b3"),
             (9, 125, 126),
             (32167, 32438, 32168, 32439),
         ),
-        crop(
-            west,
-            (10, 125, 126),
-            (gate.x, gate.y - 2, gate.x + 1, gate.y + 2),
-        ),
+        crop(west, (10, 125, 126), (32210, gate.y - 2, gate.x + 1, 32438)),
         crop(east, (10, 126, 126), (32281, 32389, 32282, 32390)),
         crop(
             east,
@@ -350,13 +360,20 @@ async fn play(h: &Harness) -> TestResult {
         (entrance, "oteryn:item.tibia.i2968", 3940i32),
         (cavern, claims[0].root.as_str(), 3980),
     ] {
-        let key:i32=sqlx::query_scalar("SELECT k.key_number FROM game_item_keys k JOIN game_item_instances i USING(item_instance_id) WHERE i.definition_production_key=$1").bind(item).fetch_one(&h.pool).await?;
+        let key:i32=sqlx::query_scalar(
+             "SELECT k.key_number FROM game_item_keys k JOIN game_item_instances i USING(item_instance_id)
+              WHERE i.definition_production_key=$1"
+        ).bind(item).fetch_one(&h.pool).await?;
         assert_eq!(key, number);
         relocate(
             &owner,
             &admitted,
             Position {
-                y: door.y - 1,
+                y: if door == entrance {
+                    door.y + 1
+                } else {
+                    door.y - 1
+                },
                 ..door
             },
         )
@@ -384,15 +401,44 @@ async fn play(h: &Harness) -> TestResult {
             floor: door.floor
         }));
         if door == entrance {
+            // Descend the stairs, then approach the open hole by the eastern treasure chest.
+            for _ in 0..4 {
+                step(&mut owner, &mut admitted, StepDirection::North).await?;
+            }
+            assert_eq!(
+                position().await?,
+                local(Position {
+                    x: entrance.x,
+                    y: 32430,
+                    floor: -9
+                })
+            );
             relocate(
                 &owner,
                 &admitted,
                 Position {
-                    y: gate.y + 1,
-                    ..gate
+                    x: 32210,
+                    y: 32436,
+                    floor: -9,
                 },
             )
             .await?;
+            step(&mut owner, &mut admitted, StepDirection::South).await?;
+            assert_eq!(
+                position().await?,
+                local(Position {
+                    x: 32210,
+                    y: 32437,
+                    floor: gate.floor
+                })
+            );
+            for direction in [
+                StepDirection::East,
+                StepDirection::East,
+                StepDirection::North,
+            ] {
+                step(&mut owner, &mut admitted, direction).await?;
+            }
             for (xp, expected) in [
                 (minimum - 1, UseDisposition::Locked),
                 (minimum, UseDisposition::Committed),
@@ -429,6 +475,8 @@ async fn play(h: &Harness) -> TestResult {
             );
         }
     }
+    step(&mut owner, &mut admitted, StepDirection::South).await?;
+    step(&mut owner, &mut admitted, StepDirection::South).await?;
     super::questpc6_native_goals_fixtures::prepare(&owner, &admitted).await?;
     super::questpc6_native_goals_fixtures::active_goals(&owner, &admitted).await?;
     for (i, c) in claims.iter().enumerate().skip(1) {
@@ -440,7 +488,12 @@ async fn play(h: &Harness) -> TestResult {
             Position { y: y + 1, ..p }
         };
         relocate(&owner, &admitted, approach).await?;
-        let corpse = target(p, if x % 256 == 0 { 2 } else { 1 })?;
+        // Retain the original stack, including the fire at the axe corpse.
+        let tile = world.base().tile(x, y, floor).ok_or("corpse tile")?;
+        let ordinal = (0..u8::try_from(tile.depths().len())?)
+            .find(|&n| tile.unique(n).is_some_and(|entry| entry.unique == c.unique))
+            .ok_or("corpse UID")?;
+        let corpse = target(p, ordinal)?;
         assert_eq!(
             use_target(&mut owner, &mut admitted, &corpse).await?,
             UseDisposition::Committed,
