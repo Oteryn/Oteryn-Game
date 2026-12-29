@@ -222,7 +222,7 @@ async fn exercise(h: &Harness) -> TestResult {
     .await?;
     let counts = super::m01b_explore_fixtures::prison_entry::counts;
     assert_eq!(counts(h).await?, (1, 1, 0));
-    prisoner(&mut owner, &admitted, h, hall).await?;
+    prisoner(&mut owner, &admitted, h).await?;
 
     relocate(
         &owner,
@@ -279,8 +279,18 @@ async fn exercise(h: &Harness) -> TestResult {
     let policy = native
         .item_policy(&stone.root, "definition-r1")
         .ok_or("stone skin amulet")?;
-    assert!(matches!(&policy.record().semantics.charges,Known(charges) if charges.count==Known(5)));
-    let overrides:i64=sqlx::query_scalar("SELECT count(*) FROM game_item_timed_states JOIN game_reward_claim_mint_receipts USING(item_instance_id) WHERE claim_production_key=$1").bind(&stone.claim).fetch_one(&h.pool).await?;
+    assert!(matches!(
+        &policy.record().semantics.charges,
+        Known(charges) if charges.count == Known(5)
+    ));
+    let overrides: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM game_item_timed_states
+         JOIN game_reward_claim_mint_receipts USING (item_instance_id)
+         WHERE claim_production_key = $1",
+    )
+    .bind(&stone.claim)
+    .fetch_one(&h.pool)
+    .await?;
     assert_eq!(overrides, 0);
     Ok(())
 }
@@ -320,27 +330,22 @@ async fn prisoner(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     a: &AdmittedSession,
     h: &Harness,
-    hall: Position,
 ) -> TestResult {
-    let [npc] = install_positions(
-        owner,
-        a,
-        ["oteryn:npc.a_prisoner"],
-        [Position {
-            x: hall.x - 2,
-            ..hall
-        }],
-    )
-    .await?;
-    for (i, (word, topic)) in [
-        ("hi", 0),
-        ("riddle", 1),
-        ("PD-D-KS-P-PD", 2),
-        ("yes", 3),
-        ("yes", 4),
-        ("yes", 5),
-        ("yes", 0),
-        ("bye", 0),
+    const NPC: &str = "oteryn:npc.a_prisoner";
+    let placement = super::npc_placement_fixtures::published(NPC)?.ok_or("prisoner placement")?;
+    let mut pos: Position = serde_json::from_value(placement["cell"].clone())?;
+    pos.floor = -pos.floor;
+    let [npc] = install_positions(owner, a, [NPC], [pos]).await?;
+    // Fandom Mad Mage Room Quest/Spoiler and Crystal a_prisoner.lua:61-101.
+    for (i, (word, topic, apples, keys)) in [
+        ("hi", 0, 7, 0),
+        ("riddle", 1, 7, 0),
+        ("PD-D-KS-P-PD", 2, 7, 0),
+        ("yes", 3, 0, 0),
+        ("yes", 4, 0, 0),
+        ("yes", 5, 0, 0),
+        ("yes", 0, 0, 1),
+        ("bye", 0, 0, 1),
     ]
     .into_iter()
     .enumerate()
@@ -354,10 +359,17 @@ async fn prisoner(
             topic,
             "{word}"
         );
-        let apples:i64=sqlx::query_scalar("SELECT coalesce(sum(quantity),0)::bigint FROM game_item_instances WHERE lifecycle=1 AND definition_production_key='oteryn:item.tibia.i3585'").fetch_one(&h.pool).await?;
-        assert_eq!(apples, if i < 3 { 7 } else { 0 });
-        let keys:i64=sqlx::query_scalar("SELECT count(*) FROM game_item_keys k JOIN game_item_instances i USING(item_instance_id) WHERE key_number=3666 AND definition_production_key='oteryn:item.tibia.i2969'").fetch_one(&h.pool).await?;
-        assert_eq!(keys, i64::from(i >= 6));
+        let inventory: (i64, i64) = sqlx::query_as(
+            "SELECT coalesce(sum(i.quantity) FILTER (WHERE i.definition_production_key =
+                'oteryn:item.tibia.i3585'), 0)::bigint,
+                count(*) FILTER (WHERE k.key_number = 3666 AND
+                i.definition_production_key = 'oteryn:item.tibia.i2969')
+             FROM game_item_instances i LEFT JOIN game_item_keys k USING (item_instance_id)
+             WHERE i.lifecycle = 1",
+        )
+        .fetch_one(&h.pool)
+        .await?;
+        assert_eq!(inventory, (apples, keys), "{word} at topic {topic}");
     }
     Ok(())
 }
