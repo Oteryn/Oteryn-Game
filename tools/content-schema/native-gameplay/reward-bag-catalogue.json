@@ -11,7 +11,7 @@
     },
     {
       "path": "tools/content-schema/native-gameplay/qengine-reward-bag-profiles.json",
-      "sha256": "166a12b76da138a9a850bf085550a09718c570884fd8369d2e23fc4a97820a74"
+      "sha256": "15482620ef83a12058d72037e62efa89fa4eb265d9f952e3710bddd7357b239d"
     }
   ],
   "bags": [
@@ -2517,6 +2517,464 @@
           "item": "oteryn:item.tibia.i3038",
           "name": "",
           "weight": 7,
+          "minimum": 1,
+          "maximum": 1
+        }
+      ]
+    },
+    {
+      "constant": "RANDOM_21333",
+      "bag": "oteryn:item.tibia.i21333",
+      "playable": true,
+      "selection": "weighted",
+      "picks": 1,
+      "roll_max": 10001,
+      "donor": "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/actions/valuables/random_items.lua:106-114:sha256:14fc3cf10ca10338aa4479a5371bb3dd7b9b0dede3353a4dec92ffdd11c7023b",
+      "rewards": [
+        {
+          "item": "oteryn:item.tibia.i3043",
+          "name": "",
+          "weight": 2500,
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "item": "oteryn:item.tibia.i3041",
+          "name": "",
+          "weight": 2500,
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "item": "oteryn:item.tibia.i3038",
+          "name": "",
+          "weight": 2500,
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "item": "oteryn:item.tibia.i3331",
+          "name": "",
+          "weight": 2501,
+          "minimum": 1,
+          "maximum": 1
+        }
+      ]
+    },
+    {
+      "constant": "RANDOM_21334",
+      "bag": "oteryn:item.tibia.i21334",
+      "playable": true,
+      "selection": "weighted",
+      "picks": 1,
+      "roll_max": 10001,
+      "donor": "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/actions/valuables/random_items.lua:115-123:sha256:14fc3cf10ca10338aa4479a5371bb3dd7b9b0dede3353a4dec92ffdd11c7023b",
+      "rewards": [
+        {
+          "item": "oteryn:item.tibia.i3043",
+          "name": "",
+          "weight": 2500,
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "item": "oteryn:item.tibia.i5741",
+          "name": "",
+          "weight": 2500,
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "item": "oteryn:item.tibia.i3324",
+          "name": "",
+          "weight": 2500,
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "item": "oteryn:item.tibia.i9056",
+          "name": "",
+          "weight": 2501,
+          "minimum": 1,
+          "maximum": 1
+        }
+      ]
+    },
+    {
+      "constant": "RANDOM_22763",
+      "bag": "oteryn:item.tibia.i22763",
+      "playable": true,
+      "selection": "weighted",
+      "picks": 1,
+      "roll_max": 10001,
+      "donor": "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/actions/valuables/random_items.lua:124-146:sha256:14fc3cf10ca10338aa4479a5371bb3dd7b9b0dede3353a4dec92ffdd11c7023b",
+      "rewards": [
+        {
+          "item": "oteryn:item.tibia.i22187",
+          "name": "",
+          "weight": 1440,
+          "minimum": 5,
+          "maximum": 5
+        },
+        {
+          "item": "oteryn:item.tibia.i22191",
+          "name": "",
+          "weight": 994,
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "item": "oteryn:item.tibia.i22184",
+          "name": "",
+          "weight": 836,
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "item": "oteryn:item.tibia.i22194",
+          "name": "",
+          "weight": 815,
+          "minimum": 2,
+          "maximum": 2
+        },
+        {
+          "item": "oteryn:item.tibia.i22188",
+          "name": "",
+          "weight": 751,
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "item": "oteryn:item.tibia.i22193",
+          "name": "",
+          "weight": 611,
+          "minimum": 3,
+          "maximum": 3
+        },
+        {
+          "item": "oteryn:item.tibia.i3403",
+          "name": "",
+          "weight": 600,
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "item": "oteryn:item.tibia.i3406",
+          "name": "",
+          "weight": 529,
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "item": "oteryn:item.tibia.i7432",
+          "name": "",
+          "weight": 518,
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "item": "oteryn:item.tibia.i22183",
+          "name": "",
+          "weight": 324,
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "item": "oteryn:item.tibia.i22172",
+          "name": "",
+          "weight": 323,
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "item": "oteryn:item.tibia.i22171",
+          "name": "",
+          "weight": 323,
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "item": "oteryn:item.tibia.i3443",
+          "name": "",
+          "weight": 323,
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "item": "oteryn:item.tibia.i3560",
+          "name": "",
+          "weight": 323,
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "item": "oteryn:item.tibia.i22192",
+          "name": "",
+          "weight": 323,
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "item": "oteryn:item.tibia.i7413",
+          "name": "",
+          "weight": 323,
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "item": "oteryn:item.tibia.i7452",
+          "name": "",
+          "weight": 323,
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "item": "oteryn:item.tibia.i5668",
+          "name": "",
+          "weight": 322,
+          "minimum": 1,
+          "maximum": 1
+        }
+      ]
+    },
+    {
+      "constant": "RANDOM_23509",
+      "bag": "oteryn:item.tibia.i23509",
+      "playable": true,
+      "selection": "weighted",
+      "picks": 1,
+      "roll_max": 10001,
+      "donor": "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/actions/valuables/random_items.lua:147-174:sha256:14fc3cf10ca10338aa4479a5371bb3dd7b9b0dede3353a4dec92ffdd11c7023b",
+      "rewards": [
+        {
+          "item": "oteryn:item.tibia.i3723",
+          "name": "",
+          "weight": 1440,
+          "minimum": 10,
+          "maximum": 10
+        },
+        {
+          "item": "oteryn:item.tibia.i2995",
+          "name": "",
+          "weight": 994,
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "item": "oteryn:item.tibia.i3572",
+          "name": "",
+          "weight": 836,
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "item": "oteryn:item.tibia.i5880",
+          "name": "",
+          "weight": 815,
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "item": "oteryn:item.tibia.i3044",
+          "name": "",
+          "weight": 751,
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "item": "oteryn:item.tibia.i3083",
+          "name": "",
+          "weight": 611,
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "item": "oteryn:item.tibia.i5879",
+          "name": "",
+          "weight": 600,
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "item": "oteryn:item.tibia.i6570",
+          "name": "",
+          "weight": 529,
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "item": "oteryn:item.tibia.i3049",
+          "name": "",
+          "weight": 518,
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "item": "oteryn:item.tibia.i5882",
+          "name": "",
+          "weight": 465,
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "item": "oteryn:item.tibia.i12548",
+          "name": "",
+          "weight": 404,
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "item": "oteryn:item.tibia.i15698",
+          "name": "",
+          "weight": 354,
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "item": "oteryn:item.tibia.i3046",
+          "name": "",
+          "weight": 311,
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "item": "oteryn:item.tibia.i22194",
+          "name": "",
+          "weight": 304,
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "item": "oteryn:item.tibia.i8899",
+          "name": "",
+          "weight": 300,
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "item": "oteryn:item.tibia.i2958",
+          "name": "",
+          "weight": 279,
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "item": "oteryn:item.tibia.i22763",
+          "name": "",
+          "weight": 125,
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "item": "oteryn:item.tibia.i3037",
+          "name": "",
+          "weight": 111,
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "item": "oteryn:item.tibia.i3036",
+          "name": "",
+          "weight": 89,
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "item": "oteryn:item.tibia.i9058",
+          "name": "",
+          "weight": 57,
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "item": "oteryn:item.tibia.i22737",
+          "name": "",
+          "weight": 36,
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "item": "oteryn:item.tibia.i23536",
+          "name": "",
+          "weight": 29,
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "item": "oteryn:item.tibia.i22731",
+          "name": "",
+          "weight": 43,
+          "minimum": 1,
+          "maximum": 1
+        }
+      ]
+    },
+    {
+      "constant": "RANDOM_26186",
+      "bag": "oteryn:item.tibia.i26186",
+      "playable": true,
+      "selection": "weighted",
+      "picks": 1,
+      "roll_max": 10001,
+      "donor": "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/actions/valuables/random_items.lua:175-181:sha256:14fc3cf10ca10338aa4479a5371bb3dd7b9b0dede3353a4dec92ffdd11c7023b",
+      "rewards": [
+        {
+          "item": "oteryn:item.tibia.i25361",
+          "name": "",
+          "weight": 5001,
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "item": "oteryn:item.tibia.i25360",
+          "name": "",
+          "weight": 5000,
+          "minimum": 1,
+          "maximum": 1
+        }
+      ]
+    },
+    {
+      "constant": "RANDOM_27654",
+      "bag": "oteryn:item.tibia.i27654",
+      "playable": true,
+      "selection": "weighted",
+      "picks": 1,
+      "roll_max": 10001,
+      "donor": "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/actions/valuables/random_items.lua:182-191:sha256:14fc3cf10ca10338aa4479a5371bb3dd7b9b0dede3353a4dec92ffdd11c7023b",
+      "rewards": [
+        {
+          "item": "oteryn:item.tibia.i3041",
+          "name": "",
+          "weight": 2500,
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "item": "oteryn:item.tibia.i3036",
+          "name": "",
+          "weight": 2501,
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "item": "oteryn:item.tibia.i22721",
+          "name": "",
+          "weight": 1667,
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "item": "oteryn:item.tibia.i22516",
+          "name": "",
+          "weight": 1667,
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "item": "oteryn:item.tibia.i27653",
+          "name": "",
+          "weight": 1666,
           "minimum": 1,
           "maximum": 1
         }

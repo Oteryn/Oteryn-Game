@@ -282,18 +282,17 @@ mod tests {
         let active = controller.active().expect("active");
         let native = active.native_gameplay().expect("native");
         let bags = reward_bags().expect("overlay");
-        // The 27 legacy bags remain intact; QENGINE2 adds the Gnomish supply
-        // package from Crystal random_items.lua:49-80 (9f5a72c64).
-        assert_eq!(bags.iter().filter(|b| b.playable).count(), 28);
+        assert_eq!(bags.iter().filter(|b| b.playable).count(), 34);
         assert_eq!(
             bags.iter()
                 .filter(|b| b.playable && b.constant != "QENGINE_GNOMISH_SUPPLY")
                 .count(),
-            27
+            33
         );
         for bag in bags.iter().filter(|b| {
             b.playable
                 && !b.constant.starts_with("EVENT_")
+                && !b.constant.starts_with("RANDOM_")
                 && b.constant != "QENGINE_GNOMISH_SUPPLY"
         }) {
             let mut reached = std::collections::BTreeSet::new();
@@ -351,19 +350,36 @@ mod tests {
         .collect();
         assert_eq!(supply.rewards.len(), 25);
         assert_eq!(supply.rewards.iter().map(|r| r.weight).sum::<u64>(), 10001);
-        let mut reached = std::collections::BTreeSet::new();
-        for draw in 0..100_000 {
-            let plan = reward_bag_conversion(native, &item(&supply.bag), draw)
-                .expect("source-bound Gnomish supply outcome");
-            assert_eq!(plan.outputs.len(), 1);
-            let (output, count) = &plan.outputs[0];
-            assert_eq!(Some(count), expected.get(&output.production_key));
-            reached.insert(output.production_key.clone());
-            if reached.len() == expected.len() {
-                break;
+        for bag in bags
+            .iter()
+            .filter(|b| b.constant == "QENGINE_GNOMISH_SUPPLY" || b.constant.starts_with("RANDOM_"))
+        {
+            let quantities: std::collections::BTreeMap<_, _> = bag
+                .rewards
+                .iter()
+                .map(|reward| {
+                    assert_eq!(reward.minimum, reward.maximum);
+                    (reward.item.clone(), reward.minimum)
+                })
+                .collect();
+            assert_eq!(quantities.len(), bag.rewards.len());
+            if bag.constant == "QENGINE_GNOMISH_SUPPLY" {
+                assert_eq!(quantities, expected);
             }
+            let mut reached = std::collections::BTreeSet::new();
+            for draw in 0..100_000 {
+                let plan = reward_bag_conversion(native, &item(&bag.bag), draw)
+                    .expect("source-bound random item outcome");
+                assert_eq!(plan.outputs.len(), 1);
+                let (output, count) = &plan.outputs[0];
+                assert_eq!(Some(count), quantities.get(&output.production_key));
+                reached.insert(output.production_key.clone());
+                if reached.len() == quantities.len() {
+                    break;
+                }
+            }
+            assert_eq!(reached, quantities.into_keys().collect());
         }
-        assert_eq!(reached, expected.into_keys().collect());
         for bag in bags.iter().filter(|b| !b.playable) {
             assert!(reward_bag_conversion(native, &item(&bag.bag), 0).is_none());
         }
