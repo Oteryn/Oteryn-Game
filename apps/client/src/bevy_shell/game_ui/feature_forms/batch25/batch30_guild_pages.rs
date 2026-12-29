@@ -121,7 +121,7 @@ fn opened(size: [u32; 2]) -> TestResult<Played> {
     let mut refused = [false; 2];
     let mut played = Played::new(
         size,
-        &[CAPABILITY_GUILD_V1, CAPABILITY_GUILD_ACTIVITY_V1],
+        &[6, CAPABILITY_GUILD_V1, CAPABILITY_GUILD_ACTIVITY_V1],
         &[],
         move |kind, payload| {
             if kind != COMMAND_TYPE_GUILD_QUERY {
