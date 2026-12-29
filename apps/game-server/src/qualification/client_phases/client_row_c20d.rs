@@ -31,13 +31,7 @@ async fn journey(
     let scoped = fixture.clients(clients);
     let mut client = connect_character(&scoped, 0xc2, 0).await?;
     let result: TestResult<_> = async {
-        let home = world
-            .base()
-            .subareas
-            .default_town
-            .and_then(|id| world.base().subareas.town(id))
-            .and_then(|town| town.temple)
-            .ok_or("C20d capture has no configured home temple")?;
+        let home = character_prep::home_temple(&scoped, 0, world).await?;
         let temple = oteryn_protocol_oteryn::world_spatial::ActorPosition {
             x: i32::from(home.x),
             y: i32::from(home.y),

@@ -686,6 +686,36 @@ async fn write_released_position(
     Ok(())
 }
 
+/// The temple where this character respawns: that of its stored home town, or of the world's
+/// default town while none is stored.
+pub(super) async fn home_temple(
+    clients: &SeamClients<'_>,
+    index: usize,
+    world: &BundleWorld,
+) -> TestResult<TilePos> {
+    let mut db = sqlx::PgConnection::connect(clients.url).await?;
+    let stored: Option<i32> = sqlx::query_scalar(
+        "SELECT town_id FROM game_character_home_towns WHERE character_id=encode($1,'hex')::uuid",
+    )
+    .bind(clients.characters[index].as_slice())
+    .fetch_optional(&mut db)
+    .await?;
+    db.close().await?;
+    let towns = &world.base().subareas;
+    let temple = match stored {
+        Some(id) => Some(u32::try_from(id)?),
+        None => towns.default_town,
+    }
+    .and_then(|id| towns.town(id))
+    .and_then(|town| town.temple)
+    .ok_or("the character's home town has no compiled temple")?;
+    Ok(TilePos {
+        x: temple.x,
+        y: temple.y,
+        floor: temple.floor,
+    })
+}
+
 /// Set one quest track of a released character. Rows declare it as seeded and never use it for
 /// the state they are to prove.
 pub(super) async fn seed_quest_track(

@@ -311,6 +311,24 @@ character_bootstrap() { # §4.5 Characters from real Platform intents
   done
   [[ $failed == 0 ]] || fail "Character bootstrap"
   evidence "characters=${#BOOTSTRAP_ACCOUNTS[@]} source=platform_intents path=control_socket retry=idempotent"
+  [[ "$NODE_BOOT_WORLD" != 1 ]] || seed_mainland_home oteryn_node_boot "$WORLD_ID" || fail "mainland home town seed"
+}
+
+# A Character of the Newhaven starter has no bank, parcels or market until it has left the island,
+# and the rows do not play that journey. The home town is written before the first login, because
+# the server fixes it there. Targuna (34) is a mainland town that no row uses as its scene.
+seed_mainland_home() {
+  local database="$1" world="$2" junior
+  junior="$(psql_admin "$database" <<SQL
+INSERT INTO game_character_home_towns (character_id, town_id)
+SELECT character_id, 34 FROM game_character_roots WHERE world_id = '$world'
+ON CONFLICT (character_id) DO NOTHING;
+SELECT count(*) FROM game_character_roots r LEFT JOIN game_character_home_towns h USING (character_id)
+WHERE r.world_id = '$world' AND COALESCE(h.town_id, 33) = 33;
+SQL
+)" || return 1
+  [[ "$junior" == 0 ]] || return 1
+  evidence "mode=seeded prerequisites=mainland-home-town world=$world town=34 reason=the-departure-from-Newhaven-is-not-played"
 }
 
 legacy_d150_seed() {
@@ -745,6 +763,7 @@ WHERE r.world_id = '$PVP_WORLD_ID' AND r.account_id = '${PVP_ACCOUNT_IDS[1]}';
 SQL
 )"
   [[ "$victim_town" == 8 ]] || pvp_fail "PvP victim Thais hometown readback"
+  seed_mainland_home "$PVP_DATABASE" "$PVP_WORLD_ID" || pvp_fail "PvP mainland home town seed"
   evidence "pvp_characters=${#PVP_ACCOUNT_IDS[@]} world=$PVP_WORLD_ID source=platform_intents path=pvp_control_socket retry=idempotent contract=4 starter=${INTERPRETATION[3]} births=$(IFS=,; echo "${PVP_VOCATIONS[*],,}") projection_revision=1"
 }
 
