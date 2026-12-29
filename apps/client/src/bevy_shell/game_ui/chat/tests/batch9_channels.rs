@@ -147,7 +147,11 @@ fn member(size: [u32; 2], rank: u8) -> TestResult<Live> {
 }
 
 /// The client in the game with these rooms, Local Chat selected.
-fn console(size: [u32; 2], capabilities: &[u32], rooms: ChatRoomSet) -> TestResult<Live> {
+pub(super) fn console(
+    size: [u32; 2],
+    capabilities: &[u32],
+    rooms: ChatRoomSet,
+) -> TestResult<Live> {
     let rooms = chat::encode_chat_rooms(rooms);
     let mut live = Live::new(
         size,
@@ -175,7 +179,7 @@ fn deliver(live: &mut Live, revision: u64, mut line: Vec<u8>) -> TestResult {
     )
 }
 
-fn line(live: &mut Live, revision: u64, line: &ChatLine) -> TestResult {
+pub(super) fn line(live: &mut Live, revision: u64, line: &ChatLine) -> TestResult {
     let line = chat::encode_chat_line(line).map_err(|error| format!("{error:?}"))?;
     deliver(live, revision, line)
 }
@@ -197,7 +201,7 @@ fn room_line(room: ChatRoom, text: &str) -> ChatLine {
     }
 }
 
-fn speech(mode: ChatSpeechMode, text: &str) -> TestResult<ChatLine> {
+pub(super) fn speech(mode: ChatSpeechMode, text: &str) -> TestResult<ChatLine> {
     Ok(ChatLine::Local {
         speaker: ChatSpeaker {
             identity: GUILD_ID,
