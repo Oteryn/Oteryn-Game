@@ -1,6 +1,8 @@
 use super::*;
 #[path = "batch17_charms.rs"]
 mod batch17_charms;
+#[path = "loot_menu_tests.rs"]
+mod loot_menu_clicks;
 #[path = "rebuild_cases.rs"]
 mod rebuild_cases;
 #[path = "tracker_snapshot.rs"]
