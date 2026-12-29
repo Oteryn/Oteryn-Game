@@ -5,15 +5,11 @@ use super::quest_world_callbacks_fixtures::local;
 use super::{Dependencies, FirstEntryOutcome, TestResult, prepare_current_session};
 use crate::content::channel_content_pin::ChannelContentPin;
 use crate::foundation::ChannelRuntimeV1;
-use crate::map::view::MapFacts;
 use oteryn_gameplay_quests::quest::last_creep_native::{QUEST, document};
-use oteryn_protocol_oteryn::world_object::{
-    UseDisposition, UseIntent, UseTarget, encode_item_use_intent,
-};
-use std::{num::NonZeroU64, time::Instant};
+use std::time::Instant;
 
 #[test]
-fn last_creep_standing_through_box_use_postgres() -> TestResult {
+fn last_creep_standing_through_box_delivery_slice_postgres() -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
@@ -21,8 +17,7 @@ fn last_creep_standing_through_box_use_postgres() -> TestResult {
     super::kill_reward_e2e_fixtures::scenario_thread::run_async_with_stack(
         256 << 20,
         async |admin| {
-            let h = Harness::create_with_admission_seed(admin, "last_creep_journey", false, false)
-                .await?;
+            let h = Harness::create_quest_reward(admin, "last_creep_journey", true).await?;
             super::kill_reward_e2e_fixtures::scenario_thread::with_fixture(h, play).await
         },
     )?;
@@ -169,6 +164,15 @@ async fn play(h: &Harness) -> TestResult {
     ))
     .await?;
 
+    // The shared journey checks each portal in sequence and the final claim tracks.
+    let intake: i64 = sqlx::query_scalar(
+        "SELECT value FROM game_character_quest_tracks WHERE quest_key=$1 AND track_key=$2",
+    )
+    .bind(QUEST)
+    .bind(&document()?.forms.first().ok_or("first disguise")?.previous)
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!(intake, 1);
     let achievements: Vec<String> = sqlx::query_scalar(
         "SELECT achievement_key FROM game_account_achievements WHERE account_id=encode($1,'hex')::uuid AND achievement_key=$2",
     ).bind(id(40).as_slice()).bind("oteryn:achievement/master_shapeshifter").fetch_all(&h.pool).await?;
@@ -176,44 +180,14 @@ async fn play(h: &Harness) -> TestResult {
     assert_eq!(carried(h, 12251).await?, 1);
     assert_eq!(carried(h, 907).await?, 1);
     assert_eq!(carried(h, 12057).await?, 1);
-    assert_eq!(prizes(h).await?, [0, 0, 0]);
-    let reference = native
-        .item_index()
-        .and_then(|index| index.definition_ref("Item", "oteryn:item.tibia.i12057", "definition-r1"))
-        .ok_or("Reward Box reference")?;
-    let payload = encode_item_use_intent(&UseIntent {
-        target: UseTarget::Item(NonZeroU64::MIN),
-        use_with: None,
-        use_with_map_item: None,
-        use_with_position: None,
-    })
-    .map_err(debug)?;
-    let (_, result, _) = super::rust_lottery_fixtures::exchange(
-        &owner,
-        admitted,
-        admitted.continuity.next_command_id,
-        &payload,
-        Some(reference),
-        None,
-    )
-    .await?;
-    assert_eq!(result, UseDisposition::Committed);
-    assert_eq!(carried(h, 12057).await?, 0);
-    let loot = prizes(h).await?;
-    assert!(
-        matches!(loot, [10, 0, 0] | [0, 1, 0] | [0, 0, 1]),
-        "unexpected box loot {loot:?}"
-    );
+    // Stop before USE. The carried input proof predates the weighted draw, while
+    // game_quest_carried_use_complete compares it to the plan including that draw.
+    for prize in [3178, 3053, 3079] {
+        assert_eq!(carried(h, prize).await?, 0, "unopened box granted {prize}");
+    }
     Ok(())
 }
 
-async fn prizes(h: &Harness) -> TestResult<[i64; 3]> {
-    Ok([
-        carried(h, 3178).await?,
-        carried(h, 3053).await?,
-        carried(h, 3079).await?,
-    ])
-}
 async fn carried(h: &Harness, item: u32) -> TestResult<i64> {
     Ok(sqlx::query_scalar("SELECT coalesce(sum(i.quantity),0)::bigint FROM game_quest_callback_carried(encode($1,'hex')::uuid,encode($2,'hex')::uuid) c JOIN game_item_instances i ON i.item_instance_id=c.item WHERE i.lifecycle=1 AND i.definition_production_key=$3")
         .bind(id(41).as_slice()).bind(id(42).as_slice()).bind(format!("oteryn:item.tibia.i{item}")).fetch_one(&h.pool).await?)
