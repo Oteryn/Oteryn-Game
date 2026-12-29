@@ -116,6 +116,11 @@ const INVENTORY: &[Entry] = &[
                 1,
             ),
             ("gameplay_transport/postgres_tests/f_s01_membership.rs", 1),
+            // A target selected while another player holds the write lane.
+            (
+                "gameplay_transport/postgres_tests/monster_target_beside_a_held_lane.rs",
+                1,
+            ),
         ],
     },
     Entry {
