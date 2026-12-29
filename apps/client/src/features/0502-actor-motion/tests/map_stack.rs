@@ -13,6 +13,9 @@ use wire::{
     },
 };
 
+#[path = "batch8.rs"]
+mod batch8;
+
 pub(super) const WITH_MAP: &[u32] = &[
     item_view::CAPABILITY_ITEM_VIEW_MOVE_V1,
     entities::CAPABILITY_WORLD_SPATIAL_ENTITIES,
