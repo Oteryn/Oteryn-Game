@@ -1319,7 +1319,7 @@ pub async fn write_spell_harm(
             &hit.facts,
             hit.ordinal,
             hit.binding,
-            hit.damage,
+            (hit.damage, hit.paralysis),
         )
         .await?;
     }

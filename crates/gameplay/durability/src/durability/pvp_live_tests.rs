@@ -172,9 +172,10 @@ fn expired_or_frag_complete_war_cannot_award_a_frag_or_bypass_exiva_privacy() ->
                 .bind(score)
                 .execute(&mut *tx)
                 .await?;
-            let contributors = death_contributors_in_transaction(&mut tx, victim)
-                .await
-                .map_err(debug)?;
+            let contributors =
+                death_contributors_in_transaction(&mut tx, victim, WorldPvpType::Open, 1)
+                    .await
+                    .map_err(debug)?;
             assert!(contributors[0].unjustified);
             super::super::guild_war::attribute_guild_war_frag_in_transaction(
                 &mut tx,
@@ -195,6 +196,17 @@ fn expired_or_frag_complete_war_cannot_award_a_frag_or_bypass_exiva_privacy() ->
                 ExivaDecision::Denied
             );
         }
+        sqlx::query("UPDATE game_character_pvp_state SET white_skull_until=clock_timestamp()+interval '60 seconds'
+                     WHERE character_id=encode($1,'hex')::uuid")
+            .bind(victim.as_bytes().as_slice()).execute(&mut *tx).await?;
+        let contributors =
+            death_contributors_in_transaction(&mut tx, victim, WorldPvpType::Open, 1)
+                .await
+                .map_err(debug)?;
+        assert!(
+            !contributors[0].unjustified,
+            "a white skull gained after the hit justifies the death"
+        );
         tx.rollback().await?;
         Ok(())
     })
@@ -237,7 +249,13 @@ fn active_war_lookup_excludes_expired_and_frag_complete_wars() -> TestResult {
 fn active_war_harm_does_not_assign_white_skull_or_unjustified_receipt() -> TestResult {
     run("pvp_war_harm", async |h| {
         let mut tx = h.pool.begin().await?;
-        target(&mut tx).await?;
+        sqlx::query("SET LOCAL session_replication_role=replica")
+            .execute(&mut *tx)
+            .await?;
+        seed_war(&mut tx).await?;
+        sqlx::query("SET LOCAL session_replication_role=origin")
+            .execute(&mut *tx)
+            .await?;
         let (_permit, authority) = authority(&mut tx, h, 900).await?;
         let mut facts = facts()?;
         facts.relation.war_between = true;
@@ -273,6 +291,8 @@ fn active_war_harm_does_not_assign_white_skull_or_unjustified_receipt() -> TestR
         let contributors = death_contributors_in_transaction(
             &mut tx,
             crate::domain::CharacterId::from_bytes(facts.target).map_err(debug)?,
+            WorldPvpType::Open,
+            1,
         )
         .await
         .map_err(debug)?;
@@ -370,16 +390,32 @@ fn players_who_hit_each_other_at_once_lock_their_pvp_rows_in_one_order() -> Test
                     hit,
                     u16::try_from(ordinal)?,
                     [8; 32],
-                    10,
+                    if ordinal == 0 { (10, false) } else { (0, true) },
                 )
                 .await
                 .map_err(debug)?;
             }
+            let victim = crate::domain::CharacterId::from_bytes(low.target).map_err(debug)?;
+            let contributors =
+                death_contributors_in_transaction(&mut tx, victim, WorldPvpType::Open, 1)
+                    .await
+                    .map_err(debug)?;
+            assert_eq!(contributors.len(), 1);
+            assert_eq!(
+                contributors[0].kind,
+                super::super::pvp_death_request::PvpContributorKind::Assist
+            );
             let mut stranger = facts()?;
             stranger.target = id(62);
             assert!(
                 record_spell_harm_in_transaction(
-                    &mut tx, &authority, &rows, &stranger, 2, [8; 32], 10,
+                    &mut tx,
+                    &authority,
+                    &rows,
+                    &stranger,
+                    2,
+                    [8; 32],
+                    (10, false),
                 )
                 .await
                 .is_err(),
