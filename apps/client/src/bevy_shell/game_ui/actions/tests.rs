@@ -7,6 +7,7 @@ use bevy::asset::AssetPlugin;
 
 mod batch10_side_bars;
 mod batch12_text;
+mod batch20_slot_labels;
 mod layout;
 mod player_assignment;
 mod tooltips;
