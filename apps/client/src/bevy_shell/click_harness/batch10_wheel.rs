@@ -58,7 +58,7 @@ impl Client {
     }
 
     /// Opens the options window on this page of the Interface category, clicks the named
-    /// controls and closes it with OK.
+    /// controls, closes it with OK and waits until the game has the input again.
     pub fn change_options(&mut self, page: &str, names: &[&str]) -> TestResult {
         self.app
             .world_mut()
@@ -70,6 +70,37 @@ impl Client {
         for name in names {
             self.click_option(name)?;
         }
-        self.click_option("options.ok")
+        self.click_option("options.ok")?;
+        self.wait("the Options window closed", |app| {
+            !app.world().non_send::<HostOwner>().modal_active()
+        })
+        .map_err(|error| format!("{error}: {}", self.input_state()).into())
+    }
+
+    /// What decides whether the game takes input, for a failure message.
+    pub fn input_state(&self) -> String {
+        let owner = self.app.world().non_send::<HostOwner>();
+        let play = owner.play.as_ref().map(|play| {
+            let battle = play.link.battle_panel();
+            let actors: Vec<_> = battle
+                .visible_actors
+                .iter()
+                .map(|actor| (actor.kind, &actor.display_name))
+                .collect();
+            format!(
+                "input blocked {}, battle ended {}, attack pending {}, combat state {}, actors {actors:?}",
+                play.view.gameplay_input_blocked(&play.link),
+                battle.shutdown,
+                battle.pending,
+                battle.combat.is_some(),
+            )
+        });
+        format!(
+            "{:?} {:?}, options open {}, a window over the game {}, session {play:?}",
+            owner.phase,
+            owner.status,
+            owner.preferences_draft().is_some(),
+            owner.modal_active(),
+        )
     }
 }

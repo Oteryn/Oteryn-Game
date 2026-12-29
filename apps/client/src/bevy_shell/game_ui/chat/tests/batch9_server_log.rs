@@ -3,7 +3,7 @@ use super::super::*;
 use super::batch9_channels::{open, ready, shows};
 use crate::bevy_shell::{
     click_harness::{SIZES, TestResult, scenario},
-    game_ui::live_client_tests::Live,
+    game_ui::{GameRegions, live_client_tests::Live},
 };
 use bevy::input::{ButtonState, keyboard::Key};
 use commands::Tab;
@@ -104,11 +104,37 @@ fn battle_row(app: &mut App, name: &str) -> Option<Entity> {
     })
 }
 
+/// Each text in the battle list, and whether its row takes clicks.
+fn battle_texts(app: &App) -> Vec<(String, bool)> {
+    let world = app.world();
+    let Some(regions) = world.get_resource::<GameRegions>() else {
+        return Vec::new();
+    };
+    let mut texts = Vec::new();
+    let mut open = vec![(regions.battle, true)];
+    while let Some((entity, enabled)) = open.pop() {
+        let enabled = enabled && world.get::<bevy::ui::InteractionDisabled>(entity).is_none();
+        if let Some(text) = world.get::<Text>(entity) {
+            texts.push((text.0.clone(), enabled));
+        }
+        for child in world.get::<Children>(entity).into_iter().flatten() {
+            open.push((*child, enabled));
+        }
+    }
+    texts
+}
+
 /// Shift-clicks "Ally" in the battle list; the server answers with this text.
 pub(super) fn look(live: &mut Live, text: &str) -> TestResult {
     live.key(KeyCode::ShiftLeft, Key::Shift, ButtonState::Pressed)?;
-    live.client
-        .click("the row of Ally", |app| battle_row(app, "Ally"))?;
+    let clicked = live
+        .client
+        .click("the row of Ally", |app| battle_row(app, "Ally"));
+    if let Err(error) = clicked {
+        let rows = battle_texts(&live.client.app);
+        let state = live.client.input_state();
+        return Err(format!("{error}: the battle list holds {rows:?}; {state}").into());
+    }
     live.key(KeyCode::ShiftLeft, Key::Shift, ButtonState::Released)?;
     let mut identity = [2; 16];
     identity[6] = 0x70;

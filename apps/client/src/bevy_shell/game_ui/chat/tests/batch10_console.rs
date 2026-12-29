@@ -85,7 +85,7 @@ fn each_console_option_hides_its_own_messages_only() -> TestResult {
                 let mut live = batch9_server_log::console(size)?;
                 live.client.change_options(page, &[option])?;
 
-                look(&mut live, LOOKED)?;
+                look(&mut live, LOOKED).map_err(|error| format!("{option} off: {error}"))?;
                 party_loot(&mut live, 0, PARTY_LOOT)?;
                 // No option hides the warning, so its line proves that the others arrived.
                 for (base, message) in (1..).zip([

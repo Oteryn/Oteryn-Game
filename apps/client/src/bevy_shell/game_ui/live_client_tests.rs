@@ -16,12 +16,23 @@ use bevy::{
     window::PrimaryWindow,
 };
 use oteryn_session::test_support::wire::{self, CommandStatus, DomainSnapshot};
-use tokio::{io::DuplexStream, runtime::Runtime};
+use std::{sync::Arc, time::Duration};
+use tokio::{
+    io::{DuplexStream, ReadHalf, WriteHalf},
+    runtime::Runtime,
+    sync::Mutex,
+};
+
+/// The server probes an idle link at this pace (FND04B-LIVENESS-IDLE-PROBE-MS). The client
+/// ends a session whose server is silent for 20 seconds.
+const PROBE: Duration = Duration::from_secs(5);
 
 /// The server's end of one admitted session.
 pub(in crate::bevy_shell) struct Server {
     runtime: Runtime,
-    peer: DuplexStream,
+    peer: ReadHalf<DuplexStream>,
+    /// Shared with the task that probes the link.
+    frames: Arc<Mutex<WriteHalf<DuplexStream>>>,
     /// Deltas and command results share one server sequence.
     sequence: u64,
 }
@@ -43,18 +54,39 @@ impl Server {
         let (link, commands, outbox) = play_channel();
         link.use_shared_frontend();
         runtime.spawn(run_session(session, commands, outbox));
+        let (peer, frames) = tokio::io::split(peer);
+        let frames = Arc::new(Mutex::new(frames));
+        let probes = Arc::clone(&frames);
+        runtime.spawn(async move {
+            for probe in 1.. {
+                tokio::time::sleep(PROBE).await;
+                let Ok(frame) = wire::encode_liveness_probe(1, probe) else {
+                    return;
+                };
+                let mut frames = probes.lock().await;
+                if oteryn_session::write_frame(&mut *frames, &frame)
+                    .await
+                    .is_err()
+                {
+                    return;
+                }
+            }
+        });
         let server = Self {
             runtime,
             peer,
+            frames,
             sequence: 0,
         };
         Ok((ActivePlay { view, link }, server))
     }
 
     fn write(&mut self, frame: &[u8]) -> TestResult {
-        Ok(self
-            .runtime
-            .block_on(oteryn_session::write_frame(&mut self.peer, frame))?)
+        self.runtime.block_on(async {
+            let mut frames = self.frames.lock().await;
+            oteryn_session::write_frame(&mut *frames, frame).await
+        })?;
+        Ok(())
     }
 
     /// Sends the delta that takes `domain` from revision `base` to the next one.
@@ -65,7 +97,8 @@ impl Server {
         self.write(&frame)
     }
 
-    /// The next command the client sends must be exactly this one.
+    /// The next command the client sends must be exactly this one; its answers to the probes
+    /// are no commands.
     pub fn command(&mut self, id: u64, kind: u32, payload: &[u8]) -> TestResult {
         self.runtime
             .block_on(wire_tests::command(&mut self.peer, id, kind, payload))

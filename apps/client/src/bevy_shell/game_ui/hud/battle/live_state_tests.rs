@@ -149,14 +149,22 @@ pub(in crate::bevy_shell::game_ui) async fn admit(
 }
 
 pub(in crate::bevy_shell::game_ui) async fn command(
-    peer: &mut DuplexStream,
+    peer: &mut (impl tokio::io::AsyncRead + Unpin),
     id: u64,
     kind: u32,
     payload: &[u8],
 ) -> TestResult {
-    let frame = tokio::time::timeout(DEADLINE, oteryn_session::read_frame(peer))
-        .await
-        .map_err(|_| format!("native command {kind} did not reach the session"))??;
+    let frame = tokio::time::timeout(DEADLINE, async {
+        loop {
+            let frame = oteryn_session::read_frame(peer).await?;
+            let message = wire::decode_wire_envelope(&frame)?.message_type();
+            if message != wire::MessageType::LivenessAck {
+                return Ok::<_, oteryn_session::SessionError>(frame);
+            }
+        }
+    })
+    .await
+    .map_err(|_| format!("native command {kind} did not reach the session"))??;
     let command = wire::decode_wire_envelope(&frame)?.client_command(1)?;
     assert_eq!(
         (command.command_id, command.command_type, command.payload),
