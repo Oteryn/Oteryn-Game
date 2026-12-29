@@ -36,6 +36,20 @@
     "source": "https://tibia.fandom.com/wiki/The_Ice_Islands_Quest/Spoiler?oldid=1138714#Nibelor_2:_Ecological_Terrorism (ice-islands/siflind-termites), route zimbadev/crystalserver@201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/buddel.lua:53-126"
   },
   {
+    "key": "oteryn:service.travel.captain_fearless/darashia",
+    "keyword": "darashia",
+    "price": 60,
+    "premium": true,
+    "x": 33289,
+    "y": 32481,
+    "floor": 6,
+    "postman": true,
+    "held": false,
+    "carpet": false,
+    "native_addition": true,
+    "source": "https://tibia.fandom.com/wiki/Darashia and https://tibia.fandom.com/wiki/Plate_Armor_Quest?oldid=898699 require Premium for this passage, overriding premium=false in crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/captain_fearless.lua:85-98"
+  },
+  {
     "key": "oteryn:service.travel.captain_jack/tibia",
     "keyword": "tibia",
     "price": 0,
