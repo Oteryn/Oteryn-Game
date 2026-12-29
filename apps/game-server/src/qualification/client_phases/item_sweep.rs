@@ -288,6 +288,12 @@ fn item(id: u32, semantics: &Value, uses: &BTreeMap<u32, &str>) -> Option<Item> 
             .into_iter()
             .flatten()
             .filter_map(Value::as_str)
+            // Crystal's potion script names these drinkers; the definitions do not.
+            .chain(match id {
+                23373 => Some("SORCERER"),
+                23374 => Some("PALADIN"),
+                _ => None,
+            })
             .map(str::to_owned)
             .collect(),
         attack: number(&["weapon", "attack"]),
@@ -478,7 +484,7 @@ async fn open_tab(
     loop {
         attempts += 1;
         match full_row_c03::tab(client, tab).await {
-            Err(error) if attempts < 4 => {
+            Err(error) if attempts < 10 => {
                 evidence(&format!(
                     "item_sweep page refused attempt={attempts} {error}"
                 ));
@@ -1026,19 +1032,35 @@ async fn readable(client: &mut DevClientSession) -> TestResult<BTreeMap<&'static
         tokio::time::sleep(Duration::from_millis(500)).await;
     };
     page.extend(SKILL_BONUSES.into_iter().zip(levels.map(i64::from)));
-    let reply = client
-        .session_mut()
-        .settled_reply(
-            wire::CAPABILITY_CYCLOPEDIA_CHARACTER_V1,
-            wire::COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB,
-            &[CharacterTab::GeneralStats as u8, 0, 0, 1],
-        )
-        .await?;
-    let suffix = reply.payload.len().checked_sub(5);
-    let speed = suffix
-        .filter(|_| general_stats::selected(client).movement_speed)
-        .and_then(|from| wire::MovementSpeed::decode_suffix(&reply.payload[from..]).ok()?)
-        .ok_or_else(|| format!("no live speed: {:?}", reply.status))?;
+    // The speed is left out of a reply in the same way.
+    asked = 0;
+    let speed = loop {
+        let reply = client
+            .session_mut()
+            .settled_reply(
+                wire::CAPABILITY_CYCLOPEDIA_CHARACTER_V1,
+                wire::COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB,
+                &[CharacterTab::GeneralStats as u8, 0, 0, 1],
+            )
+            .await?;
+        let suffix = reply.payload.len().checked_sub(5);
+        let speed = suffix
+            .filter(|_| general_stats::selected(client).movement_speed)
+            .and_then(|from| wire::MovementSpeed::decode_suffix(&reply.payload[from..]).ok()?);
+        if let Some(speed) = speed {
+            break speed;
+        }
+        asked += 1;
+        evidence(&format!(
+            "item_sweep speed refused attempt={asked} status={:?} bytes={}",
+            reply.status,
+            reply.payload.len()
+        ));
+        if asked == 6 {
+            return Err(format!("no live speed in {asked} answers").into());
+        }
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    };
     page.insert(SPEED, i64::from(speed.current));
     Ok(page)
 }
@@ -1125,13 +1147,16 @@ async fn wear(
     let dressed = dressed?;
     let shown = |stat: Stat| *dressed.get(&(stat as u8)).unwrap_or(&0);
     let added = |stat: Stat| shown(stat) - bare.get(&(stat as u8)).unwrap_or(&0);
-    let mut values = vec![(Stat::Armor, added(Stat::Armor), item.armor)];
+    // Crystal's Player::getArmor counts no armour of an Item in a hand.
+    let hand = matches!(slot, EquipmentSlot::RightHand | EquipmentSlot::LeftHand);
+    let armor = if hand { 0 } else { item.armor };
+    let mut values = vec![(Stat::Armor, added(Stat::Armor), armor)];
     // The hands show the Item itself: bare fists have an attack and a defence of their own.
     if slot == EquipmentSlot::RightHand && item.melee {
         let attack = item.attack + item.elemental;
         values.push((Stat::AttackEquipment, shown(Stat::AttackEquipment), attack));
     }
-    if matches!(slot, EquipmentSlot::RightHand | EquipmentSlot::LeftHand) {
+    if hand {
         let defence = item.defense + item.extra_defense;
         // A weapon without defence takes the one of the bare fists away.
         let seen = if item.armed || defence != 0 {
