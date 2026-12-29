@@ -1,6 +1,6 @@
 //! Categories and search on the left; the home, or the products with their details, on the right.
 use super::super::{
-    super::parts::{HoverText, Tile, arrow, combo, tile},
+    super::parts::{HoverText, Picture, Tile, arrow, combo, picture, tile},
     extensions::{Banner, BannerStep, step_banner},
     offers,
 };
@@ -145,7 +145,20 @@ fn price(
         RED
     };
     let text = format!("{before}{}", offers::price(offer));
-    line(commands, skin, parent, &text, color);
+    let place = commands
+        .spawn((
+            Node {
+                align_items: AlignItems::Center,
+                ..default()
+            },
+            Pickable::IGNORE,
+            ChildOf(parent),
+        ))
+        .id();
+    if offer.currency == "TIBIA_COIN" {
+        icon(commands, skin, place, COIN, 12.);
+    }
+    line(commands, skin, place, &text, color);
 }
 pub(super) fn home(
     commands: &mut Commands,
@@ -244,10 +257,16 @@ fn banner(commands: &mut Commands, skin: &Skins, parent: Entity, banners: &Banne
             })
             .observe(step_banner)
             .id();
-        let sign = if forward { ">" } else { "<" };
-        commands
-            .entity(entity)
-            .with_child(source::button_caption(sign, skin.font.clone()));
+        let (sign, file) = if forward {
+            (">", "images/button-featured-offers-right.png")
+        } else {
+            ("<", "images/button-featured-offers-left.png")
+        };
+        let arrow = Picture::Local(
+            LocalPicture::whole(file, 16, 29),
+            Box::new(Picture::Letters(sign.into(), source::TEXT_COLOR)),
+        );
+        picture(commands, skin, entity, &arrow, 29.);
     }
 }
 /// The combo box of the order, with the key of the shown page.

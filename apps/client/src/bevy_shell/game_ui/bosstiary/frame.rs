@@ -1,5 +1,6 @@
 //! The window with its tabs, and the parts of a page that stay while its content changes.
 use super::*;
+use parts::LocalPicture;
 
 /// The parts of the window that stay while its pages change.
 #[derive(Clone, Copy, Debug)]
@@ -94,23 +95,46 @@ fn letter(
 }
 
 pub(super) fn type_icon(commands: &mut Commands, skins: &Skins, parent: Entity, category: u8) {
-    letter(commands, skins, parent, kind(category));
+    let (text, ink, hover) = kind(category);
+    let file = match category {
+        2 => "images/icon-bosstiary-archfoe.png",
+        3 => "images/icon-bosstiary-nemesis.png",
+        _ => "images/icon-bosstiary-bane.png",
+    };
+    let picture = Picture::Local(
+        LocalPicture::whole(file, 13, 13),
+        Box::new(Picture::Letters(text.into(), ink)),
+    );
+    let place = commands
+        .spawn((
+            Node {
+                width: px(13.),
+                height: px(13.),
+                flex_shrink: 0.,
+                ..default()
+            },
+            HoverText(hover.into()),
+            ChildOf(parent),
+        ))
+        .id();
+    parts::picture(commands, skins, place, &picture, 13.);
 }
 
 /// One, two or three marks, dark until the stage is reached.
-fn stars(commands: &mut Commands, parent: Entity, stage: usize, lit: bool) {
-    let place = node(commands, parent, row(2.));
+fn stars(commands: &mut Commands, skins: &Skins, parent: Entity, stage: usize, lit: bool) {
+    let (file, color) = match (lit, stage) {
+        (false, _) => ("images/icon-star-dark.png", DARK),
+        (true, 0) => ("images/icon-star-bronze.png", STARS[0]),
+        (true, 1) => ("images/icon-star-silver.png", STARS[1]),
+        (true, _) => ("images/icon-star-gold.png", STARS[2]),
+    };
+    let star = Picture::Local(
+        LocalPicture::whole(file, 9, 10),
+        Box::new(Picture::Swatch(color, 7.)),
+    );
+    let place = node(commands, parent, row(0.));
     for _ in 0..=stage {
-        parts::mark(
-            commands,
-            place,
-            Node {
-                width: px(7.),
-                height: px(7.),
-                ..default()
-            },
-            if lit { STARS[stage] } else { DARK },
-        );
+        parts::picture(commands, skins, place, &star, 10.);
     }
 }
 
@@ -143,7 +167,7 @@ pub(super) fn progress(
                 ..default()
             },
         );
-        stars(commands, cell, stage, kills >= goal);
+        stars(commands, skins, cell, stage, kills >= goal);
     }
 }
 
@@ -484,7 +508,7 @@ pub(super) fn legend(commands: &mut Commands, skins: &Skins, parent: Entity) {
                 ..default()
             },
         );
-        stars(commands, marks, stage, true);
+        stars(commands, skins, marks, stage, true);
         label(commands, skins, line, text, ink);
         node(
             commands,

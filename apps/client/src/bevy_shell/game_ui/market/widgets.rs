@@ -141,6 +141,8 @@ fn footer(
     );
     // The caption follows the sum, so it is drawn anew over the kept button.
     commands.entity(gold).despawn_children();
+    let coin = parts::LocalPicture::whole("images/icon-goldcoin.png", 9, 9);
+    parts::icon(commands, skin, gold, coin, 9.);
     commands.spawn((
         source::button_caption(format!("{}: {sum}", term("Gold")), skin.font.clone()),
         ChildOf(gold),

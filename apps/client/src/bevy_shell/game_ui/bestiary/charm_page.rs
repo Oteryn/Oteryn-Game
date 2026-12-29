@@ -5,7 +5,7 @@ use super::{
     *,
 };
 use bevy::ui_widgets::ScrollArea;
-use parts::{Cells, FillCell, ListSpec, SearchSpec};
+use parts::{Cells, FillCell, ListSpec, LocalPicture, SearchSpec};
 
 /// The number of stages of a charm; the last cannot be raised.
 const LAST_STAGE: u8 = 3;
@@ -78,7 +78,70 @@ pub(super) fn page(
     field
 }
 
-/// The client has no charm pictures, so the first letters of the name stand in the frame.
+/// The charms in the order of the cells of `monster-bonus-effects`, as `charmRune_t` numbers them.
+const CELLS: [&str; 25] = [
+    "Wound",
+    "Enflame",
+    "Poison",
+    "Freeze",
+    "Zap",
+    "Curse",
+    "Cripple",
+    "Parry",
+    "Dodge",
+    "Adrenaline Burst",
+    "Numb",
+    "Cleanse",
+    "Bless",
+    "Scavenge",
+    "Gut",
+    "Low Blow",
+    "Divine Wrath",
+    "Vampiric Embrace",
+    "Void's Call",
+    "Savage Blow",
+    "Fatal Hold",
+    "Void Inversion",
+    "Carnage",
+    "Overpower",
+    "Overflux",
+];
+const POINTS: LocalPicture = LocalPicture::whole("images/charm-points.png", 12, 12);
+const ECHOES: LocalPicture = LocalPicture::whole("images/minor-charm-echoes.png", 12, 12);
+const GOLD: LocalPicture = LocalPicture::whole("images/icon-goldcoin.png", 9, 9);
+/// The frames of the three stages.
+const GRADES: [LocalPicture; 3] = [
+    LocalPicture::whole("images/backdrop_charmgrade1.png", 46, 46),
+    LocalPicture::whole("images/backdrop_charmgrade2.png", 46, 46),
+    LocalPicture::whole("images/backdrop_charmgrade3.png", 46, 46),
+];
+
+fn currency_picture(minor: bool) -> LocalPicture {
+    if minor { ECHOES } else { POINTS }
+}
+
+/// The picture of a charm; without the player's folder its first letters.
+fn charm_picture(name: &str, ink: Color) -> Picture {
+    let letters = name
+        .split_whitespace()
+        .filter_map(|word| word.chars().next())
+        .take(3)
+        .collect();
+    let letters = Picture::Letters(letters, ink);
+    let cell = (0_u32..)
+        .zip(CELLS)
+        .find_map(|(cell, charm)| charm.eq_ignore_ascii_case(name).then_some(cell));
+    let Some(cell) = cell else {
+        return letters;
+    };
+    let strip = LocalPicture {
+        cell: Some([32 * cell, 0, 32, 32]),
+        ..LocalPicture::whole("images/monster-bonus-effects.png", 800, 32)
+    };
+    Picture::Local(strip, Box::new(letters))
+}
+
+/// The charm in the frame of its stage.
 fn icon(commands: &mut Commands, skins: &Skins, parent: Entity, name: &str, stage: u8) {
     let edge = EDGES.get(usize::from(stage)).copied().unwrap_or(EDGES[3]);
     let place = framed(
@@ -96,17 +159,26 @@ fn icon(commands: &mut Commands, skins: &Skins, parent: Entity, name: &str, stag
         },
     );
     commands.entity(place).try_insert(BorderColor::all(edge));
-    let letters: String = name
-        .split_whitespace()
-        .filter_map(|word| word.chars().next())
-        .take(3)
-        .collect();
+    let grade = usize::from(stage).checked_sub(1);
+    if let Some(grade) = grade.and_then(|grade| GRADES.get(grade)) {
+        // Over the edge of the built-in frame, below the picture.
+        let grade = Picture::Local(*grade, Box::default());
+        let grade = parts::picture(commands, skins, place, &grade, 46.);
+        commands
+            .entity(grade)
+            .entry::<Node>()
+            .and_modify(|mut node| {
+                node.position_type = PositionType::Absolute;
+                node.left = px(-2.);
+                node.top = px(-2.);
+            });
+    }
     let ink = if stage == 0 {
         Color::srgb_u8(100, 100, 100)
     } else {
         GREY
     };
-    label(commands, skins, place, letters, ink);
+    parts::picture(commands, skins, place, &charm_picture(name, ink), 32.);
 }
 
 /// A price in a sunken field.
@@ -116,7 +188,7 @@ fn price(
     parent: Entity,
     value: Option<u64>,
     ink: Color,
-    hover: &str,
+    (hover, picture): (&str, LocalPicture),
 ) {
     let place = framed(
         commands,
@@ -134,6 +206,7 @@ fn price(
     commands
         .entity(place)
         .try_insert((HoverText(hover.into()), Pickable::default()));
+    parts::icon(commands, skins, place, picture, 12.);
     let value = value.map_or_else(|| "?".into(), thousands);
     label(commands, skins, place, value, ink);
 }
@@ -178,7 +251,8 @@ fn unlocking(commands: &mut Commands, skins: &Skins, line: Entity, charms: &Char
     );
     let cost = chosen.map(|chosen| if full { 0 } else { u64::from(chosen.price) });
     let ink = if full || affordable { GREY } else { RED };
-    price(commands, skins, place, cost, ink, currency(charms.minor));
+    let points = (currency(charms.minor), currency_picture(charms.minor));
+    price(commands, skins, place, cost, ink, points);
     let clear = chosen.and_then(|chosen| chosen.clear);
     let assigned = chosen.is_some_and(|chosen| chosen.assigned.is_some());
     button(
@@ -189,7 +263,7 @@ fn unlocking(commands: &mut Commands, skins: &Skins, line: Entity, charms: &Char
         Act::Ask(Question::Clear),
         charms.busy || !assigned || clear.is_none(),
     );
-    price(commands, skins, place, clear, GREY, gold());
+    price(commands, skins, place, clear, GREY, (gold(), GOLD));
 }
 
 fn creatures(
@@ -333,7 +407,7 @@ fn reset(commands: &mut Commands, skins: &Skins, top: Entity, charms: &Charms) {
         Act::Ask(Question::ResetAll),
         charms.busy || !charms.reset_possible || charms.reset.is_none(),
     );
-    price(commands, skins, place, charms.reset, GREY, gold());
+    price(commands, skins, place, charms.reset, GREY, (gold(), GOLD));
     for (minor, value) in [(false, charms.points), (true, charms.echoes)] {
         let line = node(
             commands,
@@ -351,7 +425,9 @@ fn reset(commands: &mut Commands, skins: &Skins, top: Entity, charms: &Charms) {
         } else {
             localized("Points:", "Punkty:")
         };
-        label(commands, skins, line, name, GREY);
+        let left = node(commands, line, row(0.));
+        parts::icon(commands, skins, left, currency_picture(minor), 12.);
+        label(commands, skins, left, name, GREY);
         label(commands, skins, line, thousands(value.into()), GREY);
     }
     if let (used, Some(limit)) = charms.slots {
@@ -363,12 +439,26 @@ fn reset(commands: &mut Commands, skins: &Skins, top: Entity, charms: &Charms) {
 
 fn kinds(commands: &mut Commands, skins: &Skins, body: Entity, minor: bool) {
     let line = node(commands, body, row(2.));
-    for (kind, caption) in [
-        (false, localized("Major Charms", "Większe amulety")),
-        (true, localized("Minor Charms", "Pomniejsze amulety")),
+    for (kind, caption, file) in [
+        (
+            false,
+            localized("Major Charms", "Większe amulety"),
+            "images/icon-charms-major.png",
+        ),
+        (
+            true,
+            localized("Minor Charms", "Pomniejsze amulety"),
+            "images/icon-charms-minor.png",
+        ),
     ] {
         let act = Act::Kind { minor: kind };
-        let id = button(commands, skins, line, (caption, 322.), act, false);
+        let id = button(commands, skins, line, ("", 322.), act, false);
+        let picture = LocalPicture::whole(file, 32, 32);
+        parts::icon(commands, skins, id, picture, 16.);
+        commands.spawn((
+            source::button_caption(caption, skins.font.clone()),
+            ChildOf(id),
+        ));
         if kind == minor {
             // The checked button of the pair looks pressed.
             commands.entity(id).try_insert(bevy::ui::Checked);

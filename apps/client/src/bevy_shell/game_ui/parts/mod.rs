@@ -32,7 +32,7 @@ pub(in crate::bevy_shell::game_ui) use hover::HoverText;
 pub(in crate::bevy_shell::game_ui) use list::{
     Cell, Cells, FillCell, List, ListSpec, Opened, list,
 };
-pub(in crate::bevy_shell::game_ui) use local::LocalPicture;
+pub(in crate::bevy_shell::game_ui) use local::{LocalPicture, icon};
 pub(in crate::bevy_shell::game_ui) use question::{Answer, ask};
 pub(in crate::bevy_shell::game_ui) use tabs::{TabsSpec, tabs};
 pub(in crate::bevy_shell::game_ui) use tile::{Picture, Tile, picture, tile};

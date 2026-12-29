@@ -22,6 +22,23 @@ impl LocalPicture {
     }
 }
 
+/// A small picture of the folder before a text; it takes no room while the folder has none.
+pub(in crate::bevy_shell::game_ui) fn icon(
+    commands: &mut Commands,
+    skins: &Skins,
+    parent: Entity,
+    wanted: LocalPicture,
+    size: f32,
+) -> Entity {
+    let icon = Picture::Local(wanted, Box::default());
+    let entity = picture(commands, skins, parent, &icon, size);
+    commands
+        .entity(entity)
+        .entry::<Node>()
+        .and_modify(|mut node| node.margin = UiRect::right(px(3.)));
+    entity
+}
+
 /// Waits for the folder's answer; `built_in` is drawn until then and stays when it has nothing.
 #[derive(Component)]
 pub(super) struct Wanted {

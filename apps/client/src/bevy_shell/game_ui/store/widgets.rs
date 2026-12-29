@@ -2,7 +2,10 @@ mod boxes;
 mod browse;
 mod history;
 use super::{
-    super::{hud::grouped, parts::scrollbar},
+    super::{
+        hud::grouped,
+        parts::{LocalPicture, icon, scrollbar},
+    },
     *,
 };
 use bevy::{
@@ -187,17 +190,18 @@ fn footer(
         || oteryn_client_ui::tr!("Coin balance not received").to_owned(),
         |balance| oteryn_client_ui::lfmt!("Coin balance: {}", grouped(balance)),
     );
-    wallet(commands, skin, bar, &coins);
+    wallet(commands, skin, bar, &coins, Some(COIN));
     if let Some(page) = &panel.browser.page
         && page.transferable_known
     {
         let coins = oteryn_client_ui::lfmt!("Transferable coins: {}", grouped(page.transferable));
-        wallet(commands, skin, bar, &coins);
+        let picture = LocalPicture::whole("images/icon-tibiacointransferable.png", 12, 12);
+        wallet(commands, skin, bar, &coins, Some(picture));
     }
     if let Some(tokens) = panel.cosmetic_tokens {
         let tokens =
             oteryn_client_ui::lfmt!("Cosmetic Tokens (this character): {}", grouped(tokens));
-        wallet(commands, skin, bar, &tokens);
+        wallet(commands, skin, bar, &tokens, None);
     }
     button(
         commands,
@@ -291,18 +295,31 @@ fn row(commands: &mut Commands, parent: Entity) -> Entity {
     commands.entity(parent).add_child(entity);
     entity
 }
-fn wallet(commands: &mut Commands, skin: &Skins, parent: Entity, value: &str) {
+const COIN: LocalPicture = LocalPicture::whole("images/icon-tibiacoin.png", 12, 12);
+fn wallet(
+    commands: &mut Commands,
+    skin: &Skins,
+    parent: Entity,
+    value: &str,
+    coin: Option<LocalPicture>,
+) {
     let entity = commands
         .spawn((
-            source::text(value, source::font(skin.font.clone(), false)),
             Node {
                 padding: UiRect::all(px(4.)),
+                align_items: AlignItems::Center,
                 ..default()
             },
             BackgroundColor(Color::srgb_u8(46, 46, 46)),
+            ChildOf(parent),
         ))
         .id();
-    commands.entity(parent).add_child(entity);
+    if let Some(coin) = coin {
+        icon(commands, skin, entity, coin, 12.);
+    }
+    commands
+        .entity(entity)
+        .with_child(source::text(value, source::font(skin.font.clone(), false)));
 }
 fn label(commands: &mut Commands, skin: &Skins, parent: Entity, value: &str) -> Entity {
     let entity = commands

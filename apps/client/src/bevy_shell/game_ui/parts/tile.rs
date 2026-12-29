@@ -29,6 +29,10 @@ pub(in crate::bevy_shell::game_ui) enum Picture {
     Image(Handle<Image>),
     /// Optional interface art by its key, with the text shown while the file is absent.
     Art(&'static str, &'static str),
+    /// Letters that stand for a picture.
+    Letters(String, Color),
+    /// A square of one colour and this edge that stands for a picture.
+    Swatch(Color, f32),
     /// A picture of the player's own folder, or this built-in one while the folder has none.
     Local(LocalPicture, Box<Picture>),
 }
@@ -59,6 +63,34 @@ pub(in crate::bevy_shell::game_ui) fn picture(
         Picture::Shadow { object, look } => Some(portraits::Portrait::new(*object, *look).shadow()),
         _ => None,
     };
+    match picture {
+        Picture::Letters(value, ink) => {
+            let entity = commands
+                .spawn((node, Pickable::IGNORE, ChildOf(parent)))
+                .id();
+            commands
+                .spawn((
+                    source::text(value, source::font(skins.font.clone(), false)),
+                    ChildOf(entity),
+                ))
+                .try_insert((TextColor(*ink), TextLayout::no_wrap(), Pickable::IGNORE));
+            return entity;
+        }
+        Picture::Swatch(color, edge) => {
+            let entity = commands
+                .spawn((node, Pickable::IGNORE, ChildOf(parent)))
+                .id();
+            let square = Node {
+                width: px(*edge),
+                height: px(*edge),
+                flex_shrink: 0.,
+                ..default()
+            };
+            mark(commands, entity, square, *color);
+            return entity;
+        }
+        _ => {}
+    }
     let entity = match picture {
         Picture::Art(key, text) => {
             super::super::art::spawn(commands, &skins.font, *key, text, Vec2::splat(size))
@@ -68,7 +100,11 @@ pub(in crate::bevy_shell::game_ui) fn picture(
     let mut drawn = commands.entity(entity);
     drawn.try_insert(Pickable::IGNORE);
     match picture {
-        Picture::None | Picture::Art(..) | Picture::Local(..) => {}
+        Picture::None
+        | Picture::Art(..)
+        | Picture::Letters(..)
+        | Picture::Swatch(..)
+        | Picture::Local(..) => {}
         Picture::Item { appearance, count } => {
             drawn.try_insert((
                 super::super::projection::ItemArtwork {

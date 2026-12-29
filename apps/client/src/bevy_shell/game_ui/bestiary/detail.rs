@@ -6,6 +6,7 @@ use super::{
     *,
 };
 use bevy::{picking::events::PointerClick, ui_widgets::ScrollArea};
+use parts::LocalPicture;
 use quick_loot::QuickLootFilterMode;
 
 pub(super) fn page(commands: &mut Commands, skins: &Skins, body: Entity, detail: &Detail) {
@@ -105,7 +106,14 @@ fn kills(commands: &mut Commands, skins: &Skins, top: Entity, detail: &Detail) {
         localized("Armor", "Pancerz"),
         localized("Defense", "Obrona"),
     ];
-    for (name, value) in names.into_iter().zip(&detail.values) {
+    const ICONS: [LocalPicture; 5] = [
+        LocalPicture::whole("images/monster-icon-hitpoints.png", 9, 9),
+        LocalPicture::whole("images/monster-icon-experience.png", 9, 9),
+        LocalPicture::whole("images/monster-icon-speed.png", 9, 9),
+        LocalPicture::whole("images/monster-icon-armor.png", 9, 9),
+        LocalPicture::whole("images/monster-icon-mitigation.png", 9, 9),
+    ];
+    for ((name, icon), value) in names.into_iter().zip(ICONS).zip(&detail.values) {
         let line = node(
             commands,
             middle,
@@ -116,11 +124,30 @@ fn kills(commands: &mut Commands, skins: &Skins, top: Entity, detail: &Detail) {
                 ..row(5.)
             },
         );
-        label(commands, skins, line, format!("{name}:"), GREY);
+        let left = node(
+            commands,
+            line,
+            Node {
+                align_items: AlignItems::Center,
+                ..row(0.)
+            },
+        );
+        parts::icon(commands, skins, left, icon, 9.);
+        label(commands, skins, left, format!("{name}:"), GREY);
         label(commands, skins, line, value.as_deref().unwrap_or("?"), GREY);
     }
 }
 
+/// The pictures of the damage types, in the order of `RESISTANCES`.
+const ELEMENTS: [&str; 7] = [
+    "images/monster-icon-physical-resist.png",
+    "images/monster-icon-earth-resist.png",
+    "images/monster-icon-fire-resist.png",
+    "images/monster-icon-death-resist.png",
+    "images/monster-icon-energy-resist.png",
+    "images/monster-icon-holy-resist.png",
+    "images/monster-icon-ice-resist.png",
+];
 const KINDS: [Color; 7] = [
     Color::srgb_u8(170, 170, 170),
     Color::srgb_u8(60, 170, 50),
@@ -178,12 +205,11 @@ fn resistances(commands: &mut Commands, skins: &Skins, parent: Entity, values: O
                 },
             );
             commands.entity(bar).try_insert(Pickable::default());
-            let square = Node {
-                width: px(9.),
-                height: px(9.),
-                ..default()
-            };
-            parts::mark(commands, bar, square, *kind);
+            let square = Box::new(Picture::Swatch(*kind, 9.));
+            let icon = ELEMENTS.get(index).map_or(Picture::None, |file| {
+                Picture::Local(LocalPicture::whole(file, 9, 9), square)
+            });
+            parts::picture(commands, skins, bar, &icon, 9.);
             let track = framed(
                 commands,
                 skins,
