@@ -177,7 +177,12 @@ fn scenario(case: Case) -> TestResult {
             })
         };
         let target = target_at(chest.0)?;
-        let premium = super::source_quest_rewards_fixtures::reward_premium(&harness, claim).await?;
+        let medusa = claim == "oteryn:reward-claim.quest.u8_5.lone_medusa";
+        let premium = if medusa {
+            Some(super::qengine_endgame_stories_fixtures::current_premium(&harness).await?)
+        } else {
+            super::source_quest_rewards_fixtures::reward_premium(&harness, claim).await?
+        };
         {
             let mut owner = deps.owner(&harness, &authority);
             owner.premium_coordinator = premium.as_ref();
@@ -206,6 +211,7 @@ fn scenario(case: Case) -> TestResult {
         }
         let mut original = None;
         for cold in [false, true] {
+            let free;
             let mut owner = deps.owner(&harness, &authority);
             owner.premium_coordinator = premium.as_ref();
             super::source_quest_rewards_fixtures::admit_reward_character(&owner, &admitted, claim)
@@ -223,6 +229,32 @@ fn scenario(case: Case) -> TestResult {
             owner.admit_progression_session(&mut admitted).await;
             owner.admit_quest_session(&admitted).await;
             deps.initialize(&owner).await;
+            if medusa && !cold {
+                use super::source_quest_rewards_fixtures::{free_account, premium_claim_snapshot};
+                free = free_account(&harness);
+                owner.premium_coordinator = Some(&free);
+                owner.admit_premium(id(40), admitted.game_session_id);
+                assert!(
+                    !owner
+                        .session_premium_gate(admitted.game_session_id)
+                        .await
+                        .premium_current()
+                );
+                let before = premium_claim_snapshot(&harness).await?;
+                assert_eq!(
+                    wire_use_targets(&owner, admitted, &[(1, &target)]).await?,
+                    [(CommandStatus::Rejected, UseDisposition::Rejected)]
+                );
+                assert_eq!(premium_claim_snapshot(&harness).await?, before);
+                owner.premium_coordinator = premium.as_ref();
+                owner.admit_premium(id(40), admitted.game_session_id);
+                assert!(
+                    owner
+                        .session_premium_gate(admitted.game_session_id)
+                        .await
+                        .premium_current()
+                );
+            }
             let commands = if cold {
                 vec![(1, &target)]
             } else {
@@ -492,9 +524,6 @@ fn qready2_plate_armor_quest_1() -> TestResult {
         "QREADY2_PLATE_ARMOR_QUEST_1",
     )
 }
-
-
-
 
 #[test]
 fn qready2_six_rubies_quest_1() -> TestResult {
