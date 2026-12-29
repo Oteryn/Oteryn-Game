@@ -63,8 +63,20 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 Box::pin(self.pay_script_credit(key, &owed, (callback.as_str(), *wearing), tried))
                     .await
             }
-            Debt::Exchange(from, to) => {
-                of_items(Box::pin(self.exchange_worn(player, owed.command, (*from, *to))).await)
+            Debt::Exchange(from, to) => of_items(
+                Box::pin(self.exchange_worn(player, owed.command, (*from, *to), None)).await,
+            ),
+            Debt::RestoreHomecoming(source) => {
+                use crate::durability::worn_item_exchange::{HOMECOMING_READY, HOMECOMING_SPENT};
+                of_items(
+                    Box::pin(self.exchange_worn(
+                        player,
+                        owed.command,
+                        (HOMECOMING_SPENT, HOMECOMING_READY),
+                        Some(*source),
+                    ))
+                    .await,
+                )
             }
             Debt::Drop(items) => {
                 of_items(Box::pin(self.drop_worn(player, owed.command, items, (key, item))).await)

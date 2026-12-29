@@ -281,7 +281,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             .active_generation
             .and_then(crate::content::ActiveGeneration::native_gameplay)
             .and_then(|native| native.item_index());
-        let script = held(inventory)
+        let (item, script) = held(inventory)
             .filter(|item| {
                 let definition = index.and_then(|index| {
                     index.definition_ref(
@@ -295,8 +295,8 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             .find_map(|item| {
                 rows.iter()
                     .find(|(on, _)| on.items.contains(&item.definition.production_key))
-            })
-            .map(|(_, script)| *script)?;
+                    .map(|(_, script)| (item, *script))
+            })?;
         let map = self.bundle_map()?;
         let session = command.game_session_id;
         let command = CommandRef::new(session, CommandId::new(command.command_id).ok()?);
@@ -305,14 +305,31 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         turn.carried = script.asks_carried().then(|| carried_keys(inventory));
         let turn = self.with_premium(turn, &[script]).await;
         let waits = self.boss_waits(&turn, &[script]).await;
+        let restore_boots = item.definition.production_key
+            == crate::durability::worn_item_exchange::HOMECOMING_SPENT
+            && inventory
+                .equipment
+                .iter()
+                .any(|worn| worn.item_instance_id == item.item_instance_id);
         let (mut runtime, mut states) = self.lock_callback_guards().await;
         if states.is_dead(actor)
             || !states.spell_idle(&runtime, actor, session)
-            || !self.admits(map, (&mut runtime, &mut states), &turn, script, &waits)
+            || (!restore_boots
+                && !self.admits(map, (&mut runtime, &mut states), &turn, script, &waits))
         {
             return Some(UseOutcome::rejected());
         }
-        self.start_script((&mut runtime, &mut states), map, script, turn);
+        if restore_boots {
+            self.owe_items(
+                &turn,
+                (actor, session),
+                oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::script_debts::Debt::RestoreHomecoming(item.item_instance_id),
+                (0, 0),
+            );
+            states.owner_wake.notify_one();
+        } else {
+            self.start_script((&mut runtime, &mut states), map, script, turn);
+        }
         Some(UseOutcome {
             disposition: UseDisposition::Committed,
             ..UseOutcome::rejected()
