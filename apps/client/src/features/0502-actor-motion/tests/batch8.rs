@@ -3,10 +3,20 @@
 use super::*;
 use std::collections::BTreeSet;
 
+#[path = "batch8_effects.rs"]
+mod batch8_effects;
 #[path = "batch8_emblems.rs"]
 mod batch8_emblems;
+#[path = "batch8_floors.rs"]
+mod batch8_floors;
 #[path = "batch8_items.rs"]
 mod batch8_items;
+#[path = "batch8_join.rs"]
+mod batch8_join;
+#[path = "batch8_lights.rs"]
+mod batch8_lights;
+#[path = "batch8_looks.rs"]
+mod batch8_looks;
 #[path = "batch8_mount.rs"]
 mod batch8_mount;
 
