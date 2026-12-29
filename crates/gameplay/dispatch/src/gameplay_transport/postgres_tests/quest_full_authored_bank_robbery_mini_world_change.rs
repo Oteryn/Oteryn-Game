@@ -18,7 +18,6 @@ use oteryn_gameplay_world::bank_robbery as projection;
 use bank_robbery::BAG;
 
 use super::npc_paid_travel_fixtures::{dispatch_talk, line, talk};
-use crate::gameplay_transport::connection::FreshAdmissionAuthority;
 use std::time::{Duration, Instant};
 
 #[test]
@@ -27,12 +26,10 @@ fn five_returns_earn_goldhunter() -> TestResult {
         return Ok(());
     };
     let start = Instant::now();
-    let result = super::kill_reward_e2e_fixtures::scenario_thread::run_async(async move |_| {
+    let result = super::scenario_thread::run_async(async move |_| {
         let h = Harness::create_with_admission_seed(admin, "bankrob_journey", false, false).await?;
         eprintln!("POSTGRES_DATABASE_READY five_returns_earn_goldhunter");
-        let result = journey(&h).await;
-        h.cleanup().await?;
-        result
+        super::scenario_thread::with_fixture(h, journey).await
     });
     eprintln!(
         "POSTGRES_CASE_COMPLETED five_returns_earn_goldhunter duration={:?} success={}",
@@ -67,17 +64,20 @@ async fn journey(h: &Harness) -> TestResult {
         )?;
     let active = controller.active().ok_or("active generation")?;
     let native = active.native_gameplay().ok_or("native gameplay")?;
-    record_epoch(h, scope, activated.qualified_room()).await?;
+    activate_content(h, scope, activated.qualified_room()).await?;
+    super::world_journey_day::publish(h, world, 1).await?;
     let fresh = prepare_current_session(h).await?;
     let generation = ScopeOwnershipGeneration::new(1).map_err(debug)?;
-    let mut epoch = 0u64;
+    let mut credits = 0u64;
+    let mut previous_bodies = 0usize;
     for (i, city) in cities.iter().enumerate() {
         for banker in index["bank_robbery"]["cities"][i]["bankers"]
             .as_array()
             .ok_or("bankers")?
         {
             let banker = banker.as_str().ok_or("banker key")?;
-            if epoch != 0 {
+            let epoch = credits + 1;
+            if credits != 0 {
                 super::world_journey_day::publish(h, world, epoch).await?;
             }
             let base = 100 * epoch;
@@ -148,7 +148,7 @@ async fn journey(h: &Harness) -> TestResult {
                 ..crate::durability::starter_grant::StarterTemplate::main()
             };
             let sites = projection::loaded(&cells)?;
-            if epoch == 0 {
+            if credits == 0 {
                 h.root
                     .initialize_admission_equipment(
                         &authority,
@@ -179,7 +179,7 @@ async fn journey(h: &Harness) -> TestResult {
                         .is_none()
                 );
                 // Advance only the boot clock. Subsequent save fixtures inherit this boot basis.
-                sqlx::query("UPDATE game_bank_robbery_occurrences SET boot_ms=boot_ms-3600000 WHERE reset_epoch=0")
+                sqlx::query("UPDATE game_bank_robbery_occurrences SET boot_ms=boot_ms-3600000 WHERE reset_epoch=1")
               .execute(&h.pool).await?;
             }
             deps.initialize(&owner).await;
@@ -191,26 +191,63 @@ async fn journey(h: &Harness) -> TestResult {
             .await?
             .ok_or("city occurrence")?;
             assert_eq!(selected.city.key, city.key);
+            let announced = async |visible: bool| -> TestResult {
+                let board = h
+                    .root
+                    .world_board_announcements(&authority, &h.node, fence.item_fence(), epoch)
+                    .await
+                    .map_err(debug)?;
+                assert_eq!(board.iter().any(|s| s == bank_robbery::BOARD_LINE), visible);
+                let cries = h
+                    .root
+                    .towncryer_announcements(&authority, &h.node, scope, generation, epoch)
+                    .await?;
+                assert_eq!(cries.contains(&bank_robbery::TOWNCRYER_LINE), visible);
+                Ok(())
+            };
+            announced(true).await?;
 
             owner.clock_origin -= Duration::from_secs(2);
             let clue = &dialogue[format!("bank_robbery_{}", city.key)];
             let hi = talk(&owner, &deps, npc, base + 1, "hi").await?;
             assert_eq!(line(&hi), clue.as_str().ok_or("city clue")?);
-            let premature = talk(&owner, &deps, npc, base + 2, "yes").await?;
+            let closed = talk(&owner, &deps, npc, base + 2, "balance").await?;
+            assert_eq!(line(&closed), line(&hi));
+            owner.clock_origin -= Duration::from_secs(2);
+            let premature = talk(&owner, &deps, npc, base + 3, "yes").await?;
             assert!(!premature.inventory_changed);
             assert_eq!(line(&premature), line(&hi));
-            assert_rewards(h, epoch).await?;
+            assert_rewards(h, credits).await?;
             let target = {
                 let mut runtime = deps.runtime.lock().await;
+                // The cropped runtime is rebuilt for each hideout under the same
+                // Channel generation. Keep earlier raid slots out of this spawn:
+                // death receipts are keyed by scope, slot and actor generation.
+                let mut reserved = Vec::new();
+                for offset in 0..previous_bodies {
+                    let visitor =
+                        crate::foundation::GameSessionId::decode(&id(100 + u8::try_from(offset)?))
+                            .map_err(debug)?;
+                    reserved.push(runtime.reserve_fresh_session(visitor).map_err(debug)?);
+                }
                 projection::project(&mut runtime, &cells, selected).map_err(debug)?;
                 projection::project(&mut runtime, &cells, selected).map_err(debug)?;
+                previous_bodies += runtime
+                    .raid_creatures(selected.firing_id)
+                    .map_err(debug)?
+                    .len();
+                for slot in reserved {
+                    runtime
+                        .rollback_definitely_uncommitted(slot)
+                        .map_err(debug)?;
+                }
                 assert_cohort(&runtime, selected)?
             };
 
             let mut admitted = deps.admitted;
             owner.admit_progression_session(&mut admitted).await;
             assert!(owner.progression_binding(session).is_some());
-            super::engworldchg_journals_fixtures::kill_actor(&owner, &admitted, target, base + 3)
+            super::engworldchg_journals_fixtures::kill_actor(&owner, &admitted, target, base + 4)
                 .await?;
             let mints: Vec<Vec<u8>> = sqlx::query_scalar(
                 "SELECT uuid_send(b.item_instance_id) FROM game_bank_robbery_bags b
@@ -234,7 +271,7 @@ async fn journey(h: &Harness) -> TestResult {
                 h,
                 &authority,
                 fence.item_fence(),
-                CommandRef::new(session, CommandId::new(base + 4).map_err(debug)?),
+                CommandRef::new(session, CommandId::new(base + 5).map_err(debug)?),
                 native,
                 &starter.definition,
                 item,
@@ -243,41 +280,55 @@ async fn journey(h: &Harness) -> TestResult {
             .map_err(|error| format!("pick up the robbery bag: {error}"))?;
 
             owner.clock_origin -= Duration::from_secs(2);
-            let prompt = talk(&owner, &deps, npc, base + 5, "hi").await?;
+            let prompt = talk(&owner, &deps, npc, base + 6, "hi").await?;
             assert_eq!(line(&prompt), dialogue["bank_robbery_recognition"]);
-            let paid = talk(&owner, &deps, npc, base + 6, "yes").await?;
+            let paid = talk(&owner, &deps, npc, base + 7, "yes").await?;
             assert!(paid.inventory_changed, "{}", line(&paid));
             assert_eq!(line(&paid), dialogue["bank_robbery_paid"]);
-            let state:(i16,i16) = sqlx::query_as("SELECT o.state, i.lifecycle FROM game_bank_robbery_bags b
+            let state: (i16, i16) = sqlx::query_as(
+                "SELECT o.state, i.lifecycle FROM game_bank_robbery_bags b
           JOIN game_bank_robbery_occurrences o USING(world_id,reset_epoch)
-          JOIN game_item_instances i USING(item_instance_id) WHERE b.item_instance_id=encode($1,'hex')::uuid")
-          .bind(item.as_slice()).fetch_one(&h.pool).await?;
+          JOIN game_item_instances i USING(item_instance_id) WHERE b.item_instance_id=encode($1,'hex')::uuid",
+            )
+            .bind(item.as_slice())
+            .fetch_one(&h.pool)
+            .await?;
             assert_eq!(state, (3, 2));
-            epoch += 1;
-            assert_rewards(h, epoch).await?;
+            announced(false).await?;
+            credits += 1;
+            assert_rewards(h, credits).await?;
             owner.clock_origin -= Duration::from_secs(2);
-            let replay = dispatch_talk(&owner, &deps, npc, base + 7, "yes").await?;
+            let replay = dispatch_talk(&owner, &deps, npc, base + 8, "yes").await?;
             assert!(!replay.inventory_changed);
-            let reopened = talk(&owner, &deps, npc, base + 8, "hi").await?;
+            let reopened = talk(&owner, &deps, npc, base + 9, "hi").await?;
             assert_eq!(line(&reopened), dialogue["bank_robbery_reopened"]);
-            assert_rewards(h, epoch).await?;
+            owner.clock_origin -= Duration::from_secs(2);
+            let open = talk(&owner, &deps, npc, base + 10, "balance").await?;
+            assert!(line(&open).contains("account balance"), "{}", line(&open));
+            assert_rewards(h, credits).await?;
             eprintln!("credited return {epoch} via {banker}");
         }
     }
-    assert_eq!(epoch, 5);
+    assert_eq!(credits, 5);
     Ok(())
 }
 
 async fn assert_rewards(h: &Harness, count: u64) -> TestResult {
-    let rows: Vec<(String,i64)> = sqlx::query_as("SELECT i.definition_production_key,r.quantity
-        FROM game_bank_robbery_returns b LEFT JOIN game_reward_claim_mint_receipts r USING(game_session_id,command_id)
-        LEFT JOIN game_item_instances i ON i.item_instance_id=r.item_instance_id LIMIT 6")
-        .fetch_all(&h.pool).await?;
+    let rows: Vec<(i64, String, i64)> = sqlx::query_as(
+        "SELECT b.return_count, i.definition_production_key, r.quantity
+         FROM game_bank_robbery_returns b
+         LEFT JOIN game_reward_claim_mint_receipts r USING(game_session_id,command_id)
+         LEFT JOIN game_item_instances i ON i.item_instance_id=r.item_instance_id
+         ORDER BY b.return_count LIMIT 6",
+    )
+    .fetch_all(&h.pool)
+    .await?;
     assert_eq!(rows.len(), usize::try_from(count)?);
-    for (key, quantity) in rows {
+    for (expected, (credit, key, quantity)) in (1..).zip(rows) {
+        assert_eq!(credit, expected);
         assert_eq!(
             key,
-            oteryn_gameplay_domain::domain::currency::Coin::Platinum.production_key()
+            crate::domain::currency::Coin::Platinum.production_key()
         );
         assert_eq!(quantity, 10);
     }
@@ -324,7 +375,7 @@ fn scene(
     use oteryn_world_bundle::{bundle, sector};
     let (bytes, mut pins) = crate::map::boot::tests::bundle();
     let mut manifest = bundle::read(&bytes)?.manifest;
-    // Use the native grass identity so both movement and sight can read the ground.
+    // Native grass makes both movement and sight readable at the raid cells.
     manifest.palette[0].key = "oteryn:terrain.tibia.i4526".into();
     let floor = i8::try_from(-origin.floor)?;
     let x = u16::try_from(origin.x)?;
@@ -417,7 +468,7 @@ fn assert_cohort(runtime: &ChannelRuntimeV1, selected: Projection) -> TestResult
     robber.ok_or_else(|| "robber missing from projected cohort".into())
 }
 
-async fn record_epoch(
+async fn activate_content(
     h: &Harness,
     scope: RuntimeScopeRefV1,
     room: &QualifiedNativeEntryRoom,
@@ -444,10 +495,6 @@ async fn record_epoch(
             )
             .await?
     );
-    assert!(sqlx::query_scalar::<_,bool>("SELECT game_world_reset_initialize(encode($1,'hex')::uuid,$2,$3,$2,$4,$5,'TIBIA_SERVER_SAVE_BERLIN_06',1)")
-        .bind(world.as_bytes().as_slice()).bind(server.as_slice())
-        .bind(room.movement_cells().scope().map_revision.as_str())
-        .bind(client.as_slice()).bind(frame.as_slice()).fetch_one(&h.pool).await?);
     Ok(())
 }
 
