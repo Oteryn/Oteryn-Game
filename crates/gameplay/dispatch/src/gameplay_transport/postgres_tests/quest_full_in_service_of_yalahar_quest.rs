@@ -177,7 +177,7 @@ fn free_account_apprentice_password_and_research_notes() -> TestResult {
                         "oteryn:quest-progress/quest/u8_4/in_service_of_yalahar/whizzkid";
                     let way =
                         "oteryn:quest-progress/quest/u8_4/in_service_of_yalahar/the_way_to_yalahar";
-                    // Carry exactly two platinum and fifty gold coins for the one-time fee.
+                    // Carry only two platinum and fifty gold coins for the one-time fee.
                     for (id, count, ordinal) in [(3035, 2, 81), (3031, 50, 82)] {
                         let fence = owner
                             .current_quest_fence(player.game_session_id)
@@ -205,7 +205,7 @@ fn free_account_apprentice_password_and_research_notes() -> TestResult {
                         price.iter().any(|line| line.contains("250 gold")),
                         "{price:?}"
                     );
-                    assert_eq!(stage(h, password).await?, None);
+                    assert_eq!(stage(h, password).await?, Some(0));
                     let receipt = talk(owner, player, apprentice, 4, "yes").await?;
                     assert!(
                         receipt.iter().any(|line| line.contains("whizzkid")),
