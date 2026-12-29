@@ -190,6 +190,8 @@ async fn scenario(admin: String) -> TestResult {
     // Feed the same command as kill_reward settlement, in a past event year.
     let year = 2025_i32;
     let cohort_year = u64::try_from(year)?;
+    let participant =
+        crate::foundation::CharacterId::decode(fence.character_id.as_bytes()).map_err(debug)?;
     let (mut at, save): (i64,i64) = sqlx::query_as(
         "WITH t AS (SELECT make_timestamptz($1,$2,$3,10,1,0,'Europe/Berlin') AS opened)
          SELECT (extract(epoch FROM opened)*1000)::bigint,
@@ -210,7 +212,7 @@ async fn scenario(admin: String) -> TestResult {
                     phase,
                     boss: boss.into(),
                     at_ms,
-                    participants: vec![fence.character_id],
+                    participants: vec![participant],
                 },
             )
             .await
