@@ -24,7 +24,7 @@ use std::time::Instant;
 // Fandom Barbarian Axe Quest/Spoiler. Start on the Edron peninsula by the open ramp.
 const CAVE: Place = Place {
     start: tile(33175, 31900, -7),
-    from: tile(33155, 31880, -11),
+    from: tile(33150, 31894, -11),
     to: tile(33186, 31946, -7),
 };
 
@@ -115,12 +115,12 @@ async fn play(w: &mut Walk<'_, '_, '_, '_>, choose_scimitar: bool) -> TestResult
     use_expect(w.owner, w.admitted, &target, UseDisposition::TooFar).await?;
     claims(w.h, w.admitted, &[], 0).await?;
     assert_progress(w.owner, w.h, w.admitted, key, false, &[(track, None)]).await?;
-    // Shared Edron Orc Cave route, region x129-y124, as in Poison Daggers.
+    // Region x129-y124, open pit 605 then three holes 385. Take the southern branch.
     for landing in [
         tile(33174, 31900, -8),
         tile(33164, 31932, -9),
-        tile(33172, 31919, -10),
-        tile(33171, 31883, -11),
+        tile(33153, 31930, -10),
+        tile(33165, 31930, -11),
     ] {
         walk_to(w.owner, w.admitted, landing).await?;
         if landing.floor == -8 {
