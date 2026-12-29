@@ -199,9 +199,11 @@ impl SessionAppearance {
             );
             let deadline = tokio::time::Instant::now() + JOIN_APPEARANCE_WINDOW;
             let projected = Box::pin(projected);
+            // The window that ends over the read is a busy database too: the join goes on with
+            // the deferred looks, and the live refresh brings the rest.
             let projected = with_join_deadline(deadline, projected)
                 .await
-                .unwrap_or(Err(ObservationError::Unavailable));
+                .unwrap_or(Err(ObservationError::HolderBusy));
             let observation = match projected {
                 Ok(observation) => observation,
                 Err(ObservationError::HolderBusy) => authority

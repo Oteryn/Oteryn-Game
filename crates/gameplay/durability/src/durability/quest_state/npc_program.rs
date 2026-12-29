@@ -716,6 +716,7 @@ impl DurabilityRoot {
                 super::lost_palace_raider::earn(&mut tx, character).await?;
             }
             achievements::grant(&mut tx, character, &request, &achievement_keys).await?;
+            super::map_marks::record_rule(&mut tx, fence, &request.transition_key, quest, &plan.effects, revision).await?;
             if let Some(admission) = teleport { teleport::insert(&mut tx, character, &request, &plan, admission).await?; }
             if experience > 0 {
                 insert_xp_obligation(&mut tx, character, &q, experience, &pin).await?;

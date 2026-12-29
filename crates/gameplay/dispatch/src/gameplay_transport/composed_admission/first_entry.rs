@@ -702,23 +702,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // actor's first command, and only from Character-owned facts; a monk's Serene is
         // evaluated here too (§8.2). CHAR-VITALS-1: a newly placed actor whose last-position row
         // saved its health and mana takes them, capped at its maxima, in this same step.
-        let saved_vitals = (outcome == FirstEntryOutcome::Positioned)
-            .then(|| {
-                respawn_vitals
-                    .map(|vitals| (vitals.health(), vitals.mana()))
-                    .or_else(|| {
-                        // A level gained before the logout and not installed there fills the
-                        // pools (Crystal player.cpp:3675-3677). The mark stays for the refresh.
-                        let level_gained = item_fence.is_some_and(|fence| {
-                            self.states.level_refresh.is_marked(fence.character_id)
-                        });
-                        if level_gained {
-                            return None;
-                        }
-                        last_position::admitted_vitals(placement, self.world_id)
-                    })
-            })
-            .flatten();
+        let stored_vitals = respawn_vitals
+            .map(|vitals| (vitals.health(), vitals.mana()))
+            .or_else(|| {
+                // A level gained before the logout and not installed there fills the
+                // pools (Crystal player.cpp:3675-3677). The mark stays for the refresh.
+                let level_gained = item_fence
+                    .is_some_and(|fence| self.states.level_refresh.is_marked(fence.character_id));
+                if level_gained {
+                    return None;
+                }
+                last_position::admitted_vitals(placement, self.world_id)
+            });
+        // A retry finds its actor placed and keeps its pools, but a relocation that its first
+        // attempt did not store still writes them.
+        let saved_vitals = stored_vitals.filter(|_| outcome == FirstEntryOutcome::Positioned);
         let admitted_rest = (outcome == FirstEntryOutcome::Positioned)
             .then(|| bed_regen::admitted_rest(placement, self.world_id))
             .flatten();
@@ -871,7 +869,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return phase.channel_refused("channel_relocation");
             };
             let mut placed = self.placed_record(&runtime, position.position());
-            placed.record.vitals = saved_vitals.and_then(|(health, mana)| {
+            placed.record.vitals = stored_vitals.and_then(|(health, mana)| {
                 crate::durability::character_last_position::LastVitals::new(health, mana)
             });
             placed.record.rest = bed_regen::admitted_rest(placement, self.world_id);

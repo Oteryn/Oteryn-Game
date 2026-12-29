@@ -132,6 +132,9 @@ impl ItemLoopContent for CarriedItems {
     fn loop_ground_facts(&self, definition: &TypedDefinitionRef) -> Option<ItemDefinitionFacts> {
         self.rules().loop_ground_facts(definition)
     }
+    fn blocks_step(&self, definition: &TypedDefinitionRef) -> bool {
+        self.rules().blocks_step(definition)
+    }
     fn loop_native_corpse_facts(
         &self,
         definition: &TypedDefinitionRef,

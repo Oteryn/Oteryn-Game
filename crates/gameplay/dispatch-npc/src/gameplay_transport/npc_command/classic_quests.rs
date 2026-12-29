@@ -138,7 +138,7 @@ pub(super) async fn apply<H: NpcHost>(
     intent: NpcTalkIntent,
     step: Step,
 ) -> NpcTalkOutcome {
-    let rejected = || NpcTalkOutcome::only(NpcIntentDisposition::Rejected);
+    let rejected = crate::gameplay_transport::npc_command::refused_talk;
     let unknown = || NpcTalkOutcome {
         unknown: true,
         ..rejected()
@@ -227,6 +227,7 @@ pub(super) async fn apply<H: NpcHost>(
             next: next.clone(),
         });
     }
+    let key = request.transition_key.clone();
     let outcome = slot
         .commit_quest_transition(
             admission.root,
@@ -260,7 +261,10 @@ pub(super) async fn apply<H: NpcHost>(
         Err(crate::durability::character_progression::CharacterProgressionError::Unavailable(
             _,
         )) => unknown(),
-        _ => {
+        refused => {
+            super::host::operator_event(&format!(
+                "event=npc_start_refused key={key} reason={refused:?}"
+            ));
             install_topic(admission, command.game_session_id, None);
             rejected()
         }
@@ -309,7 +313,7 @@ pub async fn resume<H: NpcHost>(
         }
         Ok(None) => {
             install_topic(admission, command.game_session_id, None);
-            Some(NpcTalkOutcome::only(NpcIntentDisposition::Rejected))
+            Some(crate::gameplay_transport::npc_command::refused_talk())
         }
         Err(_) => Some(NpcTalkOutcome {
             unknown: true,

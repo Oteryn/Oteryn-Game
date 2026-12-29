@@ -123,6 +123,8 @@ pub struct QueuedItem {
     /// The action changes nothing that the copy of the carried items names, see
     /// [`QueuedItem::beside_the_carried`].
     pub beside: bool,
+    /// The action also changes HP, mana or conditions in memory, see [`QueuedItem::with_values`].
+    pub values: bool,
     pub write: Arc<dyn QueuedItemWrite>,
 }
 
@@ -161,6 +163,7 @@ impl QueuedItem {
             lifted: None,
             corpse: None,
             beside: false,
+            values: false,
             write,
         }
     }
@@ -170,6 +173,14 @@ impl QueuedItem {
     #[must_use]
     pub const fn beside_the_carried(mut self) -> Self {
         self.beside = true;
+        self
+    }
+
+    /// What the action gives or takes beside the item, as the HP of a potion or the mana of a
+    /// spell, follows as the position and conditions of its session. Both go in one save.
+    #[must_use]
+    pub const fn with_values(mut self) -> Self {
+        self.values = true;
         self
     }
 

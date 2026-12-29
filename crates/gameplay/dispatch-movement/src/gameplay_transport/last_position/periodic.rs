@@ -105,7 +105,7 @@ impl<'o, 'a, 'f, 's, H: MovementHost> MovementOwner<'o, 'a, 'f, 's, H> {
                             .tracked(session)
                             .is_some_and(|current| {
                                 current.actor == track.actor
-                                    && current.written == Some(Saved::of(&capture.record))
+                                    && current.holds(Saved::of(&capture.record))
                             })
                     {
                         self.states
@@ -215,6 +215,9 @@ impl<'o, 'a, 'f, 's, H: MovementHost> MovementOwner<'o, 'a, 'f, 's, H> {
             Ok(outcomes) => outcomes,
             Err(error) => {
                 operator_event(&format!("last_position_write_failed reason={error}"));
+                for (session, track, _) in &fenced {
+                    self.states.last_positions.unsettled(*session, track.actor);
+                }
                 return failed + fenced.len();
             }
         };
@@ -233,6 +236,7 @@ impl<'o, 'a, 'f, 's, H: MovementHost> MovementOwner<'o, 'a, 'f, 's, H> {
                 }
                 Err(error) => {
                     failed += 1;
+                    self.states.last_positions.unsettled(session, track.actor);
                     operator_event(&format!("last_position_write_failed reason={error}"));
                 }
             }

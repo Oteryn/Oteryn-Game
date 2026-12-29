@@ -427,11 +427,11 @@ pub(super) async fn apply<H: NpcHost>(
         Step::QuoteWisdom(pending) => {
             return quote_wisdom(admission, actor, &intent, *pending)
                 .await
-                .unwrap_or_else(|| NpcTalkOutcome::only(NpcIntentDisposition::Rejected));
+                .unwrap_or_else(|| crate::gameplay_transport::npc_command::refused_talk());
         }
         Step::Buy(pending) => *pending,
     };
-    let rejected = || NpcTalkOutcome::only(NpcIntentDisposition::Rejected);
+    let rejected = crate::gameplay_transport::npc_command::refused_talk;
     let unknown = || NpcTalkOutcome {
         unknown: true,
         ..rejected()

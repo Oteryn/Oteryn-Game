@@ -1519,6 +1519,19 @@ async fn lock_backpack(
         Some(row) => numeric_u64(row, "placement_ordinal")?,
         None => 0,
     };
+    // The free slots and the carried tree are independent limits: a stack more than the tree
+    // holds could not be read at the next login. A prompt places nothing.
+    let capacity = if facts == Facts::Locked {
+        let carried: i64 =
+            sqlx::query_scalar("SELECT game_item_loop_tree_size(encode($1,'hex')::uuid)")
+                .bind(acting.character_id.as_bytes().as_slice())
+                .fetch_one(&mut *connection)
+                .await?;
+        let room = usize::try_from(super::item_loop_move::ITEM_LOOP_TREE_ITEMS_MAX - carried);
+        capacity.min(entries.len() + room.unwrap_or(0))
+    } else {
+        capacity
+    };
     Ok(Some(Backpack {
         item_instance_id,
         capacity,

@@ -72,9 +72,16 @@ pub struct Track {
     pub listed: Option<SaveSession>,
     /// The list knows that this session has no condition and no cooldown.
     pub bare: bool,
+    /// The outcome of a write is unknown, so the row may hold another place than `written`.
+    pub unsure: bool,
 }
 
 impl Track {
+    /// The stored row is known to hold `saved`.
+    pub fn holds(&self, saved: Saved) -> bool {
+        !self.unsure && self.written == Some(saved)
+    }
+
     pub fn due(&self) -> Instant {
         self.checked + NEXT_DUE
     }
@@ -144,6 +151,7 @@ impl LastPositions {
                     checked: now,
                     listed: None,
                     bare: false,
+                    unsure: false,
                 },
             );
         }
@@ -165,6 +173,7 @@ impl LastPositions {
         {
             tracks.remove(&source);
             track.written = Some(Saved::of(record));
+            track.unsure = false;
             track.checked = Instant::now();
             track.written_at = track.checked;
             (track.listed, track.bare) = (None, false);
@@ -235,8 +244,20 @@ impl LastPositions {
             if saved.is_some() && track.written_at <= at {
                 track.written = saved;
                 track.written_at = at;
+                track.unsure = false;
             }
             track.checked = track.checked.max(at);
+        }
+    }
+
+    /// A write of `actor`'s place failed, or its answer was lost: nothing is left out as unchanged
+    /// until one is stored.
+    pub fn unsettled(&self, session: GameSessionId, actor: ExactActorRef) {
+        if let Ok(mut tracks) = self.tracks.lock()
+            && let Some(track) = tracks.get_mut(&session)
+            && track.actor == actor
+        {
+            track.unsure = true;
         }
     }
 
@@ -251,6 +272,7 @@ impl LastPositions {
                 vitals: None,
                 rest: None,
             });
+            track.unsure = false;
             track.checked = Instant::now();
             track.written_at = track.checked;
             track.trial_refill = None;

@@ -34,7 +34,7 @@ pub(super) async fn apply<H: NpcHost>(
     intent: &NpcTalkIntent,
     (season, claim): (&'static Season, bool),
 ) -> NpcTalkOutcome {
-    let rejected = || NpcTalkOutcome::only(NpcIntentDisposition::Rejected);
+    let rejected = crate::gameplay_transport::npc_command::refused_talk;
     let Some(fence) = command.item_fence else {
         return rejected();
     };

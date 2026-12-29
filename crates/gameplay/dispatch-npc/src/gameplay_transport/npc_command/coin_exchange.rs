@@ -215,7 +215,7 @@ pub(super) async fn apply<H: NpcHost>(
         Step::Exchange(confirmed) => {
             let Some(permit) = permit else {
                 // Nothing was sent without the lane.
-                return NpcTalkOutcome::only(NpcIntentDisposition::Rejected);
+                return crate::gameplay_transport::npc_command::refused_talk();
             };
             execute(admission, actor, command, Some(*confirmed), permit)
                 .await
@@ -282,7 +282,7 @@ async fn execute<H: NpcHost>(
                     || c.2 != request.npc_key
             })
         {
-            return Some(NpcTalkOutcome::only(NpcIntentDisposition::Rejected));
+            return Some(crate::gameplay_transport::npc_command::refused_talk());
         }
     }
     let quoted_context = request.as_ref().map(|request| {
@@ -299,7 +299,7 @@ async fn execute<H: NpcHost>(
             Some(super::host::UseReceipt::NpcCoinExchange(fence)),
         )
     {
-        return Some(NpcTalkOutcome::only(NpcIntentDisposition::Rejected));
+        return Some(crate::gameplay_transport::npc_command::refused_talk());
     }
     drop(runtime);
     let result = admission
@@ -337,7 +337,7 @@ async fn execute<H: NpcHost>(
                     |state| state.exchange = Some(quote),
                 ));
             }
-            Some(NpcTalkOutcome::only(NpcIntentDisposition::Rejected))
+            Some(crate::gameplay_transport::npc_command::refused_talk())
         }
         Err(error)
             if request_was_fresh
@@ -347,7 +347,7 @@ async fn execute<H: NpcHost>(
                         | crate::durability::DurabilityError::CommitTransactionTimeout
                 ) =>
         {
-            Some(NpcTalkOutcome::only(NpcIntentDisposition::Rejected))
+            Some(crate::gameplay_transport::npc_command::refused_talk())
         }
         Err(_) => Some(held_bank_outcome()),
         Ok(Some(receipt)) => {

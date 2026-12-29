@@ -259,7 +259,7 @@ pub(super) async fn apply<H: NpcHost>(
     intent: NpcTalkIntent,
     step: Step,
 ) -> NpcTalkOutcome {
-    let rejected = || NpcTalkOutcome::only(NpcIntentDisposition::Rejected);
+    let rejected = crate::gameplay_transport::npc_command::refused_talk;
     let Some(choice) = step.choice else {
         return unknown();
     };
@@ -463,7 +463,7 @@ pub async fn resume<H: NpcHost>(
                 .recover_quest_progress_notice(command.game_session_id, &receipt);
             NpcTalkOutcome::only(NpcIntentDisposition::Ok)
         } else {
-            NpcTalkOutcome::only(NpcIntentDisposition::Rejected)
+            crate::gameplay_transport::npc_command::refused_talk()
         });
     }
     match result {
@@ -481,7 +481,7 @@ pub async fn resume<H: NpcHost>(
                     .await;
                 Some(source_reply(&intent, reply))
             } else {
-                Some(NpcTalkOutcome::only(NpcIntentDisposition::Rejected))
+                Some(crate::gameplay_transport::npc_command::refused_talk())
             }
         }
         Err(_) => Some(unknown()),

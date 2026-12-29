@@ -108,11 +108,21 @@ pub(super) fn extend(
         catalogue,
         &[
             include_str!("../../../../../content/quests/dawnport-starts.json"),
-            include_str!("../../../../../content/quests/troll-sabotage-starts.json"),
+            TROLL_SABOTAGE_STARTS,
         ],
     )
     .and_then(super::hero_of_bounac::extend)
     .and_then(super::planegazer_finale::extend)
+}
+
+const TROLL_SABOTAGE_STARTS: &str =
+    include_str!("../../../../../content/quests/troll-sabotage-starts.json");
+
+/// The transitions Jerom's dialogue commits without a reward callback.
+pub(super) fn troll_sabotage_starts() -> Result<Vec<super::QuestTransition>, String> {
+    let lowered = super::loader::parse_quest_state(TROLL_SABOTAGE_STARTS, "troll-sabotage")
+        .map_err(|e| format!("{e:?}"))?;
+    Ok(lowered.catalogue().transitions.values().cloned().collect())
 }
 
 /// An existing track must match exactly when importing a source-owned overlay.

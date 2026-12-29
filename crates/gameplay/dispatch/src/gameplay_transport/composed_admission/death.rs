@@ -645,6 +645,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .await
                 {
                     Ok(Some(committed)) => (SessionDeath::Durable, Some(committed)),
+                    // The player died in play that was not stored and went back. No save can
+                    // come before this death any more, so it goes with that play.
+                    Ok(None)
+                        if self
+                            .states
+                            .journal
+                            .get()
+                            .is_some_and(|journal| journal.went_back(session)) =>
+                    {
+                        operator_event("event=player_death_dropped_with_unsaved_play");
+                        (SessionDeath::NoDurableDeath, None)
+                    }
                     Ok(None) => self.settle_death(actor, session, death, true).await,
                     Err(error) => {
                         operator_event(&format!("player_death_reconcile_failed reason={error}"));

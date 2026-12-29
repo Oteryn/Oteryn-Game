@@ -405,6 +405,27 @@ impl ChannelJournal {
             .push_item(item, from, after, Instant::now())
     }
 
+    /// Whether unsaved play of `session` was dropped. Until its release is committed its memory
+    /// shows what is not stored.
+    pub fn went_back(&self, session: GameSessionId) -> bool {
+        self.lock().is_some_and(|list| list.went_back(session))
+    }
+
+    /// Whether an item action of `session` still waits for the values of its command, see
+    /// [`QueuedItem::with_values`].
+    pub fn owes_values(&self, session: GameSessionId) -> bool {
+        self.lock().is_some_and(|list| list.owes_values(session))
+    }
+
+    /// The values of the item actions of `session` are recorded, or cannot be.
+    pub fn values_came(&self, session: GameSessionId) {
+        if let Some(mut list) = self.lock() {
+            list.values_came(session);
+        }
+        // A save that left the action behind takes it now.
+        self.wake.notify_one();
+    }
+
     /// An action beside what the copy of the carried items names: a shot out of the worn quiver, or
     /// the time that a worn item was used up. The caller changes its own copy when this succeeds.
     /// [`NotRecorded::Differs`] while a command or the server may write the stored items of the

@@ -39,7 +39,11 @@ pub(super) fn bundle(trap: Option<u16>) -> TestResult<(Vec<u8>, crate::map::Bund
     bundle_for(trap, false, false)
 }
 
-fn bundle_for(trap: Option<u16>, wave: bool, blocked_spawn: bool) -> TestResult<(Vec<u8>, crate::map::BundlePins)> {
+fn bundle_for(
+    trap: Option<u16>,
+    wave: bool,
+    blocked_spawn: bool,
+) -> TestResult<(Vec<u8>, crate::map::BundlePins)> {
     use oteryn_world_bundle::sector::{Attrs, Item, Tile};
     use oteryn_world_bundle::writer::{
         self as writer, BuildClass, Extent, Family, Identity, Manifest, PaletteEntry, Sector,
@@ -142,7 +146,8 @@ fn bundle_for(trap: Option<u16>, wave: bool, blocked_spawn: bool) -> TestResult<
     for y in min_y..min_y + height {
         for x in min_x..min_x + width {
             let mut palettes = vec![if let Some(id) = trap_ground
-                && wave && matches!((x, y), (32659, 32182) | (32660, 32182))
+                && wave
+                && matches!((x, y), (32659, 32182) | (32660, 32182))
             {
                 id
             } else if (x, y) == (3, 5) {
@@ -176,11 +181,16 @@ fn bundle_for(trap: Option<u16>, wave: bool, blocked_spawn: bool) -> TestResult<
             });
         }
     }
-    let sectors = sectors.into_iter().map(|((sy, sx), tiles)| Sector {
-        floor: -7, sx, sy, tiles,
-    }).collect::<Vec<_>>();
-    let bytes = writer::write(&manifest, &sectors, &Default::default())
-    .map_err(debug)?;
+    let sectors = sectors
+        .into_iter()
+        .map(|((sy, sx), tiles)| Sector {
+            floor: -7,
+            sx,
+            sy,
+            tiles,
+        })
+        .collect::<Vec<_>>();
+    let bytes = writer::write(&manifest, &sectors, &Default::default()).map_err(debug)?;
     let digest = writer::read(&bytes).map_err(debug)?.digest;
     Ok((
         bytes,
@@ -703,7 +713,19 @@ async fn unpushable_scenario(
     assert_eq!(push(client, 1, marauder_ref, at(4, 2)).await?, NOT_MOVABLE);
     assert_eq!(position(owner, marauder).await?, at(3, 2));
     // Crystal 201189f8 monster.cpp `isPushable`: a player's summon follows its own profile.
-    let summon = spawn(owner, "oteryn:creature.troll", at(3, 3)).await?;
+    let summon = {
+        let mut runtime = owner.runtime.lock().await;
+        let pin = runtime.content_pin().clone();
+        runtime
+            .realize_native_qualification_spawn_for_source(
+                u16::MAX - 1,
+                pin,
+                "oteryn:creature.troll",
+                at(3, 3),
+            )
+            .map_err(debug)?
+            .actor
+    };
     {
         let mut runtime = owner.runtime.lock().await;
         let wild = runtime.companion_snapshot(summon).map_err(debug)?;
@@ -943,7 +965,10 @@ async fn legacy_push_result(
     read_push_result(client, id).await
 }
 
-async fn read_push_result(client: &mut DuplexStream, id: u64) -> TestResult<(CommandStatus, Vec<u8>)> {
+async fn read_push_result(
+    client: &mut DuplexStream,
+    id: u64,
+) -> TestResult<(CommandStatus, Vec<u8>)> {
     loop {
         let frame = read(client).await?;
         let envelope = decode_wire_envelope(&frame)?;

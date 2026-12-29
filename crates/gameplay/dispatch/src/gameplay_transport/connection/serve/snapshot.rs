@@ -632,8 +632,13 @@ pub(super) async fn world<A: FreshAdmissionAuthority>(
             );
         let observed = authority.observe_world_map(actor, &mut view, items).await;
         admitted.continuity.item_view = items.continuity();
-        let Some(Ok(Some(MapUpdate::Snapshot(snapshot)))) = observed else {
-            return Err(ServeEnd::Disconnected);
+        let snapshot = match observed {
+            Some(Ok(Some(MapUpdate::Snapshot(snapshot)))) => snapshot,
+            Some(Err(error)) => {
+                operator_event(&format!("event=join_map_refused outcome={error:?}"));
+                return Err(ServeEnd::Disconnected);
+            }
+            _ => return Err(unread("world_map")),
         };
         admitted.continuity.world_map_revision = view.revision();
         map_snapshot = snapshot;

@@ -2,6 +2,10 @@
 use serde::{Deserialize, Serialize};
 
 pub const MAX_PERSONAL_QUEST_MAP_MARKS: usize = 256;
+/// The cross among the client's map marks, as NPC dialogue rules number them.
+pub const NPC_RULE_CROSS: u8 = 4;
+/// One dialogue rule marks at most this many places.
+pub const MAX_NPC_RULE_MAP_MARKS: usize = 9;
 pub const MAX_MAP_MARK_TEXT_BYTES: usize = 256;
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]

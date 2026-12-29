@@ -2357,6 +2357,22 @@ fn spike_pending_selections_and_report_answers_follow_the_conversation() -> Resu
 }
 
 #[test]
+fn spike_report_menu_answers_are_known_for_every_gnome() -> Result<(), NpcRuleError> {
+    let source = NpcRuleCatalog::runtime()?;
+    for (npc, answer) in [
+        ("oteryn:npc.gnomargery", "undercover"),
+        ("oteryn:npc.gnomilly", "pacifiers"),
+        ("oteryn:npc.gnombold", "fertilisation"),
+        ("oteryn:npc.gnombold", "Charges"),
+    ] {
+        assert!(source.answers_spike_report(npc, answer), "{npc} {answer}");
+    }
+    assert!(!source.answers_spike_report("oteryn:npc.gnomargery", "yes"));
+    assert!(!source.answers_spike_report("oteryn:npc.sterling", "undercover"));
+    Ok(())
+}
+
+#[test]
 fn spike_undercover_counts_each_contact_once_per_server_run() -> Result<(), NpcRuleError> {
     let catalogue = NpcRuleCatalog::runtime()?;
     let mut facts = Facts::empty();

@@ -2839,14 +2839,17 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
                 // The Familiar writer emits RootNotReady only for checkout, before BEGIN.
                 // Preserve the original reservation while the admission budget waits.
                 // A statement that PostgreSQL refused rolled its transaction back, COMMIT
-                // included, so nothing was written then either.
+                // included, so nothing was written then either. A pass that ran out of time on a
+                // slow store may have written: the retained request is repeated under its own
+                // occurrence, whose receipt then answers.
                 Err(CharacterProgressionError::Unavailable(error))
                     if error.is_holder_unavailable()
                         || matches!(
                             error,
-                            DurabilityError::Database(
-                                crate::durability::SqlxFailureClass::RetryableStatement
-                            )
+                            DurabilityError::RootPassDeadlineExceeded
+                                | DurabilityError::Database(
+                                    crate::durability::SqlxFailureClass::RetryableStatement
+                                )
                         ) =>
                 {
                     return Err(WriteCheckoutUnavailable);
