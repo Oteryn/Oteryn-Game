@@ -457,6 +457,16 @@ impl Client {
             .tile_to_screen(TileCoord::new(position.x, position.y))
     }
 
+    /// The upper left corner of the bar of `remote` on the map.
+    fn bar_corner(&self, remote: &Remote) -> [f32; 2] {
+        let position = remote.entity.position;
+        let tile = TileCoord::new(position.x, position.y);
+        let scene = self.view.scene();
+        scene
+            .information(Some(remote.entity.entity), tile, 1., 0.)
+            .bar
+    }
+
     fn assert_drawn(
         &self,
         remote: &Remote,

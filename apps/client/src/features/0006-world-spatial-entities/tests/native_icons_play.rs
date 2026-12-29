@@ -176,40 +176,38 @@ async fn peer(
         .ok_or("native icon final control closed")?;
     Ok(())
 }
-async fn rendered(view: &mut PlayView, link: &PlayLink, label: &str) -> Result<(), Error> {
+async fn rendered(
+    view: &mut PlayView,
+    link: &PlayLink,
+    icons: &[(u8, u8, u16)],
+) -> Result<(), Error> {
     tokio::time::timeout(std::time::Duration::from_secs(3), async {
         loop {
             view.tick(link)
                 .map_err(|error| format!("native icon play: {error:?}"))?;
             let scene = view.scene();
-            let matching = if label.is_empty() {
-                scene.names.is_empty()
-            } else {
-                let mut cache = scene.cache.clone();
-                scene.names.len() == 1 && scene.names[0].1 == cache.name(label, 100)
-            };
-            if matching {
+            if scene.names.is_empty() && scene.native_icons_rendered(icons) {
                 return Ok::<(), Error>(());
             }
             tokio::task::yield_now().await;
         }
     })
     .await
-    .map_err(|_| format!("native icon label timed out: {label}"))??;
+    .map_err(|_| format!("native icons timed out: {icons:?}"))??;
     Ok(())
 }
 #[test]
 fn srx3_native_creature_modification_icons_cross_real_session_stationary_delta_and_clear()
 -> Result<(), Error> {
-    run_native_icon_replay(false, ["[ReducedHealth 15]", "[ReducedHealth! 0]"])
+    run_native_icon_replay(false, [(1, 6, 15), (1, 7, 0)])
 }
 
 #[test]
 fn timira_red_shield_appears_on_the_player_and_clears_without_moving() -> Result<(), Error> {
-    run_native_icon_replay(true, ["[RedShield 1]", "[RedShield 1]"])
+    run_native_icon_replay(true, [(0, 10, 1), (0, 10, 1)])
 }
 
-fn run_native_icon_replay(timira_shield: bool, labels: [&'static str; 2]) -> Result<(), Error> {
+fn run_native_icon_replay(timira_shield: bool, icons: [(u8, u8, u16); 2]) -> Result<(), Error> {
     std::thread::Builder::new()
         .stack_size(64 << 20)
         .spawn(move || {
@@ -246,14 +244,14 @@ fn run_native_icon_replay(timira_shield: bool, labels: [&'static str; 2]) -> Res
                 let mut view = PlayView::from_join(session.join_snapshot())?;
                 let (link, commands, outbox) = play_channel();
                 let runner = tokio::spawn(run_session(session, commands, outbox));
-                rendered(&mut view, &link, labels[0]).await?;
+                rendered(&mut view, &link, &icons[..1]).await?;
                 assert!(view.scene().sprites().len() > 1);
-                assert_eq!(view.scene().names[0].0, TileCoord::new(101, 200));
+                assert_eq!(view.scene().creature_icons[0].tile, TileCoord::new(101, 200));
                 control.send(()).await?;
-                rendered(&mut view, &link, labels[1]).await?;
-                assert_eq!(view.scene().names[0].0, TileCoord::new(101, 200));
+                rendered(&mut view, &link, &icons[1..]).await?;
+                assert_eq!(view.scene().creature_icons[0].tile, TileCoord::new(101, 200));
                 control.send(()).await?;
-                rendered(&mut view, &link, "").await?;
+                rendered(&mut view, &link, &[]).await?;
                 assert!(
                     view.scene().actor_draws.iter().any(|draw| draw.tile == TileCoord::new(101,200) && !draw.draws.is_empty()),
                     "clearing icon metadata must keep the stationary creature body"

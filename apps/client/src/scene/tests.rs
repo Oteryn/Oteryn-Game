@@ -2,22 +2,23 @@ use super::*;
 use oteryn_session::EntityRef;
 
 impl Scene {
+    /// Whether exactly these icons hang beside one bar, each with its category, id and count.
     #[cfg(test)]
-    pub(crate) fn native_name_fragment_rendered(&self, text: &str) -> bool {
+    pub(crate) fn native_icons_rendered(&self, expected: &[(u8, u8, u16)]) -> bool {
         let mut cache = self.cache.clone();
-        let expected: Vec<u16> = cache
-            .name(text, 100)
-            .glyphs
+        let expected: Vec<_> = expected
             .iter()
-            .map(|glyph| glyph.cell)
-            .collect();
-        !expected.is_empty()
-            && self.names.iter().any(|(_, label)| {
-                let cells: Vec<u16> = label.glyphs.iter().map(|glyph| glyph.cell).collect();
-                cells
-                    .windows(expected.len())
-                    .any(|part| part == expected.as_slice())
+            .map(|(category, id, count)| creature_icons::CreatureIcon {
+                category: *category,
+                id: *id,
+                count: (*count > 0).then(|| cache.text(&count.to_string(), [255; 3], [0; 3])),
             })
+            .collect();
+        match self.creature_icons.as_slice() {
+            [] => expected.is_empty(),
+            [held] => held.icons == expected,
+            _ => false,
+        }
     }
     #[cfg(test)]
     pub(crate) fn native_item_rendered_at(

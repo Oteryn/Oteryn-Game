@@ -16,17 +16,11 @@ pub(crate) fn health_rgb(percent: u8) -> [u8; 3] {
     }
 }
 
-pub(super) fn gauge_span(tile: f32, scale: f32) -> (f32, f32) {
-    let width = (31. * scale).round();
-    (((tile - width) * 0.5).floor(), width)
-}
-
-#[test]
-fn gauge_span_tracks_ui_scale_independently_of_map_zoom() {
-    assert_eq!(gauge_span(105., 1.), (37., 31.));
-    assert_eq!(gauge_span(32., 1.), (0., 31.));
-    assert_eq!(gauge_span(105., 2.), (21., 62.));
-}
+/// The icons from the upper left corner of the bar, in interface pixels.
+const SHIELD_AT: [f32; 2] = [15.0, 5.0];
+const SKULL_AT: [f32; 2] = [27.0, 5.0];
+const EMBLEM_AT: [f32; 2] = [27.0, 16.0];
+const SUMMON_AT: [f32; 2] = [39.0, 16.0];
 
 pub(super) struct Options {
     pvp_frame: bool,
@@ -44,6 +38,9 @@ pub(super) struct Options {
     icon_cells: Option<HudIconCells>,
     /// How far each actor still is from the tile it stepped on.
     pub(super) offsets: std::collections::BTreeMap<EntityRef, [f32; 2]>,
+    /// The upper left corner of the bar of each actor, and of the last bar of the player.
+    pub(super) bars: std::collections::BTreeMap<EntityRef, [f32; 2]>,
+    pub(super) own_bar: [f32; 2],
 }
 impl Options {
     pub(super) fn new(
@@ -60,6 +57,8 @@ impl Options {
             age,
             icon_cells,
             offsets: std::collections::BTreeMap::new(),
+            bars: std::collections::BTreeMap::new(),
+            own_bar: [0.; 2],
             pvp_frame: preferences.game_window.pvp_frame,
             loot_highlight: preferences.game_window.loot_highlight,
             health: preferences.creature_bars && !shared_frontend,
@@ -98,6 +97,9 @@ pub(super) fn draw(
         let [x, y] = view.tile_to_screen(tile);
         let [dx, dy] = options.offsets.get(&entity.entity).copied().unwrap_or_default();
         let (x, y) = (x + dx, y + dy);
+        let bar = options.bars.get(&entity.entity).copied().unwrap_or([x, y]);
+        // The icons are right of the bar, in columns from its middle.
+        let icon = |[left, top]: [f32; 2]| [bar[0] + left * scale, bar[1] + top * scale];
         let pvp = options.pvp_frame && icons.iter().any(|icon| icon.entity == entity.entity && icon.skull != 0);
         let loot = options.loot_highlight && entity.kind == EntityKind::Corpse;
         if pvp || loot {
@@ -110,8 +112,8 @@ pub(super) fn draw(
         if options.health && entity.kind != EntityKind::Npc && (if Some(entity.entity) == options.own { options.own_health } else { options.other_health })
             && let EntityDetail::Actor { health_percent, .. } = entity.detail
         {
-            let (left, width) = gauge_span(view.tile_px() as f32, scale);
-            let at = [x + left, (y - 4.0 * scale).max(10.0 * scale)];
+            let width = (31.0 * scale).round();
+            let at = bar;
             pixel_rgb(
                 batch,
                 view,
@@ -134,22 +136,22 @@ pub(super) fn draw(
         }
         if options.other_marks
             && Some(entity.entity) != options.own
-            && let Some(icon) = icons.iter().find(|icon| icon.entity == entity.entity)
+            && let Some(marks) = icons.iter().find(|icon| icon.entity == entity.entity)
         {
-            icons::draw(batch, view, atlas, icon_cells, [x, y], icon.shield, false, options.age, scale)?;
+            icons::draw(batch, view, atlas, icon_cells, icon(SHIELD_AT), marks.shield, false, options.age, scale)?;
             icons::draw(
                 batch,
                 view,
                 atlas,
                 icon_cells,
-                [x + 16.0 * scale, y],
-                icon.skull,
+                icon(SKULL_AT),
+                marks.skull,
                 true,
                 options.age,
                 scale,
             )?;
         }
-        // Tibia's guild emblem follows the shield and skull in the same row.
+        // Tibia's guild emblem hangs below the skull.
         let marks = if Some(entity.entity) == options.own {
             options.own_marks
         } else {
@@ -163,23 +165,17 @@ pub(super) fn draw(
                 view,
                 atlas,
                 icon_cells,
-                [x + 32.0 * scale, y],
+                icon(EMBLEM_AT),
                 emblem as u8,
                 scale,
             )?;
         }
         if marks && let Some(master) = summons.get(&entity.entity) {
             let color = if Some(*master) == options.own { PresentationColor::LightGreen } else { PresentationColor::Red };
-            // Summon emblem, aligned after the guild mark.
-            for (row, bits) in [0b01110_u8, 0b10000, 0b01110, 0b00001, 0b01110].into_iter().enumerate() {
-                for col in 0..5 {
-                    if bits & (16 >> col) != 0 {
-                        pixel(batch, view, atlas, [x + (44.0 + col as f32 * 2.0) * scale, y + row as f32 * 2.0 * scale], [2.0 * scale; 2], color)?;
-                    }
-                }
-            }
+            crate::scene::summon_icon(batch, atlas, icon(SUMMON_AT), rgb(color), scale)?;
         }
         if options.npc && entity.kind == EntityKind::Npc {
+            let [x, y] = icon(SKULL_AT);
             for (row, bits) in [7_u8, 5, 7, 2].into_iter().enumerate() {
                 for col in 0..3 {
                     if bits & (4 >> col) != 0 {
@@ -188,7 +184,7 @@ pub(super) fn draw(
                             view,
                             atlas,
                             [
-                                x + view.tile_px() as f32 - 8.0 * scale + col as f32 * 2.0 * scale,
+                                x + col as f32 * 2.0 * scale,
                                 y + row as f32 * 2.0 * scale,
                             ],
                             [2.0 * scale; 2],
@@ -207,14 +203,15 @@ pub(super) fn draw(
         && let Some(own_ref) = options.own
         && let Some(icon) = icons.iter().find(|icon| icon.entity == own_ref)
     {
-        let [x, y] = view.tile_to_screen(own);
-        icons::draw(batch, view, atlas, icon_cells, [x, y], icon.shield, false, options.age, scale)?;
+        let [x, y] = options.own_bar;
+        let at = |[left, top]: [f32; 2]| [x + left * scale, y + top * scale];
+        icons::draw(batch, view, atlas, icon_cells, at(SHIELD_AT), icon.shield, false, options.age, scale)?;
         icons::draw(
             batch,
             view,
             atlas,
             icon_cells,
-            [x + 16.0 * scale, y],
+            at(SKULL_AT),
             icon.skull,
             true,
             options.age,
@@ -228,6 +225,45 @@ pub(super) fn draw(
 #[cfg(test)]
 mod health_tests {
     use super::*;
+
+    #[test]
+    fn the_marks_hang_right_of_the_bar() -> Result<(), BatchError> {
+        let world = crate::map::World::builtin()?;
+        let view = TileView::new(TileCoord::new(0, 0), 32, 15, 11)?;
+        let preferences = crate::play::ReferencePreferences { creature_bars: false, ..Default::default() };
+        let entity = WorldSpatialEntity {
+            motion: None,
+            entity: EntityRef { identity: [1; 16], generation: 1 },
+            position: oteryn_session::ActorPosition { x: 3, y: 3, floor: 0 },
+            kind: EntityKind::Creature,
+            display_name: None,
+            detail: EntityDetail::Actor { direction: oteryn_session::StepDirection::South, appearance_ref: 1, health_percent: 100 },
+        };
+        let own = EntityRef { identity: [2; 16], generation: 1 };
+        let marks = [PartyIcon { entity: entity.entity, shield: 1, skull: 4 }];
+        let emblems = [GuildEmblem { entity: entity.entity, emblem: oteryn_session::guild_emblem::Emblem::Ally }];
+        let summons = std::collections::BTreeMap::from([(entity.entity, own)]);
+        let mut options = Options::new(&preferences, 0, Some(own), std::time::Duration::ZERO, false, None);
+        options.bars.insert(entity.entity, [100.0, 60.0]);
+        let mut batch = SpriteBatch::new();
+        draw(&mut batch, &view, world.atlas(), TileCoord::new(0, 0), &[entity], &marks, &summons, &emblems, options)?;
+        // Where the quads of each mark begin, and the column they stay in.
+        for (left, top) in [(115.0, 65.0), (127.0, 65.0), (127.0, 76.0), (139.0, 76.0)] {
+            assert!(
+                batch.instances().iter().any(|quad| {
+                    let [x, y] = quad.position;
+                    (left..left + 12.0).contains(&x) && (top..top + 2.0).contains(&y)
+                }),
+                "nothing at {left}, {top}"
+            );
+        }
+        // The head of a summon of the player is green.
+        let green = crate::scene::palette_uv(world.atlas(), rgb(PresentationColor::LightGreen));
+        assert!(batch.instances().iter().any(|quad| quad.uv == green && quad.position[0] >= 139.0));
+        assert!(batch.instances().iter().all(|quad| quad.position[0] >= 115.0));
+        Ok(())
+    }
+
     #[test]
     fn creature_health_bar_uses_tibia_thresholds() -> Result<(), BatchError> {
         let world = crate::map::World::builtin()?;

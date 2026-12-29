@@ -1,5 +1,7 @@
 //! Live names and exact session appearance references projected into scene sprites.
+use super::creature_icons::{CreatureIcon, CreatureIcons};
 use super::*;
+use oteryn_client_ui::forge_creature::ForgeMarker;
 use oteryn_session::{EntityDetail, VisibleAppearance};
 
 // Resolve only published NPC names when the session lacks a lookup. An
@@ -144,21 +146,13 @@ impl Scene {
         &self,
         indicator: &oteryn_client_ui::player_typing::TypingIndicator,
     ) -> Option<[f32; 2]> {
-        let (entity, (tile, label)) =
-            self.name_entities
-                .iter()
-                .zip(&self.names)
-                .find(|(entity, _)| {
-                    entity.identity == indicator.identity
-                        && entity.generation == indicator.generation.get()
-                })?;
-        let [x, y] = self.view.tile_to_screen(*tile);
-        let [dx, dy] = self.actor_offset(*entity);
-        let (x, y) = (x + dx, y + dy);
+        let index = self.name_entities.iter().position(|entity| {
+            entity.identity == indicator.identity && entity.generation == indicator.generation.get()
+        })?;
         let scale = f32::from(self.label_scale) / 100.;
-        let half_width = label.width / 2. * scale;
-        let left = (x + self.view.tile_px() as f32 / 2. - half_width).max(0.);
-        Some([left + half_width + 2., (y - 14. * scale - 4.).max(0.)])
+        let width = self.names.get(index)?.1.width * scale;
+        let [left, top] = self.name_information(index)?.name;
+        Some([left + width + 2., (top - 4.).max(0.)])
     }
 
     pub(crate) fn set_own_identity(&mut self, identity: [u8; 16]) {
@@ -242,6 +236,14 @@ impl Scene {
         Ok(changed)
     }
 
+    fn creature_icon(&mut self, category: u8, id: u8, count: u16) -> CreatureIcon {
+        CreatureIcon {
+            category,
+            id,
+            count: (count > 0).then(|| self.cache.text(&count.to_string(), [255; 3], [0; 3])),
+        }
+    }
+
     fn sample_appearances(
         &mut self,
         entries: &[VisibleAppearance],
@@ -254,7 +256,7 @@ impl Scene {
         self.own_anchor = [0; 2];
         self.lying.clear();
         self.names.clear();
-        self.name_slots.clear();
+        self.creature_icons.clear();
         self.name_entities.clear();
         if !entries.is_empty() {
             self.cache.begin(self.world.atlas(), root);
@@ -461,37 +463,43 @@ impl Scene {
                     entity.kind == oteryn_session::EntityKind::Creature && self.name_marks,
                     entry.forge_stacks,
                 );
-                let name = if name_visible {
-                    oteryn_client_ui::creature_health_hidden::name(entity)
-                        .or_else(|| marker.map(|_| tr!("Creature")))
-                        .unwrap_or_default()
-                } else {
-                    ""
-                };
-                let mut label = oteryn_client_ui::forge_creature::label(name, marker);
-                if name.is_empty() {
-                    label.truncate(label.trim_end().len());
+                let mut icons = Vec::new();
+                match marker {
+                    Some(ForgeMarker::Influenced(stacks)) => {
+                        icons.push(self.creature_icon(1, 4, u16::from(stacks)));
+                    }
+                    Some(ForgeMarker::Fiendish) => icons.push(self.creature_icon(1, 5, 0)),
+                    None => {}
                 }
-                if name_visible {
-                    let icons = oteryn_client_ui::native_creature_icons::labels(entity).join(" ");
-                    if !icons.is_empty() {
-                        if !label.is_empty() {
-                            label.push(' ');
-                        }
-                        label.push_str(&icons);
+                if let EntityDetail::ActorWithIcons { icons: sent, .. } = entity.detail
+                    && (is_own || self.name_marks)
+                {
+                    for icon in sent.iter() {
+                        icons.push(self.creature_icon(icon.category, icon.id, icon.count));
                     }
                 }
-                if !label.is_empty() {
-                    let mut name = self.cache.actor_name(
-                        &label,
-                        self.actor_covered(tile),
+                if !icons.is_empty() {
+                    self.creature_icons.push(CreatureIcons {
+                        entity: entity.entity,
+                        tile,
+                        icons,
+                    });
+                }
+                if name_visible
+                    && let Some(name) = oteryn_client_ui::creature_health_hidden::name(entity)
+                    && !name.is_empty()
+                {
+                    let covered = self.actor_covered(tile);
+                    let name = self.cache.actor_name(
+                        name,
+                        covered,
                         match entity.detail {
                             EntityDetail::Actor { health_percent, .. }
                             | EntityDetail::ActorWithIcons { health_percent, .. } => health_percent,
                             _ => 100,
                         },
+                        marker == Some(ForgeMarker::Fiendish),
                     );
-                    name.npc = entity.kind == oteryn_session::EntityKind::Npc;
                     self.names.push((tile, name));
                     self.name_entities.push(entity.entity);
                 }

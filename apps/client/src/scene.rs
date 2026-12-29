@@ -93,7 +93,9 @@ pub struct Scene {
     pub(crate) actor_squares: Vec<ActorSquares>,
     names: Vec<(TileCoord, appearance_cache::NameLabel)>,
     name_entities: Vec<oteryn_session::EntityRef>,
-    name_slots: Vec<name_layout::Slot>,
+    creature_icons: Vec<creature_icons::CreatureIcons>,
+    /// The bars of the player below the first one.
+    pub(crate) own_bar_rows: u8,
     name_visibility: [bool; 3],
     name_marks: bool,
     npc_names: bool,
@@ -190,7 +192,8 @@ impl Scene {
             actor_squares: Vec::new(),
             names: Vec::new(),
             name_entities: Vec::new(),
-            name_slots: Vec::new(),
+            creature_icons: Vec::new(),
+            own_bar_rows: 0,
             name_visibility: [true; 3],
             name_marks: true,
             npc_names: true,
@@ -274,7 +277,6 @@ impl Scene {
         }
         #[cfg(not(bevy_shell))]
         let _ = floor_quads;
-        self.layout_names();
         let atlas = self.atlas();
         self.draw_drome_hazards(&mut sprites, atlas)?;
         let mut player_quads: Vec<_> = player_quads.into_iter().collect();
@@ -282,21 +284,16 @@ impl Scene {
         if !self.names.is_empty() && !(1..=200).contains(&self.label_scale) {
             return Err(BatchError::InvalidView);
         }
-        for ((tile, label), slot) in self.names.iter().zip(&self.name_slots) {
+        for (index, (tile, label)) in self.names.iter().enumerate() {
             let name_start = sprites.len();
-            let left = slot.left;
-            let top = slot.top;
-            for glyph in &label.glyphs {
-                sprites.push_quad(oteryn_renderer::QuadInstance {
-                    position: [left + glyph.at[0] * scale, top + glyph.at[1] * scale],
-                    size: glyph.size.map(|value| value * scale),
-                    uv: atlas.uv_rect(glyph.cell)?,
-                })?;
+            if let Some(place) = self.name_information(index) {
+                label.draw(&mut sprites, atlas, place.name, scale)?;
             }
             if *tile == self.own {
                 player_quads.push(name_start..sprites.len());
             }
         }
+        self.draw_creature_icons(&mut sprites, &mut player_quads)?;
         self.player_quads = player_quads;
         let opacity = std::mem::take(&mut sprites.lighting.opacity);
         sprites.lighting.clone_from(&self.sprites.lighting);
@@ -378,6 +375,9 @@ mod world_interaction;
 #[path = "features/0502-actor-motion/scene.rs"]
 mod actor_motion;
 
+#[path = "features/0006-world-spatial-entities/creature_icons.rs"]
+mod creature_icons;
+pub(crate) use creature_icons::summon as summon_icon;
 mod lights;
 #[path = "features/0006-world-spatial-entities/scene.rs"]
 mod live_entities;

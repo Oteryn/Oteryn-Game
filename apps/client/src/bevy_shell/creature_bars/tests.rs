@@ -12,6 +12,8 @@ mod batch20_names_only;
 mod batch8_own_mana;
 #[path = "tests/health_steps.rs"]
 mod health_steps;
+#[path = "tests/monk_rows.rs"]
+mod monk_rows;
 
 #[test]
 fn otc_textmsg_bevy_health_bars_follow_visible_actors_and_settings()

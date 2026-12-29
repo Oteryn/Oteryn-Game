@@ -296,8 +296,8 @@ fn server_guild_emblems_draw_the_tibia_flag_artwork_beside_the_party_marks() -> 
     let shield_at = at(fixture::icon_color(false, 2).to_vec()).ok_or("shield icon")?;
     // Emblem 2 is the red enemy icon, the second of guild.png.
     let emblem_at = at(fixture::guild_color(1).to_vec()).ok_or("guild emblem icon")?;
-    assert_eq!(emblem_at[1], shield_at[1]);
-    assert!(emblem_at[0] - shield_at[0] >= ICON_PX as f32, "beside the marks");
+    assert!(emblem_at[0] - shield_at[0] >= ICON_PX as f32, "right of the shield");
+    assert_eq!(emblem_at[1] - shield_at[1], ICON_PX as f32, "below the skull");
     for other in [0, 2, 3, 4] {
         assert!(at(fixture::guild_color(other).to_vec()).is_none());
     }

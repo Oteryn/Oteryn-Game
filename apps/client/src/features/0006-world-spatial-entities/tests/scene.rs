@@ -132,32 +132,35 @@ fn cl6_forge_marks_reach_native_name_glyphs_and_clear_with_visibility() -> Resul
         forge_stacks: None,
     };
     for (mark, expected) in [
-        (None, "Rat"),
-        (Some(1), "[Influenced 1] Rat"),
-        (Some(5), "[Influenced 5] Rat"),
-        (Some(15), "[Fiendish] Rat"),
-        (None, "Rat"),
+        (None, None),
+        (Some(1), Some((1, 4, 1))),
+        (Some(5), Some((1, 4, 5))),
+        (Some(15), Some((1, 5, 0))),
+        (None, None),
     ] {
         entry.forge_stacks = mark;
         scene.set_presentations_from(std::slice::from_ref(&entry), 0, None)?;
-        let glyphs = scene.cache.name(expected, 100);
+        // Only the outline of the name tells a fiendish creature.
+        let glyphs = scene.cache.actor_name("Rat", false, 100, mark == Some(15));
         assert_eq!(
             scene.names,
             vec![(TileCoord::new(101, 200), glyphs)],
-            "{expected}"
+            "{expected:?}"
+        );
+        assert!(
+            scene.native_icons_rendered(expected.as_slice()),
+            "{expected:?}"
         );
     }
     entry.forge_stacks = Some(15);
     entry.entity.display_name = None;
     scene.set_presentations_from(std::slice::from_ref(&entry), 0, None)?;
-    assert_eq!(
-        scene.names[0].1,
-        scene.cache.name("[Fiendish] Creature", 100)
-    );
+    assert!(scene.names.is_empty());
+    assert!(scene.native_icons_rendered(&[(1, 5, 0)]));
     entry.entity.kind = oteryn_session::EntityKind::Player;
     scene.set_presentations_from(std::slice::from_ref(&entry), 0, None)?;
     assert!(
-        scene.names.is_empty(),
+        scene.names.is_empty() && scene.native_icons_rendered(&[]),
         "forge marks describe creatures only"
     );
     entry.entity.kind = oteryn_session::EntityKind::Creature;
@@ -476,20 +479,18 @@ fn nx8_influenced_and_fiendish_markers_follow_creature_presentation() -> Result<
         Scene::centered_on(Arc::new(World::builtin()?), None, tile, StepDir::South, &[])?;
     let mut entry = forge_creature_appearance()?;
     scene.set_presentations_from(std::slice::from_ref(&entry), 0, None)?;
-    assert_eq!(
-        scene.names[0].1,
-        scene.cache.name("[Influenced 3] Rat", 100)
-    );
+    assert_eq!(scene.names[0].1, scene.cache.name("Rat", 100));
+    assert!(scene.native_icons_rendered(&[(1, 4, 3)]));
     entry.forge_stacks = Some(15);
     scene.set_presentations_from(std::slice::from_ref(&entry), 0, None)?;
-    assert_eq!(scene.names[0].1, scene.cache.name("[Fiendish] Rat", 100));
+    let fiendish = scene.cache.actor_name("Rat", false, 100, true);
+    assert_eq!(scene.names[0].1, fiendish);
+    assert!(scene.native_icons_rendered(&[(1, 5, 0)]));
     // Capability 104 is independently negotiable from capability 286 display names.
     let name = entry.entity.display_name.take();
     scene.set_presentations_from(std::slice::from_ref(&entry), 0, None)?;
-    assert_eq!(
-        scene.names[0].1,
-        scene.cache.name("[Fiendish] Creature", 100)
-    );
+    assert_eq!(scene.name_count(), 0);
+    assert!(scene.native_icons_rendered(&[(1, 5, 0)]));
     entry.forge_stacks = None;
     scene.set_presentations_from(std::slice::from_ref(&entry), 0, None)?;
     assert_eq!(
@@ -857,16 +858,17 @@ fn forge_markers_remain_visible_when_creature_names_are_hidden() -> Result<(), B
     scene.set_name_visibility([true, true, false]);
 
     scene.set_presentations_from(std::slice::from_ref(&entry), 0, None)?;
-    assert_eq!(scene.name_count(), 1);
-    assert_eq!(scene.names[0].1, scene.cache.name("[Influenced 3]", 100));
+    assert_eq!(scene.name_count(), 0);
+    assert!(scene.native_icons_rendered(&[(1, 4, 3)]));
 
     entry.forge_stacks = Some(15);
     scene.set_presentations_from(std::slice::from_ref(&entry), 0, None)?;
-    assert_eq!(scene.names[0].1, scene.cache.name("[Fiendish]", 100));
+    assert!(scene.native_icons_rendered(&[(1, 5, 0)]));
 
     scene.set_name_options(false, true);
     scene.set_presentations_from(&[entry], 0, None)?;
     assert_eq!(scene.name_count(), 0);
+    assert!(scene.native_icons_rendered(&[]));
     Ok(())
 }
 

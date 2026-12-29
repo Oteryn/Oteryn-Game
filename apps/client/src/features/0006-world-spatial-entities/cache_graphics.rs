@@ -17,7 +17,6 @@ pub(crate) struct LabelGlyph {
 pub(crate) struct NameLabel {
     pub(crate) glyphs: Vec<LabelGlyph>,
     pub(crate) width: f32,
-    pub(crate) npc: bool,
 }
 
 impl NameLabel {
@@ -35,6 +34,23 @@ impl NameLabel {
         self.glyphs.push(LabelGlyph { cell, at, size });
         self.width += advance;
     }
+
+    pub(crate) fn draw(
+        &self,
+        sprites: &mut oteryn_renderer::SpriteBatch,
+        atlas: &AtlasImage,
+        [left, top]: [f32; 2],
+        scale: f32,
+    ) -> Result<(), BatchError> {
+        for glyph in &self.glyphs {
+            sprites.push_quad(oteryn_renderer::QuadInstance {
+                position: [left + glyph.at[0] * scale, top + glyph.at[1] * scale],
+                size: glyph.size.map(|value| value * scale),
+                uv: atlas.uv_rect(glyph.cell)?,
+            })?;
+        }
+        Ok(())
+    }
 }
 
 /// Atlas cells of the official skull, party shield and guild emblem icons, by wire value
@@ -46,14 +62,19 @@ pub(crate) struct HudIconCells {
     pub(crate) guilds: [u16; GUILD_ICONS],
 }
 
-/// A glyph painted `colour` at the top left of an otherwise clear cell.
-fn glyph_cell(glyph: &Glyph, colour: [u8; 3]) -> Vec<u8> {
+/// A glyph painted `colour` with its outline in `outline` at the top left of an otherwise
+/// clear cell.
+fn glyph_cell(glyph: &Glyph, colour: [u8; 3], outline: [u8; 3]) -> Vec<u8> {
     let mut pixels = vec![0; CELL_RGBA_BYTES];
     for y in 0..usize::from(glyph.height) {
         for x in 0..usize::from(glyph.width) {
             if let Some(pixel) = glyph.pixel(x, y) {
                 let at = (y * 32 + x) * 4;
-                pixels[at..at + 4].copy_from_slice(&Glyph::tint(pixel, colour));
+                let mut drawn = Glyph::tint(pixel, colour);
+                if pixel[0] == 0 {
+                    drawn[..3].copy_from_slice(&outline);
+                }
+                pixels[at..at + 4].copy_from_slice(&drawn);
             }
         }
     }

@@ -1,105 +1,97 @@
-//! Keep player and combat labels anchored. Move NPC captions together with
-//! their gauges, preferring the nearest free line above the actor.
+//! Where the name, the bars and the icons of an actor hang (`Creature::drawInformation`).
 use super::Scene;
+use oteryn_client_domain::world::CELL_PX;
+use oteryn_renderer::TileCoord;
+use oteryn_session::EntityRef;
 
-#[derive(Clone, Copy, Debug)]
-pub(super) struct Slot {
-    pub(super) left: f32,
-    pub(super) top: f32,
-    right: f32,
-    natural: f32,
-    npc: bool,
+/// The height of a line of the name, and of a bar with its frame, in interface pixels.
+const NAME_PX: f32 = 12.;
+const BAR_PX: f32 = 4.;
+
+/// The upper left corners over one actor, in map pixels before the camera scrolls.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Information {
+    pub(crate) name: [f32; 2],
+    pub(crate) bar: [f32; 2],
+    /// The width of the bar with its frame.
+    pub(crate) width: f32,
 }
 
-fn separate(slots: &mut [Slot], line: f32, bottom: f32) {
-    for index in 0..slots.len() {
-        let slot = slots[index];
-        if !slot.npc {
-            continue;
-        }
-        let fits = |y: f32| {
-            y >= 0.
-                && y + line <= bottom
-                && !slots.iter().enumerate().any(|(i, other)| {
-                    (!other.npc || i < index)
-                        && slot.left < other.right
-                        && slot.right > other.left
-                        && (y - other.top).abs() + 0.001 < line
-                })
-        };
-        // Bound displacement in crowds so the label still identifies its actor.
-        if !fits(slot.natural)
-            && let Some(y) = [-1., 1., -2., 2.]
-                .map(|step| slot.natural + line * step)
-                .into_iter()
-                .find(|&y| fits(y))
-        {
-            slots[index].top = y;
-        }
-    }
+/// The first pixel of a gauge from its middle, and its width.
+fn gauge_span(scale: f32) -> (f32, f32) {
+    let width = (31. * scale).round();
+    ((-width / 2.).floor(), width)
+}
+
+/// Moves a span of `size` pixels into the `length` pixels that the camera shows.
+fn bind(at: f32, size: f32, length: f32, scroll: f32) -> f32 {
+    at.min(length - size - scroll).max(-scroll)
 }
 
 impl Scene {
-    pub(super) fn layout_names(&mut self) {
-        let scale = f32::from(self.label_scale) / 100.;
-        let half_tile = self.view.tile_px() as f32 * 0.5;
+    /// The information over `entity` on `tile`, or over the player without one. A name is
+    /// `name_width` pixels wide.
+    pub(crate) fn information(
+        &self,
+        entity: Option<EntityRef>,
+        tile: TileCoord,
+        scale: f32,
+        name_width: f32,
+    ) -> Information {
+        let zoom = self.view.tile_px() as f32 / CELL_PX as f32;
+        let own = entity.is_none_or(|entity| self.own_identity == Some(entity.identity));
+        let actor = entity
+            .filter(|_| !own)
+            .and_then(|entity| self.actor_draws.iter().find(|actor| actor.entity == entity));
+        let (tile, anchor, painted) = if own {
+            (self.own, self.own_anchor, self.own_stride().painted)
+        } else {
+            actor.map_or((tile, [0; 2], tile), |actor| {
+                (actor.tile, actor.anchor, actor.stride.painted)
+            })
+        };
+        let offset = entity.map_or([0.; 2], |entity| self.actor_offset(entity));
+        let scroll = if own { [0.; 2] } else { self.scroll };
+        let lift = self.tile_lift(self.world.center().2, painted);
+        let [x, y] = self.view.tile_to_screen(tile);
+        let point = [
+            x + offset[0] + (16 - anchor[0] - lift) as f32 * zoom,
+            y + offset[1] - (anchor[1] + 2 + lift) as f32 * zoom,
+        ];
         let (width, height) = self.view.viewport_px();
-        self.name_slots.clear();
-        let mut has_npc = false;
-        for (index, (tile, name)) in self.names.iter().enumerate() {
-            let [dx, dy] = self
-                .name_entities
-                .get(index)
-                .map_or([0.; 2], |id| self.actor_offset(*id));
-            let [x, y] = self.view.tile_to_screen(*tile);
-            let span = name.width * scale;
-            let mut left = (x + dx + half_tile - span * 0.5).max(0.);
-            if name.npc {
-                has_npc = true;
-                left = left.min((width as f32 - span).max(0.));
-            }
-            let top = (y + dy - 14. * scale).max(0.);
-            self.name_slots.push(Slot {
-                left,
-                top,
-                right: left + span + 2. * scale,
-                natural: top,
-                npc: name.npc,
-            });
+        let view = [width as f32, height as f32];
+        let (left, bar_width) = gauge_span(scale);
+        let [name_height, bar_height] = [NAME_PX, BAR_PX].map(|px| px * scale);
+        let under = point[1] + 3. * scale;
+        let mut name = [
+            bind(point[0] - name_width / 2., name_width, view[0], scroll[0]),
+            bind(under - name_height, name_height, view[1], scroll[1]),
+        ];
+        let mut bar = [
+            bind(point[0] + left, bar_width, view[0], scroll[0]),
+            bind(under, bar_height, view[1], scroll[1]),
+        ];
+        // At the edge of the view one makes room for the other.
+        if name[1] <= -scroll[1] {
+            bar[1] = name[1] + NAME_PX * zoom;
+        } else if bar[1] + bar_height + scroll[1] >= view[1] {
+            name[1] = bar[1] - NAME_PX * zoom;
         }
-        if has_npc {
-            separate(&mut self.name_slots, 18. * scale, height as f32);
+        Information {
+            name,
+            bar,
+            width: bar_width,
         }
+    }
+
+    /// The information over the actor of the name at `index`.
+    pub(super) fn name_information(&self, index: usize) -> Option<Information> {
+        let (tile, label) = self.names.get(index)?;
+        let scale = f32::from(self.label_scale) / 100.;
+        let entity = self.name_entities.get(index).copied();
+        Some(self.information(entity, *tile, scale, label.width * scale))
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    fn slot(left: f32, top: f32, npc: bool) -> Slot {
-        Slot {
-            left,
-            top,
-            natural: top,
-            right: left + 90.,
-            npc,
-        }
-    }
-    #[test]
-    fn npc_names_yield_to_player_and_leave_distant_labels_anchored() {
-        let mut rows = [
-            slot(0., 48., true),
-            slot(32., 48., true),
-            slot(64., 48., false),
-            slot(256., 48., true),
-        ];
-        separate(&mut rows, 18., 352.);
-        assert_eq!(rows.map(|s| s.top), [30., 66., 48., 48.]);
-    }
-    #[test]
-    fn npc_names_stack_down_at_top_edge_with_scaled_font() {
-        let mut rows = [slot(0., 0., true), slot(32., 0., true), slot(64., 0., true)];
-        separate(&mut rows, 27., 352.);
-        assert_eq!(rows.map(|s| s.top), [0., 27., 54.]);
-    }
-}
+mod tests;

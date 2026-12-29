@@ -24,7 +24,8 @@ pub(super) struct PresentationCache {
     icon_cells: Option<HudIconCells>,
     attempted: bool,
     pixels: Vec<u8>,
-    glyphs: BTreeMap<(char, [u8; 3]), u16>,
+    /// By their character, fill and outline.
+    glyphs: BTreeMap<(char, [u8; 3], [u8; 3]), u16>,
     outfits: BTreeMap<OutfitKey, OutfitFrame>,
     outfit_free: Vec<u16>,
     palette: Vec<[u8; 3]>,
@@ -373,9 +374,16 @@ impl PresentationCache {
 
     #[cfg(test)]
     pub(super) fn name(&mut self, name: &str, health: u8) -> NameLabel {
-        self.actor_name(name, false, health)
+        self.actor_name(name, false, health, false)
     }
-    pub(super) fn actor_name(&mut self, name: &str, covered: bool, health: u8) -> NameLabel {
+    /// The name of a fiendish creature has a golden outline.
+    pub(super) fn actor_name(
+        &mut self,
+        name: &str,
+        covered: bool,
+        health: u8,
+        fiendish: bool,
+    ) -> NameLabel {
         let colour = if covered {
             [96, 96, 96]
         } else {
@@ -388,13 +396,17 @@ impl PresentationCache {
                 _ => [133, 12, 12],
             }
         };
+        let outline = if fiendish { [0xee, 0x84, 0x13] } else { [0; 3] };
+        self.text(name, colour, outline)
+    }
+    pub(super) fn text(&mut self, text: &str, colour: [u8; 3], outline: [u8; 3]) -> NameLabel {
         let graphics = self.graphics.clone();
         let mut label = NameLabel::default();
-        for character in name.chars() {
+        for character in text.chars() {
             let glyph = graphics
                 .as_deref()
                 .and_then(|graphics| graphics.font().glyph(character));
-            let cell = if let Some(cell) = self.glyphs.get(&(character, colour)) {
+            let cell = if let Some(cell) = self.glyphs.get(&(character, colour, outline)) {
                 *cell
             } else {
                 let pixels = glyph.map_or_else(
@@ -407,12 +419,12 @@ impl PresentationCache {
                         }
                         pixels
                     },
-                    |glyph| glyph_cell(glyph, colour),
+                    |glyph| glyph_cell(glyph, colour, outline),
                 );
                 let Some(cell) = self.append(&pixels) else {
                     break;
                 };
-                self.glyphs.insert((character, colour), cell);
+                self.glyphs.insert((character, colour, outline), cell);
                 cell
             };
             label.push(cell, glyph);

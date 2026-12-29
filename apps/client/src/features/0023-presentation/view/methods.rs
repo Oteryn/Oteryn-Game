@@ -79,6 +79,8 @@ impl PlayView {
         let order = self.scene.visual_order(&self.visuals);
         self.scene.floor_visuals = floors::project(self, &frames, &order, now)?;
         self.light_scene_at(now)?;
+        #[cfg(bevy_shell)]
+        self.sync_own_bar_rows();
         let game_window = self.preferences().game_window;
         let opacity = self.preferences().effect_opacity;
         let boss_opacity = self.preferences().boss_area_opacity;
@@ -108,6 +110,23 @@ impl PlayView {
             .iter()
             .filter(|entity| entity.motion.is_some() || entity.kind == oteryn_session::EntityKind::Npc)
             .map(|entity| (entity.entity, self.scene.actor_offset(entity.entity)))
+            .collect();
+        let label = f32::from(self.preferences().interface_scale) / 100.;
+        let own_bar = self.scene.information(None, self.own, label, 0.).bar;
+        actor_options.own_bar = [own_bar[0], own_bar[1] + 3. * label * f32::from(self.scene.own_bar_rows)];
+        actor_options.bars = self
+            .entities
+            .iter()
+            .filter(|entity| entity.position.floor == self.floor)
+            .map(|entity| {
+                let tile = TileCoord::new(entity.position.x, entity.position.y);
+                let bar = if Some(entity.entity) == own_ref {
+                    actor_options.own_bar
+                } else {
+                    self.scene.information(Some(entity.entity), tile, label, 0.).bar
+                };
+                (entity.entity, bar)
+            })
             .collect();
         // Red marks the attack target; without one, green marks the followed creature.
         let attacking = self.combat_target.current.is_some();
