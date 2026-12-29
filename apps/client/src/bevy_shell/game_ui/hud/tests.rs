@@ -18,6 +18,9 @@ mod battle_clicks;
 #[path = "tests/pvp_pointer.rs"]
 mod pvp_pointer;
 
+#[path = "tests/vitals_wire.rs"]
+mod vitals_wire;
+
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 fn row(generation: u64) -> WorldSpatialEntity {

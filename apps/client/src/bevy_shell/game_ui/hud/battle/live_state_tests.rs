@@ -8,6 +8,9 @@ use oteryn_session::{Admission, CLIENT_SUPPORTED_CAPABILITIES, Session};
 use std::time::Duration;
 use tokio::io::DuplexStream;
 
+#[path = "live_state_tests/rows.rs"]
+mod rows;
+
 pub(in crate::bevy_shell::game_ui) type TestResult = Result<(), Box<dyn std::error::Error>>;
 const DEADLINE: Duration = Duration::from_secs(5);
 const POSITION: oteryn_session::ActorPosition = oteryn_session::ActorPosition {
