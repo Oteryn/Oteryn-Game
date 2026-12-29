@@ -1567,6 +1567,11 @@ fn scenario_case(
             )],
             &[],
         )?
+    } else if name.starts_with("rotten-putrefactory-") {
+        let source = callback.selector.native.as_ref().ok_or("sphere placement")?;
+        let mut physical = callback.clone();
+        physical.selector.action = None;
+        world_ordinal(&physical, trigger, source.appearance, source.ordinal)?
     } else if foolish_basket {
         let source = callback.selector.native.as_ref().ok_or("basket placement")?;
         world_ordinal(&callback, trigger, source.appearance, source.ordinal)?
@@ -5748,6 +5753,10 @@ fn scenario_case(
                 name,
             ))
             .await?;
+        } else if name.starts_with("rotten-putrefactory-") {
+            pin_scenario_future!(super::rotten_blood::sphere(
+                &mut owner, &mut admitted, &callback, trigger,
+            )).await?;
         } else if pool_entry || callback.key == oteryn_gameplay_quests::quest::rotten_blood::SACRIFICE {
             pin_scenario_future!(super::rotten_blood::exercise(
                 &mut owner,

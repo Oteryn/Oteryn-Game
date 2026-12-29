@@ -15761,7 +15761,12 @@
         "position": null,
         "unique": null,
         "action": 34120,
-        "appearance": null
+        "appearance": null,
+        "native": {
+          "position": {"x": 34120, "y": 31978, "floor": -14},
+          "ordinal": 1,
+          "appearance": 33017
+        }
       },
       "lever": null,
       "reversible": false,
@@ -15777,6 +15782,7 @@
       "return_on_failure": false,
       "failure_message": null,
       "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:2306-2312",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/rotten_blood_quest/actions_putrefactory.lua:2",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/rotten_blood_quest/actions_putrefactory.lua:8",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/rotten_blood_quest/actions_putrefactory.lua:14"
@@ -15790,7 +15796,12 @@
         "position": null,
         "unique": null,
         "action": 34065,
-        "appearance": null
+        "appearance": null,
+        "native": {
+          "position": {"x": 34065, "y": 31716, "floor": -15},
+          "ordinal": 1,
+          "appearance": 33017
+        }
       },
       "lever": null,
       "reversible": false,
@@ -15814,6 +15825,7 @@
       "return_on_failure": false,
       "failure_message": "You need to reach 100 points to enter.",
       "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:2294-2299",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/rotten_blood_quest/actions_putrefactory.lua:33",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:3070",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/rotten_blood_quest/actions_putrefactory.lua:34",
@@ -15832,7 +15844,12 @@
         "position": null,
         "unique": null,
         "action": 34101,
-        "appearance": null
+        "appearance": null,
+        "native": {
+          "position": {"x": 34101, "y": 31677, "floor": -13},
+          "ordinal": 2,
+          "appearance": 33017
+        }
       },
       "lever": null,
       "reversible": false,
@@ -15848,6 +15865,7 @@
       "return_on_failure": false,
       "failure_message": null,
       "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:2300-2305",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/rotten_blood_quest/actions_putrefactory.lua:18",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/rotten_blood_quest/actions_putrefactory.lua:24",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/rotten_blood_quest/actions_putrefactory.lua:30"

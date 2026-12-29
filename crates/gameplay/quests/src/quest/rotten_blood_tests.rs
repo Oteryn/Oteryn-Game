@@ -421,3 +421,31 @@ fn internal_step_requires_exact_tile_and_appearance() -> TestResult {
     assert!(!callback.requires_durable_commit());
     Ok(())
 }
+
+#[test]
+fn putrefactory_portals_match_plain_world_stacks() -> TestResult {
+    use crate::quest::world_callbacks::{Position, Trigger, load};
+    let callbacks = load()?;
+    for (action, y, floor, ordinal) in [
+        (34120, 31978, -14, 1),
+        (34101, 31677, -13, 2),
+        (34065, 31716, -15, 1),
+    ] {
+        let c = callbacks
+            .iter()
+            .find(|c| c.selector.action == Some(action))
+            .ok_or("source action")?;
+        assert_eq!(c.trigger, Trigger::Use);
+        let native = c.selector.native.as_ref().ok_or("plain sphere")?;
+        assert_eq!(
+            native.position,
+            Position {
+                x: action,
+                y,
+                floor
+            }
+        );
+        assert_eq!((native.ordinal, native.appearance), (ordinal, 33017));
+    }
+    Ok(())
+}

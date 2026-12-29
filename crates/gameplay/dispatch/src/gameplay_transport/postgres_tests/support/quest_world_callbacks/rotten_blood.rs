@@ -503,3 +503,53 @@ pub(in super::super) async fn payment(
         occurred_at_unix_ms: crate::gameplay_transport::npc_trade_command::unix_ms_now(),
     })
 }
+
+pub(in super::super) async fn sphere(
+    owner: &mut crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    callback: &Callback,
+    trigger: Position,
+) -> TestResult {
+    let source = callback.selector.native.as_ref().ok_or("sphere")?;
+    assert_eq!((source.position, source.appearance), (trigger, 33017));
+    let key = oteryn_world_bundle::bundle::placement_key(
+        trigger.floor,
+        trigger.x,
+        trigger.y,
+        source.ordinal,
+    )
+    .ok_or("placement")?;
+    let actor = admitted.runtime_actor.ok_or("actor")?;
+    let origin = owner
+        .runtime
+        .lock()
+        .await
+        .read_actor_position(actor)
+        .map_err(debug)?
+        .position();
+    let (result, destination) = if callback.storage.is_empty() {
+        (
+            UseDisposition::Committed,
+            local(callback.teleport.ok_or("destination")?),
+        )
+    } else {
+        (UseDisposition::Rejected, origin)
+    };
+    for _ in 0..2 {
+        assert_eq!(
+            use_altar_revision(owner, admitted, key, 1, Some(0)).await?,
+            result
+        );
+        assert_eq!(
+            owner
+                .runtime
+                .lock()
+                .await
+                .read_actor_position(actor)
+                .map_err(debug)?
+                .position(),
+            destination
+        );
+    }
+    Ok(())
+}
