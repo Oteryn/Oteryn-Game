@@ -302,6 +302,8 @@ PREMIUM_CLAIMS = {
     "kv.trollcave1", "kv.weddingring1", "kv.weddingring2",
     # Elephant Tusk Quest, https://tibia.fandom.com/index.php?curid=3832&oldid=683843 (premium=yes).
     "quest.u7_5.elephant_tusk",
+    # Tibia Fandom Lone Medusa Quest, page 52501 rev 843873 (Premium), Crystal 201189f8 chest.lua:2733.
+    "quest.u8_5.lone_medusa",
 }
 
 
