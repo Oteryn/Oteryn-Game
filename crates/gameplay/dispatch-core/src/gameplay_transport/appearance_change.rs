@@ -20,6 +20,8 @@ use std::collections::BTreeMap;
 #[derive(Debug, Clone)]
 pub struct Observation {
     pub catalogue: wire::Catalogue,
+    /// The revision of the content that `catalogue` was built from.
+    pub content_revision: String,
     pub bindings: Vec<wire::Binding>,
     /// Requested entities deliberately omitted while their appearance is unobservable.
     pub skipped: Vec<wire::EntityRef>,

@@ -1,0 +1,19 @@
+{
+  "id": 804,
+  "name": "APPEARANCE_CONTENT_REVISION_V1",
+  "constant": "appearance::content_revision::CAPABILITY_APPEARANCE_CONTENT_REVISION_V1",
+  "requires": [
+    25
+  ],
+  "acceptance_requires": false,
+  "commands": [],
+  "domains": [
+    105
+  ],
+  "supersedes": [],
+  "offers": {
+    "production": false,
+    "item_view": false,
+    "bundle_world": false
+  }
+}
