@@ -3442,7 +3442,28 @@
           "state": "NOT_APPLICABLE"
         },
         "temporal": {
-          "state": "NOT_APPLICABLE"
+          "state": "KNOWN",
+          "value": {
+            "consumption_mode": {
+              "state": "KNOWN",
+              "value": "DURABLE_ABSOLUTE_DEADLINE"
+            },
+            "decay_target": {
+              "state": "KNOWN",
+              "value": {
+                "key": "oteryn:item.tibia.i25296",
+                "revision": "definition-r1"
+              }
+            },
+            "duration": {
+              "state": "KNOWN",
+              "value": 300000
+            },
+            "stop_duration": {
+              "state": "KNOWN",
+              "value": false
+            }
+          }
         },
         "container": {
           "state": "NOT_APPLICABLE"

@@ -45,6 +45,44 @@
     {
       "npc": "oteryn:npc.one_eyed_joe",
       "keywords": [
+        "sounds"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "These caves are incredibly beautiful, {crystals} in vibrant colours grow there like exotic flowers. There are more than a few captains who send down their men in order to quarry the precious crystals. ...",
+        "But there are few volunteers. Often the crystal gatherers disappear and are never seen again. Other poor fellows then meet their former shipmates in the form of ghosts or skeletons. It's a {cursed} area, something evil is down there!"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.one_eyed_joe",
+      "keywords": [
+        "crystals"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "In my humble opinion a pirate should win a fortune by boarding ships not by crawling through caves and tunnels. But who am I to bring into question the captain's decision. All I know is that they sell the crystals at a high price. ...",
+        "A certain amount of the crystals is ground to crystal dust with a special kind of mill. Don't ask me why. Some kind of magical component perhaps that they sell to mages and sorcerers."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.one_eyed_joe",
+      "keywords": [
+        "protect ears"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "Protect your ears? Hmm ... Wasn't there some fabulous seafarer who used wax or something to plug his ears? There was a story about horrible bird-women or something ...? No, sounds like hogwash, doesn't it."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.one_eyed_joe",
+      "keywords": [
         "cursed",
         "mission"
       ],

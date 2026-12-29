@@ -4234,6 +4234,7 @@ mod tests {
         // The quest audit adds three callback inputs (quest_callback_profiles.py: i2922,
         // i2924, i14162) and five more inventory grants (inventory_grant_sources.py: i20057,
         // i22190, i22650, i22651, i25297).
+        // The map campfires add three burning fields (campfire_item_profiles.py: i1998-i2000).
         assert_eq!(
             state.item_profiles().count(),
             10_818
@@ -4267,6 +4268,7 @@ mod tests {
                 + 3
                 + 3
                 + 5
+                + 3
         );
         for key in admitted {
             let policy = state.item_policy(key, "definition-r1").unwrap();
