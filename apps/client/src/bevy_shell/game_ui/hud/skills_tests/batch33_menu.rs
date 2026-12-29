@@ -100,6 +100,8 @@ fn a_hidden_row_and_two_moved_rows_stay_after_a_restart() -> TestResult {
                 .and_then(|entity| app.world().get::<ComputedNode>(entity))
                 .is_some_and(|node| node.size().cmpgt(Vec2::ZERO).all())
         })?;
+        // One click opens one menu: the zoom menu of the window would cover this one.
+        assert!(named(&mut client.app, "window.menu").is_none());
         toggle(&mut client, "Sword")?;
         // A row that comes back comes last.
         for skill in ["Fist", "Axe"] {

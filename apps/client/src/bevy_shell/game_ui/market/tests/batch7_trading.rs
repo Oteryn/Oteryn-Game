@@ -163,8 +163,7 @@ fn offers(size: [u32; 2]) -> TestResult<Live> {
     })?;
     give_market_key(&mut live)?;
     live.client.press_chord(MARKET_KEY)?;
-    let id = trade(&mut live, intent(1))?;
-    settle(&mut live, id, 1, 1, [0; 16])?;
+    // The key only opens the window, and the window first asks for the whole catalogue.
     let query = Query::Catalogue {
         filter: Filter::default(),
         page: 0,

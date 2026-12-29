@@ -2,7 +2,10 @@
 use super::*;
 use crate::bevy_shell::{
     click_harness::{SIZES, TestResult, scenario},
-    game_ui::live_client_tests::batch17_script::{Answer, Played},
+    game_ui::live_client_tests::{
+        Live,
+        batch17_script::{Answer, Played},
+    },
 };
 use oteryn_session::{
     ActorVitals,
@@ -51,12 +54,22 @@ fn receipt(death: u8, consumed: &str) -> Result<Answer, String> {
 }
 
 fn change(played: &mut Played, revision: u64, health: u32, death: Option<u8>) -> TestResult {
-    played.push(
+    let sent = played.push(
         actor_spell::STATE_DOMAIN_ACTOR_VITALS,
         revision,
         actor_spell::DELTA_TYPE_ACTOR_VITALS_V1,
         vitals(health, death)?,
-    )
+    );
+    sent.map_err(|error| {
+        let end = Live::play(&played.client.app).map(|play| play.link.terminal_report());
+        let owner = played.client.app.world().non_send::<HostOwner>();
+        format!(
+            "vitals from revision {revision}, {health} health: {error}; the end of play {end:?}, \
+             status {:?}",
+            owner.status
+        )
+        .into()
+    })
 }
 
 /// The words of the open death window.
@@ -147,6 +160,9 @@ fn the_death_window_names_the_protection_that_this_death_used() -> TestResult {
                 played
                     .client
                     .wait("the closed death window", |app| window(app).is_none())?;
+                // The window also closes when play ends.
+                let status = &played.client.app.world().non_send::<HostOwner>().status;
+                assert!(Live::play(&played.client.app).is_some(), "{status}");
             }
         }
         Ok(())

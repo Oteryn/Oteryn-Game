@@ -22,7 +22,7 @@ use oteryn_session::{
     cyclopedia_character::kill_credits::{
         COMMAND_TYPE_PLAYER_KILL_CREDITS, PlayerKillCredit, encode_reply, encode_request,
     },
-    death_protection::CAPABILITY_COMBAT_OCCURRENCES_V1,
+    death_protection::{CAPABILITY_COMBAT_OCCURRENCES_V1, COMMAND_TYPE_DEATH_PROTECTION_QUERY},
     test_support::wire::{DomainSnapshot, actor_spell, item_view},
 };
 use std::time::{Duration, Instant};
@@ -271,7 +271,11 @@ fn a_player_kill_writes_one_screenshot_and_an_old_credit_none() -> TestResult {
         )?;
         let old = credit(1, 1_700_000_000_000);
         let new = credit(2, 1_700_000_060_000);
-        for (id, rows) in [(1, vec![old]), (2, vec![new, old]), (3, vec![new, old])] {
+        // Capability 382 asks once for the protection of the last death; there is none.
+        case.server
+            .command(1, COMMAND_TYPE_DEATH_PROTECTION_QUERY, &[])?;
+        case.server.accept(1, &[0])?;
+        for (id, rows) in [(2, vec![old]), (3, vec![new, old]), (4, vec![new, old])] {
             until(&mut case.app, "the question for the kills", |link| {
                 link.cyclopedia_character_panel().pending
             })?;
@@ -283,7 +287,7 @@ fn a_player_kill_writes_one_screenshot_and_an_old_credit_none() -> TestResult {
             until(&mut case.app, "the kills", |link| {
                 !link.cyclopedia_character_panel().pending
             })?;
-            if id == 2 {
+            if id == 3 {
                 case.one_file("the kill")?;
             } else {
                 case.quiet("an old credit")?;

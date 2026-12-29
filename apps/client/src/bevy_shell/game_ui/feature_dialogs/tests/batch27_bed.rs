@@ -12,7 +12,7 @@ use oteryn_renderer::TileCoord;
 use oteryn_session::{
     ActorPosition,
     test_support::wire::{
-        DomainSnapshot,
+        DomainSnapshot, item_view,
         server_modal::{
             self as modal, COMMAND_TYPE_SERVER_MODAL_ANSWER, COMMAND_TYPE_SERVER_MODAL_QUERY,
             Dialog, Reply,
@@ -26,6 +26,7 @@ use oteryn_session::{
             COMMAND_TYPE_USE_INTENT, UseDisposition, WorldObjectTarget, encode_use_intent,
             encode_use_result,
         },
+        zones_nologout::{SERVER_MESSAGES_EMPTY_SNAPSHOT, STATE_DOMAIN_SERVER_MESSAGES},
     },
 };
 use std::sync::{
@@ -148,24 +149,53 @@ fn a_used_bed_asks_for_the_skill_and_the_accepted_one_ends_the_session() -> Test
     scenario(|| {
         for size in SIZES {
             let map = map()?;
+            let inventory =
+                item_view::encode_character_inventory(&item_view::CharacterInventory::default())
+                    .map_err(fault)?;
+            let container = item_view::encode_open_container(&item_view::OpenContainer::default())
+                .map_err(fault)?;
             let used = Arc::new(AtomicBool::new(false));
             let seen = Arc::clone(&used);
             let mut answers = 0;
             let mut played = Played::new(
                 size,
+                // The dialog and the use of the bed with all that they require.
                 &[
+                    4,
                     6,
                     11,
+                    15,
                     CAPABILITY_WORLD_MAP_VIEW_V1,
+                    92,
                     modal::CAPABILITY_SERVER_MODAL_V1,
                     modal::CAPABILITY_SERVER_MODAL_DEFAULTS_V1,
                 ],
-                &[DomainSnapshot {
-                    domain_id: STATE_DOMAIN_WORLD_MAP_VIEW,
-                    revision: 1,
-                    snapshot_type: SNAPSHOT_TYPE_WORLD_MAP_VIEW_SNAPSHOT_V1,
-                    payload: &map,
-                }],
+                &[
+                    DomainSnapshot {
+                        domain_id: item_view::STATE_DOMAIN_CHARACTER_INVENTORY,
+                        revision: 1,
+                        snapshot_type: item_view::SNAPSHOT_TYPE_CHARACTER_INVENTORY_V1,
+                        payload: &inventory,
+                    },
+                    DomainSnapshot {
+                        domain_id: item_view::STATE_DOMAIN_OPEN_CONTAINER,
+                        revision: 1,
+                        snapshot_type: item_view::SNAPSHOT_TYPE_OPEN_CONTAINER_V1,
+                        payload: &container,
+                    },
+                    DomainSnapshot {
+                        domain_id: STATE_DOMAIN_WORLD_MAP_VIEW,
+                        revision: 1,
+                        snapshot_type: SNAPSHOT_TYPE_WORLD_MAP_VIEW_SNAPSHOT_V1,
+                        payload: &map,
+                    },
+                    DomainSnapshot {
+                        domain_id: STATE_DOMAIN_SERVER_MESSAGES,
+                        revision: 1,
+                        snapshot_type: 1,
+                        payload: SERVER_MESSAGES_EMPTY_SNAPSHOT,
+                    },
+                ],
                 move |kind, sent| server(&seen, &mut answers, kind, sent),
             )?;
             assert_eq!(

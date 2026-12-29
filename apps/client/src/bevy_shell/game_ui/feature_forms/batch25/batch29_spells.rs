@@ -7,7 +7,7 @@ use crate::bevy_shell::{
 use oteryn_session::{
     ChatDisposition, ChatIntent, ChatRoomSet, ChatSpeechMode,
     test_support::wire::{
-        DomainSnapshot,
+        CommandStatus, DomainSnapshot,
         chat::{self, ChatIntentResult},
     },
 };
@@ -19,7 +19,8 @@ const SPELLS: [(&str, &str); 3] = [
     ("Magic Rope", "exani tera"),
 ];
 
-/// `chat.rs` (`dispatch`) answers a spoken line with this disposition.
+/// The server answers a spoken line with this disposition. Only `Rejected` comes with the
+/// rejected status: `check_status_pairing` of the session ends the link on any other pair.
 fn answered(
     live: &mut Live,
     id: u64,
@@ -31,7 +32,12 @@ fn answered(
         wait_seconds,
     })
     .map_err(fault)?;
-    live.server.accept(id, &result)?;
+    let status = if disposition == ChatDisposition::Rejected {
+        CommandStatus::Rejected
+    } else {
+        CommandStatus::Accepted
+    };
+    live.reply(id, status, &result)?;
     live.client.wait("the answer", |app| {
         Live::play(app).is_some_and(|play| !play.link.chat_public_panel().pending)
     })

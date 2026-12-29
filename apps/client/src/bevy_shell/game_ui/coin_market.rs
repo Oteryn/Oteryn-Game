@@ -98,7 +98,10 @@ fn activate(
             || text
                 .pending_edits
                 .iter()
-                .any(bevy::text::TextEdit::is_destructive)
+                // Leaving a field queues an IME clear, which is no typed text.
+                .any(|edit| {
+                    edit.is_destructive() && *edit != bevy::text::TextEdit::clear_ime_compose()
+                })
         {
             return;
         }

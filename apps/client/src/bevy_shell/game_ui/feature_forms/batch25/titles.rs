@@ -2,7 +2,10 @@
 use super::{fill, press, reads};
 use crate::bevy_shell::{
     click_harness::{SIZES, TestResult, scenario},
-    game_ui::live_client_tests::batch17_script::{Answer, Played},
+    game_ui::live_client_tests::{
+        Live,
+        batch17_script::{Answer, Played},
+    },
 };
 use oteryn_protocol_oteryn::character_info::{
     CAPABILITY_CHARACTER_INFO_V1, CAPABILITY_TITLE_SELECTION_REFUSAL_V1,
@@ -91,10 +94,14 @@ fn the_title_of_the_shown_row_is_selected_and_cleared() -> TestResult {
             fill(&mut played.client, 2, "1")?;
             press(&mut played.client, "Use selected")?;
             assert_eq!(selected(&mut played)?, CharacterTitle::BossHunter.id());
-            reads(
-                &mut played.client,
-                &shown.replace("Character information updated", "Locked or ineligible"),
-            )?;
+            let refused = shown.replace("Character information updated", "Locked or ineligible");
+            reads(&mut played.client, &refused)?;
+            // `feed` of `banner_queue.rs` reads the titles again every ten seconds.
+            played.client.link()?.refresh_own_character_titles();
+            played.client.wait("the titles read again", |app| {
+                Live::play(app).is_some_and(|play| !play.link.character_info_panel().pending)
+            })?;
+            reads(&mut played.client, &refused)?;
 
             press(&mut played.client, "Clear selection")?;
             assert_eq!(selected(&mut played)?, 0);

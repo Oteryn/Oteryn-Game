@@ -3,9 +3,12 @@
 use super::{fill, id, press, reads};
 use crate::bevy_shell::{
     click_harness::{SIZES, TestResult, scenario},
-    game_ui::live_client_tests::{
-        Live,
-        batch17_script::{Answer, Played, fault},
+    game_ui::{
+        bosstiary::encounter_icon,
+        live_client_tests::{
+            Live,
+            batch17_script::{Answer, Played, fault},
+        },
     },
 };
 use oteryn_protocol_oteryn::{
@@ -14,7 +17,10 @@ use oteryn_protocol_oteryn::{
         COMMAND_TYPE_BOSS_DIFFICULTY, PityTracker, Refusal, Reply, Request, decode_request,
         encode_reply_with_pity, encode_request,
     },
-    boss_encounter::CAPABILITY_BOSS_ENCOUNTER_V1,
+    boss_encounter::{
+        CAPABILITY_BOSS_ENCOUNTER_V1, COMMAND_TYPE_BOSS_COOLDOWNS,
+        catalogue::{Entry, Page},
+    },
 };
 
 const BOSS: &str = "oteryn:boss.mimar_haffar";
@@ -71,19 +77,53 @@ fn answer(payload: &[u8]) -> Result<Answer, String> {
         .map_err(fault)
 }
 
+/// The Bosstiary (`bosstiary_catalogue`) holds one boss that has no difficulty of its own.
+fn catalogue() -> Result<Answer, String> {
+    Page {
+        next: None,
+        points: 10,
+        entries: vec![Entry {
+            key: "oteryn:creature.faceless_bane".into(),
+            name: "Faceless Bane".into(),
+            category: 1,
+            kills: 5,
+            thresholds: [5, 10, 20],
+            points: [10, 30, 60],
+            look: 1,
+            object: false,
+        }],
+    }
+    .encode()
+    .map(Answer::accept)
+    .ok_or_else(|| "catalogue".into())
+}
+
+/// The window as the Bosstiary opens it: Ctrl+Y is the default key of the Prey dialog.
 fn opened(size: [u32; 2]) -> TestResult<Played> {
     let capabilities = [
         CAPABILITY_BOSS_ENCOUNTER_V1,
         CAPABILITY_BOSS_DIFFICULTY_V1,
         CAPABILITY_BOSS_DIFFICULTY_PITY_V1,
     ];
-    let mut played = Played::new(size, &capabilities, &[], |_, payload| answer(payload))?;
+    let mut played = Played::new(size, &capabilities, &[], |kind, payload| match kind {
+        COMMAND_TYPE_BOSS_COOLDOWNS => catalogue(),
+        COMMAND_TYPE_BOSS_DIFFICULTY => answer(payload),
+        _ => Ok(Answer::reject(Vec::new())),
+    })?;
     let client = &mut played.client;
     client.wait("the boss difficulty of the session", |app| {
-        Live::play(app).is_some_and(|play| play.link.boss_difficulty_panel().selected)
+        Live::play(app).is_some_and(|play| {
+            play.link.boss_difficulty_panel().selected && play.link.boss_encounter_panel().selected
+        })
     })?;
-    client.press_chord("Ctrl+Y")?;
-    reads(client, "Enter a boss id and open its server window")?;
+    played.open("bosstiary")?;
+    played.client.click("the Encounter tab", encounter_icon)?;
+    played.reads("Selected boss: Faceless Bane")?;
+    played.press("Boss difficulty")?;
+    reads(
+        &mut played.client,
+        "Enter a boss id and open its server window",
+    )?;
     Ok(played)
 }
 

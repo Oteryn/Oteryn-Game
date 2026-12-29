@@ -40,12 +40,18 @@ fn mounts() -> Result<Vec<u8>, String> {
             },
         })
         .collect();
-    let page = browse::Page {
+    let mut page = browse::Page {
         products,
         transferable: 0,
         transferable_known: false,
         ..page(700)
     };
+    // A page names the category of each of its products.
+    page.categories.push(browse::Category {
+        key: "cosmetics.mounts".into(),
+        parent: "cosmetics".into(),
+        title: "Mounts".into(),
+    });
     page.encode().map_err(fault)
 }
 

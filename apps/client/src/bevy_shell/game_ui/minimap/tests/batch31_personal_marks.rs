@@ -16,6 +16,7 @@ use oteryn_session::{
         DomainSnapshot, item_view, npc_service, world_map, world_spatial_entities,
     },
 };
+use std::sync::{Arc, Mutex, PoisonError};
 
 const CAPS: [u32; 5] = [
     npc_service::CAPABILITY_NPC_SERVICE_V1,
@@ -61,6 +62,32 @@ fn dots(app: &App) -> Vec<[i32; 2]> {
     dots
 }
 
+/// What the client holds and draws, for the message of a failed wait.
+fn drawn(app: &App) -> String {
+    let owner = app.world().non_send::<HostOwner>();
+    let Some(play) = owner.play.as_ref() else {
+        return format!("no play, {:?}: {}", owner.phase, owner.status);
+    };
+    let scene = play.view.scene();
+    let quads = &scene.sprites().instances()[scene.minimap_quad_range()];
+    let small: Vec<_> = quads
+        .iter()
+        .filter(|quad| quad.size == [1.; 2])
+        .map(|quad| (quad.position, quad.uv))
+        .take(5)
+        .collect();
+    format!(
+        "{:?}: {}; {} quads, caption {}, camera {:?}, atlas {}x{}, small quads {small:?}",
+        owner.phase,
+        owner.status,
+        quads.len(),
+        scene.minimap_caption_height(),
+        play.view.minimap_camera(),
+        scene.atlas().width(),
+        scene.atlas().height(),
+    )
+}
+
 /// The cross of a mark this many tiles away from the player, whose tile is the cell in the
 /// middle of the 31 by 25 cells.
 fn cross(east: i32, south: i32) -> Vec<[i32; 2]> {
@@ -104,6 +131,8 @@ fn each_personal_mark_is_on_its_tile_of_its_own_floor_only() -> TestResult {
             };
             let marks = PersonalMapMarks(vec![mark("cave", 98, 104, 8), mark("chest", 103, 98, 7)]);
             let reply = marks.encode().ok_or("the marks")?;
+            let heard = Arc::new(Mutex::new(Vec::new()));
+            let asked = Arc::clone(&heard);
             let mut played = Played::new(
                 size,
                 &CAPS,
@@ -113,6 +142,10 @@ fn each_personal_mark_is_on_its_tile_of_its_own_floor_only() -> TestResult {
                     domain(world_map::STATE_DOMAIN_WORLD_MAP_VIEW, 1, &map),
                 ],
                 move |kind, _| {
+                    asked
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .push(kind);
                     Ok(if kind == COMMAND_TYPE_PERSONAL_MAP_MARKS_QUERY {
                         Answer::accept(reply.clone())
                     } else {
@@ -126,7 +159,11 @@ fn each_personal_mark_is_on_its_tile_of_its_own_floor_only() -> TestResult {
                     .is_empty()
             );
             let client = &mut played.client;
-            client.wait("the marks", |app| !dots(app).is_empty())?;
+            let waited = client.wait("the marks", |app| !dots(app).is_empty());
+            waited.map_err(|error| {
+                let heard = heard.lock().unwrap_or_else(PoisonError::into_inner);
+                format!("{error}; commands {heard:?}; {}", drawn(&client.app))
+            })?;
             assert_eq!(dots(&client.app), cross(3, -2), "on the player's floor");
 
             for (button, expected) in [

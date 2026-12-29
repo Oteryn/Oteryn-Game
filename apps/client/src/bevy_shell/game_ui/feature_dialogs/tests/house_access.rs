@@ -537,7 +537,10 @@ fn house_window_action_with_map(
         let entity = button(&mut app, "Close")?;
         app.world_mut().trigger(Activate { entity });
         app.update();
-        press_h(&mut app);
+        app.world_mut()
+            .non_send_mut::<HostOwner>()
+            .request_toolbar_house();
+        app.update();
         let entity = button(&mut app, caption)?;
         assert!(!has_error(&mut app));
 
@@ -564,7 +567,10 @@ fn house_window_action_with_map(
         let mut owner = app.world_mut().non_send_mut::<HostOwner>();
         owner.phase = crate::bevy_shell::owner::Phase::Playing;
         owner.play = Some(crate::bevy_shell::owner::ActivePlay { view, link });
-        press_h(&mut app);
+        app.world_mut()
+            .non_send_mut::<HostOwner>()
+            .request_toolbar_house();
+        app.update();
         button(&mut app, caption)?;
         assert!(!has_error(&mut app));
         return Ok(());

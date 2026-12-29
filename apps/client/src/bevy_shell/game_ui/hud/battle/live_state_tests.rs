@@ -141,6 +141,10 @@ pub(in crate::bevy_shell::game_ui) async fn admit(
         }
         Ok::<_, Box<dyn std::error::Error>>(())
     };
+    // The offer of the native sign-in.
+    let mut supported = CLIENT_SUPPORTED_CAPABILITIES.to_vec();
+    supported.extend(crate::native_entry::NATIVE_CAPABILITIES);
+    supported.sort_unstable();
     let admission = Session::admit(
         client,
         Admission {
@@ -149,7 +153,7 @@ pub(in crate::bevy_shell::game_ui) async fn admit(
             character_id: wire::CharacterId::decode(&own.identity)?,
             admission_material: b"native-battle-vitals-regression",
             client_build_id: "native-battle-vitals-regression",
-            supported_capabilities: CLIENT_SUPPORTED_CAPABILITIES,
+            supported_capabilities: &supported,
             deadline: DEADLINE,
         },
     );

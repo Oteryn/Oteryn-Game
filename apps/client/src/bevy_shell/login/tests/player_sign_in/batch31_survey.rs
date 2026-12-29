@@ -88,6 +88,10 @@ fn a_survey_is_sent_once_and_only_after_consent() -> TestResult {
         };
         let approved = root.join("Oteryn/approved-survey.txt");
 
+        // The desktop host sets the language before the window. There are no saved options, so it
+        // is Polish.
+        crate::desktop_startup::prepare(Some(root.join("Oteryn/preferences.json")), true);
+
         // The menu entry alone approves nothing.
         let mut client = login_screen(root, &saved)?;
         client.click("the help button", |app| named(app, "login.toggle_top_bar"))?;
@@ -128,7 +132,7 @@ fn a_survey_is_sent_once_and_only_after_consent() -> TestResult {
         })?);
         let text = std::fs::read_to_string(&approved)?;
         assert!(last.starts_with(&text), "{last}");
-        // A player without saved options has the Polish client; the answer is "Easy".
+        // The answer is "Easy".
         assert!(text.contains("\nOdpowiedź : Łatwo\n"), "{text}");
         assert_eq!(surveys(&sent), Vec::<Vec<u8>>::new());
         enter(&mut client, root, &stack)?;

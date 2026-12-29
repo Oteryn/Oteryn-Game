@@ -113,6 +113,10 @@ fn answer_list(client: &mut Client) -> TestResult {
         PlayCommand::QuestLog(payload) if payload == [0x22, 0] => Some(()),
         _ => None,
     })?;
+    send_list(client)
+}
+
+fn send_list(client: &Client) -> TestResult {
     let payload = encode_quest_log_missions(&QuestLog {
         view: Some(QuestLogView::List(quests())),
         ..Default::default()
@@ -123,6 +127,9 @@ fn answer_list(client: &mut Client) -> TestResult {
 }
 
 /// Selects the mission of the open quest, clicks Track and returns the bytes sent.
+///
+/// The journal asks for the list again every five seconds. A click before that answer, or within
+/// the second after it, sends nothing and says so; the player then clicks once more.
 fn click_track(client: &mut Client, mission: u32) -> TestResult<Vec<u8>> {
     client.option_press("the mission", |app| {
         control(
@@ -130,13 +137,27 @@ fn click_track(client: &mut Client, mission: u32) -> TestResult<Vec<u8>> {
             |kind| matches!(kind, Kind::Mission(QUEST, found) if found == mission),
         )
     })?;
-    client.option_press("Track", |app| {
-        control(app, |kind| matches!(kind, Kind::Track))
-    })?;
-    client.command("mission tracking", |command| match command {
-        PlayCommand::QuestLog(payload) if payload.len() > 2 => Some(payload),
-        _ => None,
-    })
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while std::time::Instant::now() < end {
+        client.option_press("Track", |app| {
+            control(app, |kind| matches!(kind, Kind::Track))
+        })?;
+        client.wait("the tracking sent or the request to wait", |app| {
+            let owner = app.world().non_send::<HostOwner>();
+            owner.play.as_ref().is_some_and(|play| {
+                let panel = play.link.quest_panel();
+                panel.pending_missions.is_some() || panel.request_busy
+            })
+        })?;
+        while let Ok(command) = client.commands.try_recv() {
+            match command {
+                PlayCommand::QuestLog(payload) if payload == [0x22, 0] => send_list(client)?,
+                PlayCommand::QuestLog(payload) => return Ok(payload),
+                _ => {}
+            }
+        }
+    }
+    Err("no mission tracking command".into())
 }
 
 fn quest_delta(client: &Client, base_revision: u64, value: QuestLog) {

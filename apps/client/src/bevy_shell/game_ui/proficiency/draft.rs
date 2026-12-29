@@ -68,7 +68,9 @@ pub(super) fn perform(
     // Save and close records the intent against the displayed draft; advance rechecks
     // the catalogue before sending, even if the refresh reply has already arrived.
     let save_after_refresh = panel.pending && matches!(kind, Kind::SaveClose);
+    // A filter only chooses the rows shown here, so a refresh in flight must not lose its click.
     if !recovery_control
+        && !matches!(kind, Kind::Filter(_))
         && ((!save_after_refresh && link.weapon_proficiency_panel() != *panel)
             || (panel.pending
                 && !matches!(

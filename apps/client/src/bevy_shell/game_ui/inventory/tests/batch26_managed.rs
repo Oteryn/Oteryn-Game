@@ -3,6 +3,7 @@
 use super::*;
 use oteryn_session::{
     container_batch::{CAPABILITY_MANAGED_CONTAINER_MOVE_V1, COMMAND_TYPE_MANAGED_CONTAINER_MOVE},
+    quick_loot::CAPABILITY_QUICK_LOOT_V1,
     test_support::wire::CommandStatus,
 };
 
@@ -70,7 +71,10 @@ fn a_managed_move_names_the_second_container_and_a_changed_one_needs_a_new_previ
         for size in SIZES {
             let mut live = join(
                 size,
-                &[CAPABILITY_MANAGED_CONTAINER_MOVE_V1],
+                &[
+                    CAPABILITY_QUICK_LOOT_V1,
+                    CAPABILITY_MANAGED_CONTAINER_MOVE_V1,
+                ],
                 vec![
                     window(4, BACKPACK, single(&[11])?)?,
                     window(5, BAG, single(&[21, 22])?)?,

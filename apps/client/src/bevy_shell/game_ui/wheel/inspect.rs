@@ -1,5 +1,5 @@
 use super::*;
-use bevy::text::{EditableText, TextEdit};
+use bevy::text::EditableText;
 
 #[derive(Component)]
 pub(super) struct Field;
@@ -50,7 +50,7 @@ fn activate(
     let (Ok(button), Ok(text)) = (buttons.get(event.entity), fields.single()) else {
         return;
     };
-    if text.pending_paste.is_none() && !text.pending_edits.iter().any(TextEdit::is_destructive) {
+    if !presets::editing(text) {
         perform(
             &owner,
             &state,

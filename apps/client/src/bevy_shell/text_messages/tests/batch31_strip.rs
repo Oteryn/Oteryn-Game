@@ -12,7 +12,7 @@ use oteryn_session::test_support::wire::{
 
 const BANNERS: &str = "CTRL+ALT+SHIFT+F10";
 const POPUPS: &str = "CTRL+ALT+SHIFT+F11";
-const DISMISS: &str = "CTRL+ALT+SHIFT+F12";
+const DISMISS: &str = "CTRL+ALT+SHIFT+F8";
 const STATUS: &str = "Your depot is full.";
 const WARNING: &str = "Orcs are attacking the town!";
 

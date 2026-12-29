@@ -158,7 +158,7 @@ pub(super) fn windows(app: &mut App) -> BTreeMap<&'static str, bool> {
         ("shell.market", link.market_panel().open),
         ("shell.notices", link.notices_panel().open),
         ("shell.party", link.party_is_open()),
-        ("shell.quests", link.quest_window_open()),
+        ("shell.quests", link.window_open("0016-quest-log-open")),
         ("shell.social", discovery.teams.open),
         (
             "shell.store_inbox",
@@ -197,6 +197,8 @@ fn click_twice(id: &'static str) -> TestResult {
         owner.settings.preferences.toolbar_order = Some(vec![id.to_owned()]);
         outbox.bevy_report_selected(true);
         outbox.bevy_analyser_initialize();
+        // Without prey in the session the tracker closes at once.
+        outbox.bevy_prey_initialize(true);
         Ok(())
     })?;
     let place = client.reach(id, |app| find(app, id))?;

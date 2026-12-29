@@ -152,7 +152,10 @@ fn close_panel(link: &PlayLink, id: &str) -> bool {
             link.notices_set_open(false);
         }),
         "shell.party" => (link.party_is_open(), PlayLink::party_close),
-        "shell.quests" => (link.quest_window_open(), |link| link.quest_set_open(false)),
+        // `quest_window_open` is true for the tracker alone as well.
+        "shell.quests" => (link.window_open("0016-quest-log-open"), |link| {
+            link.quest_set_open(false);
+        }),
         "shell.social" => (link.discovery_panel().teams.open, |link| {
             let panel = link.discovery_panel();
             link.team_dispatch_bound(

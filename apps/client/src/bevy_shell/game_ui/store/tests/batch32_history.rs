@@ -1,12 +1,13 @@
 //! The purchase history opened by its key: the next page is asked for with the server's cursor,
 //! a refusal keeps the shown page, and the rows of two pages do not mix.
 use crate::bevy_shell::{
-    click_harness::{SIZES, TestResult, scenario},
+    click_harness::{SIZES, TestResult, player_keys::button_captioned, scenario},
     game_ui::live_client_tests::{
         Live,
         batch17_script::{Answer, Played, fault},
     },
 };
+use bevy::prelude::*;
 use oteryn_client_runtime::discovery::store::{
     StoreHistoryEntry, StoreHistoryPage, StoreHistoryRequest, encode_history_page,
     encode_history_request,
@@ -71,6 +72,12 @@ fn serve(kind: u32, payload: &[u8], refused: &mut bool) -> Result<Answer, String
         .map_err(fault)
 }
 
+/// The purchases scroll in their own area inside the Store's page: the wheel turns over them.
+fn next_page(played: &mut Played) -> TestResult {
+    let find = |app: &mut App| button_captioned(app, "Next page");
+    played.client.click_scrolled("Next page", find)
+}
+
 #[test]
 fn the_next_page_of_the_history_follows_the_cursor_of_the_server() -> TestResult {
     scenario(|| {
@@ -90,7 +97,7 @@ fn the_next_page_of_the_history_follows_the_cursor_of_the_server() -> TestResult
                     .any(|text| text.contains(POTION) && text.contains("192 TIBIA_COIN"))
             })?;
 
-            played.press("Next page")?;
+            next_page(&mut played)?;
             assert_eq!(played.sent(COMMAND)?, request(CURSOR)?);
             played.texts("the refusal above the same page", |texts| {
                 texts
@@ -98,7 +105,7 @@ fn the_next_page_of_the_history_follows_the_cursor_of_the_server() -> TestResult
                     .any(|text| text.contains("Purchase history refused") && text.contains(POTION))
             })?;
 
-            played.press("Next page")?;
+            next_page(&mut played)?;
             assert_eq!(played.sent(COMMAND)?, request(CURSOR)?);
             played.texts("only the second page", |texts| {
                 texts.iter().any(|text| {

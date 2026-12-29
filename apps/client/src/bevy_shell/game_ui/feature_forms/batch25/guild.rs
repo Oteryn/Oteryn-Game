@@ -132,7 +132,8 @@ fn opened(size: [u32; 2], codes: &[u8]) -> TestResult<Played> {
     let mut codes = VecDeque::from(codes.to_vec());
     let mut played = Played::new(
         size,
-        &[CAPABILITY_GUILD_V1, CAPABILITY_GUILD_BY_NAME_V1],
+        // The names stand on the guild chat (36, over 7) and the guild texts (656).
+        &[7, 36, CAPABILITY_GUILD_V1, 656, CAPABILITY_GUILD_BY_NAME_V1],
         &[],
         move |kind, payload| match kind {
             COMMAND_TYPE_GUILD_QUERY => guild.query(payload),

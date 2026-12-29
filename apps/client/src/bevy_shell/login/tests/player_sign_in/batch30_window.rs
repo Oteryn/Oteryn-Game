@@ -41,7 +41,7 @@ fn press_named(client: &mut Client, name: &str) -> TestResult {
 fn the_entry_window_changes_language_minimises_maximises_and_asks_before_it_closes() -> TestResult {
     with_recorded_browser(|root| {
         let stack = Stack::start_training()?;
-        let mut client = login_screen(root, &settings(&stack, &stack))?;
+        let mut client = entry_screen(root, &settings(&stack, &stack))?;
         client.wait("the answer time of the login server", |app| {
             reads(app, is_time) && reads(app, |text| text == "Serwer logowania")
         })?;

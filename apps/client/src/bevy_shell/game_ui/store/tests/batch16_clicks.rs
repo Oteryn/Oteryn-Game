@@ -1,5 +1,5 @@
 //! The Store opened over a real session: its home, a category, a search and a refused category.
-use super::super::Field;
+use super::super::{Field, Overlay};
 use crate::bevy_shell::{
     click_harness::{SIZES, TestResult, player_keys::button_captioned, scenario},
     game_ui::live_client_tests::Live,
@@ -149,6 +149,28 @@ fn press(live: &mut Live, caption: &str) -> TestResult {
         .click_scrolled(caption, |app| button_captioned(app, caption))
 }
 
+/// Whether the Store window itself shows a text with this part. A refusal is also a screen
+/// message and a chat line, and those stay.
+fn window_says(app: &mut App, part: &str) -> bool {
+    let world = app.world_mut();
+    let mut open: Vec<Entity> = world
+        .query_filtered::<Entity, With<Overlay>>()
+        .iter(world)
+        .collect();
+    while let Some(entity) = open.pop() {
+        if world
+            .get::<Text>(entity)
+            .is_some_and(|text| text.0.contains(part))
+        {
+            return true;
+        }
+        if let Some(children) = world.get::<Children>(entity) {
+            open.extend(children.iter());
+        }
+    }
+    false
+}
+
 /// The search field above the products.
 fn search_field(app: &mut App) -> Option<Entity> {
     let world = app.world_mut();
@@ -202,12 +224,15 @@ fn a_category_and_a_search_replace_the_rows_and_home_brings_the_recent_offers_ba
             );
             live.server.refuse(id, &refusal)?;
             live.shows("The Store catalogue is currently unavailable")?;
+            live.client.wait("the refusal in the window", |app| {
+                window_says(app, "The Store catalogue is currently unavailable")
+            })?;
 
             press(&mut live, "Home")?;
             home(&mut live)?;
             assert!(!live.says("Lasting Exercise Rod"), "an offer of the search");
             assert!(
-                !live.says("currently unavailable"),
+                !window_says(&mut live.client.app, "currently unavailable"),
                 "the refusal of the last query"
             );
             let field = search_field(&mut live.client.app).ok_or("the search")?;

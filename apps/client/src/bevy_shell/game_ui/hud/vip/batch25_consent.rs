@@ -1,14 +1,11 @@
 //! Who may see the player's logins: a request is answered and a grant taken back in the VIP list.
 use super::{
     batch13_edit_wire::{ALICE, answer, expect, frames, list, plain, request, reveal, vip_list},
-    batch18_sort_and_hide::list_menu,
+    batch18_sort_and_hide::{list_menu, open_list_menu},
     consent::Action as Answer,
     *,
 };
-use crate::bevy_shell::{
-    click_harness::{Client, SIZES, TestResult, options_page::named, scenario},
-    game_ui::live_client_tests::Live,
-};
+use crate::bevy_shell::click_harness::{Client, SIZES, TestResult, options_page::named, scenario};
 use oteryn_session::test_support::wire::vip;
 
 const BOB: u64 = 7;
@@ -164,13 +161,15 @@ fn a_rejected_request_leaves_and_an_expired_one_is_named() -> TestResult {
 fn a_closed_list_answers_no_request() -> TestResult {
     scenario(|| {
         for size in SIZES {
-            let mut live: Live = vip_list(size, &view(&[(CAROL, "Carol", false)]))?;
+            let mut live = vip_list(size, &view(&[]))?;
+            list_menu(&mut live, "vip.refresh")?;
+            expect(&mut live.server, 2, &request(vip::Operation::Query))?;
+            frames(&mut live.client);
+            // The menu is open when the request arrives.
+            open_list_menu(&mut live)?;
+            answer(&mut live.server, 2, 2, &view(&[(CAROL, "Carol", false)]))?;
             let client = &mut live.client;
-            let asked = "Incoming request — Carol";
-            reads(client, asked)?;
-            reveal(client, asked, |app| caption(app, asked))?;
-            client.player_right_click(asked, |app| caption(app, asked))?;
-            reveal(client, "the menu", |app| named(app, "vip.list_menu"))?;
+            reads(client, "Incoming request — Carol")?;
             client.click_scrolled("Close", |app| named(app, "vip.close"))?;
             client.wait("the VIP list closed", |app| {
                 !app.world()
@@ -181,7 +180,7 @@ fn a_closed_list_answers_no_request() -> TestResult {
             })?;
             frames(client);
             client.link()?.vip_open();
-            expect(&mut live.server, 2, &request(vip::Operation::Query))?;
+            expect(&mut live.server, 3, &request(vip::Operation::Query))?;
         }
         Ok(())
     })

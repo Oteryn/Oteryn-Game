@@ -1,5 +1,6 @@
 use super::super::*;
 mod batch17_ankh;
+mod batch35_key;
 use crate::{
     combat_input::{CombatCommand, CombatReport},
     play::Stepper,

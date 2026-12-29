@@ -60,6 +60,15 @@ pub(super) fn render(
         ),
     );
 }
+/// Whether typed text is still queued. A field that loses the focus queues an IME clear; that
+/// is no typed text, so it must not refuse the button that took the focus.
+pub(in crate::bevy_shell::game_ui) fn editing(text: &EditableText) -> bool {
+    text.pending_paste.is_some()
+        || text
+            .pending_edits
+            .iter()
+            .any(|edit| edit.is_destructive() && *edit != bevy::text::TextEdit::clear_ime_compose())
+}
 pub(super) fn text_field(
     commands: &mut Commands,
     skins: &Skins,
@@ -113,13 +122,7 @@ fn activate(
     if play.view.gameplay_input_blocked(&play.link) {
         return;
     }
-    if fields.iter().any(|(_, text)| {
-        text.pending_paste.is_some()
-            || text
-                .pending_edits
-                .iter()
-                .any(bevy::text::TextEdit::is_destructive)
-    }) {
+    if fields.iter().any(|(_, text)| editing(text)) {
         return;
     }
     let mut values = expected.preset_fields.clone();

@@ -1,7 +1,9 @@
 //! The blessings of the inventory widget opened by the player's mouse over a real session.
 use super::super::{BLESSINGS, source::DISABLED_TEXT_COLOR};
 use crate::bevy_shell::{
-    click_harness::{SIZES, TestResult, options_page::named, scenario},
+    click_harness::{
+        SIZES, TestResult, options_page::named, player_keys::button_captioned, scenario,
+    },
     game_ui::{
         art::ArtSlot,
         live_client_tests::batch17_script::{Answer, Played, fault},
@@ -10,6 +12,7 @@ use crate::bevy_shell::{
 use bevy::prelude::*;
 use oteryn_client_runtime::cyclopedia_character::{StoreSummary, TabView};
 
+const ANKH: &str = "Ankh — blessing details";
 const CHARACTER_TAB: u32 = 388;
 /// The tab that carries the blessings: tab 6 of the own character, first page of twenty rows.
 const STORE_SUMMARY: [u8; 4] = [6, 0, 0, 20];
@@ -84,7 +87,11 @@ fn a_held_blessing_is_lit_and_the_ankh_lists_it_as_owned() -> TestResult {
             })?;
             toggle(&mut played)?;
             blessings_asked(&mut played)?;
-            played.press("Ankh — blessing details")?;
+            // The open details cover their own button and the widget's, so the refusal is read from
+            // the tooltip of the widget's status panel.
+            played
+                .client
+                .reach(ANKH, |app| button_captioned(app, ANKH))?;
             played.texts("the refusal", |texts| {
                 texts
                     .iter()
@@ -99,6 +106,7 @@ fn a_held_blessing_is_lit_and_the_ankh_lists_it_as_owned() -> TestResult {
             toggle(&mut played)?;
             toggle(&mut played)?;
             blessings_asked(&mut played)?;
+            played.press(ANKH)?;
             played.texts("the owned blessings", |texts| {
                 texts.iter().any(|text| {
                     BLESSINGS.iter().all(|(_, _, name)| {

@@ -86,17 +86,30 @@ fn with_player_system(
         )
         .env_remove("OTERYN_NATIVE_REMEMBERED_DEVICES_ENABLED");
     prepare(root.path(), &mut client)?;
-    let status = client.status()?;
-    if status.success() {
+    let output = client.output()?;
+    if output.status.success() {
         Ok(())
     } else {
-        Err(format!("the sign-in run ended with {status}").into())
+        Err(format!(
+            "the sign-in run ended with {}\n{}\n{}",
+            output.status,
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        )
+        .into())
     }
 }
 
 /// The login screen after a logout, with the saved connection settings.
 fn login_screen(root: &Path, settings: &LoginSettings) -> TestResult<Client> {
     let mut client = Client::new(SIZES[0], |_, _| Ok(()))?;
+    show_login(&mut client, root, settings)?;
+    Ok(client)
+}
+
+/// As `login_screen`, with the bars above and below the page.
+fn entry_screen(root: &Path, settings: &LoginSettings) -> TestResult<Client> {
+    let mut client = Client::with_entry_bars(SIZES[0], |_, _| Ok(()))?;
     show_login(&mut client, root, settings)?;
     Ok(client)
 }

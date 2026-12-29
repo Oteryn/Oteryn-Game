@@ -142,6 +142,8 @@ fn setup(
         .spawn((
             Header,
             Name::new("Skills base"),
+            // The skills menu opens here; the window's own menu would cover it.
+            crate::bevy_shell::ui::window_layout::ContentMenu,
             Hovered::default(),
             Pickable::default(),
             Node {
@@ -243,6 +245,7 @@ fn setup(
         let slot = commands
             .spawn((
                 Slot(index),
+                crate::bevy_shell::ui::window_layout::ContentMenu,
                 Hovered::default(),
                 Node {
                     width: percent(100.),

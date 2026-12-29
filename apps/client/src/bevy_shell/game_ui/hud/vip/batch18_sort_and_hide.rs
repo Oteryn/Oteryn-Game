@@ -65,8 +65,8 @@ fn publish(live: &mut Live, revision: u64, alice: Status, bob: Status) -> TestRe
     )
 }
 
-/// Opens the menu of the list on its free part below the rows and clicks the entry.
-pub(super) fn list_menu(live: &mut Live, entry: &str) -> TestResult {
+/// Right-clicks the free part of the list and waits for its menu.
+pub(super) fn open_list_menu(live: &mut Live) -> TestResult {
     let free = |app: &mut App| {
         let world = app.world_mut();
         world
@@ -92,8 +92,13 @@ pub(super) fn list_menu(live: &mut Live, entry: &str) -> TestResult {
                 named(&mut client.app, "vip.menu")
             )
         })?;
-    reveal(client, "the menu", |app| named(app, "vip.list_menu"))?;
-    client.click_scrolled(entry, |app| named(app, entry))
+    reveal(client, "the menu", |app| named(app, "vip.list_menu"))
+}
+
+/// Opens the menu of the list on its free part below the rows and clicks the entry.
+pub(super) fn list_menu(live: &mut Live, entry: &str) -> TestResult {
+    open_list_menu(live)?;
+    live.client.click_scrolled(entry, |app| named(app, entry))
 }
 
 /// OTClient's `sortBy` and `hideOffline` of `game_viplist`: online contacts come first in the

@@ -129,7 +129,7 @@ fn each_entry_of_the_login_page_opens_closes_and_leaves_login_free() -> TestResu
     with_recorded_browser(|root| {
         const HISTORY: &str = "Kompaktowe okno";
         let stack = Stack::start_training()?;
-        let mut client = login_screen(root, &settings(&stack, &stack))?;
+        let mut client = entry_screen(root, &settings(&stack, &stack))?;
         login_is_free(&mut client, "the start")?;
 
         press_bar(&mut client, "Historia zmian")?;
@@ -242,7 +242,7 @@ fn register_support_and_cookies_open_their_pages_of_the_configured_platform() ->
         let stack = Stack::start_training()?;
         let saved = settings(&stack, &stack);
         let base = saved.platform_url.trim_end_matches('/');
-        let mut client = login_screen(root, &saved)?;
+        let mut client = entry_screen(root, &saved)?;
 
         client.click("Utwórz konto", |app| button_captioned(app, "Utwórz konto"))?;
         assert_eq!(
@@ -290,7 +290,7 @@ fn register_support_and_cookies_open_their_pages_of_the_configured_platform() ->
 
 /// The login screen of a client that reads this settings file.
 fn started(root: &Path, file: &Path, login: &LoginSettings) -> TestResult<Client> {
-    let mut client = Client::new(SIZES[0], |owner, _| {
+    let mut client = Client::with_entry_bars(SIZES[0], |owner, _| {
         owner.settings = SettingsState::new(Some(file.into()));
         Ok(())
     })?;

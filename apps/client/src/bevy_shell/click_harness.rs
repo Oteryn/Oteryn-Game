@@ -61,7 +61,28 @@ pub(in crate::bevy_shell) fn scenario(
 impl Client {
     /// Starts the client in the game at the window size; `prepare` sets server and saved state.
     pub fn new(
+        size: [u32; 2],
+        prepare: impl FnOnce(&mut HostOwner, &Outbox) -> TestResult,
+    ) -> TestResult<Self> {
+        Self::start(size, |_| {}, prepare)
+    }
+
+    /// As `new`, with the bars and the language that `run_host` gives the entry screens. The
+    /// language is one for the whole process, so only a test in a process of its own calls this.
+    pub fn with_entry_bars(
+        size: [u32; 2],
+        prepare: impl FnOnce(&mut HostOwner, &Outbox) -> TestResult,
+    ) -> TestResult<Self> {
+        let install = |app: &mut App| {
+            super::login::install_chrome(app);
+            super::entry_footer::install(app);
+        };
+        Self::start(size, install, prepare)
+    }
+
+    fn start(
         [width, height]: [u32; 2],
+        install: fn(&mut App),
         prepare: impl FnOnce(&mut HostOwner, &Outbox) -> TestResult,
     ) -> TestResult<Self> {
         let mut owner = HostOwner::new(None)?;
@@ -82,6 +103,7 @@ impl Client {
         };
         let plugins = super::render_settings::no_gui_plugins().disable::<bevy::log::LogPlugin>();
         let mut app = build_app(options, owner, plugins);
+        install(&mut app);
         app.add_message::<RawWinitWindowEvent>();
         let world = app.world_mut();
         world

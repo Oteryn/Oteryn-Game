@@ -107,7 +107,10 @@ fn a_recording_of_a_sign_in_holds_its_events_and_nothing_of_the_account() -> Tes
             }
             let config = stack.config();
             let folder = root.display().to_string();
-            let host = |url: &str| url.rsplit('/').next().unwrap_or_default().to_owned();
+            let host = |url: &str| -> TestResult<String> {
+                let (_, address) = url.split_once("://").ok_or("no scheme")?;
+                Ok(address.trim_end_matches('/').to_owned())
+            };
             let secrets = [
                 CHARACTER.to_owned(),
                 CHARACTER.replace('-', ""),
@@ -115,8 +118,8 @@ fn a_recording_of_a_sign_in_holds_its_events_and_nothing_of_the_account() -> Tes
                 "access-1".to_owned(),
                 "127.0.0.1".to_owned(),
                 "localhost".to_owned(),
-                host(&config.platform_url),
-                host(&config.gateway_url),
+                host(&config.platform_url)?,
+                host(&config.gateway_url)?,
                 folder,
             ];
             for (name, text) in &files {

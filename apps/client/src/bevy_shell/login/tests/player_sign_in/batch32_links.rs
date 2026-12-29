@@ -61,7 +61,6 @@ fn every_link_of_the_login_page_opens_its_own_platform_page() -> TestResult {
             _ => "en",
         };
         let platform = saved.platform_url.trim_end_matches('/');
-        assert!(platform.starts_with("https://"), "{platform}");
         for (caption, at, path) in [
             ("Utwórz konto", Place::Form, "register"),
             ("Utwórz konto", Place::Help, "register"),

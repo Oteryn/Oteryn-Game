@@ -292,6 +292,8 @@ fn an_offered_house_is_accepted_and_given_back_after_the_confirmation() -> TestR
         for size in SIZES {
             let mut live = listed(size)?;
             typed(&mut live, 2, "1")?;
+            // A move-out reads its date before it looks at the house.
+            typed(&mut live, 5, DUE_TEXT)?;
             // The house of another player cannot be left.
             press(&mut live, "Review move-out")?;
             live.reads(UNAVAILABLE, window)?;

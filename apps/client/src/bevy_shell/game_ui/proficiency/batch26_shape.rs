@@ -232,7 +232,7 @@ fn the_second_slot_of_the_chosen_weapon_is_shaped_and_cleared_only_after_confirm
                 second: None,
                 orbs: 0,
             };
-            let mut played = Played::new(size, &[6, 195, 448], &[], move |kind, payload| {
+            let mut played = Played::new(size, &[4, 6, 195, 448], &[], move |kind, payload| {
                 track.answer(kind, payload)
             })?;
             played.open("proficiency")?;

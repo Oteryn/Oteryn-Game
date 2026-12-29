@@ -49,6 +49,17 @@ use std::time::Instant;
 
 /// FND-02 `ClientBootstrap.schema_revision` this client sends.
 const SCHEMA_REVISION: u32 = 1;
+/// What the sign-in offers beyond `CLIENT_SUPPORTED_CAPABILITIES`.
+pub(crate) const NATIVE_CAPABILITIES: [u32; 8] = [
+    753,
+    615,
+    616,
+    617,
+    799,
+    800,
+    802,
+    oteryn_client_runtime::party_skull::CAPABILITY_PVP_SITUATION_ATTACKER_V1,
+];
 
 const fn rejected(class: PublicClass) -> GameplayEntryError {
     GameplayEntryError::Rejected(class)
@@ -418,16 +429,7 @@ impl AdmissionAttempt for NativeAttempt<'_> {
         #[cfg(not(bevy_shell))]
         capabilities
             .retain(|id| *id != oteryn_session::quick_loot::CAPABILITY_QUICK_LOOT_DESTINATIONS_V1);
-        capabilities.extend([
-            753,
-            615,
-            616,
-            617,
-            799,
-            800,
-            802,
-            oteryn_client_runtime::party_skull::CAPABILITY_PVP_SITUATION_ATTACKER_V1,
-        ]);
+        capabilities.extend(NATIVE_CAPABILITIES);
         capabilities.sort_unstable();
         self.queue = None;
         self.terminal_refusal = None;

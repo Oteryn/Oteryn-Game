@@ -8,9 +8,19 @@ use crate::bevy_shell::{
     },
 };
 use bevy::input_focus::InputFocus;
-use oteryn_session::property_services::loop_training::{
-    self as wire, CAPABILITY_TRAINING_V1, COMMAND_TYPE_EXERCISE_TRAINING, ExerciseIntent,
-    TrainingResult,
+use oteryn_session::{
+    ActorPosition,
+    property_services::loop_training::{
+        self as wire, CAPABILITY_TRAINING_V1, COMMAND_TYPE_EXERCISE_TRAINING, ExerciseIntent,
+        TrainingResult,
+    },
+    test_support::wire::{
+        DomainSnapshot, item_view,
+        world_map::{
+            CAPABILITY_WORLD_MAP_VIEW_V1, MapViewHeader, SNAPSHOT_TYPE_WORLD_MAP_VIEW_SNAPSHOT_V1,
+            STATE_DOMAIN_WORLD_MAP_VIEW, WorldMapViewSnapshot, encode_world_map_snapshot,
+        },
+    },
 };
 
 fn field(app: &mut App, index: usize) -> Option<Entity> {
@@ -33,9 +43,58 @@ fn start(played: &mut Played) -> TestResult<ExerciseIntent> {
 fn a_start_names_weapon_and_dummy_and_a_refused_one_keeps_the_charges() -> TestResult {
     scenario(|| {
         for size in SIZES {
+            let inventory =
+                item_view::encode_character_inventory(&item_view::CharacterInventory::default())
+                    .map_err(fault)?;
+            let container = item_view::encode_open_container(&item_view::OpenContainer::default())
+                .map_err(fault)?;
+            // The map of the join, whose content and place are those of `Server::admit`.
+            let map = encode_world_map_snapshot(&WorldMapViewSnapshot {
+                header: MapViewHeader {
+                    content_generation: [17; 32],
+                    bundle_digest: [2; 32],
+                    reset_epoch: 1,
+                    origin: ActorPosition {
+                        x: 100,
+                        y: 100,
+                        floor: 7,
+                    },
+                    first_visible_floor: 7,
+                },
+                tiles: Vec::new(),
+            })
+            .map_err(fault)?;
             let mut running = false;
-            let mut played =
-                Played::new(size, &[6, CAPABILITY_TRAINING_V1], &[], move |kind, _| {
+            let mut played = Played::new(
+                size,
+                &[
+                    4,
+                    6,
+                    CAPABILITY_WORLD_MAP_VIEW_V1,
+                    21,
+                    CAPABILITY_TRAINING_V1,
+                ],
+                &[
+                    DomainSnapshot {
+                        domain_id: item_view::STATE_DOMAIN_CHARACTER_INVENTORY,
+                        revision: 1,
+                        snapshot_type: item_view::SNAPSHOT_TYPE_CHARACTER_INVENTORY_V1,
+                        payload: &inventory,
+                    },
+                    DomainSnapshot {
+                        domain_id: item_view::STATE_DOMAIN_OPEN_CONTAINER,
+                        revision: 1,
+                        snapshot_type: item_view::SNAPSHOT_TYPE_OPEN_CONTAINER_V1,
+                        payload: &container,
+                    },
+                    DomainSnapshot {
+                        domain_id: STATE_DOMAIN_WORLD_MAP_VIEW,
+                        revision: 1,
+                        snapshot_type: SNAPSHOT_TYPE_WORLD_MAP_VIEW_SNAPSHOT_V1,
+                        payload: &map,
+                    },
+                ],
+                move |kind, _| {
                     if kind != COMMAND_TYPE_EXERCISE_TRAINING {
                         return Ok(Answer::reject(Vec::new()));
                     }
@@ -50,7 +109,8 @@ fn a_start_names_weapon_and_dummy_and_a_refused_one_keeps_the_charges() -> TestR
                         charges: 499,
                     });
                     Ok(Answer::accept(started.map_err(fault)?))
-                })?;
+                },
+            )?;
             played.client.wait("training in this session", |app| {
                 Live::play(app).is_some_and(|play| play.link.training_panel().selected)
             })?;

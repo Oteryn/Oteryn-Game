@@ -104,7 +104,7 @@ fn window_of(id: &str) -> Option<&'static str> {
         "0278-battle-instinct-status-open" => "Battle Instinct — Ctrl+Alt+Shift+B",
         "0279-skill-progress-open" => "shell.skills",
         "0280-party-effects-open" => "Party effects — Ctrl+Alt+Shift+P",
-        "0287-actor-spell-catalog-open" | "0287-actor-spell-catalog-toggle" => "shell.spells",
+        "0287-actor-spell-catalog-open" | "0287-actor-spell-catalog-toggle" => "spellbook",
         "0290-cast-control-open" => "Cast settings",
         "0291-cast-chat-open" => "Live cast chat",
         "0330-staff-tools-open" => "Staff authorized actions",
@@ -142,6 +142,10 @@ fn opened(app: &mut App) -> BTreeSet<&'static str> {
     let link = &play.link;
     if link.blessings_panel().open {
         open.insert("blessings");
+    }
+    // The button of the spells opens the list beside the game, the keys the whole spellbook.
+    if link.spellbook_window_open() {
+        open.insert("spellbook");
     }
     if link.market_panel().coins.open {
         open.insert("coin market");
