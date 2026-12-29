@@ -757,6 +757,8 @@ fn hireling_preview(
 mod podium;
 
 #[cfg(test)]
+mod batch25;
+#[cfg(test)]
 #[path = "feature_forms/tests.rs"]
 mod tests;
 

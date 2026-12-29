@@ -290,6 +290,18 @@ impl PlayLink {
 }
 
 #[cfg(all(test, bevy_shell))]
+impl PlayLink {
+    /// Opens the form as its own key or opener does, without a request to the server.
+    pub(crate) fn bevy_feature_form_open(&self, form: FeatureForm) {
+        let built = (form.build)(self);
+        let mut mailbox = lock(&self.mailbox);
+        // The Exiva buttons wait for the session's capability.
+        mailbox.exiva.selected = true;
+        (built.set_open)(&mut mailbox, true);
+    }
+}
+
+#[cfg(all(test, bevy_shell))]
 impl crate::play::Outbox {
     /// Admits the capabilities the generic form window tests drive; no server reply is made up.
     pub(crate) fn bevy_feature_forms_selected(&self) {
