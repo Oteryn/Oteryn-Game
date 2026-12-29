@@ -3340,13 +3340,11 @@ def build():
             "effect": {"kind": "add", "value": 1},
         }
     ]
-    knight_reply("gregor", 142, 68)
+    # The final yes checks Premium with the durable owner. The menu's
+    # in-memory view may still be cold on the first conversation.
+    knight_reply("gregor", 142, 75)
     source_offer("gregor", ["task"], 0, 1, states)
-    offers[-1].update(
-        reply=knight_lines("gregor", 80),
-        requires_premium=True,
-        failure_reply=knight_lines("gregor", 75),
-    )
+    offers[-1]["reply"] = knight_lines("gregor", 80)
     source_offer("gregor", ["yes"], 1, 2, states)
     offers[-1]["reply"] = knight_lines("gregor", 126, 127, 128, 129, 130)
     for name, words, item, count, before, topic, prompt, reply in [

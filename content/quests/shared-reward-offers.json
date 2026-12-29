@@ -5468,10 +5468,6 @@
       ],
       "reply": [
         "You mean you would like to prove that you deserve to wear such a helmet?"
-      ],
-      "requires_premium": true,
-      "failure_reply": [
-        "Sorry, but our tasks are only for premium warriors."
       ]
     },
     {
