@@ -7,11 +7,6 @@ use crate::bevy_shell::{
 use bevy::prelude::*;
 
 mod account_friends;
-mod batch30_communication;
-mod batch30_guild_guests;
-mod batch30_guild_pages;
-mod batch30_party_chat;
-mod batch30_sanctions;
 mod achievements;
 mod batch29_cast;
 mod batch29_hireling;
@@ -19,6 +14,11 @@ mod batch29_hotkeys;
 mod batch29_memorial;
 mod batch29_premium;
 mod batch29_spells;
+mod batch30_communication;
+mod batch30_guild_guests;
+mod batch30_guild_pages;
+mod batch30_party_chat;
+mod batch30_sanctions;
 mod batch32_animus;
 mod batch32_podium;
 mod batch32_public_channels;
