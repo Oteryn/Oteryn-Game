@@ -63,8 +63,8 @@ BEGIN
    AND NOT COALESCE((
        SELECT prior.ready_at_ms<=floor(extract(epoch FROM clock_timestamp())*1000)::bigint
        FROM game_worn_item_exchanges prior
-       WHERE prior.item_instance_id=i.item_instance_id
-       ORDER BY prior.occurred_at_ms DESC,prior.transaction_id DESC LIMIT 1
+       WHERE prior.item_instance_id=i.item_instance_id AND prior.ready_at_ms IS NOT NULL
+       ORDER BY prior.ready_at_ms DESC LIMIT 1
    ),false) THEN
   RETURN QUERY SELECT 3::smallint,NULL::uuid,NULL::uuid,NULL::bigint;
   RETURN;
