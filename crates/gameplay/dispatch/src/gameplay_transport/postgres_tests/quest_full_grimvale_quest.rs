@@ -213,9 +213,23 @@ async fn play(
     let approach_ritual = world::callback("questpc7-grimvale-oskayaat_moon")?
         .teleport
         .ok_or("ritual approach")?;
-    use_from(owner, a, approach_ritual, &reward, UseDisposition::Rejected).await?;
-    assert_eq!(carried(h, 27565).await?, 1);
     let finished = value(owner, a, &stage.track).await?;
+    let activation = reward.activation.as_ref().ok_or("ritual activation")?;
+    assert_eq!(activation.track, stage.track);
+    assert!(
+        finished > activation.maximum,
+        "completed ritual must be inactive"
+    );
+    use_from(
+        owner,
+        a,
+        approach_ritual,
+        &reward,
+        UseDisposition::NothingToUse,
+    )
+    .await?;
+    assert_eq!(value(owner, a, &stage.track).await?, finished);
+    assert_eq!(carried(h, 27565).await?, 1);
     for (i, route) in routes.iter().enumerate() {
         use_from(owner, a, approach(i)?, route, UseDisposition::Committed).await?;
         assert_eq!(value(owner, a, &stage.track).await?, finished);
