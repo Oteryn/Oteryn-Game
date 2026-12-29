@@ -23,17 +23,41 @@ pub(in crate::bevy_shell::game_ui::chat) fn tab_cycle(
     }
 }
 
-/// The selected tab's caption is white and the others grey.
+/// The caption of a tab with a line the player has not read, one second after that line.
+const UNREAD_TAB: Color = Color::srgb_u8(247, 95, 95);
+/// The same caption in the first second (OTClient's `changeNewNessageColor`).
+const NEW_LINE_TAB: Color = Color::srgb_u8(223, 223, 223);
+
+/// The selected tab's caption is white and the others grey; an unread one turns light and,
+/// after a second, red.
 pub(in crate::bevy_shell::game_ui::chat) fn tab_colors(
     controls: Query<(&Control, Has<bevy::ui::Checked>, Has<UnreadTab>, &Children)>,
     mut captions: Query<&mut TextColor, With<source::ButtonCaption>>,
+    time: Option<Res<Time<Real>>>,
+    mut since: Local<Vec<(commands::Tab, std::time::Duration)>>,
 ) {
+    let now = time.map(|time| time.elapsed()).unwrap_or_default();
+    since.retain(|(tab, _)| {
+        controls.iter().any(|(control, checked, unread, _)| {
+            unread && !checked && matches!(&control.action, Action::Tab(open) if open == tab)
+        })
+    });
     for (control, checked, unread, children) in &controls {
-        if !matches!(control.action, Action::Tab(_)) {
+        let Action::Tab(tab) = &control.action else {
             continue;
-        }
+        };
         let color = if unread && !checked {
-            UNREAD_ARROW
+            let start = if let Some((_, start)) = since.iter().find(|(open, _)| open == tab) {
+                *start
+            } else {
+                since.push((tab.clone(), now));
+                now
+            };
+            if now.saturating_sub(start) >= std::time::Duration::from_secs(1) {
+                UNREAD_TAB
+            } else {
+                NEW_LINE_TAB
+            }
         } else if let Some(table) = &crate::bevy_shell::game_ui::otui::TAB_CAPTIONS {
             source::caption_state(table, false, false, checked, false, unread).0
         } else if checked {
@@ -85,6 +109,41 @@ pub(in crate::bevy_shell::game_ui::chat) fn placeholder(
         }
         if text.0 != hint {
             hint.clone_into(&mut text.0);
+        }
+    }
+}
+
+/// Shows for a few seconds why the last line was not sent.
+pub(in crate::bevy_shell::game_ui::chat) fn composer_feedback(
+    owner: NonSend<HostOwner>,
+    time: Option<Res<Time<Real>>>,
+    mut shown: Local<(String, std::time::Duration)>,
+    mut widgets: Query<(&mut Text, &mut Node), With<ComposerFeedback>>,
+) {
+    let now = time.map(|time| time.elapsed()).unwrap_or_default();
+    let value = owner
+        .play
+        .as_ref()
+        .map(|play| play.link.chat_panel())
+        .filter(|panel| panel.console.presentation.feedback && panel.console.filters.information)
+        .and_then(|panel| panel.feedback)
+        .unwrap_or_default();
+    if shown.0 != value {
+        // As long as OTClient shows a status message of this length.
+        let visible = (value.chars().count() as u64 * 50).max(4000);
+        *shown = (value, now + std::time::Duration::from_millis(visible));
+    }
+    let display = if shown.0.is_empty() || now >= shown.1 {
+        Display::None
+    } else {
+        Display::Flex
+    };
+    for (mut text, mut node) in &mut widgets {
+        if text.0 != shown.0 {
+            text.0.clone_from(&shown.0);
+        }
+        if node.display != display {
+            node.display = display;
         }
     }
 }

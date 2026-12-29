@@ -355,8 +355,10 @@ fn party_loot_overflow_preserves_announcements_and_system_sound() {
     assert_eq!(mailbox.pushed.server_messages.len(), 2);
     assert_eq!(mailbox.ui_sounds.len(), 2);
     drop(mailbox);
-    assert!(!std::iter::from_fn(|| link.poll())
-        .any(|event| matches!(event, crate::play::PlayEvent::Ended(_))));
+    assert!(
+        !std::iter::from_fn(|| link.poll())
+            .any(|event| matches!(event, crate::play::PlayEvent::Ended(_)))
+    );
     let console = panel_text(&link.chat_panel());
     assert!(console.contains("First announcement"));
     assert!(console.contains("Last announcement"));
@@ -416,7 +418,10 @@ fn first_shared_party_loot_preserves_incomplete_feed_warning() {
         new_revision: 1,
         value: vec![AnalyserFact::Dropped(NonZeroU32::MIN)],
     })]);
-    assert!(link.analyser_text().contains("Session feed incomplete: 1 fact(s) dropped"));
+    assert!(
+        link.analyser_text()
+            .contains("Session feed incomplete: 1 fact(s) dropped")
+    );
 
     outbox.push(vec![SessionEvent::ServerMessage(AppliedDelta {
         server_sequence: 2,
@@ -434,7 +439,10 @@ fn first_shared_party_loot_preserves_incomplete_feed_warning() {
             }),
         }),
     })]);
-    assert!(link.analyser_text().contains("Session feed incomplete: 1 fact(s) dropped"));
+    assert!(
+        link.analyser_text()
+            .contains("Session feed incomplete: 1 fact(s) dropped")
+    );
 }
 
 #[test]
@@ -459,7 +467,10 @@ fn party_loot_queue_loss_is_visible_only_in_the_tracker() {
             dropped_tracker_fragments: 2,
         }),
     })]);
-    assert!(link.analyser_text().contains("Session feed incomplete: 2 fact(s) dropped"));
+    assert!(
+        link.analyser_text()
+            .contains("Session feed incomplete: 2 fact(s) dropped")
+    );
     assert_eq!(link.analyser_panel().dropped, 0);
 }
 
@@ -478,11 +489,14 @@ fn party_loot_shared_xp_updates_tracker_count_chart_and_selection() {
         panel.open = true;
         panel.tool = Tool::LootTracker;
         panel.auto_track_value = 5;
-        panel.item_info.insert(2, oteryn_client_runtime::analyser::ItemInfo {
-            item_type: 2,
-            name: "Gold coin".into(),
-            coin_worth: 10,
-        });
+        panel.item_info.insert(
+            2,
+            oteryn_client_runtime::analyser::ItemInfo {
+                item_type: 2,
+                name: "Gold coin".into(),
+                coin_worth: 10,
+            },
+        );
     }
     outbox.push(vec![SessionEvent::ServerMessage(AppliedDelta {
         server_sequence: 1,
@@ -517,7 +531,11 @@ fn party_loot_shared_xp_updates_tracker_count_chart_and_selection() {
     let report = panel.reports.get(Tool::LootTracker.key());
     let rows = report.map_or(&panel.loot, |report| &report.loot);
     assert_eq!(rows.get(&1).map(|row| row.count), Some(1));
-    assert_eq!(rows.get(&1).map(|row| row.history.values(panel.clock.seconds())), Some(vec![1]));
+    assert_eq!(
+        rows.get(&1)
+            .map(|row| row.history.values(panel.clock.seconds())),
+        Some(vec![1])
+    );
     assert!(link.analyser_text().contains("1 confirmed items"));
     assert_eq!((panel.gold, panel.loot_items), (0, 0));
     assert!(panel.loot.is_empty());

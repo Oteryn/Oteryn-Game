@@ -109,7 +109,7 @@ fn local_chat_input_reaches_session_and_received_private_message_is_visible() ->
                 wait_for(&link, |panel| !panel.pending).await?;
                 link.chat_request(Mode::Private, "Player One");
                 wait_for(&link, |panel| !panel.lines.is_empty()).await?;
-                assert!(panel_text(&link.chat_panel()).contains("[Private] Player One: hello"));
+                assert!(panel_text(&link.chat_panel()).contains("Player One: hello"));
                 let sent = commands.lock().unwrap_or_else(PoisonError::into_inner).clone();
                 assert!(matches!(sent.as_slice(), [ChatIntent::Say { .. }, ChatIntent::Private { recipient_name, .. }] if recipient_name == "Player One"));
                 drop(link);

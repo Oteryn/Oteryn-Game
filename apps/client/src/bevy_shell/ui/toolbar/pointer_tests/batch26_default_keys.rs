@@ -84,7 +84,7 @@ fn window_of(id: &str) -> Option<&'static str> {
         // The purchases are a page of the Store.
         "0154-store-open" | "0285-store-purchase-history-open" => "Store",
         "0165-hireling-open" => "Banker Hireling",
-        "0168-animus-mastery-open" => "Animus Mastery — Ctrl+A",
+        "0168-animus-mastery-open" => "Animus Mastery — Ctrl+Alt+Shift+A",
         "0170-arena-open" => "Arenas — Ctrl+Shift+Z",
         "0179-hotkey-equip-open" => "Item hotkeys — Ctrl+Shift+E",
         "0182-daily-reward-open" => "rewards",

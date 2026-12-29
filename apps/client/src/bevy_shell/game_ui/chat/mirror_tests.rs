@@ -231,7 +231,7 @@ fn outgoing_message_menu_opens_recipient_and_copies_one_multiline_notice() -> Te
             panel
                 .console
                 .notices
-                .push(NoticeClass::Loot, "gold\n[Loot] still gold", 0);
+                .push(NoticeClass::Loot, "gold\nstill gold", 0);
             panel.console.notices.push(NoticeClass::Loot, "silver", 1);
         })
     })?;
@@ -262,10 +262,7 @@ fn outgoing_message_menu_opens_recipient_and_copies_one_multiline_notice() -> Te
     })?;
     capture_copy(&mut app);
     menu(&mut app, "still gold", "Copy Message")?;
-    assert_eq!(
-        app.world().resource::<Copied>().0,
-        "[Loot] gold\n[Loot] still gold\n"
-    );
+    assert_eq!(app.world().resource::<Copied>().0, "gold\nstill gold\n");
     Ok(())
 }
 

@@ -21,7 +21,7 @@ const CAPABILITIES: [u32; 4] = [
     line_extended::CAPABILITY_CHAT_LINE_SEQUENCE_V1,
 ];
 /// The caption of a tab with messages the player has not read.
-const UNREAD: Color = Color::srgb_u8(255, 70, 70);
+const UNREAD: Color = Color::srgb_u8(247, 95, 95);
 
 /// The drawn line with this text.
 fn message(app: &App, text: &str) -> Option<(Entity, String)> {
@@ -36,6 +36,15 @@ fn message(app: &App, text: &str) -> Option<(Entity, String)> {
         })
 }
 
+/// `HH:MM ` before the line.
+fn stamped(line: &str) -> bool {
+    let time = line.as_bytes();
+    time.len() > 5
+        && time[2] == b':'
+        && time[5] == b' '
+        && [0, 1, 3, 4].iter().all(|at| time[*at].is_ascii_digit())
+}
+
 fn says(live: &mut Live, revision: u64, text: &str) -> TestResult {
     line(live, revision, &speech(ChatSpeechMode::Say, text)?)
 }
@@ -47,8 +56,9 @@ fn timestamps_and_levels_leave_the_lines_when_their_options_go_off() -> TestResu
     scenario(|| {
         for size in SIZES {
             let mut live = console(size, &CAPABILITIES, ChatRoomSet::default())?;
+            // Both are on in a new profile; the shared fixture leaves the levels out.
             let options = ["console.timestamps", "console.levels"];
-            live.client.change_options("Console", &options)?;
+            live.client.change_options("Console", &options[1..])?;
             says(&mut live, 1, "first words")?;
             // The client asks in the frame that finds the new speaker.
             live.client.wait("the question for the level", |app| {
@@ -63,7 +73,7 @@ fn timestamps_and_levels_leave_the_lines_when_their_options_go_off() -> TestResu
             let marked = live.client.wait("a line with time and level", |app| {
                 drawn = message(app, "first words");
                 drawn.as_ref().is_some_and(|(_, line)| {
-                    line.starts_with('[') && line.contains(" UTC] ") && line.contains("level 8]")
+                    stamped(line) && line.trim_end().ends_with(" Ally [8]: first words")
                 })
             });
             marked.map_err(|error| format!("{error}: {drawn:?}"))?;
@@ -78,9 +88,7 @@ fn timestamps_and_levels_leave_the_lines_when_their_options_go_off() -> TestResu
                 drawn.is_some()
             })?;
             let (_, drawn) = drawn.ok_or("the second line")?;
-            assert!(!drawn.contains("UTC"), "{drawn}");
-            assert!(!drawn.contains("level"), "{drawn}");
-            assert!(drawn.trim_end().ends_with("Ally: second words"), "{drawn}");
+            assert_eq!(drawn.trim_end(), "Ally: second words");
         }
         Ok(())
     })
@@ -183,6 +191,7 @@ fn the_arrow_brings_each_of_twelve_unread_tabs_into_view() -> TestResult {
     scenario(|| {
         for size in SIZES {
             let mut live = console(size, &CAPABILITIES, ChatRoomSet::default())?;
+            live.private_tabs();
             let senders: Vec<String> = ('A'..='L')
                 .map(|letter| format!("Distant Companion {letter}"))
                 .collect();

@@ -931,6 +931,7 @@ mod batch9_server_log;
 mod ended_draft;
 mod export;
 mod live_private;
+mod log_order;
 mod motd_shown;
 mod npc_keyword;
 mod player_modes;

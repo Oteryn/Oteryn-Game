@@ -10,7 +10,7 @@ impl PlayLink {
 pub(in crate::play) fn form(_link: &PlayLink) -> crate::play::feature_0115_mail::view::form::Form {
     use oteryn_client_ui::animus_mastery::{Intent, panel_text};
     crate::play::feature_0115_mail::view::form::Form {
-        title: tr!("Animus Mastery — Ctrl+A"),
+        title: tr!("Animus Mastery — Ctrl+Alt+Shift+A"),
         labels: &[],
         buttons: &["Refresh", "Previous", "Next"],
         snapshot: |mailbox| {

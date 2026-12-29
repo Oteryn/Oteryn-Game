@@ -50,7 +50,10 @@ impl crate::play::mailbox::Mailbox {
 
 #[cfg(test)]
 impl Outbox {
-    pub(in crate::play) fn store_modal_answered(&self, answer: oteryn_client_runtime::server_modal::Answer) {
+    pub(in crate::play) fn store_modal_answered(
+        &self,
+        answer: oteryn_client_runtime::server_modal::Answer,
+    ) {
         lock(&self.0).apply_store_modal_answer(answer);
     }
 }
@@ -237,10 +240,7 @@ impl Outbox {
         if quantity_changed {
             refresh_inbox_summary_after_claim(&mut mailbox);
         }
-        let received = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_secs();
+        let received = crate::play::feature_0007_chat::view::clock::local_seconds();
         #[cfg(bevy_shell)]
         mailbox.window_notice(
             crate::play::feature_local_text_messages::view::NoticeKind::Store,

@@ -19,7 +19,7 @@ fn outgoing_private_message_targets_recipient() {
 }
 
 #[test]
-fn transcript_preserves_entry_boundaries_and_feedback_order() {
+fn transcript_preserves_entry_boundaries_and_leaves_the_feedback_out() {
     let mut panel = ChatPanel {
         lines: vec![oteryn_session::ChatLine::Private {
             speaker_name: "Alice".into(),
@@ -34,25 +34,24 @@ fn transcript_preserves_entry_boundaries_and_feedback_order() {
             .map(|row| row.text)
             .collect::<Vec<_>>()
     };
-    assert_eq!(texts(&panel).last().map(String::as_str), Some("feedback\n"));
+    assert!(texts(&panel).iter().all(|text| !text.contains("feedback")));
     panel.console.current = Some(ChannelTab::Npc);
     panel.console.npc_lines = vec!["first".into(), "second".into()];
-    assert_eq!(texts(&panel), ["first\n", "second\n", "feedback\n"]);
+    assert_eq!(texts(&panel), ["first\n", "second\n"]);
     use oteryn_client_ui::chat::NoticeClass;
     panel
         .console
         .notices
-        .push(NoticeClass::Loot, "first\n[Loot] still first", 0);
+        .push(NoticeClass::Loot, "first\nstill first", 0);
     panel.console.notices.push(NoticeClass::Loot, "second", 1);
     for time in [false, true] {
         panel.console.display.time = time;
         for tab in [ChannelTab::Loot, ChannelTab::ServerLog] {
             panel.console.current = Some(tab);
             let rows = texts(&panel);
-            assert_eq!(rows.len(), 3);
-            assert!(rows[0].ends_with("[Loot] first\n[Loot] still first\n"));
-            assert!(rows[1].ends_with("[Loot] second\n"));
-            assert_eq!(rows[2], "feedback\n");
+            assert_eq!(rows.len(), 2);
+            assert!(rows[0].ends_with("first\nstill first\n"));
+            assert!(rows[1].ends_with("second\n"));
         }
     }
     panel.console.current = None;
@@ -81,11 +80,10 @@ fn transcript_preserves_entry_boundaries_and_feedback_order() {
         Color::srgb_u8(255, 255, 0),
         "a player's channel speaks in the channel yellow"
     );
-    assert_eq!(rows.len(), 4);
+    assert_eq!(rows.len(), 3);
     assert!(rows[0].contains("Participants"));
     assert!(rows[1].contains("channel speech"));
     assert!(rows[2].contains("has joined"));
-    assert_eq!(rows[3], "feedback\n");
 }
 
 #[test]

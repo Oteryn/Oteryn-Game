@@ -63,7 +63,7 @@ fn the_pages_of_completed_species_turn_and_a_refused_page_keeps_the_list() -> Te
             played.client.wait("the Animus Mastery session", |app| {
                 Live::play(app).is_some_and(|play| play.link.animus_panel().selected)
             })?;
-            played.client.press_chord("Ctrl+A")?;
+            played.client.press_chord("Ctrl+Alt+Shift+A")?;
             assert_eq!(played.sent(query)?, [0, 0, 0, 50]);
             reads(&mut played.client, "Completed species: 51")?;
             reads(&mut played.client, "Species 1-50 of 51")?;

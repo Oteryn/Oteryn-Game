@@ -421,7 +421,8 @@ fn selected_tab_caption_is_white_and_the_others_grey() -> TestResult {
     let bytes = [rgb.red, rgb.green, rgb.blue, rgb.alpha].map(|v| (v * 255.).round() as u8);
     assert_eq!(bytes, [255; 4]);
     assert_eq!(color(inactive), Some(widgets::INACTIVE_TAB));
-    assert_eq!(color(unread), Some(Color::srgb_u8(255, 70, 70)));
+    // Light in its first second, then red (OTClient's `changeNewNessageColor`).
+    assert_eq!(color(unread), Some(Color::srgb_u8(223, 223, 223)));
     Ok(())
 }
 #[test]

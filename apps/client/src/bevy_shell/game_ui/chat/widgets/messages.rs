@@ -237,19 +237,13 @@ const PRIVATE_SENT: Color = Color::srgb_u8(159, 157, 253);
 const CHANNEL_HIGHLIGHT: Color = Color::srgb_u8(246, 167, 49);
 /// `channelRed`.
 const CHANNEL_RED: Color = Color::srgb_u8(245, 94, 94);
-/// `monsterSay`; OTClient keeps these lines out of the console, this client shows them.
-const MONSTER: Color = Color::srgb_u8(255, 154, 87);
 
 pub(super) fn speech_color(line: Option<&oteryn_session::ChatLine>) -> Color {
-    use oteryn_session::{ChatLine, ChatRoom, ChatSpeechMode};
+    use oteryn_session::{ChatLine, ChatRoom};
     match line {
         Some(ChatLine::Private { .. }) => PRIVATE_RECEIVED,
         // Crystal uses highlighted channel speech for the leader and vice-leaders.
         Some(ChatLine::Guild(line)) if matches!(line.rank, 1 | 2) => CHANNEL_HIGHLIGHT,
-        Some(ChatLine::Local {
-            mode: ChatSpeechMode::MonsterSay,
-            ..
-        }) => MONSTER,
         Some(ChatLine::Room {
             room: ChatRoom::Gamemaster,
             ..
@@ -268,6 +262,19 @@ pub(super) fn speech_color(line: Option<&oteryn_session::ChatLine>) -> Color {
 
 impl RenderedRow {
     fn ink(&self) -> Color {
+        use oteryn_client_ui::chat::NoticeClass;
+        if let Some(class) = self.notice {
+            // `MessageSettings` in OTClient's `game_textmessage/textmessage.lua`: centerGreen,
+            // centerRed, and white for the rest.
+            return match class {
+                NoticeClass::Look => Color::srgb_u8(0, 235, 0),
+                NoticeClass::Warning => CHANNEL_RED,
+                NoticeClass::Event
+                | NoticeClass::Status
+                | NoticeClass::Store
+                | NoticeClass::Loot => Color::WHITE,
+            };
+        }
         if self.npc.is_some() {
             PRIVATE_RECEIVED
         } else if self.recipient.is_some()

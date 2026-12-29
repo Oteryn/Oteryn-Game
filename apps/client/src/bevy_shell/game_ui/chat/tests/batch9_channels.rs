@@ -26,7 +26,6 @@ const ORANGE: Color = Color::srgb_u8(246, 167, 49);
 const RED: Color = Color::srgb_u8(245, 94, 94);
 const PRIVATE_RECEIVED: Color = Color::srgb_u8(95, 247, 247);
 const PRIVATE_SENT: Color = Color::srgb_u8(159, 157, 253);
-const MONSTER: Color = Color::srgb_u8(255, 154, 87);
 
 pub(super) fn tab(app: &mut App, wanted: &Tab) -> Option<Entity> {
     let world = app.world_mut();
@@ -292,13 +291,16 @@ fn speech_and_channel_lines_are_yellow() -> TestResult {
     })
 }
 
+/// OTClient's `hideInConsole`: monster talk is on the map only.
 #[test]
-fn a_monster_speaks_in_the_monster_orange() -> TestResult {
+fn a_monster_does_not_speak_in_the_console() -> TestResult {
     scenario(|| {
         for size in SIZES {
             let mut live = member(size, 3)?;
             line(&mut live, 1, &speech(ChatSpeechMode::MonsterSay, "Meep!")?)?;
-            drawn(&mut live, "Meep!", MONSTER)?;
+            line(&mut live, 2, &speech(ChatSpeechMode::Say, "a rat!")?)?;
+            drawn(&mut live, "a rat!", YELLOW)?;
+            assert!(!shows(&live.client.app, "Meep!"));
         }
         Ok(())
     })
@@ -403,6 +405,7 @@ fn received_and_sent_private_lines_have_their_own_colours() -> TestResult {
                 ],
                 ChatRoomSet::default(),
             )?;
+            live.private_tabs();
             let received = ChatLine::Private {
                 speaker_name: "Ally".into(),
                 text: "where are you?".into(),

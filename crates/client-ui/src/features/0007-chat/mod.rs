@@ -4,7 +4,7 @@ mod display;
 pub use display::{ConsoleDisplay, Metadata};
 #[path = "../../components/console_filters.rs"]
 mod filters;
-pub use filters::{ConsoleFilters, ConsoleNotices, NoticeClass, NoticeScope};
+pub use filters::{ConsoleFilters, ConsoleNotices, NoticeClass, NoticeRow, NoticeScope};
 #[path = "state/channel_dialog.rs"]
 mod channel_dialog;
 mod input;

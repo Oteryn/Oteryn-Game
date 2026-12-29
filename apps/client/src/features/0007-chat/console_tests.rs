@@ -37,10 +37,13 @@ fn console_controls_reach_received_lines_and_current_server_levels()
     let panel = link.chat_panel();
     assert_eq!(panel.console.display.font_px, 20);
     let text = panel_text(&panel);
-    assert!(text.contains("Bryn [current level 42]: Hello"));
-    assert!(text.lines().any(|line| line.starts_with('[')
-        && line.as_bytes().get(3) == Some(&b':')
-        && line.as_bytes().get(6) == Some(&b':')));
+    assert!(text.contains("Bryn [42]: Hello"));
+    assert!(
+        text.lines()
+            .any(|line| line.as_bytes().get(2) == Some(&b':')
+                && line.as_bytes().get(5) == Some(&b':')
+                && line.as_bytes().get(8) == Some(&b' '))
+    );
     use oteryn_input_actions::{ButtonState, KeyCode, Modifier, Modifiers, NormalizedInputEvent};
     let open = NormalizedInputEvent::Key {
         code: KeyCode::new(6)?,
@@ -58,9 +61,9 @@ fn console_controls_reach_received_lines_and_current_server_levels()
         status: CommandStatus::Rejected,
         payload: Vec::new(),
     });
-    assert!(panel_text(&link.chat_panel()).contains("[Private] Bryn: Hello"));
+    assert!(panel_text(&link.chat_panel()).contains("Bryn: Hello"));
     link.console_display(ConsoleDisplay::default())?;
-    assert!(panel_text(&link.chat_panel()).contains("[Private] Bryn: Hello"));
+    assert!(panel_text(&link.chat_panel()).contains("Bryn: Hello"));
     assert!(
         link.console_display(ConsoleDisplay {
             font_px: 200,
@@ -754,7 +757,7 @@ fn enabled_speaker_levels_query_the_first_line_after_login()
     });
     settings.sync_local_preferences(&link);
     assert!(commands.try_recv().is_err());
-    assert!(panel_text(&link.chat_panel()).contains("Ada [current level 7]"));
+    assert!(panel_text(&link.chat_panel()).contains("Ada [7]"));
     Ok(())
 }
 
@@ -799,9 +802,13 @@ fn sequenced_system_feedback_reaches_the_party_panel() -> Result<(), Box<dyn std
 }
 
 #[test]
-fn speaker_level_query_failures_reach_the_chat_transcript() -> Result<(), Box<dyn std::error::Error>> {
+fn speaker_level_query_failures_reach_the_chat_feedback() -> Result<(), Box<dyn std::error::Error>>
+{
     for (status, expected) in [
-        (CommandStatus::Rejected, "The server refused the speaker level request"),
+        (
+            CommandStatus::Rejected,
+            "The server refused the speaker level request",
+        ),
         (CommandStatus::Accepted, "Invalid speaker level reply"),
     ] {
         let (link, mut commands, outbox) = play_channel();
@@ -813,7 +820,10 @@ fn speaker_level_query_failures_reach_the_chat_transcript() -> Result<(), Box<dy
                 text: "Hello".into(),
             }],
         );
-        link.console_display(ConsoleDisplay { levels: true, ..Default::default() })?;
+        link.console_display(ConsoleDisplay {
+            levels: true,
+            ..Default::default()
+        })?;
         assert!(matches!(
             commands.try_recv()?,
             crate::combat_input::PlayCommand::Feature(command) if command.kind == 6117
@@ -825,7 +835,7 @@ fn speaker_level_query_failures_reach_the_chat_transcript() -> Result<(), Box<dy
             payload: Vec::new(),
         });
         let panel = link.chat_panel();
-        assert!(panel_text(&panel).contains(expected));
+        assert_eq!(panel.feedback.as_deref(), Some(expected));
         assert!(panel.console.metadata.pending.is_none());
     }
     Ok(())
@@ -838,7 +848,11 @@ fn a_charm_damage_line_does_not_hide_messages_after_clear() -> Result<(), Box<dy
     let (link, _, outbox) = play_channel();
     outbox.chat_initialize(true);
     let panel = link.chat_panel();
-    link.chat_clear_transcript(panel.scope, panel.console.tab, panel.console.current.as_ref());
+    link.chat_clear_transcript(
+        panel.scope,
+        panel.console.tab,
+        panel.console.current.as_ref(),
+    );
     let lines = vec![
         ChatLine::Private {
             speaker_name: "Bryn".into(),

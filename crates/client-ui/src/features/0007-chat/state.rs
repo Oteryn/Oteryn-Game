@@ -129,6 +129,8 @@ pub struct Console {
     pub participants: std::collections::BTreeMap<u16, Vec<String>>,
     /// Capability 495: join, leave and exclude notices in arrival order.
     pub channel_notices: Vec<crate::chat_channel_participants::NoticeLine>,
+    /// For the serial of each of them, how many chat lines had arrived before it.
+    pub(super) channel_notice_order: std::collections::BTreeMap<u64, u64>,
     /// Capability 494: the joined channels of the previous list.
     pub(super) joined_seen: std::collections::BTreeSet<u16>,
     /// Capability 495: the last notice taken.
@@ -170,6 +172,7 @@ impl Default for Console {
             owners: Default::default(),
             participants: Default::default(),
             channel_notices: Vec::new(),
+            channel_notice_order: Default::default(),
             joined_seen: Default::default(),
             notice_seen: 0,
             sequence_seen: 0,
@@ -201,6 +204,7 @@ impl Console {
     pub fn receive_line(&mut self, line: &oteryn_client_runtime::chat::ChatLine, own_name: &str) {
         use oteryn_client_runtime::chat::ChatLine;
         if matches!(line, ChatLine::Dropped)
+            || super::view::monster_talk(line)
             || super::display::speaker(line).is_some_and(|name| name.eq_ignore_ascii_case(own_name))
             || !self.communication.visible(line)
             || !self.presentation.shows(line)
@@ -276,12 +280,14 @@ impl Console {
     /// Retain a notice and notify the most specific open tab that displays it.
     pub fn push_notice(&mut self, class: super::NoticeClass, text: &str, received: u64) {
         self.notices.push(class, text, received);
+        self.notices.place_last(self.metadata.arrived());
         self.mark_notice_unread(class);
     }
 
     /// Preserve the full typed loot message and notify its destination tab.
     pub fn push_party_loot(&mut self, text: &str, received: u64) {
         self.notices.push_party_loot(text, received);
+        self.notices.place_last(self.metadata.arrived());
         self.mark_notice_unread(super::NoticeClass::Loot);
     }
 
@@ -321,8 +327,8 @@ impl Console {
             self.select_channel(channel);
         }
     }
-    /// Close the selected channel tab and fall back to its left neighbour. The fixed tabs,
-    /// the default channel among them, cannot be closed.
+    /// Close the selected channel tab and return to Local Chat, as OTClient's `removeTab`.
+    /// The fixed tabs, the default channel among them, cannot be closed.
     pub fn close_current(&mut self) -> Option<ChannelTab> {
         let closed = self.current.take()?;
         let at = self.channels.iter().position(|tab| *tab == closed)?;
@@ -330,11 +336,7 @@ impl Console {
         self.unread_channels.retain(|tab| *tab != closed);
         self.cleared
             .retain(|cut| cut.channel.as_ref() != Some(&closed));
-        if let Some(left) = at.checked_sub(1) {
-            self.select_channel(self.channels[left].clone());
-        } else {
-            self.select(self.tab);
-        }
+        self.select(ConsoleTab::All);
         self.close_mirror_of(&closed);
         Some(closed)
     }

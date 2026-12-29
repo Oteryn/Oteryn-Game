@@ -56,6 +56,11 @@ fn tab_text(
         let _ = writeln!(text, "{notice}");
     }
     let presentation = &panel.console.presentation;
+    let mut notices = panel
+        .console
+        .notice_rows(tab, channel)
+        .into_iter()
+        .peekable();
     for (index, line) in panel.lines.iter().enumerate().skip(
         panel
             .lines
@@ -65,7 +70,7 @@ fn tab_text(
         if !presentation.shows(line) || !panel.console.filters.visible(tab, line) {
             continue;
         }
-        if panel.console.metadata.refused(index) {
+        if panel.console.metadata.refused(index) || monster_talk(line) {
             continue;
         }
         let own_private = matches!(line, ChatLine::Private { .. })
@@ -104,6 +109,12 @@ fn tab_text(
             }
             _ => None,
         };
+        // Each entry is where it arrived, speech and notices alike.
+        while let Some(notice) =
+            notices.next_if(|notice| notice.after < panel.console.metadata.order(index))
+        {
+            text.push_str(&notice.text);
+        }
         text.push_str(&panel.console.metadata.prefix(panel.console.display, index));
         match line {
             ChatLine::Local {
@@ -112,15 +123,10 @@ fn tab_text(
                 text: message,
                 ..
             } => {
-                let speaker_name =
-                    if *mode == oteryn_client_runtime::chat::ChatSpeechMode::MonsterSay {
-                        speaker_name.clone()
-                    } else {
-                        panel
-                            .console
-                            .metadata
-                            .name(panel.console.display, speaker_name)
-                    };
+                let speaker_name = panel
+                    .console
+                    .metadata
+                    .name(panel.console.display, speaker_name);
                 if presentation.mode_labels {
                     let _ = writeln!(text, "[{mode:?}] {speaker_name}: {message}");
                 } else {
@@ -225,41 +231,8 @@ fn tab_text(
             }
         }
     }
-    if let Some(super::ChannelTab::Private(id)) = channel
-        && show_messages
-        && panel.console.show_server_messages
-    {
-        for notice in panel
-            .console
-            .channel_notices
-            .iter()
-            .filter(|notice| panel.console.filters.shows_participant_notice(notice, *id))
-        {
-            let _ = writeln!(
-                text,
-                "{}",
-                crate::chat_channel_participants::notice_text(notice)
-            );
-        }
-    }
-    if channel.is_none()
-        && show_messages
-        && panel.console.show_server_messages
-        && tab == crate::chat::ConsoleTab::All
-    {
-        text.push_str(&panel.console.notices.scoped_text(
-            panel.console.filters,
-            panel.console.display,
-            super::NoticeScope::Combined {
-                loot_tab_open: panel.console.channels.contains(&super::ChannelTab::Loot),
-            },
-        ));
-    }
-    if let Some(feedback) = &panel.feedback
-        && presentation.feedback
-        && panel.console.filters.information
-    {
-        let _ = writeln!(text, "{feedback}");
+    for notice in notices {
+        text.push_str(&notice.text);
     }
     text
 }
@@ -283,22 +256,14 @@ pub fn npc_line(line: &str) -> (String, Vec<std::ops::Range<usize>>) {
 /// The Loot, Server Log and NPC tabs are client-local views over messages the client already
 /// received: loot results, server notices and the latest NPC conversation.
 fn local_tab_text(panel: &ChatPanel, tab: &super::ChannelTab) -> String {
-    use super::{ChannelTab, NoticeScope};
+    use super::ChannelTab;
     let console = &panel.console;
-    let mut text = match tab {
-        ChannelTab::Loot | ChannelTab::ServerLog if !console.show_server_messages => String::new(),
-        ChannelTab::Loot => {
-            console
-                .notices
-                .scoped_text(console.filters, console.display, NoticeScope::LootOnly)
-        }
-        ChannelTab::ServerLog => console.notices.scoped_text(
-            console.filters,
-            console.display,
-            NoticeScope::Combined {
-                loot_tab_open: console.channels.contains(&ChannelTab::Loot),
-            },
-        ),
+    match tab {
+        ChannelTab::Loot | ChannelTab::ServerLog => console
+            .notice_rows(console.tab, Some(tab))
+            .into_iter()
+            .map(|notice| notice.text)
+            .collect(),
         _ => console
             .npc_lines
             .iter()
@@ -306,14 +271,18 @@ fn local_tab_text(panel: &ChatPanel, tab: &super::ChannelTab) -> String {
                 let _ = writeln!(text, "{}", npc_line(line).0);
                 text
             }),
-    };
-    if let Some(feedback) = &panel.feedback
-        && console.presentation.feedback
-        && console.filters.information
-    {
-        let _ = writeln!(text, "{feedback}");
     }
-    text
+}
+
+/// Monster talk is on the map only: OTClient's `SpeakTypesSettings` keep it out of the console.
+pub(super) fn monster_talk(line: &ChatLine) -> bool {
+    matches!(
+        line,
+        ChatLine::Local {
+            mode: oteryn_client_runtime::chat::ChatSpeechMode::MonsterSay,
+            ..
+        }
+    )
 }
 
 /// A channel tab shows its own lines; a dropped-lines marker belongs to every tab.
@@ -484,13 +453,14 @@ mod tests {
         let mut panel = ChatPanel::default();
         let room = ChatRoom::GuildLeaders;
         panel.console.current = Some(crate::chat::ChannelTab::Room(room));
+        panel.console.display.time = false;
         panel.console.metadata.levels.insert("Alice".to_owned(), 42);
         for mode_labels in [false, true] {
             panel.console.presentation.mode_labels = mode_labels;
             let room_label = if mode_labels { "[GuildLeaders] " } else { "" };
             for levels in [false, true] {
                 panel.console.display.levels = levels;
-                let level = if levels { " [current level 42]" } else { "" };
+                let level = if levels { " [42]" } else { "" };
                 for label in ["[Owls]", "[Staff]", "[Staff][Owls]"] {
                     panel.lines = vec![ChatLine::Room {
                         room,

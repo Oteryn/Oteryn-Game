@@ -318,7 +318,7 @@ impl PlayLink {
 
     #[cfg(bevy_shell)]
     pub(crate) fn present_receipt_results_in_chat(&self) {
-        use oteryn_client_ui::chat::NoticeScope;
+        use oteryn_client_ui::chat::{ChannelTab, ConsoleTab};
         let mut mailbox = lock(&self.mailbox);
         if mailbox.terminal_claimed() {
             return;
@@ -332,19 +332,16 @@ impl PlayLink {
             mailbox.chat.feedback = None;
         }
         let console = &mailbox.chat.console;
-        if !console.filters.status
-            || !matches!(
-                crate::play::feature_0007_chat::view::transcript_notice_scope(console),
-                Some(NoticeScope::Combined { .. })
-            )
-        {
+        // The Server Log takes them while it is open, Local Chat otherwise.
+        let listed = console.channels.contains(&ChannelTab::ServerLog)
+            || (console.current.is_none()
+                && console.tab == ConsoleTab::All
+                && console.show_messages);
+        if !console.filters.status || !console.show_server_messages || !listed {
             return;
         }
         let messages = std::mem::take(&mut mailbox.connection.notices.receipt_results);
-        let received = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_secs();
+        let received = crate::play::feature_0007_chat::view::clock::local_seconds();
         for message in messages {
             mailbox.chat.console.push_notice(
                 oteryn_client_ui::chat::NoticeClass::Status,

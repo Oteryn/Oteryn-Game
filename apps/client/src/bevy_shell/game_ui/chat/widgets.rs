@@ -234,6 +234,7 @@ pub(super) fn setup(
             line: None,
             recipient: None,
             npc: None,
+            notice: None,
             font_px: oteryn_client_ui::chat::ConsoleDisplay::default().font_px,
         },
     );
@@ -340,9 +341,29 @@ pub(super) fn setup(
             },
         ))
         .id();
+    // The client's answer to a line it could not send lies over the end of the log, above
+    // the input: it is no message, so it is not in the log.
+    let feedback = commands
+        .spawn((
+            ComposerFeedback,
+            Pickable::IGNORE,
+            source::text("", source::font(skins.font.clone(), false)),
+            chat_font(11.),
+            Node {
+                display: Display::None,
+                position_type: PositionType::Absolute,
+                left: px(0.),
+                bottom: percent(100.),
+                max_width: percent(100.),
+                padding: UiRect::axes(px(4.), px(2.)),
+                ..default()
+            },
+            BackgroundColor(Color::srgb_u8(20, 20, 20)),
+        ))
+        .id();
     commands
         .entity(compose)
-        .add_children(&[mode, frame, typing, chat_mode]);
+        .add_children(&[mode, frame, typing, chat_mode, feedback]);
     // The read-only mirror takes the right third of the console, as the drop target did; the
     // transcript shrinks to the rest while it is open.
     let mirror = commands
@@ -589,7 +610,11 @@ pub(super) fn typing_status(
     }
 }
 
+#[derive(Component)]
+pub(super) struct ComposerFeedback;
+
 mod input_hint;
+pub(super) use input_hint::composer_feedback;
 pub(super) use input_hint::{auto_release, placeholder, tab_colors, tab_cycle};
 
 /// The input frame of the chat; in Chat Auto a press anywhere else gives the keyboard back
@@ -844,6 +869,8 @@ pub(super) struct RenderedRow {
     line: Option<oteryn_session::ChatLine>,
     recipient: Option<String>,
     npc: Option<NpcKeywords>,
+    /// The kind of a server notice; it gives the row its colour.
+    notice: Option<oteryn_client_ui::chat::NoticeClass>,
     /// The console font size in pixels; a change re-renders the transcript.
     font_px: u16,
 }

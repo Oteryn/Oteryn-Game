@@ -72,8 +72,11 @@ fn cp02_quick_loot_native_session_scenario() -> Result<(), Box<dyn std::error::E
                 payload: encode_quick_loot_request(&request)
                     .map_err(|error| format!("{error:?}"))?,
             },
-            payload: encode_quick_loot_result(&QuickLootResult { items: vec![], committed_corpse_count: None })
-                .map_err(|error| format!("{error:?}"))?,
+            payload: encode_quick_loot_result(&QuickLootResult {
+                items: vec![],
+                committed_corpse_count: None,
+            })
+            .map_err(|error| format!("{error:?}"))?,
             status: oteryn_session::CommandStatus::Accepted,
         });
         assert!(link.discovery_action(98, 2, &["42".into(), "1".into()], 0));
@@ -225,8 +228,10 @@ fn t056_loot_notice_filter_preserves_received_result() {
     {
         let mut mailbox = crate::play::mailbox::lock(&link.mailbox);
         mailbox.discovery.loot.selected = true;
-        mailbox.discovery.loot.result =
-            Some(oteryn_client_ui::quick_loot::QuickLootResult { items: vec![], committed_corpse_count: None });
+        mailbox.discovery.loot.result = Some(oteryn_client_ui::quick_loot::QuickLootResult {
+            items: vec![],
+            committed_corpse_count: None,
+        });
         mailbox.local_preferences.game_window.loot_messages = false;
     }
     assert!(
@@ -266,7 +271,8 @@ fn a_finished_loot_run_posts_one_loot_notice_when_loot_messages_are_on()
                         item: [2; 16],
                         accepted: false,
                     },
-                ], committed_corpse_count: None
+                ],
+                committed_corpse_count: None,
             })
             .map_err(|e| format!("{e:?}"))?,
         })
@@ -280,7 +286,7 @@ fn a_finished_loot_run_posts_one_loot_notice_when_loot_messages_are_on()
     };
     assert!(link.quick_loot_action(Action::LootAll));
     outbox.discovery_result(98, &result()?);
-    assert!(notices(&link).contains("[Loot] Looted 1 of 2 items"));
+    assert!(notices(&link).contains("Looted 1 of 2 items"));
     // The Loot tab shows it; a filter edit (which is not a loot run) posts nothing more.
     {
         let mut mailbox = crate::play::mailbox::lock(&link.mailbox);
@@ -291,7 +297,7 @@ fn a_finished_loot_run_posts_one_loot_notice_when_loot_messages_are_on()
         oteryn_client_ui::quick_loot::QuickLootFilterMode::Skip
     )));
     outbox.discovery_result(98, &result()?);
-    assert_eq!(notices(&link).matches("[Loot]").count(), 1);
+    assert_eq!(notices(&link).matches("Looted").count(), 1);
     // With loot messages off, a loot run leaves no notice.
     crate::play::mailbox::lock(&link.mailbox)
         .local_preferences
@@ -299,7 +305,7 @@ fn a_finished_loot_run_posts_one_loot_notice_when_loot_messages_are_on()
         .loot_messages = false;
     assert!(link.quick_loot_action(Action::LootAll));
     outbox.discovery_result(98, &result()?);
-    assert_eq!(notices(&link).matches("[Loot]").count(), 1);
+    assert_eq!(notices(&link).matches("Looted").count(), 1);
     Ok(())
 }
 
@@ -333,7 +339,8 @@ fn quick_loot_result_marks_only_the_unselected_loot_tab_unread()
             items: vec![QuickLootItemResult {
                 item: [1; 16],
                 accepted: true,
-            }], committed_corpse_count: None
+            }],
+            committed_corpse_count: None,
         })
         .map_err(|error| format!("{error:?}"))?,
     };

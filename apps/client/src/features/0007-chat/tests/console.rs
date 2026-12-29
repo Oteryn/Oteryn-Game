@@ -316,6 +316,7 @@ fn communication_form_switches_filter_private_lines_and_preserves_membership() -
     {
         let mut mailbox = crate::play::mailbox::lock(&outbox.0);
         mailbox.chat.recipients.clear();
+        mailbox.chat.console.filters.auto_private_tabs = true;
         mailbox.chat.console.sync_conversations(
             &[ChatLine::Private {
                 speaker_name: "Hidden".into(),
