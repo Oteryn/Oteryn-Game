@@ -237,6 +237,7 @@ fn item(number: u8, actor: u8, touches: &[u8]) -> QueuedItem {
         lifted: None,
         corpse: None,
         beside: false,
+        values: false,
         write: Arc::new(NoStatements),
     }
 }
@@ -3623,4 +3624,119 @@ async fn the_save_of_everything_needs_the_values_of_everybody() {
         end = journal.save_all(soon()) => end,
     };
     assert_eq!(end, SavedAll::Unsaved(0));
+}
+
+fn heal(journal: &ChannelJournal, number: u8, actor: u8, touches: &[u8]) {
+    let from = journal
+        .carried(session(actor))
+        .expect("the carried items are known");
+    journal
+        .record_item(
+            item(number, actor, touches).with_values(),
+            &from,
+            inventory(u16::from(number)),
+        )
+        .expect("a potion");
+}
+
+fn places(save: &ChannelSave) -> Vec<i32> {
+    let batch = save.batch.as_ref();
+    batch.map_or_else(Vec::new, |batch| {
+        let saves = batch.characters.iter();
+        saves
+            .filter_map(|save| save.position.as_ref())
+            .map(|value| value.record.cell.x)
+            .collect()
+    })
+}
+
+/// Two potions of one stack cannot share a save. The HP of the first one is saved with the first,
+/// and that of the second with the second.
+#[tokio::test(start_paused = true)]
+async fn each_potion_is_saved_with_its_healing() {
+    let journal = journal();
+    load(&journal, A);
+    heal(&journal, 1, A, &[50]);
+    assert!(journal.owes_values(session(A).game_session));
+    assert!(cut(&journal, 0).is_none(), "the healing did not come yet");
+    journal
+        .record_position(session(A), position(1, 11))
+        .expect("HP");
+    assert!(!journal.owes_values(session(A).game_session));
+    heal(&journal, 2, A, &[50]);
+    journal
+        .record_position(session(A), position(2, 12))
+        .expect("HP");
+    let first = cut(&journal, 0).expect("the first");
+    assert_eq!((first.items.len(), places(&first)), (1, vec![11]));
+    settle(&journal, 0, saved(1));
+    let second = cut(&journal, 0).expect("the second");
+    assert_eq!((second.items.len(), places(&second)), (1, vec![12]));
+    settle(&journal, 0, saved(1));
+    assert_eq!(journal.lock().expect("on").unsaved(), 0);
+}
+
+/// The healing may come after the round began. It still goes with its potion.
+#[tokio::test(start_paused = true)]
+async fn a_round_takes_the_healing_that_came_after_it_began() {
+    let journal = journal();
+    load(&journal, A);
+    heal(&journal, 1, A, &[50]);
+    journal.lock().expect("on").begin_round();
+    journal
+        .record_conditions(session(A), conditions())
+        .expect("conditions");
+    journal
+        .record_position(session(A), position(1, 11))
+        .expect("HP");
+    let save = journal
+        .lock()
+        .expect("on")
+        .cut(0, true, &mut new_id)
+        .expect("both");
+    assert_eq!((save.items.len(), places(&save)), (1, vec![11]));
+}
+
+/// A potion whose command was cancelled before its healing was recorded does not wait for ever.
+#[tokio::test(start_paused = true)]
+async fn a_potion_without_values_goes_after_a_while() {
+    let journal = journal();
+    load(&journal, A);
+    heal(&journal, 1, A, &[50]);
+    assert!(cut(&journal, 0).is_none());
+    tokio::time::advance(Duration::from_secs(2)).await;
+    assert_eq!(cut_items(&journal, 0), Some([1].map(id).to_vec()));
+}
+
+/// A group of places that never ends within its time is sent in halves.
+#[tokio::test(start_paused = true)]
+async fn a_slow_group_of_values_is_halved() {
+    let journal = journal();
+    for actor in 1..=8 {
+        journal
+            .record_position(session(actor), position(1, i32::from(actor)))
+            .expect("place");
+    }
+    for _ in 0..3 {
+        assert_eq!(places(&cut(&journal, 0).expect("all")).len(), 8);
+        settle(&journal, 0, SaveOutcome::Retry);
+    }
+    assert_eq!(places(&cut(&journal, 0).expect("half")).len(), 4);
+}
+
+/// A session whose play was refused is known as one until its release.
+#[tokio::test(start_paused = true)]
+async fn a_dropped_session_is_known_until_its_release() {
+    let journal = journal();
+    load(&journal, A);
+    act(&journal, 1, A, &[50]).expect("potion");
+    let own = session(A).game_session;
+    for _ in 0..2 {
+        assert!(!journal.went_back(own));
+        assert!(cut(&journal, 0).is_some());
+        settle(&journal, 0, SaveOutcome::Refused(item_changed(id(1))));
+    }
+    assert!(journal.went_back(own));
+    journal.lock().expect("on").released(session(A));
+    assert!(!journal.went_back(own));
 }

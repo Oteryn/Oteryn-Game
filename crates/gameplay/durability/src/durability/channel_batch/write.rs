@@ -858,8 +858,8 @@ async fn write_positions(tx: &mut Transaction<'_, Postgres>, batch: &ChannelBatc
 }
 
 /// The condition snapshot of each Character. What is left of the logout block and of the spell
-/// cooldowns is counted at this write,
-/// so a save that waited does not lengthen them. A snapshot saved at once after this one was
+/// cooldowns is counted at the moment it was taken, and `saved_at` is that moment, so a save that
+/// waited neither lengthens them nor hides a newer one. A snapshot saved at once after this one was
 /// taken stays, and a death that came between them has ended them all.
 async fn write_conditions(tx: &mut Transaction<'_, Postgres>, batch: &ChannelBatch) -> Written<()> {
     let now = Instant::now();
@@ -870,7 +870,7 @@ async fn write_conditions(tx: &mut Transaction<'_, Postgres>, batch: &ChannelBat
                 "c": uuid(save.session.character.as_bytes()),
                 "l": save.session.lease_generation.to_string(),
                 "d": bytea(&conditions.snapshot.content_digest),
-                "s": condition_json(conditions, now),
+                "s": condition_json(conditions, conditions.taken_at),
                 "age": micros(now, conditions.taken_at),
             }));
         }
@@ -880,9 +880,9 @@ async fn write_conditions(tx: &mut Transaction<'_, Postgres>, batch: &ChannelBat
     }
     sqlx::query(
         "INSERT INTO game_character_condition_snapshots AS t \
-            (character_id, character_lease_generation, content_digest, snapshot) \
-         SELECT x.c, x.l, x.d, x.s \
-           FROM jsonb_to_recordset($1) AS x(c uuid, l numeric, d bytea, s jsonb) \
+            (character_id, character_lease_generation, content_digest, snapshot, saved_at) \
+         SELECT x.c, x.l, x.d, x.s, clock_timestamp() - x.age * interval '1 microsecond' \
+           FROM jsonb_to_recordset($1) AS x(c uuid, l numeric, d bytea, s jsonb, age bigint) \
           WHERE NOT EXISTS (SELECT 1 FROM game_character_pending_respawns r \
                              WHERE r.character_id = x.c) \
          ON CONFLICT (character_id) DO UPDATE SET \
@@ -891,10 +891,7 @@ async fn write_conditions(tx: &mut Transaction<'_, Postgres>, batch: &ChannelBat
              saved_at = EXCLUDED.saved_at \
          WHERE t.character_lease_generation < EXCLUDED.character_lease_generation \
             OR (t.character_lease_generation = EXCLUDED.character_lease_generation \
-                AND t.saved_at <= clock_timestamp() - ( \
-                    SELECT y.age * interval '1 microsecond' \
-                      FROM jsonb_to_recordset($1) AS y(c uuid, age bigint) \
-                     WHERE y.c = EXCLUDED.character_id))",
+                AND t.saved_at <= EXCLUDED.saved_at)",
     )
     .bind(Value::from(rows))
     .execute(&mut **tx)

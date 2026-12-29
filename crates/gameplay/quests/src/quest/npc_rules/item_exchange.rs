@@ -269,6 +269,22 @@ impl NpcRuleCatalog {
         (keys.len() <= 8).then(|| keys.into_iter().collect())
     }
 
+    /// Whether a Spike rule of `npc` answers `message` to the question which mission to report.
+    #[must_use]
+    pub fn answers_spike_report(&self, npc: &str, message: &str) -> bool {
+        self.programs
+            .iter()
+            .flat_map(|program| &program.document.rules)
+            .filter(|rule| rule.npc == npc && rule.key.starts_with("oteryn:quest-npc/spike/"))
+            .filter(|rule| {
+                rule.topics
+                    .as_ref()
+                    .is_some_and(|topics| topics.contains(&1))
+            })
+            .flat_map(|rule| &rule.keywords)
+            .any(|keyword| message.trim().eq_ignore_ascii_case(keyword))
+    }
+
     pub fn plan_outfit_exchange(
         &self,
         input: &NpcRuleInput<'_>,
@@ -327,6 +343,7 @@ fn outfit_effect_owned(effect: &NpcRuleEffect) -> bool {
             subtype: None,
             ..
         } => true,
+        NpcRuleEffect::MapMark { mark, .. } => *mark == crate::quest::map_marks::NPC_RULE_CROSS,
         NpcRuleEffect::MagicEffect { effect } => effect == "CONST_ME_MAGIC_BLUE",
         _ => false,
     }

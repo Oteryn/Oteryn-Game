@@ -298,6 +298,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             && let Some(outcome) =
                 Box::pin(self.grant_from_memory(actor, game_session_id, command_id, &intent)).await
         {
+            self.record_values(actor, game_session_id).await;
             return Some(outcome);
         }
         // A stored cast takes its reagent from the rows, and fills the stacks that they show. The
