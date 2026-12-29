@@ -355,8 +355,8 @@
     {
       "key": "oteryn:quest-progress/quest/u9_60/bigfoots_burden/test",
       "quest": "oteryn:quest.bigfoot_s_burden_quest",
-      "initial": -1,
-      "min": -1,
+      "initial": 0,
+      "min": 0,
       "max": 2147483647,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:1906"
