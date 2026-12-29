@@ -110,6 +110,20 @@ def append(add, callbacks, offers, declarations, inputs, pin):
             "sources": ["https://www.tibiawiki.com.br/wiki/Tomes_of_Knowledge_Quest"],
         }
     )
+    wiki = "https://tibia.fandom.com/wiki/Tomes_of_Knowledge_Quest/Spoiler"
+    capture = json.loads(
+        (ROOT / "content/dialogues/quests-2/emperor-donor-dialogues.json").read_bytes()
+    )
+    speech = {
+        npc["npc"]: {r["line"]: r["literal_messages"] for r in npc["replies"]}
+        for npc in capture["npcs"] if npc["npc"] in ("cael", "swolt")
+    }
+    lines = speech["cael"]
+    findings = [
+        ("lizard", 177), ("minotaur", 187), ("draken", 198), ("food", 207),
+        ("zzaion", 216), ("human", 225), ("steppe", 235), ("corruption", 247),
+        ("origin", 262), ("founder", 277), ("dragons", 290), ("thrones", 303),
+    ]
     for number in range(1, 14):
         before = min(number - 1, 12)
         states = [
@@ -129,7 +143,7 @@ def append(add, callbacks, offers, declarations, inputs, pin):
             name, _initial = unlocks[number]
             states.append(state(frontier + name, -1, 1, 1))
         requires = [{"track": frontier + "mission08", "minimum": 2, "maximum": 2}]
-        if 7 <= number <= 12:
+        if number >= 7:
             requires.append(
                 {"track": frontier + "mission10_1", "minimum": 2, "maximum": 2}
             )
@@ -151,10 +165,8 @@ def append(add, callbacks, offers, declarations, inputs, pin):
                 "effect": {"kind": "set_now"},
             }
         ]
-        callbacks[-1]["sources"] = [witness(cael, "84-128")]
-        callbacks[-1]["reply"] = [
-            "Thank you! I look forward to reading this interesting discovery of yours and learn a few things about Zao."
-        ]
+        callbacks[-1]["sources"] = [wiki, witness(cael, "84-312")]
+        callbacks[-1]["reply"] = lines[127 if number == 13 else 111]
         callbacks[-1].update(
             inventory=[
                 {
@@ -189,9 +201,82 @@ def append(add, callbacks, offers, declarations, inputs, pin):
                 "failure_reply": [
                     "I'm sorry I'm busy. Speak with Ongulf to get some missions!"
                 ],
-                "reply": ["Have you found a Tome of Knowledge for me to read?"],
+                "reply": lines[88 if number == 1 else 102 if number == 13 else 91],
             }
         )
+        # The discovery belongs to the just delivered book, not a fresh greeting.
+        count = min(number, 12)
+        topics = [("zao", number + 20, number + 39 if number <= 12 else 0, 133 + 3 * number)]
+        if number <= 12:
+            keyword, line = findings[number - 1]
+            topics.append((keyword, number + 39, 0, line))
+        for word, topic, following, line in topics:
+            offers.append({
+                "npc": "oteryn:npc.cael",
+                "crystal_keyword": True,
+                "keywords": [word],
+                "topic": topic,
+                "next_topic": following,
+                "storage": [state(counter, count, count, preserve=True)],
+                "reply": lines[line],
+            })
+
+    throne_at = frontier + "last_dragon_throne"
+    declarations.append({
+        "key": throne_at,
+        "quest": "oteryn:quest.the_new_frontier_quest",
+        "initial": 0,
+        "min": 0,
+        "max": 9223372036854775807,
+        "writable": True,
+        "sources": [wiki],
+    })
+    for npc, word, topic, minimum, item, reward, prompt, success, failure, span in [
+        ("swolt", "rice", 1, 4, 10328, (10329, 10), 63, None, 71, "62-L73"),
+        ("cael", "lantern", 65, 11, 10289, (10216, 1), 315, 321, 324, "313-L326"),
+        ("cael", "cloth", 66, 12, 5911, (10288, 1), 329, 335, 338, "327-L340"),
+    ]:
+        # The local wrapped furniture IDs match the kits sold in Farmine.
+        guard = [state(counter, minimum, minimum, 12, preserve=True)]
+        offers.append({
+            "npc": "oteryn:npc." + npc,
+            "crystal_keyword": True,
+            "keywords": [word],
+            "topic": 0,
+            "any_topic": True,
+            "next_topic": topic,
+            "storage": guard,
+            "reply": speech[npc][prompt],
+        })
+        source = (
+            "https://github.com/zimbadev/crystalserver/blob/"
+            + capture["source_revision"] + f"/data-global/npc/{npc}.lua#L{span}"
+        )
+        add(
+            "l2-tomes-" + word, "the_new_frontier_quest", npc, ["yes"], guard,
+            take=[(item, 1)], give=reward, topic=topic, source=source,
+        )
+        exchange = callbacks[-1]
+        exchange.update(
+            sources=[wiki, source],
+            reply=speech[npc][success] if success else [
+                "Here you go. 10 rice balls. Hope you buy a beer with them at least."
+            ],
+            inventory=[{"item": f"oteryn:item.tibia.i{item}", "minimum": 1, "maximum": 4294967295}],
+            failure_reply=speech[npc][failure],
+        )
+        if word == "cloth":
+            exchange.update(
+                per_occurrence_mint=True,
+                state_ops=[{
+                    "track": throne_at,
+                    "from": {"kind": "elapsed_at_least", "seconds": 35 * 86400},
+                    "effect": {"kind": "set_now"},
+                }],
+            )
+        else:
+            exchange["repeatable"] = True
+
     declarations.append(
         {
             "writable": True,
@@ -625,4 +710,30 @@ def worlds(inputs):
             path = descriptor.split(":", 2)[2].rsplit(":", 1)[0]
             if hashlib.sha256(inputs[path]).hexdigest() != digest:
                 raise ValueError("M39 donor world binding drift: " + path)
+    # Crystal only bounces an ineligible player. The map owns onward movement.
+    document["callbacks"].append({
+        "key": "oteryn:quest-callback/new-frontier-corruption-hole",
+        "quest": "oteryn:quest.the_new_frontier_quest",
+        "trigger": "step_in",
+        "selector": {
+            "position": {"x": 33345, "y": 31116, "floor": -7},
+            "unique": None, "action": None, "appearance": None,
+        },
+        "lever": None,
+        "reversible": False,
+        "passages": [],
+        "teleport": None,
+        "storage": [{
+            "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/corruption_hole",
+            "minimum": 1, "maximum": 1, "set": 1,
+        }],
+        "offerings": [],
+        "return_on_failure": True,
+        "failure_message": None,
+        "sources": [
+            "crystal:201189f871d23597b82caf88fd611454a2ddefb8:"
+            "data-global/scripts/quests/the_new_frontier/movement_corruption_hole.lua:1-17"
+        ],
+    })
+    document["callbacks"].sort(key=lambda row: row["key"])
     return document
