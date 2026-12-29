@@ -1684,7 +1684,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 });
             let flame = pending.flame.clone();
             let launches_fryclops =
-                pending.callback == crate::gameplay_transport::quest_callbacks::cook_quest::FIRE;
+                pending.callback == crate::gameplay_transport::quest_callbacks::cook_quest::COOK_ENCOUNTERS.fire_catapult;
             let outcome =
                 if pending.callback == oteryn_gameplay_quests::quest::koshei_amulet::TOMB_ENTRY {
                     let Some(callback) = self
