@@ -8,7 +8,14 @@ impl HostOwner {
         let menu = self
             .play
             .as_ref()
-            .and_then(|play| play.view.world_context(tile, &play.link))
+            .and_then(|play| {
+                if from_row {
+                    // A battle list row names only the creature, not the item below it.
+                    play.view.world_context_for(tile, &play.link, false)
+                } else {
+                    play.view.world_context(tile, &play.link)
+                }
+            })
             .map(Box::new);
         let rotation = self.play.as_ref().and_then(|play| {
             (!from_row && play.link.item_rotate_available())

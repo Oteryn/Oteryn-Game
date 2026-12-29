@@ -1,9 +1,12 @@
 //! The menu of a right click on the world, driven with a real pointer in the whole client.
-use super::{HostOwner, Reply, popup::PopupMenu};
+use super::{Content, HostOwner, Reply, popup::PopupMenu};
 use crate::{
-    bevy_shell::click_harness::{Client, SIZES, TestResult, scenario},
+    bevy_shell::{
+        click_harness::{Client, SIZES, TestResult, scenario},
+        owner::{ActivePlay, Phase},
+    },
     combat_input::{CombatCommand, PlayCommand},
-    play::{MouseScheme, Outbox, PlayView},
+    play::{MouseScheme, Outbox, PlayView, play_channel},
 };
 use bevy::prelude::*;
 use oteryn_client_runtime::{
@@ -20,6 +23,7 @@ use oteryn_session::{
     world_map::{MapDefinition, MapItem, MapOrigin, MapTile, MapViewHeader, WorldMapViewSnapshot},
 };
 use std::num::NonZeroU32;
+use tokio::sync::mpsc::UnboundedReceiver;
 use winit::keyboard::ModifiersState;
 
 const FLOOR: i16 = 7;
@@ -96,7 +100,7 @@ fn meet(owner: &mut HostOwner, outbox: &Outbox) -> TestResult {
 }
 
 /// Puts an item under the player's feet: a rug-like map object on the friend's tile.
-fn furnish(view: &mut PlayView) -> TestResult {
+fn furnish(view: &mut PlayView, revision: u64) -> TestResult {
     let item = |definition, ordinal, object_revision| MapItem {
         definition,
         count: 1,
@@ -120,7 +124,7 @@ fn furnish(view: &mut PlayView) -> TestResult {
             position: position(FRIEND_TILE),
             items: vec![
                 item(MapDefinition::Terrain(NonZeroU32::MIN), 0, 0),
-                item(MapDefinition::Item(object), ITEM_ORDINAL, ITEM_REVISION),
+                item(MapDefinition::Item(object), ITEM_ORDINAL, revision),
             ],
             more: false,
             ground_speed: 150,
@@ -133,7 +137,41 @@ fn furnish(view: &mut PlayView) -> TestResult {
 fn meet_on_an_item(owner: &mut HostOwner, outbox: &Outbox) -> TestResult {
     meet(owner, outbox)?;
     owner.settings.preferences.controls.scheme = MouseScheme::Classic;
-    furnish(&mut owner.play.as_mut().ok_or("play")?.view)
+    furnish(&mut owner.play.as_mut().ok_or("play")?.view, ITEM_REVISION)
+}
+
+/// The same meeting without a window; the commands sent so far are forgotten.
+fn headless() -> TestResult<(HostOwner, UnboundedReceiver<PlayCommand>, Outbox)> {
+    let mut owner = HostOwner::new(None)?;
+    let (link, mut commands, outbox) = play_channel();
+    owner.play = Some(ActivePlay {
+        view: PlayView::new(TileCoord::new(100, 100), FLOOR, &[])?,
+        link,
+    });
+    owner.phase = Phase::Playing;
+    meet_on_an_item(&mut owner, &outbox)?;
+    while commands.try_recv().is_ok() {}
+    Ok((owner, commands, outbox))
+}
+
+/// The command that names the item below the friend.
+fn on_the_item(action: Action) -> TestResult<Command> {
+    let mut placement = BUNDLE.to_vec();
+    placement.extend_from_slice(&u32::try_from(FRIEND_TILE.x)?.to_be_bytes());
+    placement.extend_from_slice(&u16::try_from(FRIEND_TILE.y)?.to_be_bytes());
+    placement.push(u8::try_from(FLOOR)?);
+    placement.push(ITEM_ORDINAL);
+    Ok(Command {
+        target: Target::Object(WorldObjectTarget {
+            placement,
+            expected_revision: ITEM_REVISION,
+        }),
+        action,
+        selection: Some(Selection {
+            position: position(FRIEND_TILE),
+            binding: Some((CONTENT, BUNDLE, 5)),
+        }),
+    })
 }
 
 /// The menu entry with this caption.
@@ -240,25 +278,71 @@ fn control_right_click_on_a_player_still_offers_to_use_the_item_below() -> TestR
     scenario(|| {
         let mut client = Client::new(SIZES[0], meet_on_an_item)?;
         choose(&mut client, ModifiersState::CONTROL, "Use")?;
-        let mut placement = BUNDLE.to_vec();
-        placement.extend_from_slice(&u32::try_from(FRIEND_TILE.x)?.to_be_bytes());
-        placement.extend_from_slice(&u16::try_from(FRIEND_TILE.y)?.to_be_bytes());
-        placement.push(u8::try_from(FLOOR)?);
-        placement.push(ITEM_ORDINAL);
-        assert_eq!(
-            world_command(&mut client)?,
-            Command {
-                target: Target::Object(WorldObjectTarget {
-                    placement,
-                    expected_revision: ITEM_REVISION,
-                }),
-                action: Action::Use,
-                selection: Some(Selection {
-                    position: position(FRIEND_TILE),
-                    binding: Some((CONTENT, BUNDLE, 5)),
-                }),
+        assert_eq!(world_command(&mut client)?, on_the_item(Action::Use)?);
+        Ok(())
+    })
+}
+
+/// The creature and the item below it are checked apart when an entry is chosen.
+#[test]
+fn a_menu_over_a_player_on_an_item_checks_the_target_of_the_chosen_entry() -> TestResult {
+    scenario(|| {
+        for item_changed in [true, false] {
+            let (mut owner, mut commands, _outbox) = headless()?;
+            let play = owner.play.as_mut().ok_or("play")?;
+            let menu = play
+                .view
+                .world_context(FRIEND_TILE, &play.link)
+                .ok_or("menu")?;
+            assert_eq!(menu.target, Target::Creature(FRIEND));
+            let (stale, valid): (&[Action], _) = if item_changed {
+                furnish(&mut play.view, ITEM_REVISION + 1)?;
+                (&[Action::Use, Action::Open], Action::Look)
+            } else {
+                play.view = play.view.clone().with_entities(Vec::new())?;
+                (&[Action::Look], Action::Open)
+            };
+            for action in stale {
+                assert!(
+                    !play.view.world_context_choose(&play.link, &menu, *action),
+                    "{action:?}"
+                );
+                assert_eq!(
+                    play.link.world_context_feedback().as_deref(),
+                    Some("Target changed")
+                );
+                assert!(commands.try_recv().is_err());
             }
-        );
+            assert!(play.view.world_context_choose(&play.link, &menu, valid));
+            let PlayCommand::WorldContext(command) = commands.try_recv()? else {
+                return Err("no world command".into());
+            };
+            if item_changed {
+                assert_eq!(command.action, Action::Look);
+                assert_eq!(command.target, Target::Creature(FRIEND));
+            } else {
+                assert_eq!(command, on_the_item(Action::Open)?);
+            }
+        }
+        Ok(())
+    })
+}
+
+/// The reference's battle list passes no `useThing` to `createThingMenu`.
+#[test]
+fn a_battle_row_menu_offers_nothing_for_the_item_below() -> TestResult {
+    scenario(|| {
+        let (mut owner, _commands, _outbox) = headless()?;
+        owner.request_creature_context(FRIEND);
+        let request = owner.dialogs.pending.as_ref().ok_or("row menu")?;
+        let Content::Context {
+            menu: Some(menu), ..
+        } = &request.content
+        else {
+            return Err("no context menu".into());
+        };
+        let actions: Vec<Action> = menu.entries.iter().map(|(_, action)| *action).collect();
+        assert_eq!(actions, [Action::Look]);
         Ok(())
     })
 }

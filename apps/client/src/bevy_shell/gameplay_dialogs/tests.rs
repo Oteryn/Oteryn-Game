@@ -71,6 +71,7 @@ fn previous_generation_and_wrong_context_target_cannot_dispatch() -> Result {
             "Look",
             oteryn_client_runtime::world_interaction::Action::Look,
         )],
+        item: None,
     };
     host.dialogs.open(
         host.generation(),
@@ -113,6 +114,7 @@ fn context_menu_follows_tibia_order_with_shortcuts_and_uses_a_bed() -> Result {
             ("Open", Action::Open),
             ("Bed", Action::BedInteract),
         ],
+        item: None,
     };
     let content = Content::Context {
         menu: Some(Box::new(menu)),
