@@ -149,8 +149,8 @@ fn a_vip_row_turns_green_at_the_login_and_red_at_the_logout() -> TestResult {
     })
 }
 
-/// OTClient's `onVipStateChange`: "Alice has logged in." and "Alice has logged out.". This
-/// server also selects the capability that adds the channel behind these words.
+/// OTClient's `onVipStateChange`: "Alice has logged in." and "Alice has logged out.". The
+/// channel capability of this server adds nothing to these words.
 #[test]
 fn a_vip_login_and_logout_show_one_notice_each() -> TestResult {
     scenario(|| {
@@ -163,9 +163,9 @@ fn a_vip_login_and_logout_show_one_notice_each() -> TestResult {
             assert!(notices(&mut live.client.app, "Alice has logged").is_empty());
             publish(&mut live, 2, Status::Online, true)?;
             row_turns(&mut live, ONLINE)?;
-            notice(&mut live, "Alice has logged in")?;
+            notice(&mut live, "Alice has logged in.")?;
             publish(&mut live, 3, Status::Offline, true)?;
-            notice(&mut live, "Alice has logged out")?;
+            notice(&mut live, "Alice has logged out.")?;
         }
         Ok(())
     })

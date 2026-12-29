@@ -336,8 +336,11 @@ fn vip_group_switch_shows_each_membership_and_restores_flat_rows() -> TestResult
                 .get::<Children>(list)
                 .ok_or("list children")?
                 .iter()
-                .filter_map(|row| world.get::<Children>(row))
-                .filter_map(|children| {
+                .filter_map(|row| {
+                    if world.get::<presentation::GroupHeading>(row).is_some() {
+                        return Some(row);
+                    }
+                    let children = world.get::<Children>(row)?;
                     children
                         .iter()
                         .find(|child| world.get::<VipNameLabel>(*child).is_some())
@@ -346,13 +349,13 @@ fn vip_group_switch_shows_each_membership_and_restores_flat_rows() -> TestResult
                 .collect();
             assert_eq!(
                 order,
-                ["Friends · Alice", "Guild · Alice", "Ungrouped · Bob"]
+                ["Friends", "Alice", "Guild", "Alice", "No Group", "Bob"]
             );
-            for label in ["Friends · Alice", "Guild · Alice", "Ungrouped · Bob"] {
-                assert!(names.iter().any(|n| n == label));
-            }
         } else {
             assert_eq!(names.len(), 2);
+            let world = app.world_mut();
+            let mut headings = world.query::<&presentation::GroupHeading>();
+            assert_eq!(headings.iter(world).count(), 0);
             assert!(names.iter().any(|n| n == "Alice"));
         }
     }
@@ -366,7 +369,10 @@ fn vip_grouped_edit_updates_icon_and_membership_together() -> TestResult {
         .spawn(|| -> Result<(), String> {
             let (mut app, _, outbox) = super::super::tests::app().map_err(|err| err.to_string())?;
             app.world_mut()
-                .resource_mut::<presentation::Preferences>()
+                .non_send_mut::<HostOwner>()
+                .settings
+                .preferences
+                .vip_list
                 .grouped = true;
             publish(&outbox, CONTACTS, 4, VipPresenceStatus::Online);
             app.update();

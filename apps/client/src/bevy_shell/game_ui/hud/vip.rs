@@ -213,6 +213,7 @@ fn vip_label(label: &str) -> &str {
         "Hide offline" => "Ukryj niedostępnych",
         "Show offline" => "Pokaż niedostępnych",
         "Toggle grouped display" => "Przełącz grupowanie",
+        "No Group" => "Bez grupy",
         "Group name" => "Nazwa grupy",
         "Character name" => "Nazwa postaci",
         "Edit VIP" => "Edytuj kontakt VIP",

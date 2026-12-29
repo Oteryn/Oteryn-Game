@@ -544,3 +544,43 @@ fn s6fu1_first_vip_hud_projection_queues_an_admission_read() -> TestResult {
     assert_eq!(ops, [wire::Operation::Query]);
     Ok(())
 }
+
+/// OTClient keeps the order, the hidden offline contacts and the groups in its settings.
+#[test]
+fn the_list_settings_are_kept_for_the_next_start() -> TestResult {
+    use crate::play::{SettingsState, VipSort};
+    let folder = tempfile::tempdir()?;
+    let path = folder.path().join("preferences.json");
+    let (mut app, _commands, outbox) = super::super::tests::app()?;
+    app.world_mut().non_send_mut::<HostOwner>().settings = SettingsState::new(Some(path.clone()));
+    publish(&outbox, CONTACTS, 4, VipPresenceStatus::Offline);
+    app.update();
+    for action in [Action::Sort, Action::HideOffline, Action::Grouped] {
+        let wanted = std::mem::discriminant(&action);
+        click(&mut app, |action| std::mem::discriminant(&action) == wanted)?;
+    }
+
+    let (mut app, _commands, outbox) = super::super::tests::app()?;
+    let settings = SettingsState::new(Some(path));
+    assert_eq!(settings.preferences.vip_list.sort, VipSort::Icon);
+    app.world_mut().non_send_mut::<HostOwner>().settings = settings;
+    publish(&outbox, CONTACTS, 4, VipPresenceStatus::Offline);
+    app.update();
+    app.update();
+    let world = app.world_mut();
+    let hidden: Vec<_> = world
+        .query::<(&Row, &Node)>()
+        .iter(world)
+        .filter(|(_, node)| node.display == Display::None)
+        .map(|(row, _)| (row.entry, row.group))
+        .collect();
+    assert_eq!(hidden, [(73, Some(1))]);
+    // The group of the only offline contact has nobody to show, so it has no heading.
+    let headings: Vec<_> = world
+        .query_filtered::<&Text, With<presentation::GroupHeading>>()
+        .iter(world)
+        .map(|text| text.0.clone())
+        .collect();
+    assert_eq!(headings, ["No Group"]);
+    Ok(())
+}

@@ -1,9 +1,9 @@
-//! The VIP push reducer of capability 513: notices that name the Channel.
+//! The VIP push reducer of capability 513: login, logout and Channel change notices.
 use super::view::{ChannelNames, channel_text};
 use oteryn_client_runtime::cl25a_protocol::{VipPresenceBatch, VipPresenceStatus};
 
-/// The status notices a new VIP batch causes: an announced login or logout names its Channel,
-/// and an Online entry that changed Channel says where it went.
+/// The status notices a new VIP batch causes: an announced login or logout as OTClient
+/// writes it, and an Online entry that changed Channel says where it went.
 #[must_use]
 pub fn presence_notices(
     names: &ChannelNames,
@@ -21,26 +21,19 @@ pub fn presence_notices(
                         && entry.channel.is_some()
                         && old.channel != entry.channel
                 });
-                let channel = channel_text(names, entry.channel);
                 notices.push(if moved {
                     lfmt!(
                         "{name} has changed to channel {channel}.",
                         name = entry.name,
-                        channel = channel
+                        channel = channel_text(names, entry.channel)
                     )
                 } else {
-                    lfmt!(
-                        "{name} has logged in on channel {channel}.",
-                        name = entry.name,
-                        channel = channel
-                    )
+                    lfmt!("{name} has logged in.", name = entry.name)
                 });
             }
-            VipPresenceStatus::Offline if entry.announce => notices.push(lfmt!(
-                "{name} has logged out of channel {channel}.",
-                name = entry.name,
-                channel = channel_text(names, prior.and_then(|old| old.channel))
-            )),
+            VipPresenceStatus::Offline if entry.announce => {
+                notices.push(lfmt!("{name} has logged out.", name = entry.name));
+            }
             VipPresenceStatus::Offline
             | VipPresenceStatus::Online
             | VipPresenceStatus::Unconfirmed => {}
