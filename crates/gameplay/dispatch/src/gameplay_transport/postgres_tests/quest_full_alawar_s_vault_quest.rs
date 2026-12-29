@@ -69,7 +69,7 @@ async fn take_vault_key(
     h: &Harness,
 ) -> TestResult {
     use crate::gameplay_transport::{
-        connection::UseCommand,
+        connection::{FreshAdmissionAuthority, UseCommand},
         item_move::{LoopMove, LoopMoveResult, LoopTarget},
         item_view::ItemKey,
     };
