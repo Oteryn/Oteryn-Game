@@ -56,6 +56,7 @@ pub(super) fn settle_feature(mailbox: &mut Mailbox, command: &FeatureCommand, te
         FeatureRoute::TradeInspection => {
             mailbox.market.hand_pending = None;
             mailbox.npc_shop.live.weight_pending = None;
+            mailbox.item_names.pending = None;
         }
         FeatureRoute::Soulpit => {
             panel!(mailbox.task_board.fights, text);

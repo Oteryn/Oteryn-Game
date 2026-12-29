@@ -5,11 +5,13 @@ pub(super) enum Action {
     Preferred(u8, String),
     Unwanted(u8, String),
     Unlock,
+    /// Takes the reward of the finished bounty.
+    Claim,
     Fight(u16),
     Page(u16),
 }
 pub(super) fn entries(panel: &TaskBoardPanel, tab: Tab) -> Vec<Entry> {
-    filtered(panel, tab, "", None)
+    filtered(panel, tab, "", None, 0)
 }
 pub(super) fn category_label(category: Option<u8>) -> &'static str {
     category
@@ -89,6 +91,7 @@ pub(super) fn filtered(
     tab: Tab,
     search: &str,
     category: Option<u8>,
+    shown: u8,
 ) -> Vec<Entry> {
     let search = search.trim().to_lowercase();
     let mut rows = Vec::new();
@@ -164,8 +167,11 @@ pub(super) fn filtered(
                 model::creature_name(&list.preferred),
                 model::creature_name(&list.unwanted)
             ),
-            None,
+            (slot != shown).then_some(Kind::List(slot)),
         );
+        if slot != shown {
+            continue;
+        }
         for race in choices.iter().filter(|key| {
             key.is_empty() || model::creature_name(key).to_lowercase().contains(&search)
         }) {
@@ -236,6 +242,7 @@ pub(super) fn summary(panel: &TaskBoardPanel, action: &Action) -> String {
                     )
                 },
             ),
+        Action::Claim => "Claim reward for completing the bounty task?".into(),
         Action::Page(_) => "Load the next fight page?".into(),
     }
 }
@@ -253,7 +260,37 @@ pub(super) fn send(link: &crate::play::PlayLink, expected: &TaskBoardPanel, acti
         Action::Fight(race) => {
             link.soulseal_fight_bound(expected, *race);
         }
+        Action::Claim => {
+            if let Some(claim) = intent(expected, &mut false, &Kind::Claim) {
+                link.task_board_full_request(claim);
+            }
+        }
         Action::Page(after) => link.soulseal_catalogue_request(*after),
+    }
+}
+
+/// Filters the open list by what the player types, letter by letter.
+pub(super) fn search(
+    fields: Query<(&SearchField, &bevy::text::EditableText)>,
+    owner: NonSend<HostOwner>,
+    mut state: ResMut<State>,
+) {
+    let Ok((field, text)) = fields.single() else {
+        return;
+    };
+    let value = text.value().to_string();
+    if field.0 != state.tab
+        || state.generation != owner.generation()
+        || value == state.search
+        || crate::bevy_shell::pending_text::editing(text)
+    {
+        return;
+    }
+    state.search = value;
+    state.dirty = true;
+    if let Some(play) = &owner.play {
+        let panel = play.link.task_board_panel();
+        restart_filter(&play.link, &panel, &mut state);
     }
 }
 
@@ -265,11 +302,13 @@ pub(super) fn search_controls(
     draft: &str,
 ) {
     if matches!(state.tab, Tab::Preferences | Tab::Soulseals) {
+        widget(commands, skins, frame, state, "Search by name", None);
         let mut edit = bevy::text::EditableText::new(draft);
         edit.max_characters = Some(128);
         let field = commands
             .spawn((
                 SearchField(state.tab),
+                KeepFocus("task_board.search"),
                 bevy::ui_widgets::TextInput,
                 edit,
                 source::font(skins.font.clone(), false),
@@ -283,18 +322,18 @@ pub(super) fn search_controls(
             ))
             .id();
         commands.entity(frame).add_child(field);
-        widget(
-            commands,
-            skins,
-            frame,
-            state,
-            "Search by name",
-            Some(Kind::Search),
-        );
     }
     if state.tab == Tab::Soulseals {
         let label = extras::category_label(state.category);
-        widget(commands, skins, frame, state, label, Some(Kind::Category));
+        let list = Some(Kind::Open(Choices::Category));
+        widget(commands, skins, frame, state, label, list);
+        if state.choices == Some(Choices::Category) {
+            for category in std::iter::once(None).chain((0..6).map(Some)) {
+                let label = extras::category_label(category);
+                let choice = Some(Kind::Category(category));
+                widget(commands, skins, frame, state, label, choice);
+            }
+        }
     }
 }
 
@@ -334,16 +373,11 @@ pub(super) fn delivery_confirmation(
     skins: &Skins,
     frame: Entity,
     state: &State,
-    link: Option<&crate::play::PlayLink>,
 ) {
     let Some(chosen) = state.delivery else {
         return;
     };
-    let catalogue = link.map(|link| link.inspection_panel().catalogue);
-    let name = catalogue
-        .as_ref()
-        .and_then(|items| items.get(&chosen.item()))
-        .map(|item| item.name.as_str());
+    let name = state.names.get(&chosen.item()).map(String::as_str);
     widget(commands, skins, frame, state, &chosen.prompt(name), None);
     let confirm = Some(Kind::ConfirmDeliver);
     widget(commands, skins, frame, state, "Confirm", confirm);
@@ -364,5 +398,6 @@ pub(super) fn select_tab(link: &crate::play::PlayLink, state: &mut State, tab: T
     state.fight_cursor = 0;
     state.restart_fights = false;
     state.confirm = false;
+    state.choices = None;
     state.dirty = true;
 }

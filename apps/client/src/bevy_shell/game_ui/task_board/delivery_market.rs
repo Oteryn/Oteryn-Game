@@ -1,10 +1,14 @@
-//! Market shortcuts on the Task Board's Weekly delivery rows.
+//! The menu of the Task Board's Weekly delivery rows: the item's page and its market book.
 use super::{HostOwner, ModalGuard, State, Tab, TaskBoardPanel};
-use crate::bevy_shell::game_ui::market::shortcut::Navigation;
+use crate::bevy_shell::{
+    game_ui::{market::shortcut::Navigation, row_menu},
+    ui::Skins,
+};
 use bevy::{
     input_focus::InputFocus,
     picking::{events::PointerClick, pointer::PointerButton},
     prelude::*,
+    ui_widgets::Activate,
 };
 
 #[derive(Component)]
@@ -45,8 +49,9 @@ fn delivery_market(
     owner: NonSend<HostOwner>,
     state: Res<State>,
     guard: ModalGuard,
-    focus: Option<Res<InputFocus>>,
-    mut navigation: Navigation,
+    skins: Res<Skins>,
+    scale: Option<Res<UiScale>>,
+    mut commands: Commands,
 ) {
     if event.button != PointerButton::Secondary
         || !guard.allows(event.entity)
@@ -61,18 +66,40 @@ fn delivery_market(
     if row.generation != owner.generation() || row.revision != state.revision {
         return;
     }
-    let Some(play) = &owner.play else {
+    let (generation, definition, entity) = (row.generation, row.definition, event.entity);
+    let entries = row_menu::open(
+        &mut commands,
+        &skins,
+        scale.as_deref(),
+        event.pointer.location().position,
+        generation,
+        &["Cyclopedia", "Show in Market"],
+    );
+    let [page, book] = entries.as_slice() else {
         return;
     };
-    let panel = play.link.task_board_panel();
-    if panel.open
-        && state.seen.as_ref() == Some(&panel)
-        && play.link.market_open_book(row.definition)
-    {
-        navigation.requested(
-            owner.generation(),
-            event.entity,
-            focus.and_then(|focus| focus.get()),
-        );
-    }
+    commands
+        .entity(*page)
+        .observe(move |_: On<Activate>, owner: NonSend<HostOwner>| {
+            if owner.generation() == generation
+                && let Some(play) = &owner.play
+            {
+                play.link.item_catalogue_show(definition);
+            }
+        });
+    commands.entity(*book).observe(
+        move |_: On<Activate>,
+              owner: NonSend<HostOwner>,
+              focus: Option<Res<InputFocus>>,
+              mut navigation: Navigation| {
+            if owner.generation() == generation
+                && let Some(play) = &owner.play
+                && play.link.task_board_panel().open
+                && play.link.market_open_book(definition)
+            {
+                let focus = focus.and_then(|focus| focus.get());
+                navigation.requested(generation, entity, focus);
+            }
+        },
+    );
 }

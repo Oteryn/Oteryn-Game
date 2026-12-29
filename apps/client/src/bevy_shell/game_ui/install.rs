@@ -86,6 +86,7 @@ pub(in crate::bevy_shell) fn install(app: &mut App) {
     store_inbox::install(app);
     satellite_map::install(app);
     reward_wall::install(app);
+    super::row_menu::install(app);
     team_finder::install(app);
     trade::install(app);
     unjustified_points::install(app);

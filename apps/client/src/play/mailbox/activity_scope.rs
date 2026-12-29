@@ -213,6 +213,7 @@ impl Mailbox {
         self.task_board.soulseals_open = false;
         self.npc_shop.finish_request();
         self.npc_shop.live.weight_pending = None;
+        self.item_names.pending = None;
         self.npc_shop.live.weights.clear();
         self.dialogue.pending = false;
         self.prey.pending = Default::default();

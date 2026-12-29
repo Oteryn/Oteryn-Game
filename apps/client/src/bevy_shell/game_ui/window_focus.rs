@@ -20,13 +20,15 @@ pub(in crate::bevy_shell) struct KeepFocus(pub &'static str);
 struct Left(Option<&'static str>);
 
 pub(super) fn install(app: &mut App) {
-    app.init_resource::<Left>()
+    app.init_resource::<InputFocus>()
+        .init_resource::<Left>()
         .add_observer(answer)
         .add_observer(leave)
         .add_observer(restore)
         .add_systems(First, forget);
 }
-fn answer(event: On<Add<DefaultButton>>, mut focus: ResMut<InputFocus>) {
+fn answer(event: On<Add<DefaultButton>>, mut focus: ResMut<InputFocus>, mut left: ResMut<Left>) {
+    left.0 = None;
     focus.set(event.entity, FocusCause::Navigated);
 }
 fn leave(
