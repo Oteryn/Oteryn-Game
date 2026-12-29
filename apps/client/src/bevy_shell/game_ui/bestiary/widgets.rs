@@ -198,7 +198,7 @@ pub(super) fn shell(
     let frame = frame(commands, skins, "bestiary", generation, (subject, None));
     commands.entity(frame.overlay).observe(answered);
     if !charms {
-        cyclopedia_tracker::button(commands, skins, frame.footer, generation);
+        cyclopedia_tracker::toggle_button(commands, skins, frame.footer, generation);
     }
     let window = node(
         commands,

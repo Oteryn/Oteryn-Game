@@ -102,7 +102,12 @@ pub(super) fn install(app: &mut App) {
 struct Toggle(u64);
 
 /// `BestiaryTrackerButton` of game_cyclopedia.otui.
-pub(super) fn button(commands: &mut Commands, skins: &Skins, parent: Entity, generation: u64) {
+pub(super) fn toggle_button(
+    commands: &mut Commands,
+    skins: &Skins,
+    parent: Entity,
+    generation: u64,
+) {
     commands
         .spawn((
             Toggle(generation),
