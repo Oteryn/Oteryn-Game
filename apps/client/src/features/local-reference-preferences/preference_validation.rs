@@ -139,6 +139,7 @@ impl ReferencePreferences {
                 .conversations
                 .iter()
                 .any(|s| s.trim().is_empty() || s.len() > 120 || s.contains('\0'))
+            || !self.console.communication.valid()
             || self.gameplay.loot_click > 3
             || self.miscellaneous.character_sort_column > 2
             || !(10..=32).contains(&self.console_font_px)
