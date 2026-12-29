@@ -882,10 +882,10 @@ fn concurrent_first_bosstiary_resizes_merge_each_axis() -> TestResult {
                 },
                 PrimaryWindow,
             ));
-            let panel = app.world_mut().spawn(window("bosstiary", default())).id();
+            let panel = app.world_mut().spawn(window("cyclopedia", default())).id();
             app.update();
             assert_eq!(
-                app.world().resource::<WindowLayouts>().0["bosstiary"].size,
+                app.world().resource::<WindowLayouts>().0["cyclopedia"].size,
                 Some(Vec2::new(700., 560.))
             );
             let side = if horizontal { IVec2::X } else { IVec2::Y };
@@ -896,7 +896,7 @@ fn concurrent_first_bosstiary_resizes_merge_each_axis() -> TestResult {
             app.update();
         }
         assert_eq!(
-            WindowLayouts::load(&path)?.0["bosstiary"].size,
+            WindowLayouts::load(&path)?.0["cyclopedia"].size,
             Some(Vec2::new(700. + 100., 560. + 100.)),
             "horizontal first: {horizontal_first}"
         );
@@ -949,7 +949,6 @@ fn concurrent_first_forge_resizes_merge_each_axis() -> TestResult {
 #[test]
 fn imported_sizes_survive_window_projection_defaults() -> TestResult {
     for (name, size) in [
-        ("bestiary", otui::CYCLOPEDIA),
         ("cyclopedia", otui::CYCLOPEDIA),
         ("quick_loot", otui::QUICKLOOT),
         ("reward_wall", otui::REWARDWALL),

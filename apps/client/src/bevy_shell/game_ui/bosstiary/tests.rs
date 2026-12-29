@@ -15,7 +15,7 @@ mod confirm_cases;
 #[path = "window_cases.rs"]
 mod window_cases;
 
-use super::{controls::Filter, *};
+use super::{super::cyclopedia_frame, controls::Filter, *};
 use bevy::text::EditableText;
 
 #[test]
@@ -132,7 +132,7 @@ fn bosstiary_toolbar_requests_catalogue_and_projects_window()
     assert_eq!(goals, ["5 / 10", "5 / 20", "5 / 5"]);
     let close = app
         .world_mut()
-        .query_filtered::<Entity, With<Close>>()
+        .query_filtered::<Entity, With<cyclopedia_frame::Close>>()
         .single(app.world())?;
     app.world_mut().trigger(Activate { entity: close });
     app.update();

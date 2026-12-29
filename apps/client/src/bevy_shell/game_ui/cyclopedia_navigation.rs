@@ -1,7 +1,11 @@
 use super::otui;
 use crate::bevy_shell::owner::BossTab;
 // Shared subject selector for the live Cyclopedia windows.
-use super::{feature_dialogs::houses::HouseWindow, modal::ModalGuard, parts::HoverText};
+use super::{
+    feature_dialogs::houses::HouseWindow,
+    modal::ModalGuard,
+    parts::{self, HoverText, LocalPicture, Picture},
+};
 use crate::bevy_shell::{
     owner::{HostOwner, Phase},
     ui::{Control, Skins, toolbar::open_toolbar},
@@ -84,34 +88,6 @@ impl History {
         }
         self.previous.push(from);
     }
-}
-pub(super) fn bar(
-    commands: &mut Commands,
-    skin: &Skins,
-    parent: Entity,
-    generation: u64,
-    from: Subject,
-) {
-    if from != Subject::Character {
-        skin_window(commands, parent);
-    }
-    let row = commands
-        .spawn((
-            ChildOf(parent),
-            Node {
-                width: percent(100.),
-                min_height: px(otui::CYCLO_STRIP_H),
-                flex_wrap: FlexWrap::Wrap,
-                border: UiRect::all(px(1.)),
-                flex_shrink: 0.,
-                align_items: AlignItems::Center,
-                ..default()
-            },
-            BorderColor::all(Color::srgb_u8(32, 32, 32)),
-            BackgroundColor(Color::srgb_u8(64, 64, 64)),
-        ))
-        .id();
-    icon_bar(commands, skin, row, generation, from, None);
 }
 #[derive(Component)]
 struct BossRoute(BossTab);
@@ -411,23 +387,43 @@ impl Hint {
 
 // Preserve native activation and the shared navigation history in the icon strip.
 #[derive(Component)]
-pub(super) struct StripIcon(Hint, bool);
+pub(super) struct StripIcon {
+    selected: bool,
+}
+/// The name of the open tab in its icon.
 #[derive(Component)]
 pub(super) struct StripLabel(Hint);
+
+/// The tab's picture in the player's own folder.
+fn own_picture(key: &str) -> Option<LocalPicture> {
+    let (file, width, height) = match key {
+        "cyclo-items" => ("images/icon-cyclopedia-iteminfo.png", 32, 32),
+        "cyclo-bestiary" => ("images/icon-cyclopedia-monsterinfo.png", 32, 32),
+        "cyclo-charms" => ("images/icon-cyclopedia-monsterbonusinfo.png", 32, 32),
+        "cyclo-magic" => ("images/icon-cyclopedia-magicalarchive.png", 32, 32),
+        "cyclo-map" => ("images/icon-cyclopedia-map.png", 31, 30),
+        "cyclo-houses" => ("images/icon-cyclopedia-houses.png", 23, 29),
+        "cyclo-character" => ("images/icon-cyclopedia-characterinfo.png", 31, 28),
+        "cyclo-bosstiary" => ("images/icon-cyclopedia-bosstiary.png", 32, 32),
+        "cyclo-slots" => ("images/icon-cyclopedia-bossslots.png", 32, 32),
+        _ => return None,
+    };
+    Some(LocalPicture::whole(file, width, height))
+}
 
 pub(super) fn strip_icon(
     commands: &mut Commands,
     parent: Entity,
     skin: &Skins,
     key: &'static str,
-    short: &str,
+    short: &'static str,
     to: Hint,
     selected: bool,
 ) -> Entity {
     let cell = commands
         .spawn((
             ChildOf(parent),
-            StripIcon(to, selected),
+            StripIcon { selected },
             bevy::picking::hover::Hovered::default(),
             bevy::ui_widgets::Button,
             bevy::input_focus::tab_navigation::TabIndex(0),
@@ -450,16 +446,13 @@ pub(super) fn strip_icon(
             BackgroundColor(Color::srgb_u8(65, 65, 65)),
         ))
         .id();
-    let glyph = super::art::spawn(
-        commands,
-        &skin.font,
-        key,
-        short,
-        Vec2::new(otui::CYCLO_GLYPH_W, otui::CYCLO_GLYPH_H),
-    );
-    commands
-        .entity(glyph)
-        .try_insert((ChildOf(cell), Pickable::IGNORE));
+    let glyph = Picture::Art(key, short);
+    let glyph = match own_picture(key) {
+        Some(own) => Picture::Local(own, Box::new(glyph)),
+        None => glyph,
+    };
+    let glyph = parts::picture(commands, skin, cell, &glyph, otui::CYCLO_GLYPH_W);
+    parts::local_size(commands, glyph, otui::CYCLO_CELL_W - 2.);
     if selected {
         commands
             .spawn((
@@ -479,31 +472,6 @@ pub(super) fn strip_icon(
     }
     cell
 }
-pub(super) fn icon_bar(
-    commands: &mut Commands,
-    skin: &Skins,
-    parent: Entity,
-    generation: u64,
-    from: Subject,
-    boss: Option<BossTab>,
-) {
-    tab_icons(commands, skin, parent, generation, from, boss);
-    commands.spawn((
-        ChildOf(parent),
-        StripLabel(Hint::Local("", "")),
-        source::text("", source::font(skin.font.clone(), false)),
-        Node {
-            flex_grow: 1.,
-            min_width: px(0.),
-            height: px(16.),
-            overflow: Overflow::clip(),
-            margin: UiRect::left(px(4.)),
-            ..default()
-        },
-    ));
-    spawn_back(commands, skin, parent, generation, from);
-}
-
 /// The nine tab icons in OTClient's order; the open tab is wide and shows its name.
 pub(super) fn tab_icons(
     commands: &mut Commands,
@@ -620,7 +588,6 @@ type StripIcons<'w, 's> = Query<
     'w,
     's,
     (
-        &'static ChildOf,
         &'static StripIcon,
         &'static bevy::picking::hover::Hovered,
         Has<bevy::ui::Pressed>,
@@ -629,29 +596,20 @@ type StripIcons<'w, 's> = Query<
     ),
 >;
 
-pub(super) fn strip_feedback(
-    mut icons: StripIcons,
-    mut labels: Query<(&ChildOf, &StripLabel, &mut Text)>,
-) {
-    if labels.is_empty() {
-        return;
-    }
-    let mut hovered = None;
-    for (parent, icon, over, down, mut edge, mut bg) in &mut icons {
-        if over.get() && !icon.1 {
-            hovered = Some((parent.parent(), icon.0));
-        }
+/// Lights the icons under the mouse and keeps the name of the open tab in the chosen language.
+pub(super) fn strip_feedback(mut icons: StripIcons, mut labels: Query<(&StripLabel, &mut Text)>) {
+    for (icon, over, down, mut edge, mut bg) in &mut icons {
         let shade = if down {
             32
         } else if over.get() {
             94
-        } else if icon.1 {
+        } else if icon.selected {
             48
         } else {
             65
         };
         bg.set_if_neq(BackgroundColor(Color::srgb_u8(shade, shade, shade)));
-        edge.set_if_neq(BorderColor::all(if icon.1 {
+        edge.set_if_neq(BorderColor::all(if icon.selected {
             Color::srgb_u8(202, 167, 90)
         } else if over.get() {
             Color::srgb_u8(164, 164, 164)
@@ -659,14 +617,10 @@ pub(super) fn strip_feedback(
             Color::srgb_u8(33, 33, 33)
         }));
     }
-    for (parent, label, mut text) in &mut labels {
-        let value = hovered
-            .filter(|(row, _)| *row == parent.parent())
-            .map(|(_, hint)| hint)
-            .unwrap_or(label.0)
-            .caption(current());
-        if text.0 != value {
-            *text = Text::new(value);
+    for (label, mut text) in &mut labels {
+        let caption = label.0.caption(current());
+        if text.0 != caption {
+            *text = Text::new(caption);
         }
     }
 }

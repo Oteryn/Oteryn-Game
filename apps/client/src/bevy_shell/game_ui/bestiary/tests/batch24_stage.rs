@@ -234,7 +234,7 @@ fn a_creature_is_tracked_and_shows_its_values_from_the_first_stage() -> TestResu
             })?;
 
             // The window asks for the kills each time it opens.
-            press(&mut client, "Close", &Act::Close)?;
+            client.click("Close", close)?;
             client.wait("the closed window", |app| track_box(app).is_none())?;
             client.link()?.charm_progression_open();
             answer_progress(&mut client, 10)?;

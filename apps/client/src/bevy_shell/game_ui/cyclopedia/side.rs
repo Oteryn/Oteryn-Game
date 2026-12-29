@@ -4,7 +4,7 @@ use super::{
     draw::{Draw, grey, value_ink},
     widgets::{Scene, localized, sized_button, tab_caption},
 };
-use crate::bevy_shell::game_ui::parts::{Picture, arrow, picture};
+use crate::bevy_shell::game_ui::parts::{LocalPicture, Picture, arrow, picture};
 use bevy::{prelude::*, ui::Checked};
 use oteryn_client_ui_bevy as source;
 
@@ -32,18 +32,23 @@ const BATTLE_WITH_CREDITS: [Tab; 3] = [
 const LOOKS: [Tab; 2] = [Tab::Character(CharacterTab::Appearances), Tab::Familiars];
 
 fn entries(credits: bool) -> [Entry; 7] {
-    let page = |tab, key| Entry::Page(tab, Picture::Art(key, ""));
+    // The 13x13 pictures of the player's own folder over the built-in ones.
+    let icon = |file, key| {
+        let own = LocalPicture::whole(file, 13, 13);
+        Picture::Local(own, Box::new(Picture::Art(key, "")))
+    };
+    let page = |tab, file, key| Entry::Page(tab, icon(file, key));
     [
         Entry::Group(
             Group::General,
             localized("General Stats", "Statystyki ogólne"),
-            Picture::Art("cyclo-character", ""),
+            icon("images/icon-character-generalstats.png", "cyclo-character"),
             &GENERAL,
         ),
         Entry::Group(
             Group::Battle,
             localized("Battle Results", "Wyniki walk"),
-            Picture::Art("cyclo-encounter", ""),
+            icon("images/icon-character-battleresults.png", "cyclo-encounter"),
             if credits {
                 &BATTLE_WITH_CREDITS
             } else {
@@ -52,17 +57,26 @@ fn entries(credits: bool) -> [Entry; 7] {
         ),
         page(
             Tab::Character(CharacterTab::Achievements),
+            "images/icon-character-achievement.png",
             "cyclo-bosstiary",
         ),
-        page(Tab::Items, "cyclo-items"),
+        page(Tab::Items, "images/icon-character-items.png", "cyclo-items"),
         Entry::Group(
             Group::Appearances,
             localized("Appearances", "Wyglądy"),
-            Picture::Art("cyclo-character", ""),
+            icon("images/icon-character-outfitsmounts.png", "cyclo-character"),
             &LOOKS,
         ),
-        page(Tab::Character(CharacterTab::StoreSummary), "control-store"),
-        page(Tab::Titles, "cyclo-slots"),
+        page(
+            Tab::Character(CharacterTab::StoreSummary),
+            "images/icon-character-store.png",
+            "control-store",
+        ),
+        page(
+            Tab::Titles,
+            "images/icon-character-titles.png",
+            "cyclo-slots",
+        ),
     ]
 }
 

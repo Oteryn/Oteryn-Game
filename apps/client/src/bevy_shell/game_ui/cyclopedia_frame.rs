@@ -6,10 +6,10 @@
 //! The panel is the layout entry "cyclopedia" in every tab, so it keeps its place and size.
 use super::{
     GameModal,
-    cyclopedia_navigation::{Destination, Subject, close_tab, spawn_back, tab_icons},
+    bosstiary::WindowAccess,
+    cyclopedia_navigation::{Subject, close_tab, spawn_back, tab_icons},
     feature_dialogs::houses::HouseWindow,
-    modal::ModalGuard,
-    parts::{HoverText, Picture, picture},
+    parts::{HoverText, LocalPicture, Picture, picture},
 };
 use crate::bevy_shell::{
     owner::{BossTab, HostOwner, Phase},
@@ -36,7 +36,6 @@ pub(super) struct Frame {
     /// The empty column between the tab icons and the footer.
     pub body: Entity,
     /// The end of the footer's left side, for a button of the tab ("Bestiary Tracker").
-    #[allow(dead_code)] // The Bestiary tab puts its tracker button here.
     pub footer: Entity,
 }
 
@@ -143,7 +142,7 @@ pub(super) fn panel(
         .spawn((
             Node {
                 width: percent(100.),
-                height: px(36.),
+                height: px(super::otui::CYCLO_STRIP_H),
                 border: px(1.).all(),
                 flex_shrink: 0.,
                 align_items: AlignItems::Center,
@@ -264,6 +263,14 @@ fn foot(
     left
 }
 
+/// The picture of a charm currency.
+fn points(file: &'static str) -> Picture {
+    Picture::Local(
+        LocalPicture::whole(file, 12, 12),
+        Box::new(Picture::Art("cyclo-charms", "")),
+    )
+}
+
 fn balance_box(commands: &mut Commands, skins: &Skins, row: Entity, balance: Balance) {
     let (width, icon, hint) = match balance {
         Balance::Gold(_) => (
@@ -274,10 +281,10 @@ fn balance_box(commands: &mut Commands, skins: &Skins, row: Entity, balance: Bal
             },
             "",
         ),
-        Balance::Charms => (100., Picture::Art("cyclo-charms", ""), "Charm points"),
+        Balance::Charms => (100., points("images/charm-points.png"), "Charm points"),
         Balance::Echoes => (
             100.,
-            Picture::Art("cyclo-charms", ""),
+            points("images/minor-charm-echoes.png"),
             "Minor Charm echoes\nEarned by unlocking or upgrading major charm and promotion your character",
         ),
     };
@@ -315,7 +322,7 @@ fn balance_box(commands: &mut Commands, skins: &Skins, row: Entity, balance: Bal
 fn closed(
     event: On<Activate>,
     buttons: Query<&Close>,
-    guard: ModalGuard,
+    guard: WindowAccess,
     mut owner: NonSendMut<HostOwner>,
     mut houses: Option<ResMut<HouseWindow>>,
 ) {

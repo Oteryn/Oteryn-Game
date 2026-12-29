@@ -663,7 +663,7 @@ fn prey_and_bestiary_open_as_stacked_windows_and_a_press_raises_the_back_one() -
     app.update();
 
     let mut windows = Vec::new();
-    for id in ["bestiary", "prey"] {
+    for (id, panel) in [("bestiary", "cyclopedia"), ("prey", "prey")] {
         let layer = app
             .world_mut()
             .query::<(Entity, &WindowLayer)>()
@@ -674,7 +674,7 @@ fn prey_and_bestiary_open_as_stacked_windows_and_a_press_raises_the_back_one() -
             .world_mut()
             .query::<(Entity, &WindowId)>()
             .iter(app.world())
-            .find_map(|(entity, window)| (window.0 == id).then_some(entity))
+            .find_map(|(entity, window)| (window.0 == panel).then_some(entity))
             .ok_or(format!("{id} window"))?;
         let grips = app.world().get::<Children>(window).map_or(0, |children| {
             children

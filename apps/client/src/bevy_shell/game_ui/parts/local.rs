@@ -39,6 +39,18 @@ pub(in crate::bevy_shell::game_ui) fn icon(
     entity
 }
 
+/// Lets the picture of the folder be larger than the built-in one, over the space around it.
+pub(in crate::bevy_shell::game_ui) fn local_size(
+    commands: &mut Commands,
+    entity: Entity,
+    size: f32,
+) {
+    commands
+        .entity(entity)
+        .entry::<Wanted>()
+        .and_modify(move |mut wanted| wanted.size = size);
+}
+
 /// Waits for the folder's answer; `built_in` is drawn until then and stays when it has nothing.
 #[derive(Component)]
 pub(super) struct Wanted {

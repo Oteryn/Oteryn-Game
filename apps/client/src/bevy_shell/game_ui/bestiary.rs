@@ -15,7 +15,6 @@ use super::{
         owner::{ActivePlay, HostOwner, Phase},
         ui::Skins,
     },
-    GameModal,
     modal::ModalGuard,
     parts::{self, HoverText, List, Picture},
 };

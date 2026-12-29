@@ -19,24 +19,6 @@ pub(super) enum Filter {
     Stage(usize),
 }
 
-pub(super) fn close(
-    event: On<Activate>,
-    targets: Query<&Close>,
-    mut owner: NonSendMut<HostOwner>,
-    guard: WindowAccess,
-) {
-    if guard.allows(event.entity)
-        && targets
-            .get(event.entity)
-            .is_ok_and(|c| c.0 == owner.generation())
-        && owner.phase == Phase::Playing
-        && owner.settings.preferences.panel_visible("bosstiary")
-    {
-        use crate::bevy_shell::ui::{Control, toolbar::open_toolbar};
-        open_toolbar(&mut owner, Control::Panel("bosstiary"));
-    }
-}
-
 pub(in crate::bevy_shell::game_ui) fn bind_tab(
     commands: &mut Commands,
     id: Entity,
@@ -137,7 +119,7 @@ pub(super) fn picked_boss(
 /// Bosstiary is an ordinary sidebar window. Its controls can sit above an
 /// existing dialog without turning the window itself into a gameplay fence.
 #[derive(bevy::ecs::system::SystemParam)]
-pub(super) struct WindowAccess<'w, 's> {
+pub(in crate::bevy_shell::game_ui) struct WindowAccess<'w, 's> {
     guard: ModalGuard<'w, 's>,
     windows: Query<'w, 's, &'static GlobalZIndex, With<Shell>>,
     parents: Query<'w, 's, &'static ChildOf>,

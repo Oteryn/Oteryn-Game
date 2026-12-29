@@ -97,6 +97,40 @@ pub(super) fn install(app: &mut App) {
     app.init_resource::<State>()
         .add_systems(Update, (project, hover));
 }
+/// "Bestiary Tracker" in the footer of the Bestiary, for the session with this generation.
+#[derive(Component)]
+struct Toggle(u64);
+
+/// `BestiaryTrackerButton` of game_cyclopedia.otui.
+pub(super) fn button(commands: &mut Commands, skins: &Skins, parent: Entity, generation: u64) {
+    commands
+        .spawn((
+            Toggle(generation),
+            source::button(skins.buttons.clone(), 90.),
+            ChildOf(parent),
+        ))
+        .with_child(source::button_caption(
+            loc("Bestiary Tracker", "Śledzenie"),
+            skins.font.clone(),
+        ))
+        .observe(
+            |event: On<Activate>,
+             buttons: Query<&Toggle>,
+             guard: ModalGuard,
+             mut owner: NonSendMut<HostOwner>| {
+                if guard.allows(event.entity)
+                    && buttons
+                        .get(event.entity)
+                        .is_ok_and(|button| button.0 == owner.generation())
+                    && owner.phase == Phase::Playing
+                    && !owner.modal_active()
+                {
+                    toggle(&mut owner, false);
+                }
+            },
+        );
+}
+
 /// Opens or closes a tracker window and records it in the saved layout, so the next session
 /// reopens it.
 pub(in crate::bevy_shell) fn toggle(owner: &mut HostOwner, boss: bool) {

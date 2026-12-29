@@ -844,5 +844,7 @@ fn item_valuation_uses_confirmed_market_or_entered_unit_price() -> TestResult {
     })
 }
 
+#[path = "batch24_value.rs"]
 mod batch24_value;
+#[path = "input_message_tests.rs"]
 mod input_message_tests;

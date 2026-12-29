@@ -362,6 +362,7 @@ pub(super) fn install(app: &mut App) {
         .init_resource::<super::cyclopedia_navigation::History>()
         .add_systems(Last, super::cyclopedia_navigation::update_history)
         .add_systems(Update, super::cyclopedia_frame::balances)
+        .add_systems(PostUpdate, super::cyclopedia_navigation::strip_feedback)
         .init_resource::<State>()
         .add_message::<bevy::input::keyboard::KeyboardInput>()
         .add_systems(

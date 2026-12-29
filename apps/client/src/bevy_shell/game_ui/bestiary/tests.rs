@@ -33,6 +33,14 @@ pub(super) fn control(app: &mut App, act: &Act) -> Option<Entity> {
         .iter(world)
         .find_map(|(entity, does)| (does.0 == *act).then_some(entity))
 }
+/// The Close button of the Cyclopedia window.
+pub(super) fn close(app: &mut App) -> Option<Entity> {
+    let world = app.world_mut();
+    world
+        .query_filtered::<Entity, With<super::super::cyclopedia_frame::Close>>()
+        .iter(world)
+        .next()
+}
 pub(super) fn click(app: &mut App, act: &Act) -> Result {
     let entity = control(app, act).ok_or_else(|| format!("no control for {act:?}"))?;
     app.world_mut().trigger(Activate { entity });
@@ -276,7 +284,8 @@ impl Fixture {
     }
     /// Closes and opens the window, which asks for the kills again.
     fn reopen(&mut self, book: &Book) -> Result<Vec<FeatureCommand>> {
-        click(&mut self.app, &Act::Close)?;
+        let entity = close(&mut self.app).ok_or("close")?;
+        self.app.world_mut().trigger(Activate { entity });
         self.app.update();
         self.link()?.charm_progression_open();
         self.settle(book)
@@ -398,14 +407,14 @@ fn bestiary_catalogue_selection_details_and_close_use_retained_owner() -> Result
         .single(world)?;
     assert!(locked);
 
-    let focused = control(app, &Act::Close).ok_or("close")?;
+    let focused = close(app).ok_or("close")?;
     app.world_mut()
         .resource_mut::<InputFocus>()
         .set(focused, bevy::input_focus::FocusCause::Navigated);
-    click(app, &Act::Close)?;
+    app.world_mut().trigger(Activate { entity: focused });
     app.update();
     assert!(app.world().resource::<InputFocus>().get().is_none());
-    assert!(control(app, &Act::Close).is_none());
+    assert!(close(app).is_none());
     Ok(())
 }
 

@@ -184,13 +184,16 @@ struct Ground {
     image: Handle<Image>,
 }
 
+/// A picture that is being drawn, for the look it was asked with.
+type Drawing = (Look, Task<Result<Option<Image>, String>>);
+
 #[derive(Resource, Default)]
 pub(super) struct Cache {
     pub root: Option<PathBuf>,
     opening: Option<Task<Result<Shelf, String>>>,
     shelf: Option<Arc<Shelf>>,
     pub error: Option<String>,
-    task: Option<(Look, Task<Result<Option<Image>, String>>)>,
+    task: Option<Drawing>,
     ground: Option<Ground>,
 }
 impl Cache {

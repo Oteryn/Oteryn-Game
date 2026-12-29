@@ -158,7 +158,7 @@ fn the_player_opens_a_class_turns_its_pages_and_opens_only_a_known_creature() ->
             assert_eq!(opened(&played), 1);
             press(&mut played, &Act::Back)?;
             played.wait("the class again", |app| line(app, "1 / 2"))?;
-            press(&mut played, &Act::Close)?;
+            played.client.click("Close", close)?;
             played.wait("the closed window", |app| search(app).is_none())?;
         }
         Ok(())

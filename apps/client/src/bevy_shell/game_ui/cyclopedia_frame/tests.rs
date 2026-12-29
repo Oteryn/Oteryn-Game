@@ -1,5 +1,5 @@
 //! The Cyclopedia window as the player uses it: its tab icons, Back, Close and the balances.
-use super::super::cyclopedia_navigation::SubjectButton;
+use super::super::cyclopedia_navigation::{Destination, SubjectButton};
 use super::*;
 use crate::{
     bevy_shell::{
@@ -96,6 +96,9 @@ fn every_tab_opens_in_the_same_window() -> TestResult {
             assert!(!back(&client, entity), "Back without a tab to go back to");
             let visits = [
                 Subject::Character,
+                Subject::Bestiary,
+                Subject::Charms,
+                Subject::Bosstiary,
                 Subject::Items,
                 Subject::Map,
                 Subject::Houses,

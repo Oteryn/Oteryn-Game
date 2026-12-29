@@ -181,7 +181,7 @@ fn the_second_boss_is_tracked_counts_a_kill_and_is_stopped() -> TestResult {
             played.client.click("Close", |app| {
                 let world = app.world_mut();
                 world
-                    .query_filtered::<Entity, With<Close>>()
+                    .query_filtered::<Entity, With<cyclopedia_frame::Close>>()
                     .iter(world)
                     .next()
             })?;

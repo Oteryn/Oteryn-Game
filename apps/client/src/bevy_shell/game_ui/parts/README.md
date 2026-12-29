@@ -79,7 +79,7 @@ the listed or obvious rest of the name, check the exact file):
 
 | Window | Pictures and sizes |
 |---|---|
-| Cyclopedia | `icon-cyclopedia-` `iteminfo`, `monsterinfo`, `monsterbonusinfo`, `bosstiary`, `bossslots`, `magicalarchive` 32x32, `map` 31x30, `houses` 23x29, `characterinfo` 31x28; `icon-magicalarchive-` `additionalinfo`, `combatstats`, `runeinfo` 32x32; `icon-character-` `achievement`, `battleresults`, `battleresults-recentdeaths`, `battleresults-recentpvpkills`, `generalstats`, `generalstats-defence`, `-misc`, `-offence`, `-overview`, `items`, `outfitsmounts`, `store`, `titles` 13x13 |
+| Cyclopedia | `icon-magicalarchive-` `additionalinfo`, `combatstats`, `runeinfo` 32x32; `icon-character-` `battleresults-recentdeaths`, `battleresults-recentpvpkills`, `generalstats-defence`, `-misc`, `-offence`, `-overview` 13x13 |
 | Bestiary | `monster-classifications` 1408x64 (22 cells); `monster-icon-` `melee`, `ranged`, `spellcaster`, `noattack` 9x9; `icon-star-` `active`, `inactive` 9x10; `indicator_soulcore` 20x20 |
 | Charms | `border_charmgrades` 48x48; `indicator_charmpoints` 20x20 |
 | Bosstiary | `boostedbosspodestal` 69x72; `skin/classic/icon-bosstiarytracker` 15x14 |

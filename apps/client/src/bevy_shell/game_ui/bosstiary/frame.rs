@@ -1,23 +1,14 @@
-//! The window with its tabs, and the parts of a page that stay while its content changes.
+//! The pages in the Cyclopedia window, and the parts of a page that stay while its content changes.
 use super::*;
 use parts::LocalPicture;
-
-/// The parts of the window that stay while its pages change.
-#[derive(Clone, Copy, Debug)]
-pub(super) struct Frame {
-    pub root: Entity,
-    pub notice: Entity,
-    strip: Entity,
-    body: Entity,
-    bottom: Entity,
-}
 
 /// The open page. `main` and `pager` are drawn from the page's model.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Page {
     pub tab: BossTab,
-    pub body: Entity,
-    pub bottom: Entity,
+    /// The Cyclopedia window around the page.
+    pub panel: Entity,
+    pub notice: Entity,
     pub main: Entity,
     pub pager: Entity,
 }
@@ -190,13 +181,9 @@ pub(super) fn button(
         .id()
 }
 
-pub(super) fn spawn(
-    commands: &mut Commands,
-    skins: &Skins,
-    generation: u64,
-    texture: Option<Handle<Image>>,
-) -> Frame {
-    let root = commands
+/// The root of the window: it stays while the pages in it change.
+pub(super) fn spawn(commands: &mut Commands) -> Entity {
+    commands
         .spawn((
             Shell,
             crate::bevy_shell::ui::window_layout::WindowLayer("bosstiary"),
@@ -212,174 +199,38 @@ pub(super) fn spawn(
             },
         ))
         .observe(actions::answered)
-        .id();
-    let window = commands
-        .spawn((
-            BackgroundColor(Color::srgb_u8(72, 72, 72)),
-            BorderColor {
-                top: Color::srgb_u8(120, 120, 120),
-                left: Color::srgb_u8(108, 108, 108),
-                right: Color::srgb_u8(27, 27, 27),
-                bottom: Color::srgb_u8(27, 27, 27),
-            },
-            Node {
-                width: px(otui::BOSS_W),
-                height: px(otui::BOSS_H),
-                max_width: percent(98.),
-                max_height: percent(90.),
-                border: px(2.).all(),
-                padding: UiRect::bottom(px(8.)),
-                ..column(4.)
-            },
-            ChildOf(root),
-        ))
-        .id();
-    if let Some(image) = texture {
-        commands.entity(window).try_insert(ImageNode {
-            image,
-            rect: Some(Rect::new(4., 19., 100., 111.)),
-            image_mode: NodeImageMode::Tiled {
-                tile_x: true,
-                tile_y: true,
-                stretch_value: 1.,
-            },
-            ..default()
-        });
-    }
-    let title = commands
-        .spawn((
-            BackgroundColor(Color::srgba_u8(0, 0, 0, 94)),
-            Node {
-                height: px(21.),
-                flex_shrink: 0.,
-                align_items: AlignItems::Center,
-                justify_content: JustifyContent::Center,
-                ..default()
-            },
-            ChildOf(window),
-        ))
-        .id();
-    commands.spawn((
-        source::text(
-            caption("Cyclopedia", "Cyklopedia"),
-            source::font(skins.font.clone(), false),
-        ),
-        ChildOf(title),
-    ));
-    let line = commands
-        .spawn((
-            BackgroundColor(Color::srgb_u8(64, 64, 64)),
-            BorderColor::all(Color::srgb_u8(32, 32, 32)),
-            Node {
-                height: px(otui::CYCLO_STRIP_H),
-                border: px(1.).all(),
-                margin: UiRect {
-                    left: px(14.),
-                    right: px(14.),
-                    top: px(5.),
-                    bottom: px(2.),
-                },
-                flex_shrink: 0.,
-                align_items: AlignItems::Center,
-                ..default()
-            },
-            ChildOf(window),
-        ))
-        .id();
-    let strip = node(
-        commands,
-        line,
-        Node {
-            flex_grow: 1.,
-            min_width: px(0.),
-            align_items: AlignItems::Center,
-            ..default()
-        },
-    );
-    commands
-        .spawn((
-            Close(generation),
-            source::button(skins.buttons.clone(), 72.),
-            ChildOf(line),
-        ))
-        .with_child(source::button_caption(
-            caption("Close", "Zamknij"),
-            skins.font.clone(),
-        ))
-        .observe(close);
-    let body = node(
-        commands,
-        window,
-        Node {
-            width: percent(100.),
-            min_height: px(0.),
-            flex_grow: 1.,
-            flex_shrink: 1.,
-            ..column(0.)
-        },
-    );
-    let line = node(
-        commands,
-        window,
-        Node {
-            width: percent(100.),
-            height: px(14.),
-            padding: UiRect::horizontal(px(14.)),
-            overflow: Overflow::clip(),
-            flex_shrink: 0.,
-            ..default()
-        },
-    );
-    let notice = label(commands, skins, line, "", GREY);
-    let bottom = node(
-        commands,
-        window,
-        Node {
-            width: percent(100.),
-            height: px(20.),
-            flex_shrink: 0.,
-            ..default()
-        },
-    );
-    Frame {
-        root,
-        notice,
-        strip,
-        body,
-        bottom,
-    }
-}
-
-/// The tabs of the Cyclopedia with this page's one marked.
-pub(super) fn strip(
-    commands: &mut Commands,
-    skins: &Skins,
-    frame: Frame,
-    generation: u64,
-    tab: BossTab,
-) {
-    use super::super::cyclopedia_navigation::{Subject, icon_bar};
-    commands.entity(frame.strip).despawn_children();
-    icon_bar(
-        commands,
-        skins,
-        frame.strip,
-        generation,
-        Subject::Bosstiary,
-        Some(tab),
-    );
+        .id()
 }
 
 /// The parts of a page that stay while the server's answers change its content.
 pub(super) fn page(
     commands: &mut Commands,
     skins: &Skins,
-    frame: Frame,
+    root: Entity,
     (generation, tab): (u64, BossTab),
     view: &View,
     rows: &(Vec<Row>, Option<usize>),
     difficulty: bool,
 ) -> Page {
+    use super::super::{cyclopedia_frame, cyclopedia_navigation::Subject};
+    let frame = cyclopedia_frame::panel(
+        commands,
+        skins,
+        root,
+        generation,
+        (Subject::Bosstiary, Some(tab)),
+    );
+    let content = node(
+        commands,
+        frame.body,
+        Node {
+            width: percent(100.),
+            flex_grow: 1.,
+            flex_basis: px(0.),
+            min_height: px(0.),
+            ..column(4.)
+        },
+    );
     let body = commands
         .spawn((
             Window,
@@ -390,21 +241,32 @@ pub(super) fn page(
                 min_height: px(0.),
                 flex_grow: 1.,
                 overflow: Overflow::scroll_y(),
-                padding: UiRect::horizontal(px(14.)),
                 flex_direction: FlexDirection::Column,
                 row_gap: px(10.),
                 ..default()
             },
-            ChildOf(frame.body),
+            ChildOf(content),
         ))
         .id();
+    let line = node(
+        commands,
+        content,
+        Node {
+            width: percent(100.),
+            height: px(14.),
+            overflow: Overflow::clip(),
+            flex_shrink: 0.,
+            ..default()
+        },
+    );
+    let notice = label(commands, skins, line, "", GREY);
     let bottom = node(
         commands,
-        frame.bottom,
+        content,
         Node {
             width: percent(100.),
             height: px(20.),
-            padding: UiRect::horizontal(px(14.)),
+            flex_shrink: 0.,
             align_items: AlignItems::Center,
             justify_content: JustifyContent::End,
             ..default()
@@ -450,8 +312,8 @@ pub(super) fn page(
     };
     Page {
         tab,
-        body,
-        bottom,
+        panel: frame.panel,
+        notice,
         main,
         pager,
     }

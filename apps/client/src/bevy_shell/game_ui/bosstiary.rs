@@ -34,9 +34,10 @@ mod model;
 mod slots;
 
 use actions::{Removal, Waiting, activate, order};
+pub(super) use controls::WindowAccess;
 pub(super) use controls::bind_tab;
-use controls::{BossFind, BossList, SLOT_LISTS, WindowAccess, close};
-use frame::{Frame, Page};
+use controls::{BossFind, BossList, SLOT_LISTS};
+use frame::Page;
 use model::{Boss, Model, Row};
 
 /// The scroll area of a page.
@@ -45,8 +46,6 @@ struct Window;
 /// The whole window.
 #[derive(Component)]
 struct Shell;
-#[derive(Component)]
-struct Close(u64);
 #[derive(Component)]
 struct TabButton(u64, BossTab);
 
@@ -113,7 +112,7 @@ impl Default for View {
 #[derive(Resource, Default)]
 struct State {
     generation: u64,
-    frame: Option<Frame>,
+    root: Option<Entity>,
     page: Option<Page>,
     view: View,
     model: Option<Model>,
@@ -132,9 +131,7 @@ struct State {
 }
 
 pub(super) fn install(app: &mut App) {
-    app.init_resource::<State>()
-        .add_systems(Update, project)
-        .add_systems(PostUpdate, super::cyclopedia_navigation::strip_feedback);
+    app.init_resource::<State>().add_systems(Update, project);
 }
 
 fn tracking(play: &ActivePlay) -> Tracking {
@@ -166,20 +163,18 @@ fn project(
     mut focus: Option<ResMut<InputFocus>>,
     parents: Query<&ChildOf>,
     mut controls: Controls,
-    assets: Option<Res<AssetServer>>,
-    art: Option<Res<crate::bevy_shell::ui::OptionalArt>>,
 ) {
     let generation = owner.generation();
     let play = owner.play.as_ref().filter(|_| {
         owner.phase == Phase::Playing && owner.settings.preferences.panel_visible("bosstiary")
     });
     // A closed window or a new session starts anew and withdraws an open question.
-    if state.frame.is_some() && (play.is_none() || state.generation != generation) {
-        if let Some(frame) = &state.frame {
+    if state.root.is_some() && (play.is_none() || state.generation != generation) {
+        if let Some(root) = state.root {
             if let Some(focus) = focus.as_mut() {
-                clear_focus(focus, frame.root, &parents);
+                clear_focus(focus, root, &parents);
             }
-            commands.entity(frame.root).try_despawn();
+            commands.entity(root).try_despawn();
         }
         *state = State {
             asked: state.asked,
@@ -204,43 +199,34 @@ fn project(
             ..default()
         };
         if let Some(page) = state.page.take_if(|page| page.tab == BossTab::Catalogue) {
-            commands.entity(page.body).try_despawn();
-            commands.entity(page.bottom).try_despawn();
+            if let Some(focus) = focus.as_mut() {
+                clear_focus(focus, page.panel, &parents);
+            }
+            commands.entity(page.panel).try_despawn();
         }
     }
     let tracking = tracking(play);
-    let frame = match &state.frame {
-        Some(frame) => *frame,
-        None => frame::spawn(
-            &mut commands,
-            &skins,
-            generation,
-            (assets.as_deref()).and_then(|a| super::viewport::sidebar_texture(a, art.as_deref())),
-        ),
-    };
-    state.frame = Some(frame);
+    let root = *(state.root).get_or_insert_with(|| frame::spawn(&mut commands));
     let rows = model::rows(&panel, &state.view);
     let model = model::model(&panel, &state.view, &tracking, tab);
     if state.page.as_ref().is_none_or(|page| page.tab != tab) {
         if let Some(old) = state.page.take() {
             if let Some(focus) = focus.as_mut() {
-                clear_focus(focus, old.body, &parents);
-                clear_focus(focus, old.bottom, &parents);
+                clear_focus(focus, old.panel, &parents);
             }
-            commands.entity(old.body).try_despawn();
-            commands.entity(old.bottom).try_despawn();
+            commands.entity(old.panel).try_despawn();
         }
-        frame::strip(&mut commands, &skins, frame, generation, tab);
         state.page = Some(frame::page(
             &mut commands,
             &skins,
-            frame,
+            root,
             (generation, tab),
             &state.view,
             &rows[SLOT_LISTS],
             play.link.boss_difficulty_panel().selected,
         ));
         state.model = None;
+        state.notice.clear();
     } else {
         for (list, mut shown) in &mut controls.lists {
             if state.rows[list.0] != rows[list.0] || shown.selected() != rows[list.0].1 {
@@ -302,11 +288,11 @@ fn project(
     let notice = model::notice(&panel, &tracking, tab);
     if state.notice != notice {
         commands
-            .entity(frame.notice)
+            .entity(page.notice)
             .try_insert(Text::new(notice.clone()));
         state.notice = notice;
     }
-    actions::question(&mut commands, &skins, state, &panel, tab, frame.root);
+    actions::question(&mut commands, &skins, state, &panel, tab, root);
 }
 
 #[cfg(test)]

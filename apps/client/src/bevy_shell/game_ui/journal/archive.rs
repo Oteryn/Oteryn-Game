@@ -37,7 +37,7 @@ const SEARCH: usize = 64;
 
 /// A filter beside the search field.
 #[derive(Clone, Copy, Component, Debug, PartialEq, Eq)]
-enum Control {
+pub(super) enum Control {
     Vocation,
     Premium,
     Group,

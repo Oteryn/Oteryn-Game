@@ -104,7 +104,9 @@ fn the_player_turns_the_pages_filters_and_searches_the_bosses() -> TestResult {
             shows(client, "the found boss", &[9])?;
             client.option_type("the search", search, "boss 0")?;
             shows(client, "a boss without a kill is not found", &[])?;
-            client.click("Close", |app| with::<Close>(app, |_| true))?;
+            client.click("Close", |app| {
+                with::<cyclopedia_frame::Close>(app, |_| true)
+            })?;
             client.wait("the closed window", |app| {
                 with::<Shell>(app, |_| true).is_none()
             })?;

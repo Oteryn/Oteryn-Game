@@ -73,11 +73,6 @@ const CONTAINER: Geometry = geometry(176., None, [176., 56.]);
 
 /// Ordered by window id.
 pub(in crate::bevy_shell) const WINDOWS: &[(&str, Geometry)] = &[
-    ("bestiary", panel(otui::CYCLOPEDIA, [660., 460.])),
-    (
-        "bosstiary",
-        geometry(otui::BOSS_W, Some(otui::BOSS_H), [460., 300.]),
-    ),
     ("chat", geometry(640., Some(200.), [320., 120.])),
     ("cyclopedia", panel(otui::CYCLOPEDIA, otui::CYCLOPEDIA)),
     ("depot", geometry(640., None, [450., 300.])),

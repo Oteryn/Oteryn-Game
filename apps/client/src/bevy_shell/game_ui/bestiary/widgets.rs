@@ -1,6 +1,6 @@
 //! The window of both pages and the small widgets they share.
 use super::*;
-use bevy::input_focus::tab_navigation::{TabGroup, TabIndex};
+use bevy::input_focus::tab_navigation::TabIndex;
 
 /// The parts of the window that stay while its pages change.
 #[derive(Clone, Copy, Debug)]
@@ -187,56 +187,30 @@ pub(super) fn shell(
     generation: u64,
     charms: bool,
 ) -> Shell {
-    use crate::bevy_shell::game_ui::cyclopedia_navigation::{Subject, bar};
-    let root = commands
-        .spawn((
-            GameModal,
-            crate::bevy_shell::ui::window_layout::WindowLayer("bestiary"),
-            GlobalZIndex(165),
-            TabGroup {
-                order: 2,
-                modal: true,
-            },
-            Node {
-                position_type: PositionType::Absolute,
-                width: percent(100.),
-                height: percent(100.),
-                align_items: AlignItems::Center,
-                justify_content: JustifyContent::Center,
-                ..default()
-            },
-        ))
-        .observe(answered)
-        .id();
-    let window = commands
-        .spawn((
-            crate::bevy_shell::window_drag::DraggableDialog,
-            crate::bevy_shell::game_ui::install::dialog_frame(skins.frame.clone()),
-            Node {
-                width: px(super::super::otui::CYCLOPEDIA[0]),
-                height: px(super::super::otui::CYCLOPEDIA[1]),
-                max_width: percent(96.),
-                max_height: percent(94.),
-                padding: UiRect {
-                    top: px(34.),
-                    bottom: px(8.),
-                    left: px(14.),
-                    right: px(14.),
-                },
-                flex_direction: FlexDirection::Column,
-                row_gap: px(4.),
-                ..default()
-            },
-            ChildOf(root),
-        ))
-        .id();
-    let (title, subject) = if charms {
-        (localized("Charms", "Amulety"), Subject::Charms)
-    } else {
-        (localized("Bestiary", "Bestiariusz"), Subject::Bestiary)
+    use crate::bevy_shell::game_ui::{
+        cyclopedia_frame::frame, cyclopedia_navigation::Subject, cyclopedia_tracker,
     };
-    source::dialog_caption(commands, window, title, skins.font.clone());
-    bar(commands, skins, window, generation, subject);
+    let subject = if charms {
+        Subject::Charms
+    } else {
+        Subject::Bestiary
+    };
+    let frame = frame(commands, skins, "bestiary", generation, (subject, None));
+    commands.entity(frame.overlay).observe(answered);
+    if !charms {
+        cyclopedia_tracker::button(commands, skins, frame.footer, generation);
+    }
+    let window = node(
+        commands,
+        frame.body,
+        Node {
+            width: percent(100.),
+            flex_grow: 1.,
+            flex_basis: px(0.),
+            min_height: px(0.),
+            ..column(4.)
+        },
+    );
     let body = node(
         commands,
         window,
@@ -307,10 +281,8 @@ pub(super) fn shell(
         );
         commands.entity(find).try_insert(FindButton);
     }
-    let close = (localized("Close", "Zamknij"), 45.);
-    button(commands, skins, bottom, close, Act::Close, false);
     Shell {
-        root,
+        root: frame.overlay,
         body,
         pager,
         notice,
