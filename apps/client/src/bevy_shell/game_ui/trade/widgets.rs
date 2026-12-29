@@ -83,48 +83,40 @@ pub(super) fn build(
             column_gap: px(0.),
             ..default()
         });
-        let slots = row(commands, side);
-        for index in 0..2 {
-            slot(
-                commands,
-                skins,
-                slots,
-                Action {
-                    generation,
-                    revision,
-                    kind: Kind::Look(counter),
-                },
-                (index == 0).then_some(offer).flatten(),
-                panel,
-            );
-        }
-        // Every item of the offer has a cell, as in `playertrade.lua`; its place in the list is
-        // the number that looks at it.
+        // Every item of the offer has one cell, as in `playertrade.lua`: the offered item, then
+        // what it holds. The place in the list is the number that looks at a held item.
         let cells = row(commands, side);
         commands.entity(cells).try_insert(Node {
             width: percent(100.),
             flex_wrap: FlexWrap::Wrap,
             column_gap: px(2.),
             row_gap: px(1.),
-            margin: UiRect::top(px(1.)),
             ..default()
         });
         let contents = state
             .map(|state| state.contents[usize::from(counter)].as_slice())
             .unwrap_or_default();
-        for (index, node) in (0..=u8::MAX).zip(contents) {
-            slot(
-                commands,
-                skins,
-                cells,
-                Action {
-                    generation,
-                    revision,
-                    kind: Kind::Inspect(counter, index),
-                },
-                Some(node.item),
-                panel,
-            );
+        let held = (0..=u8::MAX)
+            .zip(contents)
+            .filter(|(_, node)| node.parent.is_some())
+            .map(|(index, node)| (Kind::Inspect(counter, index), Some(node.item)));
+        let mut shown = 0;
+        for (kind, item) in std::iter::once((Kind::Look(counter), offer)).chain(held) {
+            let action = Action {
+                generation,
+                revision,
+                kind,
+            };
+            slot(commands, skins, cells, action, item, panel);
+            shown += 1;
+        }
+        if shown == 1 {
+            let action = Action {
+                generation,
+                revision,
+                kind: Kind::Look(counter),
+            };
+            slot(commands, skins, cells, action, None, panel);
         }
     }
     // Server Look text is bounded by the protocol, but may still be longer than
