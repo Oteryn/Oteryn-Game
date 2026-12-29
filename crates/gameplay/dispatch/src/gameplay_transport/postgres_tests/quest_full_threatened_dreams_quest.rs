@@ -31,6 +31,7 @@ const NOTES: &str = "oteryn:item.tibia.i25242";
 const FUR: &str = "oteryn:item.tibia.i25238";
 
 const BOOK: &str = "oteryn:item.tibia.i25235";
+const DOCTORED: &str = "oteryn:item.tibia.i25239";
 const TALISMAN: &str = "oteryn:item.tibia.i25295";
 const PLATINUM: &str = "oteryn:item.tibia.i3035";
 
@@ -464,13 +465,15 @@ fn scenario(configured_admin: &str) -> TestResult {
             say!(ahmet, "hi", "book", "yes");
             stage!(2);
             assert_eq!(quantity(&h, PLATINUM).await?, 0);
-            assert_eq!(quantity(&h, BOOK).await?, 1);
+            assert_eq!(quantity(&h, DOCTORED).await?, 1);
+            assert_eq!(quantity(&h, BOOK).await?, 0);
             assert_eq!(
-                use_tool(&mut owner, &mut admitted, BOOK, table, 1).await?,
+                use_tool(&mut owner, &mut admitted, DOCTORED, table, 1).await?,
                 UseDisposition::Committed
             );
             stage!(3);
             assert_eq!(quantity(&h, BOOK).await?, 0);
+            assert_eq!(quantity(&h, DOCTORED).await?, 0);
             say!(alkestios, "hi", "mission", "yes");
             stage!(4);
             say!(ikassis, "hi", "mission", "yes");

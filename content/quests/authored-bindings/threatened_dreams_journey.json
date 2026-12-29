@@ -407,8 +407,16 @@
                   "set": 2
                 }
               ],
-              "take": [],
-              "give": null,
+              "take": [
+                {
+                  "item": "oteryn:item.tibia.i25235",
+                  "count": 1
+                }
+              ],
+              "give": {
+                "item": "oteryn:item.tibia.i25239",
+                "count": 1
+              },
               "outfit": null,
               "achievement": null,
               "reply": [
@@ -426,12 +434,6 @@
                 "gold": 5000,
                 "include_bank": false
               },
-              "present": [
-                {
-                  "item": "oteryn:item.tibia.i25235",
-                  "count": 1
-                }
-              ],
               "failure_reply": [
                 "You need 5000 gold and the book with ancient legends."
               ]
@@ -721,7 +723,7 @@
               ],
               "offerings": [],
               "item_on_target": {
-                "item": "oteryn:item.tibia.i25235",
+                "item": "oteryn:item.tibia.i25239",
                 "count": 1,
                 "selected_instance": true
               },
@@ -774,7 +776,7 @@
               ],
               "offerings": [],
               "item_on_target": {
-                "item": "oteryn:item.tibia.i25235",
+                "item": "oteryn:item.tibia.i25239",
                 "count": 1,
                 "selected_instance": true
               },
