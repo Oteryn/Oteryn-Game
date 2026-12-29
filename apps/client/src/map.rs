@@ -153,6 +153,8 @@ impl World {
             minimap_colors: BTreeMap::new(),
             center,
             covering_tiles: Default::default(),
+            blocked_tiles: Default::default(),
+            raised_items: BTreeMap::new(),
             first_visible_floor: center.2,
             atlas: std::sync::Arc::new(atlas),
             animations: Default::default(),

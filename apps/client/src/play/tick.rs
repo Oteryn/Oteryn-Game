@@ -1,7 +1,7 @@
 //! Non-blocking projection and chronological input dispatch for the play shell.
 use super::{
-    Input, PlayEnd, PlayEvent, PlayLink, PlayView, feature_0011_world_interaction,
-    feature_local_cursor_spells, feature_local_spell_action_bar,
+    Input, PlayEnd, PlayEvent, PlayLink, PlayView, feature_local_cursor_spells,
+    feature_local_spell_action_bar,
 };
 
 enum TickError {
