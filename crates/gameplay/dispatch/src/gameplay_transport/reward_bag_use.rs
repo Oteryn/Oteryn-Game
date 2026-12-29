@@ -358,8 +358,9 @@ mod tests {
                 .rewards
                 .iter()
                 .map(|reward| {
-                    assert_eq!(reward.minimum, reward.maximum);
-                    (reward.item.clone(), reward.minimum)
+                    let (minimum, maximum) = reward.quantity_bounds();
+                    assert_eq!(minimum, maximum);
+                    (reward.item.clone(), minimum)
                 })
                 .collect();
             assert_eq!(quantities.len(), bag.rewards.len());
