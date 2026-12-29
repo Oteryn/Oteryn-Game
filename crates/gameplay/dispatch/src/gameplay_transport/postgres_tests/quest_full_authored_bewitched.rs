@@ -199,6 +199,15 @@ async fn play(
     else {
         return Err("Bewitched triggers".into());
     };
+    let rewards = oteryn_gameplay_quests::quest::reward_callbacks::offered_rows(catalogue)?;
+    let potion = rewards
+        .iter()
+        .find(|c| c.quest == quest.quest && c.keywords.iter().any(|k| k == "mana potion"))
+        .ok_or("Minzy potion")?;
+    let placement =
+        super::npc_placement_fixtures::published(&potion.npc)?.ok_or("Minzy placement")?;
+    let mut minzy: Position = serde_json::from_value(placement["cell"].clone())?;
+    minzy.floor = -minzy.floor;
     let survey = entry()?;
     let gate = ward.selector.position.ok_or("ward")?;
     let approach = Position {
@@ -229,7 +238,7 @@ async fn play(
             x: survey.x + 1,
             ..survey
         },
-        &[site, gate, report.position],
+        &[site, gate, report.position, minzy],
     )
     .await?;
     super::qd_world_fixtures::select_talk_capabilities(
@@ -238,7 +247,9 @@ async fn play(
         &[3, 4, 6, 11, 15, 18, CAPABILITY_QUEST_LOG_V1],
     )?;
     let rule = oteryn_gameplay_world_change::rounds::bewitched()?;
-    let start:i64=sqlx::query_scalar("SELECT extract(epoch FROM (make_date(2026,$1,$2)+time '10:00') AT TIME ZONE 'Europe/Berlin')::bigint")
+    let start: i64 = sqlx::query_scalar(
+        "SELECT extract(epoch FROM (make_date(2026,$1,$2)+time '10:00') AT TIME ZONE 'Europe/Berlin')::bigint",
+    )
         .bind(rule.start_month).bind(rule.start_day).fetch_one(&h.pool).await?;
     h.root.set_test_quest_clock(start - 1)?;
     step(owner, a, -1, 0).await?;
@@ -384,5 +395,38 @@ async fn play(
     assert_eq!(stage(h, &counter.track).await?, Some(0));
     owner.refresh_quest_session(session, false).await;
     assert_eq!(xp().await?, earned + award);
+    // Spend the same character's earned favour at the published NPC.
+    arrive(
+        owner,
+        a,
+        tile(Position {
+            x: minzy.x - 1,
+            ..minzy
+        }),
+    )
+    .await?;
+    use super::classic_quests_fixtures::{install_positions, talk};
+    let [npc] = install_positions(owner, a, [&potion.npc], [minzy]).await?;
+    let _ = talk(owner, a, npc, 39700, "hi").await?;
+    let lines = talk(owner, a, npc, 39701, "ingredients").await?;
+    assert!(lines.join(" ").contains("gain our favour"), "{lines:?}");
+    let cost = -match potion.state_ops[0].effect {
+        oteryn_gameplay_quests::quest::reward_callbacks::StateMutation::Add { value } => value,
+        _ => return Err("potion cost".into()),
+    };
+    let grant = potion.give.as_ref().ok_or("potion reward")?;
+    let item = grant
+        .item
+        .rsplit_once(".i")
+        .ok_or("potion item")?
+        .1
+        .parse()?;
+    let before = carried(h, item).await?;
+    assert_eq!(
+        talk(owner, a, npc, 39702, "mana potion").await?,
+        potion.reply
+    );
+    assert_eq!(stage(h, bewitched::FAVOUR).await?, Some(favour - cost));
+    assert_eq!(carried(h, item).await?, before + i64::from(grant.count));
     Ok(())
 }
