@@ -554,6 +554,12 @@ async fn use_target(
             &[4, 6, 11, 15, 18],
         )
         .ok_or("USE capabilities")?;
+    // The intervening NPC and travel commands ran directly, outside the wire ledger.
+    owner
+        .states
+        .command_ingress
+        .start_at_for_test(admitted.game_session_id, command)
+        .ok_or("Postman USE command continuity")?;
     admitted.continuity.next_command_id = command;
     owner.clock_origin -= Duration::from_secs(2);
     let (next, result, _) =
