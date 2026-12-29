@@ -2318,18 +2318,6 @@
           "value": 0
         }
       ]
-    }
-  ],
-  "source_files": [
-    {
-      "path": "data-global/npc/hairycles.lua",
-      "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
-      "sha256": "b2307616dfa9b6bdff899c60daf02a09980299c80b211d73c948d8681732df73"
-    },
-    {
-      "path": "data-global/npc/the_blind_prophet.lua",
-      "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
-      "sha256": "6485485d8ef5effb9622280ea30bfbc181fd7025c23c94035ce510a1cc24fd8e"
     },
     {
       "key": "oteryn:quest-npc/ape-city/ustan/cough-syrup",
@@ -2347,6 +2335,28 @@
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/ustan.lua:61-62"
       ]
+    }
+  ],
+  "source_files": [
+    {
+      "path": "data-global/npc/brewster.lua",
+      "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+      "sha256": "87af89081d39013a27efa93e35bb1006cf46ff19e051d865151e847a1b0e8bc4"
+    },
+    {
+      "path": "data-global/npc/hairycles.lua",
+      "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+      "sha256": "b2307616dfa9b6bdff899c60daf02a09980299c80b211d73c948d8681732df73"
+    },
+    {
+      "path": "data-global/npc/the_blind_prophet.lua",
+      "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+      "sha256": "6485485d8ef5effb9622280ea30bfbc181fd7025c23c94035ce510a1cc24fd8e"
+    },
+    {
+      "path": "data-global/npc/ustan.lua",
+      "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+      "sha256": "441ed6570ee072e3e75ffa98af95aa653b3d6ec8836327f6a5927833c5faed89"
     }
   ]
 }
