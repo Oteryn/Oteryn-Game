@@ -174,14 +174,16 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                     .iter()
                     .any(|running| running.turn.command() == Some(owed.command))
             });
+        // The next talk or step of the player asks the copy, so it learns the credit now. Without
+        // a script that waits for it, a failed read stays with the retry that the credit armed.
+        let current = self
+            .refresh_quest_session_with(owed.session, false, false)
+            .await;
         if let Some(map) = self
             .bundle_map()
             .filter(|_| waits_for_credit || !scripts.is_empty())
         {
-            if !self
-                .refresh_quest_session_with(owed.session, false, false)
-                .await
-            {
+            if !current {
                 return Payment::Later;
             }
             if !scripts.is_empty() {

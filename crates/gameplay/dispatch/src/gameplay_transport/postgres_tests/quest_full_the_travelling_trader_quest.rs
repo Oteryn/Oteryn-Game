@@ -170,6 +170,8 @@ async fn use_object(
     a: &mut AdmittedSession,
     row: &Callback,
 ) -> TestResult<UseDisposition> {
+    // The world takes one use per 200 ms from an actor.
+    tokio::time::sleep(std::time::Duration::from_millis(210)).await;
     let p = row.selector.position.ok_or("source cell")?;
     let target = super::questpc8_authored_programmes_fixtures::object_target(
         owner,
