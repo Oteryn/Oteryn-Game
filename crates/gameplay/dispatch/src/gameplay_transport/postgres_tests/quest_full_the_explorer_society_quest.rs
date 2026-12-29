@@ -88,8 +88,8 @@ fn explorer_society_mine_pickaxe_to_novice_slice() -> TestResult {
                     )
                     .await?;
                     assert_eq!(carried(h, 4845).await?, 1);
-                    talk(owner, player, angus, 5, "pickaxe").await?;
-                    let welcome = talk(owner, player, angus, 6, "yes").await?;
+                    // Angus keeps the confirmation open after a missing item.
+                    let welcome = talk(owner, player, angus, 5, "yes").await?;
                     assert!(welcome.iter().any(|s| s.contains("Novice")), "{welcome:?}");
                     assert_eq!(carried(h, 4845).await?, 0);
                     assert_eq!(stage(h, joining).await?, Some(5));
