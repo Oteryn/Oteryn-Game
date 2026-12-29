@@ -1,7 +1,7 @@
 //! The quest log read by the player's mouse over a real session.
 use super::Field;
 use crate::bevy_shell::{
-    click_harness::{SIZES, TestResult, button_captioned, scenario},
+    click_harness::{SIZES, TestResult, player_keys::button_captioned, scenario},
     game_ui::live_client_tests::batch17_script::{Answer, Played, fault},
 };
 use bevy::{prelude::*, ui::UiGlobalTransform};
