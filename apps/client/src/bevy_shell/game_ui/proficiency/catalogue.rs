@@ -51,7 +51,7 @@ pub(super) fn render(
                     kind: Kind::Weapon(row),
                 },
                 &caption,
-                panel.selected && !panel.pending && entry.definition != 0,
+                panel.selected && !draft::busy(panel) && entry.definition != 0,
             );
             let track = commands
                 .spawn((

@@ -76,7 +76,7 @@ pub(super) fn install(app: &mut App) {
 }
 fn project(
     mut commands: Commands,
-    owner: NonSend<HostOwner>,
+    mut owner: NonSendMut<HostOwner>,
     time: Res<Time<Real>>,
     skins: Res<Skins>,
     mut state: ResMut<State>,
@@ -90,7 +90,7 @@ fn project(
             if !play.link.weapon_proficiency_is_open() {
                 return None;
             }
-            if !state.draft.applying {
+            if !state.draft.applying && !state.draft.queued() {
                 play.link.weapon_proficiency_tick(std::time::Instant::now());
             }
             play.link.weapon_proficiency_presentation()
@@ -113,6 +113,9 @@ fn project(
         state.dirty = true;
     }
     draft::advance(&owner, &mut state, panel.as_ref());
+    if state.draft.queued() {
+        draft::resume(&mut owner, &mut state, panel.as_ref());
+    }
     if !state.dirty
         && state.recovery_notice == recovery_notice
         && state.recovery_guidance == recovery_guidance

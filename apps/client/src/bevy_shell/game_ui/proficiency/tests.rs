@@ -22,6 +22,8 @@ mod batch26_shape;
 mod batch30_filters;
 #[path = "options_forget_tests.rs"]
 mod options_forget;
+#[path = "poll_click_tests.rs"]
+mod poll_click;
 #[path = "rank_max_tests.rs"]
 mod rank_max;
 #[path = "recovery_controls_tests.rs"]

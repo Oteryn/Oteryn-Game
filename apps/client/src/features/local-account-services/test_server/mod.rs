@@ -5,59 +5,24 @@ use oteryn_platform_client::{
     PlatformClientConfig,
     native_login::{AccessToken, NativeLoginClient},
 };
-use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
+mod authority;
 pub(crate) mod coins;
+mod ids;
 pub(crate) mod premium;
+pub(crate) use authority::Authority;
+pub(crate) use ids::*;
 
 // Independent mock applications share the native entry points' process-wide POST permits.
 pub(crate) static COMMERCE_ENTRY: Mutex<()> = Mutex::new(());
 pub(crate) type TestResult = Result<(), Box<dyn std::error::Error>>;
-pub(crate) const CHARACTER: &str = "01890a5d-ac96-774b-bcce-b302099a8058";
-/// Bea, whom the account also owns when `Authority::second_character` is set.
-pub(crate) const SECOND_CHARACTER: &str = "01890a5d-ac96-774b-bcce-b302099a805c";
-pub(crate) const AUCTION: &str = "01890a5d-ac96-774b-bcce-b302099a8057";
-pub(crate) const WORLD: &str = "01890a5d-ac96-774b-bcce-b302099a8059";
-pub(crate) const DESTINATION: &str = "01890a5d-ac96-774b-bcce-b302099a805a";
-pub(crate) const QUOTE: &str = "01890a5d-ac96-774b-bcce-b302099a805b";
 
 pub(crate) struct MockPlatform {
     pub runtime: tokio::runtime::Runtime,
     pub base: String,
     pub authority: Arc<Mutex<Authority>>,
-}
-#[derive(Default)]
-pub(crate) struct Authority {
-    pub coins: Option<coins::CoinAuthority>,
-    pub coin_wallets_by_grant: BTreeMap<u32, coins::CoinAuthority>,
-    pub premium_reply: Option<serde_json::Value>,
-    pub premium_http_status: Option<u16>,
-    pub commands: BTreeMap<String, (BazaarRequest, OperationReceipt)>,
-    pub requests: Vec<String>,
-    pub effects: u32,
-    pub fail_after_commit: bool,
-    pub bazaar_post_failure: Option<u16>,
-    pub hold_coin_response: Option<(
-        tokio::sync::oneshot::Sender<()>,
-        tokio::sync::oneshot::Receiver<()>,
-    )>,
-    pub coin_post_failure: Option<u16>,
-    pub oauth_exchanges: u32,
-    pub pending_first: bool,
-    pub paginate: bool,
-    pub fail_pages: bool,
-    pub status_failure: Option<u16>,
-    pub held_bazaar_status: Option<String>,
-    pub status_barrier: Option<Arc<tokio::sync::Barrier>>,
-    pub offline: bool,
-    pub lease_active: bool,
-    pub in_guild: bool,
-    pub has_house: bool,
-    pub market: bool,
-    pub cooldown: bool,
-    pub second_character: bool,
 }
 impl Authority {
     fn owns(&self, character: &str) -> bool {

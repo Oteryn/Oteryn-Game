@@ -110,6 +110,7 @@ fn a_queued_query_keeps_its_reply_as_the_baseline() -> Result<(), Box<dyn std::e
         final_blow: true,
     };
     let (link, mut commands, outbox) = crate::play::play_channel();
+    outbox.cyclopedia_character_initialize(true);
     outbox.kill_credits_initialize(true);
     lock(&link.mailbox).scope_initialize = true;
     let mut tracker = Tracker::default();
@@ -118,6 +119,7 @@ fn a_queued_query_keeps_its_reply_as_the_baseline() -> Result<(), Box<dyn std::e
         assert_eq!(tracker.poll(now, &link), [false; 2]);
     }
     assert!(commands.try_recv().is_err(), "sent before the scope");
+    assert!(kill_credits_queued(&lock(&link.mailbox)), "not queued");
     lock(&link.mailbox).scope_initialize = false;
     let old = row(1, 1_700_000_000_000);
     let new = row(2, 1_700_000_060_000);

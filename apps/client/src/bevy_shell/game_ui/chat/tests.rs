@@ -922,39 +922,25 @@ fn private_channel_reentry_deduplicates_membership_and_replayed_message()
     Ok(())
 }
 
-#[path = "tests/batch10_console.rs"]
 mod batch10_console;
 mod batch12_channels;
-#[path = "tests/batch15_clipboard.rs"]
 mod batch15_clipboard;
 mod batch18_log_and_tabs;
-#[path = "tests/batch20_message_menu.rs"]
 mod batch20_message_menu;
 mod batch22_help;
 mod batch27_guild_message;
-#[path = "tests/batch30_links.rs"]
 mod batch30_links;
 mod batch31_typing;
-#[path = "tests/batch9_channels.rs"]
 mod batch9_channels;
-#[path = "tests/batch9_server_log.rs"]
 mod batch9_server_log;
-#[path = "tests/ended_draft.rs"]
 mod ended_draft;
-#[path = "tests/export.rs"]
 mod export;
-#[path = "tests/live_private.rs"]
 mod live_private;
-#[path = "tests/motd_shown.rs"]
 mod motd_shown;
-#[path = "tests/npc_keyword.rs"]
 mod npc_keyword;
-#[path = "tests/player_modes.rs"]
 mod player_modes;
-#[path = "tests/player_rooms.rs"]
 mod player_rooms;
 mod review;
-#[path = "tests/typed_keys.rs"]
 mod typed_keys;
 
 #[test]
