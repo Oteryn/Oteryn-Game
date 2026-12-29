@@ -4,6 +4,8 @@ use super::super::{CustomAction, bar_hotkeys};
 use super::*;
 use std::collections::BTreeMap;
 
+type KeyMap = BTreeMap<String, String>;
+
 const BAR_SLOT: &str = "local-spell-action-bar-spell-";
 
 /// Who already answers to a key.
@@ -19,7 +21,7 @@ fn same(value: &str, chord: Chord) -> bool {
 }
 
 impl ReferencePreferences {
-    fn all_key_maps(&self) -> Vec<(&BTreeMap<String, String>, &BTreeMap<String, String>)> {
+    fn all_key_maps(&self) -> Vec<(&KeyMap, &KeyMap)> {
         let mut maps = vec![(&self.keybindings, &self.secondary_keybindings)];
         for preset in self.hotkey_contexts.presets.values() {
             for context in [&preset.chat_on, &preset.chat_off] {

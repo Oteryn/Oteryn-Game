@@ -670,10 +670,13 @@ fn stamina_colour(minutes: i64) -> Color {
     }
 }
 
+/// The values shown last and which rows were visible.
+type ShownResources = ([Option<i64>; 9], [bool; 9]);
+
 fn resources(
     owner: NonSend<HostOwner>,
     #[cfg(feature = "live-ui")] preview: Option<Res<Preview>>,
-    mut last: Local<Option<([Option<i64>; 9], [bool; 9])>>,
+    mut last: Local<Option<ShownResources>>,
     mut rows: Query<(&ResourceRow, &mut Node)>,
     mut values: Query<(&ResourceValue, &mut Text, &mut TextColor)>,
     mut stamina: Query<&mut Node, (With<StaminaFill>, Without<ResourceRow>)>,
