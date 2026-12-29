@@ -44,6 +44,7 @@ pub(super) fn build_app(
     .insert_resource(layout)
     .insert_resource(audit::AuditOutput::new(options.ui_audit))
     .init_resource::<scene::SceneCache>()
+    .init_resource::<scene::typing::DrawTyping>()
     .init_resource::<speech_bubbles::SpeechBubbles>()
     .init_resource::<game_ui::viewport::WorldViewport>()
     .add_systems(

@@ -1,19 +1,25 @@
 //! An asset-free three-dot typing icon, projected beside the confirmed name label.
+//! As in OTClient (`draw-typing: false`) it stays off unless the client is set up to draw it.
 use super::*;
 
 #[derive(Component)]
 pub(in crate::bevy_shell) struct TypingDot;
 
+/// Whether the map shows who is typing.
+#[derive(Resource, Default)]
+pub(in crate::bevy_shell) struct DrawTyping(pub(in crate::bevy_shell) bool);
+
 pub(in crate::bevy_shell) fn project(
     mut commands: Commands,
     owner: NonSend<HostOwner>,
     window: Query<&Window, With<PrimaryWindow>>,
-    viewport: Res<WorldViewport>,
+    (viewport, enabled): (Res<WorldViewport>, Res<DrawTyping>),
     mut entities: Local<Vec<Entity>>,
     mut dots: Query<(&mut Sprite, &mut Transform), With<TypingDot>>,
 ) {
     let mut count = 0;
-    if let Some(play) = &owner.play
+    if enabled.0
+        && let Some(play) = &owner.play
         && let Ok(window) = window.single()
     {
         let scene = play.view.scene();
