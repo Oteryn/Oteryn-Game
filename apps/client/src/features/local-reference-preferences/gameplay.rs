@@ -27,7 +27,8 @@ impl Default for GameplayPreferences {
             sort_recursive: false,
             warn_recursive_sort: true,
             inspect_context_menu: true,
-            cancel_chase_on_walk: false,
+            // OTClient `data_options.lua` `autoChaseOverride`.
+            cancel_chase_on_walk: true,
             secondary_click_loots_nearby: false,
             confirm_stow_container: true,
         }

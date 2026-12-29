@@ -1210,5 +1210,6 @@
   "Filters": "Filtros",
   "Any": "Todos",
   "Journal filters active": "Filtros del diario activos",
+  "Destination is out of range.": "El destino está fuera de alcance.",
   "Details unavailable": "Sin detalles"
 }

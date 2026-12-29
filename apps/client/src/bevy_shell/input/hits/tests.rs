@@ -19,6 +19,8 @@ use winit::{
     event::{DeviceId, ElementState, MouseButton, WindowEvent},
     window::WindowId,
 };
+mod batch15_chase;
+mod batch15_mount;
 mod battle_keys;
 mod click_walk;
 mod crosshair;
