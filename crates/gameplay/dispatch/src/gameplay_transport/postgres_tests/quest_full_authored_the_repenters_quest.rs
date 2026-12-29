@@ -1,5 +1,5 @@
-//! Hellgate slice. Arrange an empty backpack, progression context, Ashari
-//! beside the shore and travel to the mine. Only commands change quest state.
+//! Hellgate slice. Arrange an empty backpack, progression context, both NPCs
+//! beside the shore and travel to the mine and wild magic spawns. Only commands change quest state.
 use super::classic_quest_native_fixtures::{self as native, walkable};
 use super::classic_quests_fixtures::{talk, talk_expecting};
 use super::fixture::{Harness, debug, id, run};
@@ -11,9 +11,12 @@ use super::{
     AdmittedSession, ComposedFreshAdmission, Dependencies, TestResult, prepare_current_session,
 };
 
+use crate::foundation::{ChannelContentPin, MovementLocalPosition, WorldId};
 use crate::gameplay_transport::connection::FreshAdmissionAuthority;
 use crate::map::overlay::TilePos;
+use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 use oteryn_gameplay_quests::quest::world_callbacks::Position;
+use oteryn_protocol_oteryn::world_object::{UseIntent, UseTarget, encode_item_use_intent};
 use oteryn_protocol_oteryn::{
     npc_service::NpcIntentDisposition, world_object::UseDisposition,
     world_spatial_entities::EntityRef,
@@ -142,6 +145,14 @@ async fn scenario(h: &Harness) -> TestResult {
         crate::spell::cast::v1_spell_book().map_err(debug)?,
         8,
     )?;
+    {
+        let mut runtime = deps.runtime.lock().await;
+        generation
+            .native_gameplay()
+            .ok_or("native")?
+            .install_companion_policies(&mut runtime)
+            .map_err(debug)?;
+    }
     let mut owner = deps.owner(h, &authority);
     owner.active_generation = Some(generation);
     owner.movement_cells = (&cells).into();
@@ -268,7 +279,13 @@ async fn repenters(
 ) -> TestResult {
     use super::rottin_rewards_fixtures::experience;
     let home = at(o, a).await?;
-    let [npc] = super::classic_quests_fixtures::install_above(o, a, ["oteryn:npc.ashari"]).await?;
+    let [npc, larfion] = super::classic_quests_fixtures::install_with_offsets(
+        o,
+        a,
+        ["oteryn:npc.ashari", "oteryn:npc.larfion_the_shaman"],
+        Some([(0, -1), (-1, 0)]),
+    )
+    .await?;
     let start = experience(h).await?;
     let garden = "oteryn:quest-progress/chosen/repenters/watering/stage";
     let mine = "oteryn:quest-progress/chosen/repenters/mushrooms/stage";
@@ -371,16 +388,129 @@ async fn repenters(
         );
     }
 
-    h.root.advance_test_quest_clock(71_999)?;
-    talk_expecting(o, a, npc, 113, "watering", NpcIntentDisposition::Rejected).await?;
-    talk_expecting(o, a, npc, 114, "mushrooms", NpcIntentDisposition::Rejected).await?;
+    let magic = "oteryn:quest-progress/chosen/repenters/magic/stage";
+    say(o, a, npc, 113, &["magic", "bye"]).await?;
+    assert_eq!(track(h, magic).await?, 1);
+    assert_eq!(carried(h, 19108).await?, 1);
+    let spawns: serde_json::Value = serde_json::from_str(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../content/world/spawns/spawns-44000-45999.json"
+    )))?;
+    // Water after fury must discard the partial collection.
+    for (kind, occurrence, stage) in [
+        ("fury", 0, 2),
+        ("water", 0, 1),
+        ("fury", 1, 2),
+        ("nature", 0, 3),
+        ("fire", 0, 4),
+        ("water", 1, 5),
+    ] {
+        let creature = format!("oteryn:creature.wild_{kind}_magic");
+        let point = spawns["records"]
+            .as_array()
+            .ok_or("spawn records")?
+            .iter()
+            .filter_map(|r| r["declaration"]["points"].as_array())
+            .flatten()
+            .filter(|p| p["creature"] == creature)
+            .nth(occurrence)
+            .ok_or("magic spawn")?;
+        let mut pos: Position = serde_json::from_value(point["cell"].clone())?;
+        pos.floor = -pos.floor;
+        approach(o, a, pos).await?;
+        o.clock_origin -= cooldown;
+        use_on_creature(o, a, &creature, pos).await?;
+        assert_eq!(track(h, magic).await?, stage);
+        assert_eq!(carried(h, 19108).await?, i64::from(stage != 5));
+        assert_eq!(carried(h, 19109).await?, i64::from(stage == 5));
+    }
+    relocate(o, a, home).await?;
+    say(o, a, larfion, 120, &["hi", "something", "yes"]).await?;
+    assert_eq!(carried(h, 19109).await?, 1);
     assert_eq!(experience(h).await?, start + 4100);
+    say(o, a, larfion, 123, &["yes"]).await?;
+    assert_eq!(track(h, magic).await?, 6);
+    assert_eq!(carried(h, 19109).await?, 0);
+    assert_eq!(experience(h).await?, start + 6400);
+    assert_eq!(
+        receipts(h, "oteryn:quest-reward/chosen/repenters/magic/report", None).await?,
+        1
+    );
+    say(o, a, larfion, 124, &["bye"]).await?;
+    say(o, a, npc, 125, &["hi"]).await?;
+    h.root.advance_test_quest_clock(71_999)?;
+    talk_expecting(o, a, npc, 126, "watering", NpcIntentDisposition::Rejected).await?;
+    talk_expecting(o, a, npc, 127, "mushrooms", NpcIntentDisposition::Rejected).await?;
+    assert_eq!(experience(h).await?, start + 6400);
+    talk_expecting(o, a, npc, 128, "magic", NpcIntentDisposition::Rejected).await?;
     h.root.advance_test_quest_clock(1)?;
-    say(o, a, npc, 115, &["watering", "mushrooms"]).await?;
+    say(o, a, npc, 129, &["watering", "mushrooms", "magic"]).await?;
     assert_eq!(track(h, garden).await?, 1);
     assert_eq!(carried(h, 18991).await?, 1);
     assert_eq!(track(h, mine).await?, 1);
     assert_eq!(track(h, count).await?, 0);
-    assert_eq!(experience(h).await?, start + 4100);
+    assert_eq!(experience(h).await?, start + 6400);
+    assert_eq!(track(h, magic).await?, 1);
+    assert_eq!(carried(h, 19108).await?, 1);
+    Ok(())
+}
+
+async fn use_on_creature(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    creature: &str,
+    pos: Position,
+) -> TestResult {
+    let item = "oteryn:item.tibia.i19108";
+    let reference = owner
+        .active_generation
+        .and_then(|generation| generation.native_gameplay())
+        .and_then(|native| native.item_index())
+        .and_then(|items| items.definition_ref("Item", item, "definition-r1"))
+        .ok_or("native item definition")?;
+    let target = {
+        let mut runtime = owner.runtime.lock().await;
+        let health = runtime
+            .companion_policy(creature)
+            .map_err(debug)?
+            .maximum_health;
+        let actor = runtime
+            .admit_encounter_actor(
+                creature,
+                health,
+                MovementLocalPosition {
+                    x: pos.x.into(),
+                    y: pos.y.into(),
+                    floor: -i16::from(pos.floor),
+                },
+            )
+            .map_err(debug)?;
+        runtime
+            .install_creature_policy(actor, creature)
+            .map_err(debug)?;
+        runtime
+            .visible_entities()
+            .creatures
+            .iter()
+            .find(|visible| visible.actor == actor)
+            .map(|visible| EntityRef {
+                identity: actor.placement_identity(),
+                generation: visible.generation,
+            })
+            .ok_or("visible creature")?
+    };
+    let request = encode_item_use_intent(&UseIntent {
+        target: UseTarget::ItemByDefinition(reference),
+        use_with: Some(target),
+        use_with_map_item: None,
+        use_with_position: None,
+    })
+    .map_err(debug)?;
+    let command = admitted.continuity.next_command_id;
+    let (next, result, _) =
+        super::rust_lottery_fixtures::exchange(owner, *admitted, command, &request, None, None)
+            .await?;
+    *admitted = next;
+    assert_eq!(result, UseDisposition::Committed);
     Ok(())
 }

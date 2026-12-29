@@ -364,6 +364,28 @@
     },
     {
       "writable": true,
+      "key": "oteryn:quest-progress/chosen/repenters/magic/last-report",
+      "quest": "oteryn:quest.authored.the_repenters_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 9223372036854775807,
+      "sources": [
+        "https://tibia.fandom.com/index.php?curid=64475&oldid=1133999#Cultivated_Magic"
+      ]
+    },
+    {
+      "writable": true,
+      "key": "oteryn:quest-progress/chosen/repenters/magic/stage",
+      "quest": "oteryn:quest.authored.the_repenters_quest",
+      "initial": -1,
+      "min": -1,
+      "max": 6,
+      "sources": [
+        "https://tibia.fandom.com/index.php?curid=64475&oldid=1133999#Cultivated_Magic"
+      ]
+    },
+    {
+      "writable": true,
       "key": "oteryn:quest-progress/chosen/repenters/watering/stage",
       "quest": "oteryn:quest.authored.the_repenters_quest",
       "initial": -1,
@@ -3308,6 +3330,489 @@
       ],
       "per_occurrence_mint": true,
       "completes": true
+    },
+    {
+      "key": "oteryn:quest-reward/chosen/repenters/magic/accept",
+      "quest": "oteryn:quest.authored.the_repenters_quest",
+      "npc": "oteryn:npc.ashari",
+      "keywords": [
+        "magic"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/chosen/repenters/magic/stage",
+          "minimum": -1,
+          "maximum": -1,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i19108",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Use this receptacle in the crystal cave. Gather red fury, green nature, yellow fire and blue water magic in that order. Take it to Larfion and ask if he is waiting for {something}."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/index.php?curid=64475&oldid=1133999#Cultivated_Magic"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/chosen/repenters/magic/fire",
+      "quest": "oteryn:quest.authored.the_repenters_quest",
+      "npc": "oteryn:npc.ashari",
+      "keywords": [
+        "fire magic"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/chosen/repenters/magic/stage",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 4
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i19108",
+          "count": 1
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i19108",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "You capture wild fire magic in the receptacle."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/index.php?curid=64475&oldid=1133999#Cultivated_Magic"
+      ],
+      "carried_item": "oteryn:item.tibia.i19108",
+      "creature_target": "oteryn:creature.wild_fire_magic",
+      "per_occurrence_mint": true
+    },
+    {
+      "key": "oteryn:quest-reward/chosen/repenters/magic/fire-early",
+      "quest": "oteryn:quest.authored.the_repenters_quest",
+      "npc": "oteryn:npc.ashari",
+      "keywords": [
+        "fire magic"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/chosen/repenters/magic/stage",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 1
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i19108",
+          "count": 1
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i19108",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "The magic disperses. Start again with red fury magic."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/index.php?curid=64475&oldid=1133999#Cultivated_Magic"
+      ],
+      "carried_item": "oteryn:item.tibia.i19108",
+      "creature_target": "oteryn:creature.wild_fire_magic",
+      "per_occurrence_mint": true
+    },
+    {
+      "key": "oteryn:quest-reward/chosen/repenters/magic/fire-late",
+      "quest": "oteryn:quest.authored.the_repenters_quest",
+      "npc": "oteryn:npc.ashari",
+      "keywords": [
+        "fire magic"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/chosen/repenters/magic/stage",
+          "minimum": 4,
+          "maximum": 4,
+          "set": 1
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i19108",
+          "count": 1
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i19108",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "The magic disperses. Start again with red fury magic."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/index.php?curid=64475&oldid=1133999#Cultivated_Magic"
+      ],
+      "carried_item": "oteryn:item.tibia.i19108",
+      "creature_target": "oteryn:creature.wild_fire_magic",
+      "per_occurrence_mint": true
+    },
+    {
+      "key": "oteryn:quest-reward/chosen/repenters/magic/fury",
+      "quest": "oteryn:quest.authored.the_repenters_quest",
+      "npc": "oteryn:npc.ashari",
+      "keywords": [
+        "fury magic"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/chosen/repenters/magic/stage",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i19108",
+          "count": 1
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i19108",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "You capture wild fury magic in the receptacle."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/index.php?curid=64475&oldid=1133999#Cultivated_Magic"
+      ],
+      "carried_item": "oteryn:item.tibia.i19108",
+      "creature_target": "oteryn:creature.wild_fury_magic",
+      "per_occurrence_mint": true
+    },
+    {
+      "key": "oteryn:quest-reward/chosen/repenters/magic/fury-late",
+      "quest": "oteryn:quest.authored.the_repenters_quest",
+      "npc": "oteryn:npc.ashari",
+      "keywords": [
+        "fury magic"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/chosen/repenters/magic/stage",
+          "minimum": 2,
+          "maximum": 4,
+          "set": 1
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i19108",
+          "count": 1
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i19108",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "The magic disperses. Start again with red fury magic."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/index.php?curid=64475&oldid=1133999#Cultivated_Magic"
+      ],
+      "carried_item": "oteryn:item.tibia.i19108",
+      "creature_target": "oteryn:creature.wild_fury_magic",
+      "per_occurrence_mint": true
+    },
+    {
+      "key": "oteryn:quest-reward/chosen/repenters/magic/nature",
+      "quest": "oteryn:quest.authored.the_repenters_quest",
+      "npc": "oteryn:npc.ashari",
+      "keywords": [
+        "nature magic"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/chosen/repenters/magic/stage",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 3
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i19108",
+          "count": 1
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i19108",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "You capture wild nature magic in the receptacle."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/index.php?curid=64475&oldid=1133999#Cultivated_Magic"
+      ],
+      "carried_item": "oteryn:item.tibia.i19108",
+      "creature_target": "oteryn:creature.wild_nature_magic",
+      "per_occurrence_mint": true
+    },
+    {
+      "key": "oteryn:quest-reward/chosen/repenters/magic/nature-late",
+      "quest": "oteryn:quest.authored.the_repenters_quest",
+      "npc": "oteryn:npc.ashari",
+      "keywords": [
+        "nature magic"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/chosen/repenters/magic/stage",
+          "minimum": 3,
+          "maximum": 4,
+          "set": 1
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i19108",
+          "count": 1
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i19108",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "The magic disperses. Start again with red fury magic."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/index.php?curid=64475&oldid=1133999#Cultivated_Magic"
+      ],
+      "carried_item": "oteryn:item.tibia.i19108",
+      "creature_target": "oteryn:creature.wild_nature_magic",
+      "per_occurrence_mint": true
+    },
+    {
+      "key": "oteryn:quest-reward/chosen/repenters/magic/report",
+      "quest": "oteryn:quest.authored.the_repenters_quest",
+      "npc": "oteryn:npc.larfion_the_shaman",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 2,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/chosen/repenters/magic/stage",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 6
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i19109",
+          "count": 1
+        }
+      ],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Indeed! This is what I was looking for. I need some time alone now. Here is your reward."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/index.php?curid=64475&oldid=1133999#Cultivated_Magic"
+      ],
+      "experience": 2300,
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/chosen/repenters/magic/last-report",
+          "from": {
+            "kind": "any"
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/chosen/repenters/magic/restart",
+      "quest": "oteryn:quest.authored.the_repenters_quest",
+      "npc": "oteryn:npc.ashari",
+      "keywords": [
+        "magic"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/chosen/repenters/magic/stage",
+          "minimum": 6,
+          "maximum": 6,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i19108",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Use this receptacle in the crystal cave. Gather red fury, green nature, yellow fire and blue water magic in that order. Take it to Larfion and ask if he is waiting for {something}."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/index.php?curid=64475&oldid=1133999#Cultivated_Magic"
+      ],
+      "per_occurrence_mint": true,
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/chosen/repenters/magic/last-report",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 72000
+          },
+          "effect": {
+            "kind": "add",
+            "value": 0
+          }
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/chosen/repenters/magic/water",
+      "quest": "oteryn:quest.authored.the_repenters_quest",
+      "npc": "oteryn:npc.ashari",
+      "keywords": [
+        "water magic"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/chosen/repenters/magic/stage",
+          "minimum": 4,
+          "maximum": 4,
+          "set": 5
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i19108",
+          "count": 1
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i19109",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "You capture wild water magic in the receptacle."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/index.php?curid=64475&oldid=1133999#Cultivated_Magic"
+      ],
+      "carried_item": "oteryn:item.tibia.i19108",
+      "creature_target": "oteryn:creature.wild_water_magic",
+      "per_occurrence_mint": true
+    },
+    {
+      "key": "oteryn:quest-reward/chosen/repenters/magic/water-early",
+      "quest": "oteryn:quest.authored.the_repenters_quest",
+      "npc": "oteryn:npc.ashari",
+      "keywords": [
+        "water magic"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/chosen/repenters/magic/stage",
+          "minimum": 2,
+          "maximum": 3,
+          "set": 1
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i19108",
+          "count": 1
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i19108",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "The magic disperses. Start again with red fury magic."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/index.php?curid=64475&oldid=1133999#Cultivated_Magic"
+      ],
+      "carried_item": "oteryn:item.tibia.i19108",
+      "creature_target": "oteryn:creature.wild_water_magic",
+      "per_occurrence_mint": true
     },
     {
       "key": "oteryn:quest-reward/chosen/repenters/watering/accept",

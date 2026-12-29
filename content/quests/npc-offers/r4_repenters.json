@@ -1,0 +1,43 @@
+{
+  "schema": 1,
+  "offers": [
+    {
+      "npc": "oteryn:npc.larfion_the_shaman",
+      "keywords": [
+        "something"
+      ],
+      "topic": 0,
+      "next_topic": 1,
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/chosen/repenters/magic/stage",
+          "minimum": 5,
+          "maximum": 5
+        }
+      ],
+      "reply": [
+        "Did Ashari tell you anything? Or ask you to do something?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.larfion_the_shaman",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 1,
+      "next_topic": 2,
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/chosen/repenters/magic/stage",
+          "minimum": 5,
+          "maximum": 5
+        }
+      ],
+      "reply": [
+        "So you have it? I need to check if the cultivated magic has been treated properly. Will you hand it over?"
+      ]
+    }
+  ]
+}
