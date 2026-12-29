@@ -789,6 +789,8 @@ mod audit_cases;
 mod batch10_screen_options;
 #[path = "tests/batch15_no_way.rs"]
 mod batch15_no_way;
+#[path = "tests/batch31_strip.rs"]
+mod batch31_strip;
 #[path = "tests/live_areas.rs"]
 mod live_areas;
 

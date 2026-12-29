@@ -8,6 +8,8 @@ use wire::presentation::CAPABILITY_PRESENTATION_V1;
 
 #[path = "batch21_opacity.rs"]
 mod batch21_opacity;
+#[path = "batch31_item_effects.rs"]
+mod batch31_item_effects;
 
 const WITH_EFFECTS: &[u32] = &[
     entities::CAPABILITY_WORLD_SPATIAL_ENTITIES,

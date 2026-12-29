@@ -31,6 +31,8 @@ use wire::{
 mod anomalies;
 #[path = "arrivals.rs"]
 mod arrivals;
+#[path = "batch31_object_marks.rs"]
+mod batch31_object_marks;
 #[path = "departures.rs"]
 mod departures;
 #[path = "map_stack.rs"]
