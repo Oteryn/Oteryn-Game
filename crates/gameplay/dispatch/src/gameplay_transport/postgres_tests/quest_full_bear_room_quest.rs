@@ -26,29 +26,19 @@ fn bear_room_from_pick_to_three_chests() -> TestResult {
     #[derive(serde::Deserialize)]
     struct Identity {
         quest: &'static str,
+        steps: Vec<serde_json::Value>,
     }
-    let Identity { quest } = serde_json::from_str(include_str!(
+    let Identity { quest, steps } = serde_json::from_str(include_str!(
         "../../../../../../tools/content-schema/quest-authoring/journeys/bear_room_quest.json"
     ))?;
-    let doc = load("bear_room_quest")?;
-    assert_eq!(quest, doc.quest);
-    assert!(doc.journey && doc.completes && !doc.premium && doc.level.is_none());
-    let ladder = doc
-        .steps
-        .iter()
-        .find_map(|s| match s.action {
-            Action::Use(p, _, _) if s.at.is_some() => Some(p),
-            _ => None,
-        })
-        .ok_or("key room ladder")?;
-    let mud = Position {
-        floor: ladder.floor + 1,
-        ..ladder
-    };
-    let start = cell(mud.x, mud.y + 1, -mud.floor);
+    // World region-z07-x125-y125.b3, one square south of the abandoned
+    // building's hole (385). The surface approach has no quest JSON selector.
+    let start = cell(32101, 32131, 7);
     let spawns: serde_json::Value = serde_json::from_str(include_str!(
         "../../../../../../content/world/spawns/spawns-38000-39999.json"
     ))?;
+    let chest: Position =
+        serde_json::from_value(steps.last().ok_or("last claim")?["claim"].clone())?;
     let bear = spawns["records"]
         .as_array()
         .ok_or("spawn records")?
@@ -58,8 +48,8 @@ fn bear_room_from_pick_to_three_chests() -> TestResult {
         .map(|p| serde_json::from_value::<Position>(p["cell"].clone()))
         .collect::<Result<Vec<_>, _>>()?
         .into_iter()
-        .filter(|p| p.floor == -mud.floor)
-        .min_by_key(|p| p.x.abs_diff(mud.x) + p.y.abs_diff(mud.y))
+        .filter(|p| p.floor == -chest.floor)
+        .min_by_key(|p| p.x.abs_diff(chest.x) + p.y.abs_diff(chest.y))
         .ok_or("room bear")?;
     let route = Route {
         quest,
@@ -70,8 +60,23 @@ fn bear_room_from_pick_to_three_chests() -> TestResult {
         "bear-room-full",
         route,
         async move |owner, h, mut player, _| {
+            let doc = load("bear_room_quest")?;
+            assert_eq!(quest, doc.quest);
+            assert!(doc.journey && doc.completes && !doc.premium && doc.level.is_none());
+            let ladder = doc
+                .steps
+                .iter()
+                .find_map(|s| match s.action {
+                    Action::Use(p, _, _) if s.at.is_some() => Some(p),
+                    _ => None,
+                })
+                .ok_or("key room ladder")?;
+            let mud = Position {
+                floor: ladder.floor + 1,
+                ..ladder
+            };
             let fence = player.item_fence.ok_or("item fence")?;
-            // Prepare only outside equipment and the approach to the table.
+            // Prepare only outside equipment.
             for (n, item) in ["oteryn:item.tibia.i3456", "oteryn:item.tibia.i3003"]
                 .into_iter()
                 .enumerate()
@@ -89,6 +94,27 @@ fn bear_room_from_pick_to_three_chests() -> TestResult {
                 )
                 .await?;
             }
+            expect_step(owner, &mut player, North, Moved).await?;
+            assert_eq!(
+                at(owner, &player).await?,
+                Position {
+                    x: start.x,
+                    y: start.y - 1,
+                    floor: start.floor - 1
+                }
+            );
+            // Follow the three open holes to the minotaur room. walk_to
+            // checks each STEP and floor change against the published map.
+            walk_to(
+                owner,
+                &mut player,
+                Position {
+                    y: mud.y + 1,
+                    ..mud
+                },
+                0,
+            )
+            .await?;
             assert_eq!(
                 use_tool(owner, &mut player, 3456, mud, 0, 0).await?,
                 Committed
@@ -207,6 +233,7 @@ async fn assert_rewards(h: &Harness, expected: &[Gift]) -> TestResult {
     assert_eq!(contents, children);
     Ok(())
 }
+
 async fn kill_bear(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     player: &mut AdmittedSession,
