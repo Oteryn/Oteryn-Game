@@ -3,6 +3,8 @@
 use super::*;
 use crate::{native_entry::test_support::device_sessions::CLIENT, play::SettingsState};
 
+mod batch26_forget;
+
 /// The certificate of the local Platform, in place of the system's certificates.
 const CERTIFICATE: &str = "platform.pem";
 /// The key ring's `secret-tool`: one file for each kind and target, empty when cleared.
