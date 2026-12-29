@@ -9,6 +9,7 @@ use oteryn_client_runtime::{
 };
 use oteryn_renderer::TileCoord;
 mod batch16_clicks;
+mod batch32_history;
 #[path = "batch7_purchase.rs"]
 mod batch7_purchase;
 #[path = "entry_tests.rs"]
