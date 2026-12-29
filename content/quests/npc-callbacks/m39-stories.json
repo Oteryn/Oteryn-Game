@@ -1204,11 +1204,12 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Let's put this cloth over the seat.. there you go. I wrap it up for you, just unwrap it in your house again!"
+        "Let's put this cloth over the seat.. there you go. I'll wrap it up for you, just unwrap it in your house again!"
       ],
       "sources": [
         "https://tibia.fandom.com/wiki/Tomes_of_Knowledge_Quest/Spoiler",
-        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/cael.lua#L327-L340"
+        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/cael.lua#L327-L340",
+        "https://tibia.fandom.com/wiki/Dragon_Throne_Kit"
       ],
       "failure_reply": [
         "You don't have a red cloth."
@@ -1270,7 +1271,8 @@
       ],
       "sources": [
         "https://tibia.fandom.com/wiki/Tomes_of_Knowledge_Quest/Spoiler",
-        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/cael.lua#L313-L326"
+        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/cael.lua#L313-L326",
+        "https://tibia.fandom.com/wiki/Dragon_Statue_Kit"
       ],
       "failure_reply": [
         "You don't have a red lantern."

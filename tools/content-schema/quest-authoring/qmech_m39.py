@@ -218,6 +218,9 @@ def append(add, callbacks, offers, declarations, inputs, pin):
         })
         if index < 12:
             keyword, story = stories[index]
+            if keyword == "steppe":
+                # Fandom, seventh Tome transcript.
+                story = story.replace("as major source", "as a major source")
             tome_offers.append({
                 "npc": "oteryn:npc.cael", "keywords": [keyword],
                 "topic": 40 + index, "next_topic": 0, "storage": guard,
@@ -230,7 +233,11 @@ def append(add, callbacks, offers, declarations, inputs, pin):
         "initial": 0, "min": 0, "max": 9223372036854775807,
         "writable": True, "sources": [wiki],
     })
-    # Portable kits are the items in cael-shop.json, not the placed furniture.
+    # Fandom lists the portable kits. Crystal's 10212 and 10286 are placed furniture.
+    kits = {
+        "lantern": "https://tibia.fandom.com/wiki/Dragon_Statue_Kit",
+        "cloth": "https://tibia.fandom.com/wiki/Dragon_Throne_Kit",
+    }
     for word, npc, count, topic, cost, reward, prompt, success, failure, source in [
         ("rice", "swolt", 4, 1, 10328, (10329, 10),
          inputs["data-global/npc/swolt.lua"].decode().splitlines()[62].split('"')[1],
@@ -249,7 +256,10 @@ def append(add, callbacks, offers, declarations, inputs, pin):
                         failure_reply=[failure], inventory=[{
                             "item": callback["take"][0]["item"], "minimum": 1, "maximum": 4294967295,
                         }])
+        if word in kits:
+            callback["sources"].append(kits[word])
         if word == "cloth":
+            callback["reply"] = [success.replace("I wrap", "I'll wrap")]
             callback.update(per_occurrence_mint=True, state_ops=[{
                 "track": throne_clock,
                 "from": {"kind": "elapsed_at_least", "seconds": 35 * 86400},
@@ -258,7 +268,8 @@ def append(add, callbacks, offers, declarations, inputs, pin):
         else:
             callback["repeatable"] = True
         tome_offers.append({
-            "npc": callback["npc"], "keywords": [word], "topic": 0, "any_topic": True,
+            "npc": callback["npc"], "keywords": [word], "crystal_keyword": True,
+            "topic": 0, "any_topic": True,
             "next_topic": topic, "storage": guard, "reply": [prompt],
         })
     declarations.append(
@@ -631,6 +642,7 @@ def append(add, callbacks, offers, declarations, inputs, pin):
 
 
     return sorted(tome_offers, key=lambda row: (row["npc"], row["topic"], row["keywords"]))
+
 
 def shops(inputs, pin):
     path = "data-global/npc/cael.lua"

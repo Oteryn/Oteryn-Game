@@ -6,6 +6,7 @@
       "keywords": [
         "cloth"
       ],
+      "crystal_keyword": true,
       "topic": 0,
       "any_topic": true,
       "next_topic": 66,
@@ -27,6 +28,7 @@
       "keywords": [
         "lantern"
       ],
+      "crystal_keyword": true,
       "topic": 0,
       "any_topic": true,
       "next_topic": 65,
@@ -457,7 +459,7 @@
       ],
       "reply": [
         "Maybe you don't know that the great steppe was once a fertile ground. Well, to be precise - in the distant past it probably did not look any different from what it looks today. ...",
-        "But when the lizard civilisation was at its peak, they apparently developed advanced irrigation systems to water the steppe and used this area as major source for their supplies on rice and other food. ...",
+        "But when the lizard civilisation was at its peak, they apparently developed advanced irrigation systems to water the steppe and used this area as a major source for their supplies on rice and other food. ...",
         "Back in those times, the lizard population was immense and their need of supplies tremendous. Therefore, they did not allow other races to co-exist and exterminated most of them almost completely. ...",
         "Some relics of the settlements of the pre-lizard cultures can still be found. Most of them were probably converted by the victorious lizardmen into something that suited their purposes better. ...",
         "All that talk about relics reminds me about something I've recently seen when getting some fresh air up in the mountains. Right next to the carpet pilot - may earth protect me from ever having to step on that thing - was an old lizard relic. ...",
@@ -602,6 +604,7 @@
       "keywords": [
         "rice"
       ],
+      "crystal_keyword": true,
       "topic": 0,
       "any_topic": true,
       "next_topic": 1,
