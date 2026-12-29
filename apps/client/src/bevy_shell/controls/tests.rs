@@ -414,3 +414,59 @@ fn corpse_looting_schemes_route_the_selected_mouse_gesture()
     }
     Ok(())
 }
+
+#[test]
+fn the_ground_container_key_opens_the_selected_container() -> Result<(), Box<dyn std::error::Error>>
+{
+    let handle = 42.try_into()?;
+    let mut host = HostOwner::new(None)?;
+    let (link, mut commands, outbox) = play_channel();
+    let view = PlayView::bevy_ground_container(&outbox, handle)?;
+    install(&mut host, view, link);
+    while commands.try_recv().is_ok() {}
+    host.route_input(
+        &[NormalizedInputEvent::Key {
+            code: oteryn_input_actions::KeyCode::new(14)?,
+            state: ButtonState::Pressed,
+            modifiers: Modifiers::one(Modifier::Control).with(Modifier::Shift),
+            repeat: false,
+        }],
+        false,
+    );
+    assert_eq!(
+        commands.try_recv()?,
+        crate::combat_input::PlayCommand::ContainerView(
+            oteryn_session::container_tree::ContainerViewIntent::Open {
+                handle,
+                replace_view: None
+            }
+        )
+    );
+    Ok(())
+}
+
+/// The loyalty bonus has no key until the player gives it one; it then shows the skills widget.
+#[test]
+fn a_chosen_loyalty_key_toggles_the_skills_widget() -> Result<(), Box<dyn std::error::Error>> {
+    let mut host = HostOwner::new(None)?;
+    let (link, _commands, _outbox) = play_channel();
+    let view = PlayView::new(TileCoord::new(100, 100), 7, &[])?;
+    install(&mut host, view, link);
+    let mut preferences = host.settings.preferences.clone();
+    preferences.rebind("0274-loyalty-skills-open", "CTRL+ALT+SHIFT+F7")?;
+    host.settings.apply(preferences);
+    host.route_input(
+        &[NormalizedInputEvent::Key {
+            code: oteryn_input_actions::KeyCode::new(64)?,
+            state: ButtonState::Pressed,
+            modifiers: Modifiers::one(Modifier::Control)
+                .with(Modifier::Alt)
+                .with(Modifier::Shift),
+            repeat: false,
+        }],
+        false,
+    );
+    let play = host.play.as_ref().ok_or("play")?;
+    assert_eq!(host.settings.take_skills_toggles(&play.link), 1);
+    Ok(())
+}

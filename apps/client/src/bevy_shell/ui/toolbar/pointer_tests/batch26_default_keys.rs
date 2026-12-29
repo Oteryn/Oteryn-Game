@@ -23,38 +23,17 @@ const NO_WINDOW: &[&str] = &[
     "0003-npc-service-open",
     "0007-chat-",
     "0013-paced-movement-",
+    // `controls/tests.rs` opens the selected container of the ground with this key.
+    "0014-container-tree-ground-open",
+    // `hud/tests/pvp_pointer.rs` follows the expert controls of a session that has them.
+    "0087-pvp-expert-open",
     "0098-quick-loot-nearby",
     "0371-diagonal-movement-",
     "audio-",
-    // `minimap/marker_editor_tests.rs` follows the editor this key opens.
+    // `minimap/marker_editor_tests.rs` follows the editor these keys open.
     "local-minimap-create-mark",
-    "local-spell-action-bar-spell-",
-];
-
-/// These keys do not open their own window today; each is a reported defect. Emptying the list
-/// shows them.
-const LEFT_OUT: &[&str] = &[
-    "0014-container-tree-ground-open",
-    "0017-battle-toggle",
-    "0039-timed-item-open",
-    "0057-cyclopedia-map-open",
-    "0059-house-move-out-open",
-    "0072-task-board-soulseals",
-    "0086-house-transfer-open",
-    "0087-pvp-expert-open",
-    "0099-guildhall-open",
-    "0117-boss-encounter-open",
-    "0134-party-skull-open",
-    "0153-depot-search-open",
-    "0165-hireling-open",
-    "0197-cyclopedia-tracker-open",
-    "0207-house-furniture-wrap-open",
-    "0233-player-typing-open",
-    "0258-vip-presence-open",
-    "0445-house-furniture-rotation-open",
-    "local-account-achievements-keybindings",
     "local-minimap-editor-open",
-    "local-spell-action-bar-open",
+    "local-spell-action-bar-spell-",
 ];
 
 /// The window a key names: the title of a form, or the name `opened` gives it.
@@ -64,6 +43,7 @@ fn window_of(id: &str) -> Option<&'static str> {
         "0010-analyser-open" => "analyser report",
         "0016-quest-log-open" => "shell.quests",
         "0016-quest-log-tracker-open" => "tibia.quest_tracker",
+        "0017-battle-toggle" => "battle",
         "0021-logout-logout-l" | "0021-logout-logout-q" => "logout",
         "0025-appearance-open" => "outfit",
         "0031-tutorial-notices-open" => "shell.notices",
@@ -81,6 +61,7 @@ fn window_of(id: &str) -> Option<&'static str> {
         "0067-bestiary-charm-progression-open" => "bestiary",
         "0068-imbue-open" => "imbuing",
         "0068-imbue-tracker-open" => "tibia.imbuement_tracker",
+        "0072-task-board-open" | "0072-task-board-soulseals" => "tasks",
         "0076-player-report-open" => "report",
         "0086-house-transfer-open" => "House transfer",
         "0097-character-info-open" => "Character information",
@@ -90,6 +71,7 @@ fn window_of(id: &str) -> Option<&'static str> {
         "0103-guild-war-open" => "Guild wars",
         "0115-mail-open" => "Writing and mail",
         "0117-boss-encounter-cooldowns-open" => FeatureForm::COOLDOWN_TRACKER_TITLE,
+        "0117-boss-encounter-open" => "bosstiary",
         "0132-inspection-open" => "shell.inspection",
         "0134-party-skull-open" => "shell.unjustified_points",
         "0146-container-sort-open" => "Container Sort",
@@ -115,6 +97,7 @@ fn window_of(id: &str) -> Option<&'static str> {
         "0230-browse-field-open" => "Browse Field",
         "0232-team-finder-members-open" => "shell.social",
         "0240-chat-party-room-open" => "Party Chat",
+        "0258-vip-presence-open" => "vip",
         "0259-chat-public-channels-open" => "Public Channels",
         "0276-condition-status-open" => "Conditions — Ctrl+Alt+Shift+C",
         "0277-rest-status-open" => "Rest and stamina",
@@ -129,6 +112,8 @@ fn window_of(id: &str) -> Option<&'static str> {
         "0384-mechanics-status-open" => "Character effects — Ctrl+Alt+Shift+U",
         "0445-house-furniture-rotation-open" => "Rotate house furniture",
         "local-account-achievements-keybindings" => "Account achievements — Ctrl+Shift+A",
+        // The key shows and hides the bars, which stand on the screen from the start.
+        "local-spell-action-bar-open" => "bars",
         "local-reference-preferences-open" => "Options",
         _ => return None,
     })
@@ -241,9 +226,7 @@ fn defaults() -> TestResult<Vec<(&'static str, &'static str)>> {
         .map_err(|error| format!("{error:?}"))?
         .into_iter()
         .map(|binding| (binding.id, binding.default_chord))
-        .filter(|(id, chord)| {
-            !chord.is_empty() && !chord.starts_with("MOUSE") && !LEFT_OUT.contains(id)
-        })
+        .filter(|(_, chord)| !chord.is_empty() && !chord.starts_with("MOUSE"))
         .collect())
 }
 
@@ -261,12 +244,17 @@ fn opens_its_own(id: &str, chord: &str) -> TestResult {
     let mut client = game()?;
     client.app.world_mut().resource_mut::<InputFocus>().clear();
     let wanted = window_of(id);
-    if wanted == Some("shell.skills") && opened(&mut client.app).contains("shell.skills") {
-        // The skills stand in the sidebar from the start; Alt+S puts them away.
-        client.press_chord("ALT+S")?;
-        client.wait("the skills to close", |app| {
-            !opened(app).contains("shell.skills")
+    if let Some(window) = wanted
+        && opened(&mut client.app).contains(window)
+    {
+        // The battle list, the action bars and the skills stand on the screen from the start;
+        // a key puts them away first. The skill progress key only opens; Alt+S does both.
+        client.press_chord(if window == "shell.skills" {
+            "ALT+S"
+        } else {
+            chord
         })?;
+        client.wait("the window to close", |app| !opened(app).contains(window))?;
     }
     let before = opened(&mut client.app);
     if let Some(window) = wanted

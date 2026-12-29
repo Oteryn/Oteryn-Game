@@ -103,13 +103,15 @@ impl PlayView {
         super::state::lock(&self.minimap).bind_world(world);
     }
     pub fn minimap_input(&mut self, events: &[oteryn_input_actions::NormalizedInputEvent]) -> bool {
-        if oteryn_client_ui::minimap::create_mark_key(events) {
-            let own = (self.own.x, self.own.y, self.floor);
-            let mut map = super::state::lock(&self.minimap);
-            map.request_marker_edit(own);
-            return true;
+        // Both keys open the one marker editor, on the mark at the player's position.
+        if !oteryn_client_ui::minimap::create_mark_key(events)
+            && !oteryn_client_ui::minimap::editor_key(events)
+        {
+            return false;
         }
-        oteryn_client_ui::minimap::editor_key(events)
+        let own = (self.own.x, self.own.y, self.floor);
+        super::state::lock(&self.minimap).request_marker_edit(own);
+        true
     }
 }
 

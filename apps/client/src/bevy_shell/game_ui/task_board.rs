@@ -195,6 +195,10 @@ fn project(
     if state.seen.is_none() && panel.as_ref().is_some_and(|p| p.open_weekly) {
         state.tab = Tab::Weekly;
     }
+    let sealed = |panel: &Option<TaskBoardPanel>| panel.as_ref().is_some_and(|p| p.soulseals_open);
+    if sealed(&panel) && !sealed(&state.seen) {
+        state.tab = Tab::Soulseals;
+    }
     if state.seen != panel {
         state.shop_selection = None;
         state.delivery = None;

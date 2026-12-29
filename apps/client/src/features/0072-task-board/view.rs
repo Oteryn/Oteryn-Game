@@ -39,12 +39,15 @@ impl PlayLink {
             super::input::submit_full(mailbox, commands, oteryn_client_ui::task_board::FullIntent::Refresh);
             super::input::soulseals::send(mailbox, commands, oteryn_client_ui::task_board::fights::FightIntent::Catalogue { after: 0 });
         });
+        // The soulseals are a page of the one Task Board window.
+        mailbox.task_board.open = true;
     }
 }
 
 impl Mailbox {
     pub(in crate::play) fn close_task_board(&mut self) {
         self.task_board.open = false;
+        self.task_board.soulseals_open = false;
         self.task_board.weekly_market_feedback = None;
         self.market_shortcut.cancel();
     }
