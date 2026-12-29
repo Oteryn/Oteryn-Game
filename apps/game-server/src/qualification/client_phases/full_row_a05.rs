@@ -195,6 +195,47 @@ pub(super) async fn send_talk(
     }
 }
 
+async fn confirm_withdrawal(client: &mut DevClientSession, actor: EntityRef) -> TestResult<u64> {
+    let payload = npc::encode_npc_talk_intent(&npc::NpcTalkIntent {
+        npc_actor: actor,
+        text: "yes".into(),
+    })
+    .map_err(|error| format!("encode confirmation: {error:?}"))?;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
+    loop {
+        // The typed reply can hide a refusal detail.
+        let (reply, frame) = client
+            .session_mut()
+            .gated_command_with_frame(
+                npc::CAPABILITY_NPC_SERVICE_V1,
+                npc::COMMAND_TYPE_NPC_TALK_INTENT,
+                &payload,
+            )
+            .await?;
+        let (_, raw) =
+            oteryn_dev_client::native_session::GatedCommandResult::decode_wire_frame(&frame)?;
+        if character_prep::is_busy_refusal(raw.status, &raw.payload)
+            || (raw.status == oteryn_protocol_oteryn::CommandStatus::Rejected
+                && raw.payload.is_empty())
+        {
+            client.service_liveness(Duration::from_millis(250)).await?;
+            if tokio::time::Instant::now() >= deadline {
+                return Err("bank confirmation still busy".into());
+            }
+            continue;
+        }
+        let observed = npc::decode_npc_intent_result(&reply.payload);
+        if observed != Ok(Disposition::Ok) {
+            return Err(format!(
+                "bank confirmation: expected Ok, got {observed:?} ({:?})",
+                reply.status
+            )
+            .into());
+        }
+        return Ok(reply.server_sequence);
+    }
+}
+
 pub(super) async fn assert_silent(client: &mut DevClientSession, after: u64) -> TestResult {
     // A resources reply on the same connection is a barrier for the refusal's deltas.
     npc_sweep::balances(client).await?;
@@ -301,6 +342,7 @@ async fn walk_out(
     client: &mut DevClientSession,
     world: &BundleWorld,
     actor: EntityRef,
+    observe: impl FnMut(&SessionEvent),
 ) -> TestResult {
     let here = tile(client.world_spatial().actor_position)?;
     let at = npc_position(client, actor)?;
@@ -310,7 +352,16 @@ async fn walk_out(
                 == npc::TALK_RANGE_TILES + 2
     })
     .ok_or("no walkable tile two steps outside talk range")?;
-    walk(client, world, &path).await?;
+    walk_with_landing_budget(
+        client,
+        &path,
+        |at, direction| destination(world, at, direction),
+        None,
+        None,
+        None,
+        observe,
+    )
+    .await?;
     let here = tile(client.world_spatial().actor_position)?;
     let at = npc_position(client, actor)?;
     if here.floor != at.floor
@@ -420,14 +471,23 @@ async fn check(
             assert_silent(client, limited?).await?;
         }
         Step::OutOfRange => {
-            walk_out(client, world, actor).await?;
+            walk_out(client, world, actor, |_| {}).await?;
             let sequence = send_talk(client, actor, "hi", Disposition::NotInRange).await?;
             assert_silent(client, sequence).await?;
         }
         Step::WalkAway => {
             open_shop(client, actor).await?;
             client.take_events();
-            walk_out(client, world, actor).await?;
+            let mut during_walk = Vec::new();
+            walk_out(client, world, actor, |event| {
+                if matches!(
+                    event,
+                    SessionEvent::NpcConversation(_) | SessionEvent::NpcTradeWindow(_)
+                ) {
+                    during_walk.push(event.clone());
+                }
+            })
+            .await?;
             let entry = book.get(&definition.key).ok_or("missing NPC dialogue")?;
             let expected = entry.walkaway();
             // Sam's authored walk-away line is unpersonalized (or empty for a silent goodbye).
@@ -440,7 +500,7 @@ async fn check(
                 client,
                 "walk-away dialogue and closed shop",
                 |_, events| {
-                    for event in events {
+                    for event in during_walk.drain(..).chain(events) {
                         match event {
                             SessionEvent::NpcConversation(delta) if delta.value.open.is_none() => {
                                 conversation |= if expected.is_empty() {
@@ -588,7 +648,7 @@ async fn check(
             if prompt.lines != [format!("Do you want to withdraw {amount} gold?")] {
                 return Err(format!("unexpected withdrawal prompt: {:?}", prompt.lines).into());
             }
-            let sequence = send_talk(client, actor, "yes", Disposition::Ok).await?;
+            let sequence = confirm_withdrawal(client, actor).await?;
             let reply = conversation_after(client, sequence).await?;
             // npc_command.rs uses the same insufficient-balance line for a refused withdrawal.
             if reply.lines != ["There is not enough gold on your account."] {
