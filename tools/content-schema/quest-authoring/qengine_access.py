@@ -188,12 +188,13 @@ def document():
             "annihilator-entry",
             "the_annihilator",
             "use",
-            "data-global/scripts/quests/the_annihilator/lever.lua:1-101",
+            "data-global/scripts/quests/the_annihilator/lever.lua:1-84",
             unique=30025,
             appearance=2772,
             at=position(33226, 31671, 13),
             lever=[2772, 2773],
             encounter={
+                "busy": "A team is already inside the quest room.",
                 "minimum_level": 100,
                 "players": [
                     {"from_": position(x, 31671, 13), "to": position(x - 3, 31659, 13)}
@@ -215,7 +216,6 @@ def document():
                 ],
                 "room_min": position(33217, 31655, 13),
                 "room_max": position(33225, 31663, 13),
-                "busy": "A team is already inside the quest room.",
             },
         )
     )
