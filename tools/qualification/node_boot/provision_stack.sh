@@ -65,7 +65,7 @@ fi
 # Seed only this run's extra synthetic accounts through the same portal binary
 # and disposable environment as the upstream harness and composition.py.
 seed_mp_accounts() {
-  python3 - "$WORK" "$PVP_WORLD_ID" "$C06_CASTER_ACCOUNT,$C06_PEER_ACCOUNT,$C12_MONK_ACCOUNT,$C02_SORCERER_ACCOUNT,$C02_DRUID_ACCOUNT" "${PVP_ACCOUNT_IDS[@]}" "${BOOTSTRAP_ACCOUNTS[@]:4}" <<'PY_MP_SEED'
+  python3 - "$WORK" "$PVP_WORLD_ID" "$C06_CASTER_ACCOUNT,$C06_PEER_ACCOUNT,$C12_MONK_ACCOUNT,$C02_SORCERER_ACCOUNT,$C02_DRUID_ACCOUNT,$C19B_SORCERER_ACCOUNT" "${PVP_ACCOUNT_IDS[@]}" "${BOOTSTRAP_ACCOUNTS[@]:4}" <<'PY_MP_SEED'
 import json
 from pathlib import Path
 import secrets
