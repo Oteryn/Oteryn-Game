@@ -1058,8 +1058,8 @@
             }
           },
           "heal": [
-            5000,
-            10000
+            4000,
+            4000
           ]
         }
       },
@@ -1067,6 +1067,7 @@
         "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/57/definition:sha256:d320be3ae0ee79836843cc63c08f999e8a48ee1d876d4278234e39f1f507f8b9",
         "content/world/placements/region-z14-x126-y122.b3:1:sha256:3df7f463fc58299f2b4cd53aba79344414f4d72e6e2d0c56a0f5d4631718e494",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/heart_of_destruction/actions_anomaly_lever.lua:1-39:sha256:b552a05e52be2c70c107ea0a1034710c081f3ac03ebfff98a8f957478abbc831",
+        "https://tibia.fandom.com/wiki/Heart_of_Destruction_Quest/Spoiler#Rupture_(Zao)",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/heart_of_destruction/creaturescripts_rupture_resonance.lua:1-40:sha256:1b56eafa677fc7a5503214bbe5cb99e5a342b496c6f555efd225bfc8ab32b1ae",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/heart_of_destruction/creaturescripts_rupture_heal.lua:3-13:sha256:93a333558e110b20234d961a18f351b38ca9d15a24bf57a8c0d6ba9785b3dbe5"
       ]

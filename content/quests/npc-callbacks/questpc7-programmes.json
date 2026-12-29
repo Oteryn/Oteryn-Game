@@ -5336,7 +5336,8 @@
       "achievement": "oteryn:achievement/ender_of_the_end",
       "completes": true,
       "reply": [
-        "You disrupted the Heart of Destruction and defeated the World Devourer. You have proven your worth. You receive five Gold Tokens and learn Powerful Strike, Void and Vampirism."
+        "I see, you disrupted the Heart of Destruction, defeated the World Devourer and bought our world some time. You are truly worthy. ...",
+        "You receive five Gold Tokens and learn Powerful Strike, Void, Vampirism and Epiphany."
       ],
       "requirements": {
         "min_level": 150,
@@ -5345,7 +5346,9 @@
       },
       "sources": [
         "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/57/definition:sha256:d320be3ae0ee79836843cc63c08f999e8a48ee1d876d4278234e39f1f507f8b9",
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/yana.lua:185-187:sha256:3101fdaea3ef33df501762a2e85417ad8b6ae06e685f9c7caf2aa8b41da4b324"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/yana.lua:185-187:sha256:3101fdaea3ef33df501762a2e85417ad8b6ae06e685f9c7caf2aa8b41da4b324",
+        "https://tibia.fandom.com/wiki/Heart_of_Destruction_Quest/Spoiler#Reward_room",
+        "https://tibia.fandom.com/wiki/Yana/Transcripts (npc-offers/r4_heart_of_destruction.json)"
       ]
     },
     {
