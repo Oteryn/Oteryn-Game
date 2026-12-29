@@ -63,6 +63,15 @@ impl Guild {
         }
     }
 
+    /// Knight and this vice leader change places in one change of the guild.
+    pub fn hand_over(&mut self, successor: [u8; 16]) {
+        self.set_level(successor, 1);
+        self.set_level(KNIGHT, 2);
+        if let Some(own) = &mut self.own {
+            own.revision -= 1;
+        }
+    }
+
     /// `query_guild` (`dispatch-social`, `guild_intent.rs`); its roster goes by level and id.
     pub fn query(&self, payload: &[u8]) -> Result<Answer, String> {
         let result = match decode_guild_query(payload).map_err(fault)? {

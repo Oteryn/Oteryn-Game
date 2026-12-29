@@ -8,6 +8,10 @@ use bevy::prelude::*;
 
 mod every_form;
 mod guild;
+mod guild_bank;
+mod guild_war;
+mod guildhall;
+mod move_out;
 
 /// A UUIDv7 of this byte.
 const fn id(marker: u8) -> [u8; 16] {
@@ -15,6 +19,11 @@ const fn id(marker: u8) -> [u8; 16] {
     bytes[6] = 0x70;
     bytes[8] = 0x80;
     bytes
+}
+
+/// The identifier as a player types it.
+fn typed(id: [u8; 16]) -> String {
+    id.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 /// The input field of this number in the shown form.
