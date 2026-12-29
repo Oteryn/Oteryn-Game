@@ -235,7 +235,13 @@ fn every_declared_set_requires_all_groups_in_any_order() -> Result<(), String> {
             assert!(!catalogue.completes_after_claim_sets(death, &stored, &[]));
             stored.extend(rule.required_progress.clone());
             assert!(catalogue.completes_after_claim_sets(death, &stored, &[]));
-        } else if !rule.required_progress.is_empty() && quest != "oteryn:quest.black_knight_quest" {
+        } else if !rule.required_progress.is_empty()
+            // These two keep the claims of their own chests, so no native mint owns them.
+            && !matches!(
+                quest.as_str(),
+                "oteryn:quest.black_knight_quest" | "oteryn:quest.fire_axe_quest"
+            )
+        {
             assert!(rule.mint_only, "{quest}: native mint owns the claim");
             let groups = if quest == "oteryn:quest.wedding_ring_quest" {
                 2
