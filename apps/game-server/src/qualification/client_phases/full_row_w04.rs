@@ -175,7 +175,15 @@ fn verify_badger_raid() -> TestResult {
         .filter(|variants| !variants.is_empty())
         .ok_or("raid:badger absent from the raid catalogue")?;
     for variant in variants {
-        let entry = &variant["waves"][0]["entries"][0];
+        let wave = &variant["waves"][0];
+        let entry = &wave["entries"][0];
+        let area = &entry["area"];
+        if wave["delay_ms"] != 1000
+            || area["from"] != serde_json::json!({"x":32633,"y":31645,"floor":7})
+            || area["to"] != serde_json::json!({"x":32715,"y":31708,"floor":7})
+        {
+            return Err("W04 watch area or first wave delay differs from the catalogue".into());
+        }
         if entry["creature"] != "oteryn:creature.badger" || entry["amount"]["min"] != 100 {
             return Err("W04 requires the authored 100-badger wave".into());
         }
@@ -214,6 +222,9 @@ async fn journey(
 
     let initial = query(&mut client).await?;
     row.pass("initial-query", &format!("state={initial:?}"));
+    if empty_committed_wave(&initial) {
+        evidence(&format!("W04_GAP observed=authored-wave-empty:{initial:?}"));
+    }
 
     // The raid needs nothing from this refusal, so it is watched whatever the refusal showed.
     let malformed = character_prep::part("W04", "malformed-refusal", 30, async {
@@ -265,6 +276,13 @@ async fn journey(
     let completed = loop {
         let state = query(&mut client).await?;
         let events = client.take_events();
+        if state.raid_key == "raid:badger"
+            && !state.running
+            && state.committed_steps > 0
+            && state.active_creatures == 0
+        {
+            return Err(format!("step=wave-spawn observed=authored-wave-empty:{state:?}").into());
+        }
         if state.raid_key != "raid:badger" {
             if running.is_some() {
                 return Err(format!("step=completion observed=raid-changed:{state:?}").into());
