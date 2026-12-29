@@ -33,7 +33,7 @@ async fn guardian(
                 && p.position()
                     == crate::foundation::MovementLocalPosition {
                         x: 32775,
-                        y: 32254,
+                        y: 32252,
                         floor: 8,
                     }
         })
@@ -117,7 +117,7 @@ pub(super) async fn exercise(
     );
     for (index, x) in [32776, 32774, 32778].into_iter().enumerate() {
         let approach = x.clamp(32775, 32777);
-        super::questpc7_ferumbras_fixtures::walk(owner, a, Position { x: approach, y: 32254, floor: -8 }).await?;
+        super::questpc7_ferumbras_fixtures::walk(owner, a, Position { x: approach, y: 32252, floor: -8 }).await?;
         let site = Position { x, y: 32253, floor: -8 };
         assert_eq!(
             super::questpc7_ferumbras_fixtures::use_at(owner, a, site, 2472).await?,
@@ -142,7 +142,7 @@ pub(super) async fn exercise(
     assert_eq!(super::questpc7_ferumbras_fixtures::value(owner, a, TRACK).await?, 3);
     let completed:i64=sqlx::query_scalar("SELECT count(*) FROM game_character_quest_states WHERE character_id=encode($1,'hex')::uuid AND quest_key=$2 AND completed_character_revision IS NOT NULL").bind(id(41).as_slice()).bind(QUEST).fetch_one(&h.pool).await?;
     assert_eq!(completed, 1);
-    super::questpc7_ferumbras_fixtures::walk(owner, a, Position { x: 32776, y: 32254, floor: -8 }).await?;
+    super::questpc7_ferumbras_fixtures::walk(owner, a, Position { x: 32776, y: 32252, floor: -8 }).await?;
     assert_ne!(super::questpc7_ferumbras_fixtures::use_at(owner, a, chest, 2472).await?, UseDisposition::Committed);
     assert_eq!(
         [

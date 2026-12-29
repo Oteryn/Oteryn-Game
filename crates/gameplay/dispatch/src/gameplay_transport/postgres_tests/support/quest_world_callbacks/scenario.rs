@@ -562,11 +562,14 @@ fn scenario_case(
         super::super::explorer_society_journey_fixtures::START
     } else if frontier {
         super::super::new_frontier_journey_fixtures::start()
-    } else if name == "qengine-rewards-smith-story" {
+    } else if matches!(name, "qengine-rewards-smith-story" | "authored-smith-cache") {
+        let entry = callback("authored-smith-cache")?
+            .selector
+            .position
+            .ok_or("smith cache approach")?;
         Position {
-            x: 32775,
-            y: 32254,
-            floor: -8,
+            x: entry.x - 1,
+            ..entry
         }
     } else if courtyard_sightline {
         courtyard::START
