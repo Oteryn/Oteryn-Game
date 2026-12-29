@@ -367,20 +367,17 @@ def elane_gloves(inputs):
     addon = next(row for row in callbacks["callbacks"] if row["key"] == key)
     # As at Legola, only the second addon awards Hunting with Style.
     addon["addon_only"] = True
-    addon["reply"] = ["Great! I hereby grant you the right to wear the sniper gloves as accessory. Congratulations!"]
-    addon["sources"] = [addon["sources"][0], HUNTER_SPOILER]
-    addon["storage"] = [
-        addon["storage"][0],
-        {"track": HUNTER_HAT, "minimum": 5, "maximum": 5, "set": 5, "preserve": True},
+    addon["reply"] = [
+        "Great! I hereby grant you the right to wear the sniper gloves as accessory. Congratulations!"
     ]
-    first = {
+    addon["sources"] = [addon["sources"][0], HUNTER_SPOILER]
+    addon["requires"] = [{"track": HUNTER_HAT, "minimum": -1, "maximum": 4}]
+    full = {
         **addon,
-        "key": key + "-first",
-        "storage": addon["storage"][:1],
-        "requires": [{"track": HUNTER_HAT, "minimum": -1, "maximum": 4}],
-        "achievement": None,
+        "key": key + "-full-outfit",
+        "requires": [{"track": HUNTER_HAT, "minimum": 5, "maximum": 5}],
+        "achievement": "oteryn:achievement/hunting_with_style",
     }
-    addon["achievement"] = "oteryn:achievement/hunting_with_style"
     sale_topic = 9
     sale = {
         "key": key + "-sale",
@@ -404,46 +401,19 @@ def elane_gloves(inputs):
         "sources": [f"crystal:{PIN}:{path}:172-194:sha256:{sha(raw)}"],
     }
     callbacks["callbacks"] = [
-        row for row in callbacks["callbacks"] if row["key"] not in (sale["key"], first["key"])
+        row for row in callbacks["callbacks"]
+        if row["key"] not in (sale["key"], full["key"])
     ]
     index = callbacks["callbacks"].index(addon) + 1
-    callbacks["callbacks"][index:index] = [first, sale]
-    validate_callbacks({"schema": 1, "callbacks": [addon, first, sale]})
+    callbacks["callbacks"][index:index] = [full, sale]
+    validate_callbacks({"schema": 1, "callbacks": [addon, full, sale]})
 
     def matches(row):
         return row["npc"] == addon["npc"] and row["keywords"] == ["sniper gloves"]
 
-    offer = next(
-        row
-        for row in offers["offers"]
-        if matches(row) and row["next_topic"] == addon["topic"]
-    )
+    # The shared and free-account offers already check carried quantity,
+    # Premium and ownership. Do not offer a second quote without inventory.
     offers["offers"] = [row for row in offers["offers"] if not matches(row)]
-    offers["offers"].extend(
-        [
-            {
-                **offer,
-                "requires_premium": False,
-                "next_topic": sale_topic,
-                "storage": [],
-                "reply": [free[0]],
-            },
-            {
-                **offer,
-                "requires_premium": True,
-                "next_topic": sale_topic,
-                "reply": [owned[0]],
-                "storage": [
-                    {**offer["storage"][0], "minimum": 1, "maximum": 1, "set": 1}
-                ],
-            },
-            {
-                **offer,
-                "requires_premium": True,
-                "reply": [source.splitlines()[197].strip().strip('",')],
-            },
-        ]
-    )
     from chosen_campaign_rewards import colours_greetings, refresh_colours
 
     greetings = "content/dialogues/quests/chosen-reward-greetings.json"

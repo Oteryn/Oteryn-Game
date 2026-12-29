@@ -1,4 +1,4 @@
-//! One Premium character. Elane is placed by the approach, travel between
+//! One fresh Premium character per addon order. Elane is placed by the approach, travel between
 //! floors is prepared, and only tradeable supplies are provided.
 use super::{
     AdmittedSession, ComposedFreshAdmission, Dependencies, TestResult,
@@ -47,20 +47,30 @@ fn hunter_outfits_journey() -> TestResult {
 }
 
 fn scenario() -> TestResult {
+    journey(false)?;
+    journey(true)
+}
+
+fn journey(gloves_first: bool) -> TestResult {
     let callbacks = reward_callbacks::load()?;
 
     let chest = callback("hunter-elane-crossbow-chest")?
         .selector
         .native
         .ok_or("crossbow chest")?;
+    let piano = callback("/hunter-hymn-piano")?
+        .selector
+        .native
+        .ok_or("hymn piano")?;
+    assert_eq!(piano.position, hymn::PIANO);
     let trigger = Position {
         y: chest.position.y + 2,
         ..chest.position
     };
     let catalogue = loader::load_embedded_quest_state("content-1").map_err(debug)?;
     run(async |admin| {
-        let h = Harness::create_quest_reward(admin, "hunter_outfits", false).await?;
-        eprintln!("POSTGRES_DATABASE_STARTED hunter-outfits");
+        let h = Harness::create_quest_reward(admin, "hunter_outfits", gloves_first).await?;
+        eprintln!("POSTGRES_DATABASE_STARTED hunter-outfits gloves_first={gloves_first}");
         {
             prepare_current_session(&h).await?;
             let seal = h.recovery.seal_current().map_err(debug)?;
@@ -197,9 +207,22 @@ fn scenario() -> TestResult {
             owner.admit_progression_session(&mut admitted).await;
             deps.initialize(&owner).await;
             owner.admit_quest_session(&admitted).await;
-            select_outfit_capabilities(&owner, &mut admitted)?;
+            admitted.continuity.selected_capabilities =
+                crate::gameplay_transport::capabilities::SelectedCapabilities::select(
+                    owner.offered_capabilities(),
+                    &[4, 6, 11, 15, 18],
+                )
+                .ok_or("world and item capabilities")?;
 
-            Box::pin(play(&mut owner, &mut admitted, &h, &callbacks, chest)).await?;
+            Box::pin(play(
+                &mut owner,
+                &mut admitted,
+                &h,
+                &callbacks,
+                chest,
+                gloves_first,
+            ))
+            .await?;
         }
         h.cleanup().await
     })
@@ -232,11 +255,17 @@ async fn play(
     h: &Harness,
     callbacks: &[RewardCallback],
     chest: NativeSelector,
+    gloves_first: bool,
 ) -> TestResult {
     let start = step(callbacks, "start")?;
+    let glove_key = if gloves_first {
+        "/hunter-outfits/elane-gloves"
+    } else {
+        "/hunter-outfits/elane-gloves-full-outfit"
+    };
     let gloves = callbacks
         .iter()
-        .find(|row| row.key.ends_with("/hunter-outfits/elane-gloves"))
+        .find(|row| row.key.ends_with(glove_key))
         .ok_or("Elane gloves")?;
     let [elane] = install(owner, admitted, [&start.npc]).await?;
     let approach = at(owner, admitted).await?;
@@ -246,6 +275,11 @@ async fn play(
     };
     let actor = admitted.runtime_actor.ok_or("actor")?;
     let session = admitted.game_session_id;
+    assert_eq!(
+        use_object(owner, admitted, door, 2).await?,
+        UseDisposition::Locked
+    );
+    select_outfit_capabilities(owner, admitted)?;
     assert!(owner.session_premium_gate(session).await.premium_current());
     assert_eq!(
         wire_conversation(
@@ -295,13 +329,27 @@ async fn play(
     select_outfit_capabilities(owner, admitted)?;
     let mut bags = Vec::new();
     let mut ordinal = 500;
-    for (reward, phrase) in [
+    let mut exchanges = vec![
         (crossbow, "crossbow"),
         (step(callbacks, "leather")?, "leathers"),
         (step(callbacks, "wings")?, "5 enchanted chicken wings"),
-        (step(callbacks, "hat")?, "steel"),
-        (gloves, "sniper gloves"),
-    ] {
+        (
+            step(
+                callbacks,
+                if gloves_first {
+                    "hat-full-outfit"
+                } else {
+                    "hat"
+                },
+            )?,
+            "steel",
+        ),
+    ];
+    let index = if gloves_first { 0 } else { exchanges.len() };
+    exchanges.insert(index, (gloves, "sniper gloves"));
+    let mut earned_hat = false;
+    let mut earned_gloves = false;
+    for (reward, phrase) in exchanges {
         for input in &reward.take {
             if reward.key != crossbow.key {
                 supply(owner, admitted, h, input, &mut bags, &mut ordinal).await?;
@@ -325,12 +373,23 @@ async fn play(
         for input in &reward.take {
             assert_eq!(quantity(h, &input.item).await?, i64::from(input.count > 1));
         }
-        let earned:i64=sqlx::query_scalar("SELECT count(*) FROM game_account_achievements WHERE achievement_key='oteryn:achievement/hunting_with_style'").fetch_one(&h.pool).await?;
-        assert_eq!(earned, i64::from(phrase == "sniper gloves"), "{phrase}");
-        let keys:Vec<String>=sqlx::query_scalar("SELECT unlock_key FROM game_account_appearance_unlocks WHERE unlock_key LIKE 'oteryn:outfit.hunter/quest-grant/%' ORDER BY unlock_key LIMIT 7").fetch_all(&h.pool).await?;
-        let bits: &[(&str, u8)] = match phrase {
-            "steel" => &[("female", 0), ("female", 2), ("male", 0), ("male", 1)],
-            "sniper gloves" => &[
+        earned_hat |= phrase == "steel";
+        earned_gloves |= phrase == "sniper gloves";
+        let earned: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM game_account_achievements
+             WHERE achievement_key='oteryn:achievement/hunting_with_style'",
+        )
+        .fetch_one(&h.pool)
+        .await?;
+        assert_eq!(earned, i64::from(earned_hat && earned_gloves), "{phrase}");
+        let keys: Vec<String> = sqlx::query_scalar(
+            "SELECT unlock_key FROM game_account_appearance_unlocks
+             WHERE unlock_key LIKE 'oteryn:outfit.hunter/quest-grant/%' ORDER BY unlock_key LIMIT 7",
+        ).fetch_all(&h.pool).await?;
+        let bits: &[(&str, u8)] = match (earned_hat, earned_gloves) {
+            (true, false) => &[("female", 0), ("female", 2), ("male", 0), ("male", 1)],
+            (false, true) => &[("female", 1), ("male", 2)],
+            (true, true) => &[
                 ("female", 0),
                 ("female", 1),
                 ("female", 2),
@@ -338,7 +397,7 @@ async fn play(
                 ("male", 1),
                 ("male", 2),
             ],
-            _ => &[],
+            (false, false) => &[],
         };
         assert_eq!(
             keys,
