@@ -2853,6 +2853,54 @@
       ]
     },
     {
+      "key": "oteryn:quest-reward/l7-druid-hat-female",
+      "quest": "oteryn:quest.outfit_and_addon_quests",
+      "npc": "oteryn:npc.a_majestic_warwolf",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_8/druid_outfits/druid_hat_addon",
+          "minimum": 9,
+          "maximum": 9,
+          "set": 10
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": {
+        "outfit": "oteryn:outfit.druid",
+        "addons": 2
+      },
+      "achievement": null,
+      "reply": [
+        "From now on, you shall be known as |PLAYERNAME|, the wolf girl. You shall be fast and smart as Morgrar, the great white wolf. He shall guide your path."
+      ],
+      "sources": [
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/a_majestic_warwolf.lua:64-75:sha256:9fa8cee3622cacee85aec7770960d7d1bf46d25569f3a6ef857d0605bc842572",
+        "https://tibia.fandom.com/index.php?curid=8780&oldid=795584",
+        "https://tibia.fandom.com/index.php?curid=8781&oldid=974990",
+        "https://tibia.fandom.com/index.php?curid=62870&oldid=753005"
+      ],
+      "requires_premium": true,
+      "forbids_addons": [
+        {
+          "outfit": "oteryn:outfit.druid",
+          "addons": 2
+        }
+      ],
+      "achievement_progress": [
+        {
+          "key": "oteryn:achievement/of_wolves_and_bears",
+          "target": 2
+        }
+      ],
+      "creation_sex": "female"
+    },
+    {
       "key": "oteryn:quest-reward/sven-bear-report",
       "quest": "oteryn:quest.the_ice_islands_quest",
       "npc": "oteryn:npc.sven",
