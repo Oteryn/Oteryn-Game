@@ -642,13 +642,14 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Well done! My customer will love this trophy. On Tuesday ask Willard in Edron for the 'package for Rashid'. Bring me the 'package' in Liberty Bay."
+        "What a fine deer trophy! Now let's see how you handle a delivery.",
+        "Ask Willard in Edron about the 'package for Rashid'. Bring it to me in Liberty Bay on Tuesday and say 'package'."
       ],
       "sources": [
+        "https://tibia.fandom.com/index.php?curid=20101&oldid=1159573",
         "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/rashid.lua#L61-L227",
         "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/globalevents/spawn/rashid.lua#L1-L9",
-        "https://www.tibiawiki.com.br/index.php?oldid=431579",
-        "https://tibia.fandom.com/wiki/The_Travelling_Trader_Quest/Spoiler"
+        "https://www.tibiawiki.com.br/index.php?oldid=431579"
       ],
       "requires_premium": true,
       "weekday": "Monday"
@@ -675,12 +676,12 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Oh no, I forgot to pick it up! Please keep this between us. Ask Snake Eye in the Outlaw Camp for the 'package for Rashid'."
+        "Oh no, I forgot Rashid's order! I can't leave the shop. Please ask Snake Eye in the Outlaw Camp about the 'package for Rashid'. Let's keep this between us."
       ],
       "sources": [
+        "https://tibia.fandom.com/index.php?curid=20101&oldid=1159573",
         "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/willard.lua",
-        "https://www.tibiawiki.com.br/index.php?oldid=431579",
-        "https://tibia.fandom.com/wiki/The_Travelling_Trader_Quest/Spoiler"
+        "https://www.tibiawiki.com.br/index.php?oldid=431579"
       ],
       "requires_premium": true
     },
@@ -699,6 +700,12 @@
           "minimum": 2,
           "maximum": 2,
           "set": 3
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/the_travelling_trader/mission02",
+          "minimum": 0,
+          "maximum": 2,
+          "set": 3
         }
       ],
       "take": [],
@@ -706,12 +713,13 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "So you're here for the delivery? Take it from the box next door. Mind your back, that package weighs 600 oz!"
+        "Willard sent you? Open the sealed door and take the package from the box next door. Mind your back, it weighs 600 ounces!"
       ],
       "sources": [
+        "https://tibia.fandom.com/index.php?curid=20101&oldid=1159573",
         "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/snake_eye.lua",
         "https://www.tibiawiki.com.br/index.php?oldid=431579",
-        "https://tibia.fandom.com/wiki/The_Travelling_Trader_Quest/Spoiler"
+        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/the_travelling_trader/actions_outlaw_camp_door.lua#L1-L15"
       ],
       "requires_premium": true
     },
@@ -730,6 +738,12 @@
           "minimum": 4,
           "maximum": 4,
           "set": 5
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/the_travelling_trader/mission02",
+          "minimum": 0,
+          "maximum": 4,
+          "set": 5
         }
       ],
       "take": [
@@ -742,13 +756,15 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Set it down over there, thanks! On Wednesday ask Miraia in Darashia for 'scarab cheese'. Bring me the 'cheese' in Port Hope on foot before it spoils."
+        "My package, safe and sound! Now let's see how fast you are.",
+        "On Wednesday ask Miraia in Darashia for 'scarab cheese'. It costs 100 gold and spoils in half an hour. Travel on foot and say 'cheese' to me in Port Hope."
       ],
       "sources": [
+        "https://tibia.fandom.com/index.php?curid=20101&oldid=1159573",
         "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/rashid.lua#L61-L227",
         "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/globalevents/spawn/rashid.lua#L1-L9",
         "https://www.tibiawiki.com.br/index.php?oldid=431579",
-        "https://tibia.fandom.com/wiki/The_Travelling_Trader_Quest/Spoiler"
+        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/the_travelling_trader/actions_outlaw_camp_door.lua#L1-L15"
       ],
       "requires_premium": true,
       "weekday": "Tuesday"
@@ -874,16 +890,78 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Ah, that wonderful smell! Here's 1000 gold for a 'fine vase' from Briasol in Ab'Dendriel. Don't touch it! Bring me the 'vase' in Ankrahmun on Thursday."
+        "Ah, the smell of fresh scarab cheese! Here's 1000 gold for your next purchase.",
+        "Ask Briasol in Ab'Dendriel for a 'fine vase'. Don't move it once it's packed. Bring it to Ankrahmun on Thursday and say 'vase'."
       ],
       "sources": [
+        "https://tibia.fandom.com/index.php?curid=20101&oldid=1159573",
         "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/rashid.lua#L61-L227",
         "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/globalevents/spawn/rashid.lua#L1-L9",
         "https://www.tibiawiki.com.br/index.php?oldid=431579",
-        "https://tibia.fandom.com/wiki/The_Travelling_Trader_Quest/Spoiler"
+        "https://tibia.fandom.com/wiki/Just_in_Time",
+        "content/quests/authored-bindings/the-explorer-society.json#return-ice-mortimer"
       ],
       "requires_premium": true,
-      "weekday": "Wednesday"
+      "weekday": "Wednesday",
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_ice_delivery",
+          "minimum": 0,
+          "maximum": 7
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/chosen/trader/cheese-just-in-time",
+      "quest": "oteryn:quest.the_travelling_trader_quest",
+      "npc": "oteryn:npc.rashid",
+      "keywords": [
+        "cheese"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/chosen/travelling-trader/stage",
+          "minimum": 6,
+          "maximum": 6,
+          "set": 7
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i169",
+          "count": 1
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i3035",
+        "count": 10,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": "oteryn:achievement/just_in_time",
+      "reply": [
+        "Ah, the smell of fresh scarab cheese! Here's 1000 gold for your next purchase.",
+        "Ask Briasol in Ab'Dendriel for a 'fine vase'. Don't move it once it's packed. Bring it to Ankrahmun on Thursday and say 'vase'."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/index.php?curid=20101&oldid=1159573",
+        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/rashid.lua#L61-L227",
+        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/globalevents/spawn/rashid.lua#L1-L9",
+        "https://www.tibiawiki.com.br/index.php?oldid=431579",
+        "https://tibia.fandom.com/wiki/Just_in_Time",
+        "content/quests/authored-bindings/the-explorer-society.json#return-ice-mortimer"
+      ],
+      "requires_premium": true,
+      "weekday": "Wednesday",
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_ice_delivery",
+          "minimum": 8,
+          "maximum": 8
+        }
+      ]
     },
     {
       "key": "oteryn:quest-reward/chosen/trader/buy-vase",
@@ -1002,13 +1080,14 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Still in one piece! Now try your hand at bargaining. Ask Uzgod in Kazordoon to forge a 'crimson sword'. Pay at most 400 gold for perfect work. Bring me the 'sword' in Darashia on Friday."
+        "Not a single crack! Now for a bargain. Ask Uzgod in Kazordoon for a 'crimson sword'. If he has none, ask him to 'forge' one.",
+        "I want his best work for no more than 400 gold. Bring it to Darashia on Friday and say 'sword'."
       ],
       "sources": [
+        "https://tibia.fandom.com/index.php?curid=20101&oldid=1159573",
         "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/rashid.lua#L61-L227",
         "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/globalevents/spawn/rashid.lua#L1-L9",
-        "https://www.tibiawiki.com.br/index.php?oldid=431579",
-        "https://tibia.fandom.com/wiki/The_Travelling_Trader_Quest/Spoiler"
+        "https://www.tibiawiki.com.br/index.php?oldid=431579"
       ],
       "requires_premium": true,
       "weekday": "Thursday"
@@ -1083,13 +1162,14 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "You do know how to haggle! One last favour. I'd love a little pet to travel with me. Bring me a 'goldfish' in a bowl in Edron on Saturday."
+        "A fine blade at a fair price! One last favour, my friend. I'd love a little companion on my travels.",
+        "Bring me a bowl with a live goldfish in it. Say 'goldfish' when you see me in Edron on Saturday."
       ],
       "sources": [
+        "https://tibia.fandom.com/index.php?curid=20101&oldid=1159573",
         "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/rashid.lua#L61-L227",
         "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/globalevents/spawn/rashid.lua#L1-L9",
-        "https://www.tibiawiki.com.br/index.php?oldid=431579",
-        "https://tibia.fandom.com/wiki/The_Travelling_Trader_Quest/Spoiler"
+        "https://www.tibiawiki.com.br/index.php?oldid=431579"
       ],
       "requires_premium": true,
       "weekday": "Friday"
@@ -1121,13 +1201,13 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you! I'll spend the day getting to know my little friend. Come to the Carlin depot on Sunday and ask me about your 'mission'."
+        "Thank you! I'll take the day off to get to know this little fellow. Come to the Carlin depot on Sunday and ask me about your 'mission'."
       ],
       "sources": [
+        "https://tibia.fandom.com/index.php?curid=20101&oldid=1159573",
         "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/rashid.lua#L61-L227",
         "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/globalevents/spawn/rashid.lua#L1-L9",
-        "https://www.tibiawiki.com.br/index.php?oldid=431579",
-        "https://tibia.fandom.com/wiki/The_Travelling_Trader_Quest/Spoiler"
+        "https://www.tibiawiki.com.br/index.php?oldid=431579"
       ],
       "requires_premium": true,
       "weekday": "Saturday"
@@ -1154,13 +1234,13 @@
       "outfit": null,
       "achievement": "oteryn:achievement/recognised_trader",
       "reply": [
-        "I hereby declare you one of my recognised traders! Ask me for a 'trade' whenever we meet."
+        "I hereby declare you one of my recognised traders! Ask me for a 'trade' whenever you have wares to sell."
       ],
       "sources": [
-        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/rashid.lua#L61-L227",
+        "https://tibia.fandom.com/index.php?curid=20101&oldid=1159573",
+        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/rashid.lua#L61-L115",
         "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/globalevents/spawn/rashid.lua#L1-L9",
-        "https://www.tibiawiki.com.br/index.php?oldid=431579",
-        "https://tibia.fandom.com/wiki/The_Travelling_Trader_Quest/Spoiler"
+        "https://www.tibiawiki.com.br/index.php?oldid=431579"
       ],
       "completes": true,
       "requires_premium": true,
