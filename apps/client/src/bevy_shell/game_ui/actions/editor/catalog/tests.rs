@@ -1,5 +1,7 @@
 use super::*;
 
+mod batch10_spell_parameter;
+
 #[test]
 fn named_catalogue_search_paging_and_activation_use_current_server_identity()
 -> Result<(), Box<dyn std::error::Error>> {
