@@ -76,3 +76,7 @@ impl Outbox {
         true
     }
 }
+
+#[cfg(all(test, bevy_shell))]
+#[path = "tests/listed_rooms.rs"]
+mod listed_rooms;

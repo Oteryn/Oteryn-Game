@@ -152,6 +152,13 @@ impl Client {
         Ok(())
     }
 
+    /// Clicks a physical pixel of the window with the left button.
+    pub fn player_click_at(&mut self, point: Vec2) -> TestResult {
+        self.move_to(point.round())?;
+        self.button(ButtonState::Pressed)?;
+        self.button(ButtonState::Released)
+    }
+
     /// Clicks the centre of a world tile with the left button.
     pub fn player_tile_click(&mut self, x: i32, y: i32) -> TestResult {
         let point = {
@@ -169,9 +176,7 @@ impl Client {
             }
             viewport.origin.as_vec2() + viewport.scene_offset(UVec2::new(width, height)) + local
         };
-        self.move_to(point.round())?;
-        self.button(ButtonState::Pressed)?;
-        self.button(ButtonState::Released)
+        self.player_click_at(point)
     }
 
     /// Presses and releases a key, for the focused editor and for the game.
