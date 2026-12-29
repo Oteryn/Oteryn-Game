@@ -174,7 +174,8 @@ async fn scenario(admin: &str, mission_tracking: bool) -> TestResult {
         admitted.game_session_id,
         crate::foundation::CommandId::new(admitted.continuity.next_command_id).map_err(debug)?,
     );
-    let (served, reached) = crate::durability::with_store_commit_ack_loss(
+    let (served, reached) = crate::durability::with_store_commit_ack_loss_at(
+        "durability/quest_tracker.rs",
         crate::durability::observe_store_command_commit(
             reference,
             |_| {},

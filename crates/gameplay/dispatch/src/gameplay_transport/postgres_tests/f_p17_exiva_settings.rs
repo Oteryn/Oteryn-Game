@@ -567,7 +567,8 @@ fn f_p17_reconnect_replays_the_unread_edit_acknowledgement_once() -> TestResult 
             admitted.game_session_id,
             crate::foundation::CommandId::new(original).map_err(debug)?,
         );
-        let (served, reached) = crate::durability::with_store_commit_ack_loss(
+        let (served, reached) = crate::durability::with_store_commit_ack_loss_at(
+            "gameplay_transport/exiva_settings.rs",
             crate::durability::observe_store_command_commit(
                 reference,
                 |_| {},

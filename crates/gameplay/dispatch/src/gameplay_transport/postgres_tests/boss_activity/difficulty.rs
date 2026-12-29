@@ -94,7 +94,8 @@ pub(super) async fn exercise(
         before.game_session_id,
         crate::foundation::CommandId::new(before.continuity.next_command_id).map_err(debug)?,
     );
-    let (started, reached) = crate::durability::with_store_commit_ack_loss(
+    let (started, reached) = crate::durability::with_store_commit_ack_loss_at(
+        "durability/boss_difficulty.rs",
         crate::durability::observe_store_command_commit(
             command,
             |_| {},

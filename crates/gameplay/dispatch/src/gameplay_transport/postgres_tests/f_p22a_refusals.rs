@@ -365,7 +365,8 @@ async fn replay_after_lost_ack(
         admitted.game_session_id,
         crate::foundation::CommandId::new(admitted.continuity.next_command_id).map_err(debug)?,
     );
-    let (ended, reached) = crate::durability::with_store_commit_ack_loss(
+    let (ended, reached) = crate::durability::with_store_commit_ack_loss_at(
+        "durability/cyclopedia_tracker.rs",
         crate::durability::observe_store_command_commit(
             command,
             |_| {},

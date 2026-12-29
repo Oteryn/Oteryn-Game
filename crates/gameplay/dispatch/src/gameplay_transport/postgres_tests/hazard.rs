@@ -263,7 +263,8 @@ fn scenario() -> TestResult {
             admitted.game_session_id,
             crate::foundation::CommandId::new(id).map_err(debug)?,
         );
-        let (reply, reached) = crate::durability::with_store_commit_ack_loss(
+        let (reply, reached) = crate::durability::with_store_commit_ack_loss_at(
+            "durability/character_hazard.rs",
             crate::durability::observe_store_command_commit(
                 command,
                 |_| {},
