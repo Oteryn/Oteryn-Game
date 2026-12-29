@@ -2441,59 +2441,103 @@ def build():
     noble = prefix + "u7_8/nobleman_outfits/"
     first = noble + "nobleman_first_addon"
     second = noble + "nobleman_second_addon"
-    for name, track, topic, pay_topic, bit, words in [
-        ("first", first, 23, 24, 1, ["dress", "coat"]),
-        ("second", second, 29, 30, 2, ["hat"]),
+    # Fandom lets the player choose either accessory first. Only an unpaid
+    # order can reach pickup, and it blocks the menu until it is collected.
+    noble_sources = [
+        "https://tibia.fandom.com/wiki/Nobleman_Outfits_Quest",
+        "https://tibia.fandom.com/wiki/Nobleman_Outfits_Quest/Spoiler",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/irmana.lua:50-199",
+    ]
+
+    def irmana(words, before, after, guard, reply):
+        offers.append(
+            {
+                "npc": "oteryn:npc.irmana",
+                "keywords": words,
+                "topic": before,
+                "next_topic": after,
+                "storage": guard,
+                "requires_premium": True,
+                "reply": [reply],
+            }
+        )
+
+    def unowned(track):
+        return storage(track, -1, 0, 0, preserve=True)
+
+    def owned(track):
+        return storage(track, 2, 2, preserve=True)
+
+    for guard in [
+        [unowned(first), unowned(second)],
+        [owned(first), unowned(second)],
+        [unowned(first), owned(second)],
     ]:
-        parent = [] if bit == 1 else [storage(first, 2, 2, preserve=True)]
+        irmana(
+            ["addon", "addons"], 0, 19, guard,
+            "Currently we are offering accessories for the nobleman - and, of course, noblewoman - outfit. Would you like to hear more about our offer?",
+        )
+    irmana(
+        ["yes"], 19, 20, [],
+        "We are offering a fashionable top hat and a fancy coat for the nobleman, or a pretty hat and a beautiful dress for the noblewoman. Which one are you interested in?",
+    )
+    for name, track, other, topic, bit, words in [
+        ("first", first, second, 23, 1, ["dress", "coat"]),
+        ("second", second, first, 29, 2, ["hat", "top hat"]),
+    ]:
+        guard = [unowned(track)]
+        irmana(
+            words, 20, topic - 2, guard,
+            "Great! Since our accessories are hand-tailored designer pieces, of course they are not made for citizens with an empty wallet. Should I inform you about our payment policy?",
+        )
+        irmana(
+            ["yes"], topic - 2, topic - 1, guard,
+            "This accessory requires a small fee of 150000 gold pieces. You have to finish payment for one accessory before ordering the other. Are you interested in purchasing this accessory?",
+        )
+        # The selected one-shot route has no instalment ledger (QENGINE2 notes).
+        irmana(
+            ["yes"], topic - 1, topic, guard,
+            "I'm very pleased to hear that! Say {150000} to pay the full price at once.",
+        )
         add(
             "l4-nobleman-" + name + "-start",
             "nobleman_outfits_quest",
             "irmana",
-            ["150000"],
-            parent + [storage(track, -1, 1, 0)],
+            ["150000", "paying 150000 at once"],
+            [storage(track, -1, 1, 0)],
             topic=topic,
         )
-        add(
-            "l4-nobleman-" + name,
-            "nobleman_outfits_quest",
-            "irmana",
-            ["yes"],
-            parent + [storage(track, 1, 2)],
-            outfit=("nobleman", bit),
-            topic=pay_topic,
-            fee={"gold": 150000, "include_bank": False},
-            achievement="oteryn:achievement/aristocrat" if bit == 2 else None,
+        callbacks[-1].update(
+            requires_premium=True,
+            reply=["Good, I have noted down your order. Once you have the money, please come back to pick up your accessory."],
         )
-        start_topic = 19 if bit == 1 else 25
-        guard = parent + [storage(track, -1, 0, 0, preserve=True)]
-        for keywords, before, after in [
-            (["addon"], 0, start_topic),
-            (["yes"], start_topic, start_topic + 1),
-            (words, start_topic + 1, start_topic + 2),
-            (["yes"], start_topic + 2, start_topic + 3),
-            (["yes"], start_topic + 3, topic),
-        ]:
-            offers.append(
-                {
-                    "npc": "oteryn:npc.irmana",
-                    "keywords": keywords,
-                    "topic": before,
-                    "next_topic": after,
-                    "storage": guard,
-                    "reply": ["The accessory costs 150000 gold carried with you."],
-                }
+        callbacks[-1]["sources"].extend(noble_sources)
+        irmana(
+            ["addon", "addons", "accessory"], 0, topic + 1,
+            [storage(track, 1, 1, preserve=True)],
+            "Ah, are you here to pickup your accessory for 150000 gold pieces?",
+        )
+        for final in (False, True):
+            # Keep the original receipt keys for dress/coat followed by hat.
+            suffix = "" if final == (bit == 2) else "-hat-first-complete"
+            add(
+                "l4-nobleman-" + name + suffix,
+                "nobleman_outfits_quest",
+                "irmana",
+                ["yes"],
+                [owned(other) if final else unowned(other), storage(track, 1, 2)],
+                outfit=("nobleman", bit),
+                topic=topic + 1,
+                fee={"gold": 150000, "include_bank": False},
+                achievement="oteryn:achievement/aristocrat" if final else None,
             )
-        offers.append(
-            {
-                "npc": "oteryn:npc.irmana",
-                "keywords": ["addon"],
-                "topic": 0,
-                "next_topic": pay_topic,
-                "storage": parent + [storage(track, 1, 1, preserve=True)],
-                "reply": ["Are you here to collect your accessory for 150000 gold?"],
-            }
-        )
+            callbacks[-1].update(
+                requires_premium=True,
+                magic_effects=[{"effect": "CONST_ME_MAGIC_BLUE"}],
+                failure_reply=["You do not have enough money."],
+                reply=["Congratulations! Here is your brand-new accessory, I hope you like it. Please visit us again!"],
+            )
+            callbacks[-1]["sources"].extend(noble_sources)
     royal = "oteryn:quest-progress/outfit_quest/royal_costume_outfit"
     for name, before, after, silver, gold, bit, topic, word in [
         ("base", -1, 1, 15000, 12500, 0, 16, "armor"),
