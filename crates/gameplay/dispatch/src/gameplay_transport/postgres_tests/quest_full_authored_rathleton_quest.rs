@@ -223,9 +223,11 @@ async fn scenario(h: &Harness) -> TestResult {
     // reserved for the factory STEP and give each direct call a unique ID.
     let mut commands = (a.continuity.next_command_id + 1)..;
     for earned in 1..=highest {
+        // Direct dispatch has no source_item_cycle tick between gathering trips.
+        o.states.world_gate.lock().map_err(debug)?.begin_turn();
         speak(o, a, &mut commands, chavis, &["hi", "food", "bye"]).await?;
         for plant in &plants {
-            approach(o, a, plant.position).await?;
+            approach(o, a, plant.position, None).await?;
             let map = o.bundle_map().ok_or("root map")?;
             let key = placement_key(tile(plant.position), plant.ordinal).ok_or("root placement")?;
             let mut placement = map.overlay.base().digest().to_vec();
@@ -339,6 +341,7 @@ async fn scenario(h: &Harness) -> TestResult {
         .fetch_all(&h.pool)
         .await?;
         assert_eq!(earned, awards);
+        eprintln!("Marvin awarded {} at {spent} votes", rank.title);
         assert_eq!(
             speak(o, a, &mut commands, marvin, &["promotion"]).await?,
             refused
@@ -358,7 +361,7 @@ async fn scenario(h: &Harness) -> TestResult {
         );
         if rank.title == "Citizen" {
             speak(o, a, &mut commands, marvin, &["bye"]).await?;
-            approach(o, a, gate).await?;
+            approach(o, a, gate, factory.teleport).await?;
             let near = at(o, a).await?;
             assert_ne!(Some(near), factory.teleport, "approach from outside");
             let direction = if near.x < gate.x {
@@ -413,6 +416,7 @@ async fn approach(
     o: &ComposedFreshAdmission<'_, '_, '_>,
     a: &AdmittedSession,
     pos: Position,
+    exclude: Option<Position>,
 ) -> TestResult {
     let near = [
         Position {
@@ -433,7 +437,7 @@ async fn approach(
         },
     ]
     .into_iter()
-    .find(|&cell| walkable(o, cell))
+    .find(|&cell| Some(cell) != exclude && walkable(o, cell))
     .ok_or_else(|| format!("no approach to {pos:?}"))?;
     relocate(o, a, near).await
 }
