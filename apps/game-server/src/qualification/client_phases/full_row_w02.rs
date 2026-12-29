@@ -686,6 +686,17 @@ impl Fight {
         Ok(())
     }
 
+    /// Whether a step from `here` onto `at` opens the boss a little more.
+    fn counts_again(&self, here: TilePos, now: tokio::time::Instant, at: TilePos) -> bool {
+        at != here
+            && at.floor == ARRIVAL.floor
+            && TILES.contains(&(at.x, at.y))
+            && self
+                .pressed
+                .get(&at)
+                .is_none_or(|last| now.duration_since(*last) >= TILE_REUSE)
+    }
+
     /// Step onto six tiles that count again.
     async fn press_tiles(
         &mut self,
@@ -700,16 +711,12 @@ impl Fight {
             let here = tile(client.world_spatial().actor_position)?;
             let taken = visible_blocking_tiles(client);
             let now = tokio::time::Instant::now();
-            let ready = |at: TilePos| {
-                at != here
-                    && at.floor == ARRIVAL.floor
-                    && TILES.contains(&(at.x, at.y))
-                    && self
-                        .pressed
-                        .get(&at)
-                        .is_none_or(|last| now.duration_since(*last) >= TILE_REUSE)
-            };
-            let Some(path) = route_avoiding(world, here, ready, |at| !taken.contains(&at)) else {
+            let Some(path) = route_avoiding(
+                world,
+                here,
+                |at| self.counts_again(here, now, at),
+                |at| !taken.contains(&at),
+            ) else {
                 self.observe(client, Duration::from_millis(250)).await?;
                 continue;
             };
@@ -717,7 +724,7 @@ impl Fight {
             // way; then the next round picks another tile.
             self.step(client, world, &path).await?;
             let reached = tile(client.world_spatial().actor_position)?;
-            if ready(reached) {
+            if self.counts_again(here, now, reached) {
                 self.pressed.insert(reached, tokio::time::Instant::now());
                 presses += 1;
             }
