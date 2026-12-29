@@ -185,8 +185,13 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 return Payment::Later;
             }
             if !scripts.is_empty() {
-                self.run_own_scripts_with_copy(map, (owed.actor, owed.session), owed.command, scripts)
-                    .await;
+                self.run_own_scripts_with_copy(
+                    map,
+                    (owed.actor, owed.session),
+                    owed.command,
+                    scripts,
+                )
+                .await;
             }
         }
         if let Some(message) = &callback.success_message {

@@ -901,10 +901,9 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
                         .refresh_quest_session(command.game_session_id, false)
                         .await;
                 } else if !self.host.after_tool(actor, command).await {
-                    self.states.command_ingress.queue_terrain_quest(
-                        command_ref,
-                        TerrainQuestController { actor, fence },
-                    );
+                    self.states
+                        .command_ingress
+                        .queue_terrain_quest(command_ref, TerrainQuestController { actor, fence });
                 }
             })
             .await;
