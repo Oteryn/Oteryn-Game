@@ -217,7 +217,6 @@ async fn journey(admin: String) -> TestResult {
     );
     owner.premium_coordinator = Some(&premium);
     owner.active_generation = Some(generation);
-    owner.reset_epoch = 1;
     owner.quest_catalogue = Some(std::sync::Arc::new(catalogue.catalogue().clone()));
     owner.quest_log_content = Some(
         crate::gameplay_transport::quest_log::QuestLogLines::new(
@@ -391,6 +390,8 @@ async fn journey(admin: String) -> TestResult {
     assert_eq!(track(owner, admitted, THALASSARA).await?, 1);
     let digest = owner.bundle_map().ok_or("map")?.overlay.base().digest();
     let raids = oteryn_gameplay_encounter_rules::raid::RaidCatalogue::embedded().map_err(debug)?;
+    // Salgadora publishes the first durable reset when the raid starts.
+    owner.reset_epoch = 1;
     salgadora::exercise(&h, owner, &raids, digest, Some((admitted, pocaro))).await?;
     assert_eq!(track(owner, admitted, THALASSARA).await?, 3);
     shards_research_fixtures::enable_native_views(owner, admitted)?;

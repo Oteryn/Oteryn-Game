@@ -6609,6 +6609,27 @@ def build():
             ],
         },
     )
+    # Both commissions use the northern-wall plans one floor below Orc Fortress.
+    # Keep the old blackboard binding, but never require access to its sealed room.
+    campaign_prefix = plans_key + "-campaign-"
+    authored["callbacks"] = [
+        c for c in authored["callbacks"] if not c["key"].startswith(campaign_prefix)
+    ]
+    for side in ("east", "west"):
+        board = next(c for c in authored["callbacks"] if c["key"] == plans_key + "-" + side)
+        board["storage"] = [
+            storage(independent_plans, 1, 2),
+            storage(war_plans, 0, 0, preserve=True),
+        ]
+        authored["callbacks"].insert(
+            authored["callbacks"].index(board),
+            {
+                **board,
+                "key": campaign_prefix + side,
+                "storage": [storage(war_plans, 1, 2)],
+                "track_initials": {war_plans: 0},
+            },
+        )
     # Both pinned Life Ring lever scripts move Tile:getTopCreature() in both states.
     bridge = next(
         c
