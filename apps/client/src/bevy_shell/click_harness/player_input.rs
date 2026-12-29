@@ -167,6 +167,22 @@ impl Client {
         self.button(ButtonState::Released)
     }
 
+    /// Drags the control and releases it over the tile, where nothing may cover the map.
+    pub fn drag_to_tile(
+        &mut self,
+        (what, find): (&str, impl Fn(&mut App) -> Option<Entity>),
+        tile: TileCoord,
+    ) -> TestResult {
+        let to = self.tile_pixel(tile)?;
+        let from = self.reach(what, find)?;
+        self.button(ButtonState::Pressed)?;
+        for step in 1..=3_u8 {
+            self.move_to(from.lerp(to, f32::from(step) / 4.).round())?;
+        }
+        self.reach_world(to)?;
+        self.button(ButtonState::Released)
+    }
+
     /// Right-clicks the tile.
     pub fn right_click_tile(&mut self, tile: TileCoord) -> TestResult {
         let point = self.tile_pixel(tile)?;
