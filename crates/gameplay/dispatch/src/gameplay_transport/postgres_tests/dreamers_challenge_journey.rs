@@ -183,6 +183,8 @@ async fn exercise_journey(h: &Harness, fail_exit_fence: bool) -> TestResult {
     sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)")
         .bind(id(42).as_slice()).bind(id(43).as_slice()).bind(server.as_slice()).bind(client.as_slice())
         .bind(frame.as_slice()).execute(&h.pool).await?;
+    super::full_world_support::publish_pvp_field_policy(h, fence.item_fence().runtime_scope)
+        .await?;
     let fresh = super::fresh_fixture::fresh::Source::new(0)?.request()?;
     h.root
         .initialize_admission_equipment(
@@ -401,7 +403,19 @@ impl Journey<'_, '_, '_> {
         self.check("Death Ring room exit").await
     }
 
+    async fn move_count(&self) -> TestResult<i64> {
+        Ok(sqlx::query_scalar(
+            "SELECT count(*) FROM game_item_loop_move_receipts WHERE character_id=encode($1,'hex')::uuid",
+        )
+        .bind(id(41).as_slice())
+        .fetch_one(&self.h.pool)
+        .await?)
+    }
+
     async fn puzzles(&mut self) -> TestResult {
+        // A STEP can succeed while its Ground batch is refused. Count the six
+        // committed pillow moves, not how many times the actor stepped on a pad.
+        let mut committed = self.move_count().await?;
         for (index, (control, count)) in COLOUR_MOVES.into_iter().enumerate() {
             let plate = if control < 6 {
                 pos(32816, 32334 + control, 9)
@@ -425,9 +439,18 @@ impl Journey<'_, '_, '_> {
                 .await?;
             }
             for _ in 0..count {
-                self.walk(plate, 0).await?;
-                self.walk(beside, 0).await?;
-                self.check("matching-colour floor switch").await?;
+                for attempt in 1..=3 {
+                    self.walk(plate, 0).await?;
+                    self.walk(beside, 0).await?;
+                    self.check("matching-colour floor switch").await?;
+                    let after = self.move_count().await?;
+                    if after == committed && attempt < 3 {
+                        continue;
+                    }
+                    assert_eq!(after - committed, 6, "rotation at {plate:?}");
+                    committed = after;
+                    break;
+                }
             }
         }
         self.walk(pos(32826, 32347, 9), 0).await?;
@@ -512,6 +535,28 @@ impl Journey<'_, '_, '_> {
             self.lucid_dreamer(0).await?;
             self.walk(source, 0).await?;
             self.arrived(destination).await?;
+            if destination == pos(32976, 32270, 14) || destination == pos(32933, 32282, 13) {
+                let runtime = self.owner.runtime.lock().await;
+                let states = self.owner.states.spell_states.lock().await;
+                let state = states
+                    .get(
+                        &runtime,
+                        self.admitted.runtime_actor.ok_or("actor")?,
+                        self.admitted.game_session_id,
+                    )
+                    .ok_or("spell state")?;
+                use crate::gameplay_transport::paced_movement::underwater_drown::is_environment_drown;
+                let drowning = state
+                    .owned_conditions()
+                    .instances()
+                    .iter()
+                    .any(|condition| is_environment_drown(condition.provenance()));
+                assert_eq!(
+                    drowning,
+                    destination.floor == -14,
+                    "underwater path at {destination:?}"
+                );
+            }
             self.check("dream maze STEP").await?;
         }
         self.lucid_dreamer(1).await?;
