@@ -61,6 +61,11 @@ fn quest_log_content_loads_real_journals_and_records_unbound_entries() {
         "../../../../../../content/quests/chest-journey-journals.json"
     ))
     .expect("chest journey journals");
+    let replacing: Vec<_> = crate::r4_entries::rows("journals", "journals")
+        .expect("journal entries")
+        .into_iter()
+        .filter(|row| row["replaces_source"] == true)
+        .collect();
     // Source missions retain their order, except where an entry journal replaces them.
     for quest in source["quests"].as_array().expect("quests") {
         let key = quest["identity"]["key"]
@@ -216,6 +221,17 @@ fn quest_log_content_loads_real_journals_and_records_unbound_entries() {
             vec!["Concealed Corym Chamber"]
         } else if key == "oteryn:quest.makeshift_warrior_outfits_quest" {
             vec!["Makeshift Warrior Outfit"]
+        } else if let Some(journal) = replacing
+            .iter()
+            .find(|journal| journal["key"] == key.as_str())
+        {
+            // The entry journal replaces the source missions with its own, in order.
+            journal["missions"]
+                .as_array()
+                .expect("entry journal missions")
+                .iter()
+                .map(|mission| mission["name"].as_str().expect("mission name"))
+                .collect()
         } else {
             quest["missions"]
                 .as_array()
