@@ -7,6 +7,8 @@ use crate::bevy_shell::{
 use bevy::prelude::*;
 
 mod account_friends;
+mod arena;
+mod boss_difficulty;
 mod achievements;
 mod batch29_cast;
 mod batch29_hireling;
@@ -27,11 +29,15 @@ mod batch32_rotation;
 mod batch34_status;
 mod boss_rewards;
 mod every_form;
+mod friend_settings;
+mod furniture;
 mod guild;
 mod guild_bank;
+mod guild_founding;
 mod guild_war;
 mod guildhall;
 mod move_out;
+mod welcome_back;
 mod titles;
 
 /// A UUIDv7 of this byte.
