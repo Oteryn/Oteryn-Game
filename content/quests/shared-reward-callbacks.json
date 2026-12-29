@@ -929,7 +929,8 @@
       "quest": "oteryn:quest.outfit_and_addon_quests",
       "npc": "oteryn:npc.morgan",
       "keywords": [
-        "knight's sword"
+        "knight's sword",
+        "knights sword"
       ],
       "topic": 1,
       "next_topic": 0,
@@ -958,10 +959,14 @@
       },
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Alright! As a matter of fact, I have one in store. Here you go!"
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/morgan.lua:sha256:fbef2b0d61842368915e506ff5d2e1e96f00a3f55bb3cad4ee97178824832610"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/morgan.lua:sha256:fbef2b0d61842368915e506ff5d2e1e96f00a3f55bb3cad4ee97178824832610",
+        "https://tibia.fandom.com/wiki/Knight_Outfits_Quest/Spoiler"
+      ],
+      "failure_reply": [
+        "You do not have all the required items."
       ],
       "forbids_addons": [
         {
@@ -8223,10 +8228,11 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "I'm deeply impressed, brave Knight |PLAYERNAME|. I expected nothing less from you. Now, please retrieve Ramsay's helmet."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/gregor.lua:63-211:sha256:f56640cfe0501c564d092d3572b7b065aebaa6e22cb8f5af561a524079c8db98"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/gregor.lua:63-211:sha256:f56640cfe0501c564d092d3572b7b065aebaa6e22cb8f5af561a524079c8db98",
+        "https://tibia.fandom.com/wiki/Knight_Outfits_Quest/Spoiler"
       ],
       "requires": [
         {
@@ -8234,6 +8240,9 @@
           "minimum": 16,
           "maximum": 18
         }
+      ],
+      "failure_reply": [
+        "Lying is not exactly honourable, |PLAYERNAME|. Shame on you."
       ]
     },
     {
@@ -8269,10 +8278,11 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Good work, brave Knight |PLAYERNAME|! Even though it is damaged, it has a lot of sentimental value. Now, please bring me warrior's sweat."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/gregor.lua:63-211:sha256:f56640cfe0501c564d092d3572b7b065aebaa6e22cb8f5af561a524079c8db98"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/gregor.lua:63-211:sha256:f56640cfe0501c564d092d3572b7b065aebaa6e22cb8f5af561a524079c8db98",
+        "https://tibia.fandom.com/wiki/Knight_Outfits_Quest/Spoiler"
       ],
       "requires": [
         {
@@ -8280,6 +8290,9 @@
           "minimum": 16,
           "maximum": 18
         }
+      ],
+      "failure_reply": [
+        "Lying is not exactly honourable, |PLAYERNAME|. Shame on you."
       ]
     },
     {
@@ -8289,7 +8302,8 @@
       "keywords": [
         "adorn",
         "outfit",
-        "addon"
+        "addon",
+        "adorned helmet"
       ],
       "topic": 0,
       "next_topic": 0,
@@ -8321,10 +8335,14 @@
       },
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Just in time, |PLAYERNAME|. Your helmet is finished, I hope you like it."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/sam.lua:67-88:sha256:ed713aa63d597133355328a16e9c36d1b382c0e1d7e40dc199211f4fc4d14e6b"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/sam.lua:67-88:sha256:ed713aa63d597133355328a16e9c36d1b382c0e1d7e40dc199211f4fc4d14e6b",
+        "https://tibia.fandom.com/wiki/Knight_Outfits_Quest/Spoiler"
+      ],
+      "failure_reply": [
+        "Please have some patience, |PLAYERNAME|. Forging is hard work!"
       ],
       "state_ops": [
         {
@@ -8375,10 +8393,11 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Alright then. Come back to me once you have collected 100 perfect behemoth fangs."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/gregor.lua:63-211:sha256:f56640cfe0501c564d092d3572b7b065aebaa6e22cb8f5af561a524079c8db98"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/gregor.lua:63-211:sha256:f56640cfe0501c564d092d3572b7b065aebaa6e22cb8f5af561a524079c8db98",
+        "https://tibia.fandom.com/wiki/Knight_Outfits_Quest/Spoiler"
       ],
       "requires": [
         {
@@ -8401,6 +8420,9 @@
             "value": 1
           }
         }
+      ],
+      "failure_reply": [
+        "Sorry, but our tasks are only for premium warriors."
       ]
     },
     {
@@ -8410,7 +8432,8 @@
       "keywords": [
         "adorn",
         "outfit",
-        "addon"
+        "addon",
+        "adorned helmet"
       ],
       "topic": 0,
       "next_topic": 0,
@@ -8433,10 +8456,11 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Oh, Gregor sent you? I see. It will be my pleasure to adorn your helmet. Please give me some time to finish it."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/sam.lua:67-88:sha256:ed713aa63d597133355328a16e9c36d1b382c0e1d7e40dc199211f4fc4d14e6b"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/sam.lua:67-88:sha256:ed713aa63d597133355328a16e9c36d1b382c0e1d7e40dc199211f4fc4d14e6b",
+        "https://tibia.fandom.com/wiki/Knight_Outfits_Quest/Spoiler"
       ],
       "state_ops": [
         {
@@ -8483,10 +8507,11 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "You truly deserve to wear an adorned helmet, brave Knight |PLAYERNAME|. Please talk to Sam and tell him I sent you. I'm sure he will be glad to refine your helmet."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/gregor.lua:63-211:sha256:f56640cfe0501c564d092d3572b7b065aebaa6e22cb8f5af561a524079c8db98"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/gregor.lua:63-211:sha256:f56640cfe0501c564d092d3572b7b065aebaa6e22cb8f5af561a524079c8db98",
+        "https://tibia.fandom.com/wiki/Knight_Outfits_Quest/Spoiler"
       ],
       "requires": [
         {
@@ -8494,6 +8519,9 @@
           "minimum": 16,
           "maximum": 18
         }
+      ],
+      "failure_reply": [
+        "Lying is not exactly honourable, |PLAYERNAME|. Shame on you."
       ]
     },
     {
@@ -8529,10 +8557,11 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Now that is a pleasant surprise, brave Knight |PLAYERNAME|! There is only one task left now: Obtain royal steel to have your helmet refined."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/gregor.lua:63-211:sha256:f56640cfe0501c564d092d3572b7b065aebaa6e22cb8f5af561a524079c8db98"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/gregor.lua:63-211:sha256:f56640cfe0501c564d092d3572b7b065aebaa6e22cb8f5af561a524079c8db98",
+        "https://tibia.fandom.com/wiki/Knight_Outfits_Quest/Spoiler"
       ],
       "requires": [
         {
@@ -8540,6 +8569,9 @@
           "minimum": 16,
           "maximum": 18
         }
+      ],
+      "failure_reply": [
+        "Lying is not exactly honourable, |PLAYERNAME|. Shame on you."
       ]
     },
     {
@@ -8547,7 +8579,8 @@
       "quest": "oteryn:quest.outfit_and_addon_quests",
       "npc": "oteryn:npc.morgan",
       "keywords": [
-        "knight's sword"
+        "knight's sword",
+        "knights sword"
       ],
       "topic": 0,
       "next_topic": 0,
@@ -8564,10 +8597,11 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Great! Simply bring me 100 Iron Ore and one Crude Iron and I will happily {forge} it for you."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/morgan.lua:115-148:sha256:fbef2b0d61842368915e506ff5d2e1e96f00a3f55bb3cad4ee97178824832610"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/morgan.lua:115-148:sha256:fbef2b0d61842368915e506ff5d2e1e96f00a3f55bb3cad4ee97178824832610",
+        "https://tibia.fandom.com/wiki/Knight_Outfits_Quest/Spoiler"
       ],
       "forbids_addons": [
         {
