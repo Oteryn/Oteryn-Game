@@ -76,6 +76,8 @@ fn pattern(direction: StepDirection) -> u32 {
 /// One animation frame of an outfit: its cells, offset from the tile in unscaled pixels.
 struct Art {
     direction: u32,
+    /// How far north west of its tile the outfit is drawn.
+    displacement: [i32; 2],
     cells: Vec<([i32; 2], Vec<u8>)>,
 }
 
@@ -109,7 +111,11 @@ fn artwork(
                         ));
                     }
                 }
-                art.push(Art { direction, cells });
+                art.push(Art {
+                    direction,
+                    displacement: [look.displacement_x as i32, look.displacement_y as i32],
+                    cells,
+                });
             }
         }
     }
@@ -449,6 +455,16 @@ impl Client {
             .scene()
             .view()
             .tile_to_screen(TileCoord::new(position.x, position.y))
+    }
+
+    /// The upper left corner of the bar of `remote` on the map.
+    fn bar_corner(&self, remote: &Remote) -> [f32; 2] {
+        let position = remote.entity.position;
+        let tile = TileCoord::new(position.x, position.y);
+        let scene = self.view.scene();
+        scene
+            .information(Some(remote.entity.entity), tile, 1., 0.)
+            .bar
     }
 
     fn assert_drawn(

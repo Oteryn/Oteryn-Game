@@ -37,9 +37,7 @@ pub struct PlayView {
     world_clock: Option<oteryn_session::world_clock::WorldClock>,
     resource_hud: resource_hud::ViewState,
     party_icon_epoch: std::time::Instant,
-    party_summons: std::sync::Arc<
-        std::collections::BTreeMap<oteryn_session::EntityRef, oteryn_session::EntityRef>,
-    >,
+    party_summons: std::sync::Arc<BTreeMap<oteryn_session::EntityRef, oteryn_session::EntityRef>>,
     party_summons_refresh: Option<std::time::Instant>,
     party_icons_refresh: Option<std::time::Instant>,
     party_icons: Vec<oteryn_client_runtime::party_skull::PartyIcon>,
@@ -52,6 +50,8 @@ pub struct PlayView {
     combat_target: CombatTarget,
     hit_marks: HitMarks,
     spell_words: BTreeMap<u32, String>,
+    #[cfg(bevy_shell)]
+    spoken_spells: SpokenSpells,
     pub(crate) tutorial_overlay: tutorial_overlay::Overlay,
     own: TileCoord,
     /// The direction of the latest step sent; the player is drawn facing it.

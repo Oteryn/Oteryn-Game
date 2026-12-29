@@ -44,6 +44,7 @@ pub(super) fn build_app(
     .insert_resource(layout)
     .insert_resource(audit::AuditOutput::new(options.ui_audit))
     .init_resource::<scene::SceneCache>()
+    .init_resource::<scene::typing::DrawTyping>()
     .init_resource::<speech_bubbles::SpeechBubbles>()
     .init_resource::<game_ui::viewport::WorldViewport>()
     .add_systems(
@@ -116,6 +117,7 @@ pub(super) fn build_app(
     health_circle::install(&mut app);
     hints::install(&mut app);
     login::install(&mut app);
+    scene::picture::install(&mut app);
     scene::smooth::install(&mut app);
     preview_selection::install(&mut app);
     text_messages::install(&mut app);

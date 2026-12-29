@@ -228,18 +228,22 @@ fn accepted_delay_entity_generation_focus_and_disable_reset_hover_without_sleepi
     Ok(())
 }
 
+/// The crosshair of the map marks the tile; the cursor keeps its arrow.
+fn tile_crosshair(app: &mut App) -> Result<bool, Box<dyn std::error::Error>> {
+    let node = app
+        .world_mut()
+        .query_filtered::<&Node, With<marks::TileCrosshair>>()
+        .single(app.world())?;
+    Ok(node.display == Display::Flex)
+}
+
 #[test]
 fn cursor_help_and_crosshair_stay_in_map_and_yield_to_text_and_modals() -> TestResult {
     use bevy::{picking::hover::Hovered, text::EditableText};
     let mut app = fixture(0)?;
-    {
-        let mut owner = app.world_mut().non_send_mut::<HostOwner>();
-        let mut preferences = owner.settings.preferences.clone();
-        preferences.cursor_crosshair = true;
-        owner.settings.apply(preferences);
-    }
     app.update();
-    assert_eq!(cursor(&mut app)?, SystemCursorIcon::Crosshair);
+    assert_eq!(cursor(&mut app)?, SystemCursorIcon::Default);
+    assert!(tile_crosshair(&mut app)?, "on by default");
     app.world()
         .non_send::<HostOwner>()
         .play
@@ -265,6 +269,7 @@ fn cursor_help_and_crosshair_stay_in_map_and_yield_to_text_and_modals() -> TestR
     }
     app.update();
     assert_eq!(cursor(&mut app)?, SystemCursorIcon::Default);
+    assert!(!tile_crosshair(&mut app)?);
     assert!(!shown(&mut app));
     for mut window in app
         .world_mut()
@@ -283,6 +288,7 @@ fn cursor_help_and_crosshair_stay_in_map_and_yield_to_text_and_modals() -> TestR
         .id();
     app.update();
     assert_eq!(cursor(&mut app)?, SystemCursorIcon::Default);
+    assert!(!tile_crosshair(&mut app)?);
     assert!(!shown(&mut app));
     let input = app
         .world_mut()
@@ -303,6 +309,14 @@ fn cursor_help_and_crosshair_stay_in_map_and_yield_to_text_and_modals() -> TestR
         .display = Display::None;
     app.update();
     assert_eq!(cursor(&mut app)?, SystemCursorIcon::Help);
+    assert!(tile_crosshair(&mut app)?);
+    app.world_mut()
+        .non_send_mut::<HostOwner>()
+        .settings
+        .preferences
+        .cursor_crosshair = false;
+    app.update();
+    assert!(!tile_crosshair(&mut app)?, "the player turned it off");
     Ok(())
 }
 
@@ -531,11 +545,13 @@ fn game_cursor_uses_the_selected_size_and_animation_frame() -> TestResult {
     let first = icon(&mut app)?;
     app.update();
     assert_ne!(icon(&mut app)?, first);
-    app.world_mut()
-        .non_send_mut::<HostOwner>()
-        .settings
-        .preferences
-        .cursor_crosshair = true;
+    app.world()
+        .non_send::<HostOwner>()
+        .play
+        .as_ref()
+        .ok_or("play")?
+        .link
+        .lens_toggle();
     app.update();
     assert_ne!(icon(&mut app)?, first);
     app.world_mut()
@@ -552,14 +568,17 @@ fn highlight_marks_the_hovered_world_object_with_tooltips_off() -> TestResult {
     let mut app = fixture(0)?;
     {
         let mut owner = app.world_mut().non_send_mut::<HostOwner>();
-        owner.settings.preferences.highlight_mouse_target = true;
+        assert!(
+            owner.settings.preferences.highlight_mouse_target,
+            "on by default"
+        );
         owner.settings.preferences.tooltips_enabled = false;
     }
     app.update();
     let display = |app: &mut App| -> TestResult {
         let node = app
             .world_mut()
-            .query_filtered::<&Node, With<cursor::TargetHighlight>>()
+            .query_filtered::<&Node, With<marks::TargetHighlight>>()
             .single(app.world())?;
         assert_eq!(node.display, Display::Flex);
         Ok(())

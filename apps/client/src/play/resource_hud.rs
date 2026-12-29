@@ -129,6 +129,8 @@ pub(super) struct ViewState {
     conditions: Option<oteryn_client_ui::condition_status::ConditionStatus>,
     rest: Option<oteryn_client_ui::rest_status::RestStatus>,
     taints: Option<oteryn_client_runtime::boss_encounter::Taints>,
+    #[cfg(bevy_shell)]
+    pub(super) monk: bool,
 }
 
 pub(super) fn stamina_command() -> oteryn_client_runtime::raw_feature::FeatureCommand {
@@ -363,6 +365,14 @@ impl PlayView {
             .flatten();
         self.resource_hud.rest = rest.error.is_none().then_some(rest.snapshot).flatten();
         self.resource_hud.stamina = lock(&link.mailbox).hud_resource.stamina;
+        #[cfg(bevy_shell)]
+        {
+            let title = link
+                .own_hud_vocation()
+                .0
+                .and_then(oteryn_client_ui::cyclopedia_character::vocation_title);
+            self.resource_hud.monk = matches!(title, Some("Monk" | "Exalted Monk"));
+        }
         if !self.resource_hud.active {
             return;
         }

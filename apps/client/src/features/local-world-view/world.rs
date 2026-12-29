@@ -101,6 +101,7 @@ impl World {
         let mut raised_items = BTreeMap::new();
         let mut item_lights = Vec::new();
         let mut minimap_colors = BTreeMap::new();
+        let mut item_sprites = BTreeMap::new();
         for tile in map
             .tiles
             .iter()
@@ -163,7 +164,18 @@ impl World {
                 });
             let mut items = Vec::new();
             let mut cells = 0;
+            let mut lying = [0; 2];
             for item in &tile.items {
+                if let oteryn_session::world_map::MapDefinition::Item(reference) = item.definition
+                    && item.appearance_id != 0
+                {
+                    item_sprites.insert(reference.get(), item.appearance_id);
+                }
+                let appearance = index.get(u32::from(item.appearance_id));
+                if let Some(appearance) = appearance {
+                    let [west, north] = appearance.lying_over(sheets);
+                    lying = [west.max(lying[0]), north.max(lying[1])];
+                }
                 let mut placement = Placement::at(
                     tile.position.x,
                     tile.position.y,
@@ -172,9 +184,14 @@ impl World {
                 placement.count = item.count;
                 placement.sub_type = item.sub_type;
                 placement.hook = hook;
-                if let Ok(frames) =
+                if let Ok(mut frames) =
                     index.resolve_frames(sheets, u32::from(item.appearance_id), placement)
-                    && let Some(resolved) = frames.first()
+                    && let Some(resolved) = {
+                        if appearance.is_some_and(|appearance| appearance.counted) {
+                            frames.drain(..frames.len().saturating_sub(1));
+                        }
+                        frames.first()
+                    }
                 {
                     #[cfg(test)]
                     if !resolved.cells.is_empty()
@@ -200,12 +217,12 @@ impl World {
                         .max()
                         .unwrap_or(0);
                     within_draw_cap(cells)?;
-                    let durations = index
-                        .get(u32::from(item.appearance_id))
+                    let durations = appearance
                         .map(|appearance| appearance.phase_ms.as_slice())
                         .unwrap_or_default();
                     items.push((
                         layer,
+                        appearance.is_some_and(|appearance| hoverable(layer, appearance)),
                         resolved.elevation,
                         frames
                             .into_iter()
@@ -217,8 +234,8 @@ impl World {
                     ));
                 }
             }
-            items.sort_by_key(|(layer, _, _)| *layer);
-            entries.push((tile.position, items));
+            items.sort_by_key(|(layer, ..)| *layer);
+            entries.push((tile.position, items, lying));
         }
         let mut player: [Vec<oteryn_client_assets::DrawCell>; 4] = Default::default();
         for (direction, cells) in (0..).zip(&mut player) {
@@ -231,51 +248,59 @@ impl World {
         let atlas = WorldAtlas::prepare(
             entries
                 .iter()
-                .flat_map(|(_, items)| {
+                .flat_map(|(_, items, _)| {
                     items
                         .iter()
-                        .flat_map(|(_, _, frames)| frames.iter().flat_map(|(_, cells)| cells))
+                        .flat_map(|(.., frames)| frames.iter().flat_map(|(_, cells)| cells))
                 })
                 .chain(player.iter().flatten()),
             |sprite, x, y| {
                 sheets
                     .cell_rgba(sprite, x, y)
-                    .map(crate::map::terrain::terrain_pixels)
                     .map_err(|error| error.to_string())
             },
         )?;
         let slot = |cell: &oteryn_client_assets::DrawCell| atlas.slot(cell);
         let animations: Vec<_> = entries
             .iter()
-            .map(|(position, items)| {
+            .map(|(position, items, lying)| {
                 use oteryn_client_simulation::world::{item_height, stack_lifts};
                 let (lifts, elevation) = stack_lifts(
                     items
                         .iter()
-                        .map(|(layer, height, _)| (*layer, item_height(*height))),
+                        .map(|(layer, _, height, _)| (*layer, item_height(*height))),
                 );
+                let hovered = hovered_item(items.iter().map(|(layer, seen, ..)| (*layer, *seen)));
+                let mut items: Vec<_> = items
+                    .iter()
+                    .zip(lifts)
+                    .enumerate()
+                    .map(|(index, ((layer, _, _, frames), lift))| ItemAnimation {
+                        hovered: hovered == Some(index),
+                        over: *layer == 4,
+                        ground: *layer <= 1,
+                        flat: *layer <= 1 && frames.iter().all(|(_, cells)| cells.len() <= 1),
+                        frames: frames
+                            .iter()
+                            .map(|(duration, cells)| {
+                                (
+                                    *duration,
+                                    cells
+                                        .iter()
+                                        .filter_map(|cell| project_cell(cell, lift, slot))
+                                        .collect(),
+                                )
+                            })
+                            .collect(),
+                    })
+                    .collect();
+                // They are painted before everything else on the floor.
+                items.sort_by_key(|item| !item.flat);
                 TileAnimation {
                     position: *position,
                     elevation,
-                    items: items
-                        .iter()
-                        .zip(lifts)
-                        .map(|((layer, _, frames), lift)| ItemAnimation {
-                            over: *layer == 4,
-                            frames: frames
-                                .iter()
-                                .map(|(duration, cells)| {
-                                    (
-                                        *duration,
-                                        cells
-                                            .iter()
-                                            .filter_map(|cell| project_cell(cell, lift, slot))
-                                            .collect(),
-                                    )
-                                })
-                                .collect(),
-                        })
-                        .collect(),
+                    lying: *lying,
+                    items,
                 }
             })
             .collect();
@@ -295,6 +320,7 @@ impl World {
             native_resolved_items,
             item_lights,
             minimap_colors,
+            item_sprites,
             center: (origin.x, origin.y, origin.floor),
             covering_tiles,
             blocked_tiles,
@@ -330,12 +356,43 @@ static ANIMATION_EPOCH: std::sync::OnceLock<std::time::Instant> = std::sync::Onc
 pub(super) struct TileAnimation {
     position: oteryn_session::ActorPosition,
     elevation: i32,
+    lying: [i32; 2],
     items: Vec<ItemAnimation>,
+}
+
+/// Whether an item of this layer can light up (`Tile::checkForDetachableThing`).
+fn hoverable(layer: u8, item: &oteryn_client_assets::Appearance) -> bool {
+    match layer {
+        2 => !item.ignore_look && !item.fluid_container,
+        3 => !item.ignore_look || item.usable || item.light.is_some(),
+        4 => !item.ignore_look && item.lens_help,
+        _ => false,
+    }
+}
+
+/// The one that does: the uppermost common item, else the uppermost bottom item, else the
+/// uppermost top item.
+fn hovered_item(
+    items: impl DoubleEndedIterator<Item = (u8, bool)> + ExactSizeIterator + Clone,
+) -> Option<usize> {
+    [3, 2, 4].into_iter().find_map(|wanted| {
+        items
+            .clone()
+            .enumerate()
+            .rev()
+            .find_map(|(index, (layer, seen))| (seen && layer == wanted).then_some(index))
+    })
 }
 
 #[derive(Debug, Clone)]
 struct ItemAnimation {
+    /// Lights up under the pointer.
+    hovered: bool,
     over: bool,
+    /// A ground or a border.
+    ground: bool,
+    /// A ground or a border of one cell.
+    flat: bool,
     frames: Vec<(u32, Vec<Draw>)>,
 }
 
@@ -349,16 +406,28 @@ impl TileAnimation {
     fn sample_into(&self, elapsed_ms: u128, tile: &mut MapTile) {
         tile.under.clear();
         tile.over.clear();
+        tile.hovered.clear();
         tile.elevation = self.elevation;
+        tile.lying = self.lying;
+        [tile.flat, tile.ground] = [0; 2];
         for item in &self.items {
             let period: u128 = item.frames.iter().map(|(ms, _)| u128::from(*ms)).sum();
             let mut phase_ms = elapsed_ms % period.max(1);
             for (duration, draws) in &item.frames {
                 if phase_ms < u128::from(*duration) {
+                    if item.hovered {
+                        tile.hovered.extend_from_slice(draws);
+                    }
                     if item.over {
                         tile.over.extend_from_slice(draws);
                     } else {
                         tile.under.extend_from_slice(draws);
+                        if item.ground {
+                            tile.ground = tile.under.len();
+                        }
+                        if item.flat {
+                            tile.flat = tile.under.len();
+                        }
                     }
                     break;
                 }

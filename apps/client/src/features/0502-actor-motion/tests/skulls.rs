@@ -27,12 +27,13 @@ const DOTS: [u8; 8] = [0x3c, 0x7e, 0xdb, 0xdb, 0xff, 0x66, 0x3c, 0x24];
 const DOT_PX: f32 = 1.5;
 
 impl Client {
-    /// The skulls drawn over `remote`.
+    /// The skulls drawn beside the bar of `remote`.
     fn skulls_over(&self, remote: &Remote) -> Vec<u8> {
         let scene = self.view.scene();
         let atlas = scene.atlas();
-        let [x, y] = self.tile(remote);
-        let at = [x + 16., y];
+        // Right of the bar.
+        let [x, y] = self.bar_corner(remote);
+        let at = [x + 27., y + 5.];
         let graphics = scene.hud_graphics().0;
         let quads = scene.sprites().instances();
         let from_bundle = |skull| {

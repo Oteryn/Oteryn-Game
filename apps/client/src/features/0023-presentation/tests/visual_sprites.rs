@@ -69,7 +69,8 @@ fn t012_server_effects_and_missiles_reach_animated_scene_and_respect_options()
     );
     assert_eq!(
         view.scene().sprites().lighting.emissive_from,
-        Some(baseline)
+        Some(next.len()),
+        "effects and missiles are part of the map, so its light falls on them"
     );
     let mut preferences = view.preferences().clone();
     preferences.show_effects = false;
@@ -145,11 +146,12 @@ fn floor_scope_handoff_discards_reordered_old_cues_and_anchors_new_visible_cues_
     let mut view = PlayView::new(TileCoord::new(0, 0), 7, &[])?;
     view.scene.prime_visual_assets(std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../.."));
     let (link, _commands, outbox) = play_channel();
-    let cue = |floor, ordinal| PresentationEvent {
+    let cue = |floor, ordinal: u32| PresentationEvent {
         decision_ordinal: 1,
         emission_ordinal: ordinal,
+        // The same effect at once on the same tile would not be shown a second time.
         kind: PresentationEventKind::MagicEffect {
-            position: ActorPosition { x: 0, y: 0, floor },
+            position: ActorPosition { x: ordinal as i32 - 1, y: 0, floor },
             effect_id: 1,
             source: PresentationSource::Creatures,
         },
@@ -509,7 +511,7 @@ fn hiding_other_spells_removes_lower_floor_sprites_and_current_floor_lights()
         .collect();
     view.receive_presentation(&cues, now);
     view.project_presentation(now)?;
-    assert_eq!(view.scene.floor_visuals.len(), 2);
+    assert_eq!(view.scene.floor_visuals.len(), 4);
     let sources = &view.scene().sprites().lighting.sources;
     assert_eq!(sources.len(), 4);
     let side = view.scene().view().tile_px() as f32;
@@ -685,12 +687,18 @@ fn recifar_gong_packets_show_each_distinct_colour_at_its_native_mechanism()
             }
         );
         let received = cue.received;
+        let mut quiet = view.clone();
+        quiet.visuals.clear();
+        quiet.project_presentation(received)?;
         view.project_presentation(received)?;
+        // It is painted in the turn of its tile, before or after the player.
+        let quiet = quiet.scene().sprites().instances();
         let sprite = view
             .scene()
             .sprites()
             .instances()
-            .get(baseline)
+            .iter()
+            .find(|quad| !quiet.contains(quad))
             .ok_or("missing rendered Recifar mechanism cue")?;
         frames.push((sprite.position, sprite.uv));
         view.advance_presentation(
@@ -762,5 +770,42 @@ fn effect_cells_added_during_rain_share_the_single_rain_tint_of_the_map()
         *rainy.scene().atlas() == rain(&dry),
         "map and effect cells are tinted exactly once"
     );
+    Ok(())
+}
+
+/// `Effect::waitFor`: the same effect again on a tile is dropped while the first has barely
+/// started, and starts out of sight after that.
+#[test]
+fn a_repeated_effect_waits_for_the_one_on_its_tile() -> Result<(), Box<dyn std::error::Error>> {
+    let mut view = PlayView::new(TileCoord::new(0, 0), 0, &[])?;
+    view.scene.prime_visual_assets(std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../.."));
+    let [wait, length] = view.scene.effect_timing(1).ok_or("the effect is not in the catalog")?;
+    let puff = |x, effect_id| PresentationEventKind::MagicEffect {
+        position: ActorPosition { x, y: 0, floor: 0 },
+        effect_id,
+        source: PresentationSource::Creatures,
+    };
+    let start = std::time::Instant::now();
+    view.receive_presentation(&[puff(0, 1), puff(0, 1)], start);
+    assert_eq!(view.visuals.len(), 1, "two at once are one");
+    view.receive_presentation(&[puff(0, 1)], start + wait);
+    assert_eq!(view.visuals.len(), 1, "it has barely started");
+    view.receive_presentation(&[puff(1, 1), puff(0, 2)], start + wait);
+    assert_eq!(view.visuals.len(), 3, "another tile and another effect do not wait");
+
+    let later = start + wait + Duration::from_millis(1);
+    view.receive_presentation(&[puff(0, 1)], later);
+    let mut again = view.visuals.last().ok_or("the repeated effect")?.clone();
+    assert_eq!(view.visuals.len(), 4);
+    assert_eq!(again.hidden, (length / 3).saturating_sub(later - start));
+
+    // While it is hidden there is neither a sprite nor a placeholder of it.
+    again.hidden = Duration::from_millis(40);
+    let received = again.received;
+    let cues = [again];
+    let (frames, _) = view.scene.visual_frames(&cues, received + Duration::from_millis(39), 0)?;
+    assert!(matches!(&frames[..], [Some(draws)] if draws.is_empty()));
+    let (frames, _) = view.scene.visual_frames(&cues, received + Duration::from_millis(40), 0)?;
+    assert!(matches!(&frames[..], [Some(draws)] if !draws.is_empty()));
     Ok(())
 }

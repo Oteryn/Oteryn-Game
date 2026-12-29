@@ -17,6 +17,15 @@ pub struct MapTile {
     /// How far a creature on this tile is lifted, in source pixels.
     pub elevation: i32,
     pub over: Vec<Draw>,
+    /// How many leading draws of `under` are grounds and borders of one cell. They are painted
+    /// before everything else on their floor, so a figure between two tiles stands on both.
+    pub flat: usize,
+    /// How many leading draws of `under` are grounds and borders of any size.
+    pub ground: usize,
+    /// How many tiles west and north a corpse lying here covers.
+    pub lying: [i32; 2],
+    /// The item that lights up under the pointer when no creature stands here.
+    pub hovered: Vec<Draw>,
 }
 
 /// The tutorial islet temple, where the offline view starts.

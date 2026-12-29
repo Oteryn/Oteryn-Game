@@ -23,7 +23,8 @@ pub mod window;
 pub mod world;
 
 pub use appearance::{
-    AppearanceIndex, DrawCell, Hook, MAX_APPEARANCE_ID, MAX_ENTRY_CELLS, Placement, ResolvedEntry,
+    Appearance, AppearanceIndex, DrawCell, Hook, MAX_APPEARANCE_ID, MAX_ENTRY_CELLS, Placement,
+    ResolvedEntry,
 };
 pub use catalog::{Catalog, SpriteLayout, SpriteSheetDescriptor};
 pub use error::AssetError;

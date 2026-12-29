@@ -86,21 +86,25 @@ fn srx3_native_creature_icons_decode_into_native_labels_and_clear_on_removal()
             }],
             0,
         )?;
-        assert_eq!(
-            scene.name_count(),
-            usize::from(visible),
-            "native icon-only label must appear without a creature name and disappear when full source list clears"
+        let expected: &[_] = if visible {
+            &[(0, 2, 0), (0, 2, 111), (0, 17, 100)]
+        } else {
+            &[]
+        };
+        assert!(
+            scene.native_icons_rendered(expected),
+            "the icons must retain both RedCross source entries, exact counts and source ordering, and clear with the full source list"
         );
-        if visible {
-            let expected = scene.cache.name("[Cross 0] [Cross 111] [Up 100]", 100);
-            assert_eq!(
-                scene.names[0].1, expected,
-                "native glyph label must retain both RedCross source entries, visible zero, exact counts and source ordering"
-            );
-            assert!(
-                scene.sprites().len() >= expected.glyphs.len(),
-                "labels must create native glyph quads"
-            );
+        assert_eq!(scene.name_count(), 0, "the icons are no part of a name");
+        // Each icon has its own row right of the bar.
+        let scale = f32::from(scene.label_scale) / 100.;
+        let [x, y] = scene.information(Some(own), scene.own, scale, 0.).bar;
+        for row in 0..3 {
+            let corner = [x + 27., y + 5. + 14. * row as f32];
+            let painted = scene.sprites().instances().iter().any(|quad| {
+                quad.position == corner && quad.uv == palette_uv(scene.atlas(), [0; 3])
+            });
+            assert_eq!(painted, visible, "row {row}");
         }
     }
     Ok(())
@@ -155,11 +159,13 @@ fn a_hidden_creature_keeps_its_icons_but_loses_its_name() -> Result<(), Box<dyn 
         StepDir::South,
         &[],
     )?;
-    for (icons, label) in [
-        (shield.with_health_hidden(), Some("[PurpleShield 3]")),
-        (bare.with_health_hidden(), None),
-        (shield, Some("The Monster [PurpleShield 3]")),
-        (bare, Some("The Monster")),
+    let purple: &[_] = &[(0, 9, 3)];
+    let nothing: &[_] = &[];
+    for (icons, label, shown) in [
+        (shield.with_health_hidden(), None, purple),
+        (bare.with_health_hidden(), None, nothing),
+        (shield, Some("The Monster"), purple),
+        (bare, Some("The Monster"), nothing),
     ] {
         let snapshot = wire::WorldSpatialEntitiesSnapshot {
             content_generation: [0; 32],
@@ -198,6 +204,7 @@ fn a_hidden_creature_keeps_its_icons_but_loses_its_name() -> Result<(), Box<dyn 
             usize::from(label.is_some()),
             "{label:?}"
         );
+        assert!(scene.native_icons_rendered(shown), "{label:?}");
         if let Some(label) = label {
             assert_eq!(scene.names[0].1, scene.cache.name(label, 100));
         }

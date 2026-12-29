@@ -35,6 +35,8 @@ pub struct World {
     native_resolved_items: Vec<(oteryn_session::ActorPosition, u32)>,
     pub(crate) item_lights: Vec<(oteryn_session::ActorPosition, u8, u8)>,
     pub(crate) minimap_colors: BTreeMap<(i16, i32, i32), u8>,
+    /// The sprites of the item definitions on the map.
+    pub(crate) item_sprites: BTreeMap<u32, u16>,
     center: (i32, i32, i16),
     pub(crate) covering_tiles: std::collections::BTreeSet<(i16, i32, i32)>,
     /// Tiles with an item nobody walks through, and how many raised items lie on a tile.
@@ -71,6 +73,7 @@ impl World {
             native_resolved_items: Vec::new(),
             item_lights: Vec::new(),
             minimap_colors: BTreeMap::new(),
+            item_sprites: BTreeMap::new(),
             center: (START.0, START.1, i16::from(START_FLOOR)),
             covering_tiles: Default::default(),
             blocked_tiles: Default::default(),
@@ -126,7 +129,6 @@ impl World {
             |sprite, x, y| {
                 sheets
                     .cell_rgba(sprite, x, y)
-                    .map(crate::map::terrain::terrain_pixels)
                     .map_err(|error| error.to_string())
             },
         )?;
@@ -151,6 +153,7 @@ impl World {
             native_resolved_items: Vec::new(),
             item_lights: Vec::new(),
             minimap_colors: BTreeMap::new(),
+            item_sprites: BTreeMap::new(),
             center,
             covering_tiles: Default::default(),
             blocked_tiles: Default::default(),
@@ -227,4 +230,3 @@ mod tutorial_notice_tests;
 #[path = "features/local-world-view/world.rs"]
 mod live_map;
 pub(crate) use live_map::in_trailing_window;
-mod terrain;

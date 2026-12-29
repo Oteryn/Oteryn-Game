@@ -26,15 +26,26 @@ fn icon(app: &mut App) -> Option<SystemCursorIcon> {
         .copied()
 }
 
+/// Whether the corners of the tile under the pointer are marked.
+fn marked(app: &mut App) -> bool {
+    let world = app.world_mut();
+    world
+        .query_filtered::<&Node, With<marks::TileCrosshair>>()
+        .iter(world)
+        .any(|node| node.display != Display::None)
+}
+
 #[test]
 fn the_crosshair_shows_over_the_map_only_while_its_option_is_on() -> TestResult {
     scenario(|| {
         for size in SIZES {
             let mut client = Client::new(size, |_, _| Ok(()))?;
+            // It is on from the start and leaves the cursor alone.
             turn(&mut client, &INTERFACE, "interface.crosshair")?;
-            assert_eq!(icon(&mut client.app), Some(SystemCursorIcon::Crosshair));
+            assert!(!marked(&mut client.app), "{size:?}: off");
             // The window opens again on the page it was closed on.
             turn(&mut client, &[], "interface.crosshair")?;
+            assert!(marked(&mut client.app), "{size:?}: on");
             assert_eq!(icon(&mut client.app), Some(SystemCursorIcon::Default));
         }
         Ok(())

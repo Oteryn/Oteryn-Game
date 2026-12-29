@@ -27,14 +27,20 @@ pub(super) const MAIN: [Row; 16] = [
         "Scale Using Only Integral Multiples",
         graphics.integer_scaling
     ),
-    number!(
-        "graphics.world_zoom",
-        "Game Window Scale (%)",
-        80,
-        180,
-        u16,
-        ui_scale
-    ),
+    Row {
+        id: "graphics.world_zoom",
+        label: "Game Window Scale (%)",
+        editor: Editor::Number {
+            read: |p| p.ui_scale,
+            // A chosen scale only shows on a map that is not fitted to the window.
+            write: |p, v| {
+                p.ui_scale = v;
+                p.graphics.fit_viewport = false;
+            },
+            min: 80,
+            max: 180,
+        },
+    },
     number!(
         "graphics.ambient",
         "Minimum Ambient Brightness (%)",
@@ -214,7 +220,7 @@ impl Row {
                 "Round the game world's tile size to whole sprite-size multiples, keeping pixel edges consistent. The result is limited by the available game window. This does not change interface text size."
             }
             "graphics.world_zoom" => {
-                "Change the size of tiles and creatures in the game window. The scale is capped to fit the visible map; integral scaling can round it further. This does not change interface text size."
+                "Change the size of tiles and creatures in the game window. The scale is capped to fit the visible map; integral scaling can round it further. Choosing a scale turns off Fit Map to Game Window. This does not change interface text size."
             }
             "graphics.ambient" => {
                 "Raise the minimum ambient brightness used for world lighting. Higher values brighten dark surroundings before indoor dimming is applied. Show Lights on the Effects page must be enabled."

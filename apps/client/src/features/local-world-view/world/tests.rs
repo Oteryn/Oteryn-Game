@@ -57,6 +57,7 @@ fn review_live_map_skips_unrepresentable_projected_tiles() -> Result<(), BatchEr
         world.animations = std::sync::Arc::from([TileAnimation {
             position,
             elevation: 0,
+            lying: [0; 2],
             items: Vec::new(),
         }]);
         assert!(world.animated_at(std::time::Instant::now()).is_none());
@@ -85,17 +86,27 @@ fn animation_durations_preserve_stack_order_and_transparent_phases() {
             floor: 7,
         },
         elevation: 24,
+        lying: [1, 0],
         items: vec![
             ItemAnimation {
+                hovered: true,
                 over: false,
+                ground: true,
+                flat: true,
                 frames: vec![(100, vec![first]), (300, vec![second])],
             },
             ItemAnimation {
+                hovered: false,
                 over: false,
+                ground: false,
+                flat: false,
                 frames: vec![(100, vec![top])],
             },
             ItemAnimation {
+                hovered: false,
                 over: true,
+                ground: false,
+                flat: false,
                 frames: vec![(100, vec![top]), (200, vec![])],
             },
         ],
@@ -103,14 +114,32 @@ fn animation_durations_preserve_stack_order_and_transparent_phases() {
     let before = animation.sample(99);
     assert_eq!(before.under, [first, top]);
     assert_eq!(before.over, [top]);
+    assert_eq!(before.hovered, [first]);
+    assert_eq!((before.flat, before.ground, before.lying), (1, 1, [1, 0]));
     let boundary = animation.sample(100);
     assert_eq!(boundary.under, [second, top]);
     assert!(boundary.over.is_empty());
     assert_eq!(boundary.elevation, 24);
+    assert_eq!(boundary.hovered, [second]);
     assert_eq!(animation.sample(399).under, [second, top]);
     assert_eq!(animation.sample(400).under, [first, top]);
     assert_eq!(animation.sample(1200), animation.sample(0));
     assert_eq!(animation.sample(1_200_000_100), boundary);
+}
+
+/// `Tile::checkForDetachableThing`: the uppermost common item, else the uppermost bottom item,
+/// else the uppermost top item.
+#[test]
+fn one_item_of_a_tile_lights_up_under_the_pointer() {
+    for (items, lit) in [
+        (&[(0, false), (3, true), (3, true), (4, true)][..], Some(2)),
+        (&[(0, false), (2, true), (3, true), (3, false)], Some(2)),
+        (&[(0, false), (2, true), (2, true), (3, false)], Some(2)),
+        (&[(0, false), (2, false), (4, true)], Some(2)),
+        (&[(0, false), (1, false)], None),
+    ] {
+        assert_eq!(hovered_item(items.iter().copied()), lit, "{items:?}");
+    }
 }
 
 #[test]
@@ -234,6 +263,57 @@ fn live_appearance_uses_native_floor_and_server_placements_only() -> Result<(), 
     map.tiles.clear();
     let empty = World::resolve_live_map(&root, &map)?;
     assert_eq!(empty.tile_count(), 0);
+    Ok(())
+}
+
+/// OTClient draws the pixels of a sprite as they are (`thingtype.cpp`), the opaque ones of a
+/// ground too.
+#[test]
+fn a_ground_is_drawn_with_the_pixels_of_its_sprite() -> Result<(), Box<dyn std::error::Error>> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut map = town_window(&[], (0, 0, 7));
+    map.tiles = vec![MapTile {
+        position: map.header.origin,
+        items: vec![MapItem {
+            definition: MapDefinition::Item(NonZeroU32::MIN),
+            count: 1,
+            sub_type: 0,
+            origin: MapOrigin::DisplayOnly,
+            appearance_id: 4526,
+        }],
+        more: false,
+        ground_speed: 100,
+    }];
+    let world = World::resolve_live_map(&root, &map)?;
+    let origin = map.header.origin;
+    let ground = world.tile(origin.x, origin.y).ok_or("the ground")?;
+    let draw = ground.under.first().ok_or("its picture")?;
+
+    let mut assets = LiveAssets::open(&root)?;
+    let placement = Placement::at(origin.x, origin.y, i32::from(origin.floor));
+    let frames = assets
+        .index
+        .resolve_frames(&assets.sheets, 4526, placement)?;
+    let cell = frames
+        .first()
+        .and_then(|frame| frame.cells.first())
+        .ok_or("the sprite")?;
+    let sprite = assets
+        .sheets
+        .cell_rgba(cell.sprite_id, cell.cell_x, cell.cell_y)?;
+
+    let atlas = world.atlas();
+    let [u, v, ..] = atlas.uv_rect(draw.cell)?;
+    let left = (u * atlas.width() as f32).round() as usize;
+    let top = (v * atlas.height() as f32).round() as usize;
+    let side = oteryn_client_domain::world::CELL_PX as usize;
+    let drawn: Vec<u8> = (0..side)
+        .flat_map(|row| {
+            let at = ((top + row) * atlas.width() as usize + left) * 4;
+            atlas.rgba()[at..at + 4 * side].iter().copied()
+        })
+        .collect();
+    assert!(drawn == sprite, "the ground was changed");
     Ok(())
 }
 

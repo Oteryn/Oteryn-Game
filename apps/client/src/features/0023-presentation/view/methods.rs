@@ -17,8 +17,13 @@ impl PlayView {
             if strike.is_some() && std::env::var_os("OTERYN_TRACE_MOTION").is_some() {
                 eprintln!("motion confirmed adjacent DamageDealt");
             }
+            #[cfg(bevy_shell)]
+            self.hear_spell(kind);
+            let Some(hidden) = repeats::hidden(&self.scene, &self.visuals, kind, now) else {
+                continue;
+            };
             if !numbers::merge(&mut self.visuals, kind, now, strike) {
-                self.visuals.push(VisualCue { kind, received: now, strike: strike.map(|axis| (now, axis)) });
+                self.visuals.push(VisualCue { kind, received: now, hidden, strike: strike.map(|axis| (now, axis)) });
             }
         }
         let excess = self.visuals.len().saturating_sub(MAX_VISUAL_CUES);
@@ -79,6 +84,8 @@ impl PlayView {
         let order = self.scene.visual_order(&self.visuals);
         self.scene.floor_visuals = floors::project(self, &frames, &order, now)?;
         self.light_scene_at(now)?;
+        #[cfg(bevy_shell)]
+        self.sync_own_bar_rows();
         let game_window = self.preferences().game_window;
         let opacity = self.preferences().effect_opacity;
         let boss_opacity = self.preferences().boss_area_opacity;
@@ -109,13 +116,30 @@ impl PlayView {
             .filter(|entity| entity.motion.is_some() || entity.kind == oteryn_session::EntityKind::Npc)
             .map(|entity| (entity.entity, self.scene.actor_offset(entity.entity)))
             .collect();
+        let label = f32::from(self.preferences().interface_scale) / 100.;
+        let own_bar = self.scene.information(None, self.own, label, 0.).bar;
+        actor_options.own_bar = [own_bar[0], own_bar[1] + 3. * label * f32::from(self.scene.own_bar_rows)];
+        actor_options.bars = self
+            .entities
+            .iter()
+            .filter(|entity| entity.position.floor == self.floor)
+            .map(|entity| {
+                let tile = TileCoord::new(entity.position.x, entity.position.y);
+                let bar = if Some(entity.entity) == own_ref {
+                    actor_options.own_bar
+                } else {
+                    self.scene.information(Some(entity.entity), tile, label, 0.).bar
+                };
+                (entity.entity, bar)
+            })
+            .collect();
         // Red marks the attack target; without one, green marks the followed creature.
         let attacking = self.combat_target.current.is_some();
         let opponent = self.combat_target.current.or(self.combat_target.follow).and_then(|target| self.entities.iter().find(|held| held.entity == target && held.position.floor == self.floor));
-        let opponent = opponent.map(|e| (TileCoord::new(e.position.x, e.position.y), self.scene.actor_offset(e.entity)));
         let hit_flash = self.hit_marks.flash;
-        // The square around whoever hit the player glides with it, like the target frame.
-        let attackers: Vec<_> = self
+        // Both squares are behind the sprite of their actor: the black one of whoever hit the
+        // player inside the coloured one of the opponent.
+        let mut squares: Vec<_> = self
             .entities
             .iter()
             .filter(|held| {
@@ -123,36 +147,23 @@ impl PlayView {
                     && held.position.floor == self.floor
                     && self.hit_marks.attackers.get(&held.entity).is_some_and(|hit| attack_square_visible(*hit, now))
             })
-            .map(|held| (TileCoord::new(held.position.x, held.position.y), self.scene.actor_offset(held.entity)))
+            .map(|held| actor_square(held, Square { inset: 2, side: 28, colour: [0; 3] }))
             .collect();
-        let (view, atlas, batch) = self.scene.presentation_base()?;
-        for (tile, offset) in attackers {
-            if !view.contains(tile) { continue; }
-            // Two of 32 pixels wide and inside the target frame, which stays visible around it.
-            let [x, y] = view.tile_to_screen(tile);
-            let side = view.tile_px() as f32;
-            let edge = (side / 16.).max(2.);
-            let [x, y] = [x + offset[0] + edge, y + offset[1] + edge];
-            let side = side - 2. * edge;
-            for (at, size) in [([x,y], [side,edge]), ([x,y+side-edge], [side,edge]), ([x,y], [edge,side]), ([x+side-edge,y], [edge,side])] {
-                pixel_rgb(batch, view, atlas, at, size, [0; 3])?;
-            }
+        if game_window.combat_frames && let Some(held) = opponent {
+            let colour = if attacking { [5, 0, 0] } else { [0, 5, 0] };
+            squares.push(actor_square(held, Square { inset: 0, side: 32, colour }));
         }
-        if let Some((tile, offset)) = opponent && view.contains(tile) {
+        self.scene.actor_squares = squares;
+        let opponent = opponent.map(|e| (TileCoord::new(e.position.x, e.position.y), self.scene.actor_offset(e.entity)));
+        let (view, atlas, batch) = self.scene.presentation_base()?;
+        if attacking && game_window.target_highlight
+            && let Some((tile, offset)) = opponent && view.contains(tile)
+        {
             let [x, y] = view.tile_to_screen(tile);
-            let [x, y] = [x + offset[0], y + offset[1]];
             let side = view.tile_px() as f32;
-            if attacking && game_window.target_highlight {
-                let first = batch.len();
-                pixel(batch, view, atlas, [x,y], [side,side], PresentationColor::Red)?;
-                batch.lighting.set_opacity(first..batch.len(), 20)?;
-            }
-            if game_window.combat_frames {
-                let color = if attacking { [5, 0, 0] } else { [0, 5, 0] };
-                for (at, size) in [([x,y], [side,2.]), ([x,y+side-2.], [side,2.]), ([x,y], [2.,side]), ([x+side-2.,y], [2.,side])] {
-                    pixel_rgb(batch, view, atlas, at, size, color)?;
-                }
-            }
+            let first = batch.len();
+            pixel(batch, view, atlas, [x + offset[0], y + offset[1]], [side,side], PresentationColor::Red)?;
+            batch.lighting.set_opacity(first..batch.len(), 20)?;
         }
         if effects && game_window.attack_animation && opacity[0] != 0 {
             for cue in &self.visuals {
@@ -261,13 +272,8 @@ impl PlayView {
                 } if position.floor == self.floor => {
                     let alpha = cue.effect_alpha(opacity, boss_opacity, world.effects());
                     if alpha == 0 { continue; }
-                    if let Some(draws) = frame {
-                        let start = batch.len();
-                        visual::sprites(batch, view, atlas, position, draws)?;
-                        batch.lighting.set_opacity(start..batch.len(), alpha)?;
-                        continue;
-                    }
-                    if progress >= 0.5 {
+                    // Artwork is painted with its tile.
+                    if frame.is_some() || progress >= 0.5 {
                         continue;
                     }
                     let tile = TileCoord::new(position.x, position.y);
@@ -328,7 +334,7 @@ impl PlayView {
                 }
                 PresentationEventKind::SpellWords {
                     position, spell, caster
-                } if position.floor == self.floor && progress < 1.0 => {
+                } if !self.shared_frontend && position.floor == self.floor && progress < 1.0 => {
                     let own = Some(caster.identity) == own_identity;
                     if (own && !game_window.own_spells)
                         || (!own && !game_window.other_spells && self.entities.iter().any(|actor|
@@ -341,12 +347,12 @@ impl PlayView {
                     }
                 }
                 PresentationEventKind::Missile { from, to, .. }
-                    if from.floor == self.floor && to.floor == self.floor =>
+                    if frame.is_none() && from.floor == self.floor && to.floor == self.floor =>
                 {
                     let alpha = cue.effect_alpha(opacity, boss_opacity, world.effects());
                     if alpha == 0 { continue; }
                     let start = batch.len();
-                    visual::missile(batch, view, atlas, from, to, progress, frame)?;
+                    visual::missile(batch, view, atlas, from, to, progress, None)?;
                     batch.lighting.set_opacity(start..batch.len(), alpha)?;
                 }
                 _ => {}

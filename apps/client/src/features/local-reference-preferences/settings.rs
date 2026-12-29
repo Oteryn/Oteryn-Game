@@ -52,6 +52,8 @@ mod custom_dispatch;
 pub mod help;
 #[path = "localization.rs"]
 mod localization;
+#[path = "map_defaults.rs"]
+mod map_defaults;
 #[path = "minimap_transfer.rs"]
 mod minimap_transfer;
 #[path = "presentation.rs"]
@@ -215,7 +217,7 @@ pub struct ReferencePreferences {
     pub expiry_inventory: bool,
     #[serde(default)]
     pub expiry_unused: bool,
-    #[serde(default)]
+    #[serde(default = "enabled")]
     pub highlight_mouse_target: bool,
     #[serde(default)]
     pub animated_cursor: bool,
@@ -287,7 +289,7 @@ pub struct ReferencePreferences {
     pub hud_names: [bool; 3],
     #[serde(default = "default_scale")]
     pub interface_scale: u16,
-    #[serde(default)]
+    #[serde(default = "enabled")]
     pub cursor_crosshair: bool,
     #[serde(default = "default_rotation_modifier")]
     pub rotation_modifier: String,
@@ -468,7 +470,7 @@ impl Default for ReferencePreferences {
             arc_size: 3,
             hud_names: default_hud_names(),
             interface_scale: 100,
-            cursor_crosshair: false,
+            cursor_crosshair: true,
             rotation_modifier: default_rotation_modifier(),
             swap_mouse_buttons: false,
             keyboard_delay_ms: 0,

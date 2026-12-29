@@ -23,7 +23,11 @@ impl LocalPlayState {
             minimap_origin: None,
             world: Arc::new(world),
             preferences: ReferencePreferences::default(),
-            viewport: [960, 540],
+            // Until the window reports its size, room for the map at its native scale.
+            viewport: [
+                crate::scene::SCENE_COLUMNS * crate::scene::SCENE_TILE_PX,
+                crate::scene::SCENE_ROWS * crate::scene::SCENE_TILE_PX,
+            ],
         }
     }
 
@@ -49,8 +53,13 @@ impl PlayView {
     pub(in crate::play) fn apply_preference_scale(
         &mut self,
     ) -> Result<(), oteryn_renderer::BatchError> {
-        self.scene.set_label_scale(self.preferences().interface_scale);
-        self.scene.set_tile_px(self.preferences().graphics.tile_pixels(self.preferences().ui_scale,self.local.viewport))
+        self.scene
+            .set_label_scale(self.preferences().interface_scale);
+        self.scene.set_tile_px(
+            self.preferences()
+                .graphics
+                .tile_pixels(self.preferences().ui_scale, self.local.viewport),
+        )
     }
 
     pub fn set_world_viewport(&mut self, viewport: [u32; 2]) -> Result<(), PreferenceError> {

@@ -138,8 +138,8 @@ pub fn default_custom_hotkeys() -> std::collections::BTreeMap<String, CustomActi
 }
 
 /// Version 1 added the Global chords below to the default custom hotkeys. Version 2 took over
-/// OTClient's defaults (`client_options/data_options.lua`), see `adopt_otclient_defaults`, and
-/// moved the Help channel to Ctrl+H and the battle list to Ctrl+B.
+/// OTClient's defaults (`client_options/data_options.lua`), see `adopt_otclient_defaults` and
+/// [`super::map_defaults`], and moved the Help channel to Ctrl+H and the battle list to Ctrl+B.
 pub(super) const PREFERENCES_SCHEMA_VERSION: u32 = 2;
 const GLOBAL_CHORDS_V1: [&str; 6] = ["CTRL+M", "CTRL+Y", "CTRL+P", "ALT+S", "CTRL+K", "SHIFT+S"];
 
@@ -214,6 +214,7 @@ impl ReferencePreferences {
         if self.schema_version < 2 {
             self.keep_own_function_keys();
             self.adopt_otclient_defaults();
+            self.take_map_defaults();
             self.upgrade_to_v2();
         }
         if self.schema_version < 1 {

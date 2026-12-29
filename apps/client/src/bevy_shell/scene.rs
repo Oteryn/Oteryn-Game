@@ -11,6 +11,7 @@ use oteryn_renderer::{AtlasImage, QuadInstance, lighting::QuadLayer};
 
 #[cfg(test)]
 mod palette_tests;
+pub(super) mod picture;
 pub(super) mod smooth;
 #[cfg(test)]
 mod tests;
@@ -50,7 +51,11 @@ pub(super) fn project(
     owner: NonSend<HostOwner>,
     window: Query<&Window, With<PrimaryWindow>>,
     mut cache: ResMut<SceneCache>,
-    (viewport, time): (Res<WorldViewport>, Res<Time>),
+    (viewport, time, picture): (
+        Res<WorldViewport>,
+        Res<Time>,
+        Option<Res<picture::MapPicture>>,
+    ),
     (mut images, mut mesh_assets): (ResMut<Assets<Image>>, smooth::MeshAssets),
     mut quads: Query<(&mut Sprite, &mut Transform, &mut RenderLayers), With<WorldQuad>>,
 ) {
@@ -137,7 +142,13 @@ pub(super) fn project(
     // Scene tiles only clear the 15 x 11 playfield to BLACK_CELL. World objects,
     // floors and effects are separate overlays with their own source indices.
     let smooth_enabled = !lighting.sources.is_empty();
-    let solid_map = shared_frontend && !smooth_enabled;
+    let solid_map = shared_frontend;
+    // These are drawn on the picture of the map, everything after them on the window.
+    let picture_end = if shared_frontend && picture.is_some() {
+        tile_count + scene.map_quads()
+    } else {
+        0
+    };
     let ordered = scene
         .tiles()
         .instances()
@@ -205,9 +216,17 @@ pub(super) fn project(
                 camera
             },
         };
-        if smooth_enabled {
+        let solid = solid_map && index < tile_count;
+        let layer = if minimap {
+            2
+        } else if index < picture_end {
+            picture::LAYER
+        } else {
+            1
+        };
+        if smooth_enabled && !solid {
             smooth.queue(
-                minimap,
+                layer,
                 smooth::Input {
                     quad: *quad,
                     fade,
@@ -219,11 +238,14 @@ pub(super) fn project(
             );
             continue;
         }
-        let (sprite, transform) = if solid_map && index < tile_count {
+        let (sprite, transform) = if solid {
             let extent = viewport.clip_size;
             let center = offset + (extent - size) * 0.5;
             (
-                Sprite::from_color(Color::BLACK, extent / scale),
+                Sprite::from_color(
+                    void_colour(play.view.floor(), lighting.ambient),
+                    extent / scale,
+                ),
                 Transform::from_xyz(center.x / scale, -center.y / scale, -1.),
             )
         } else {
@@ -239,7 +261,7 @@ pub(super) fn project(
             };
             projected
         };
-        let layer = RenderLayers::layer(if minimap { 2 } else { 1 });
+        let layer = RenderLayers::layer(layer);
         if let Some(entity) = entities.get(count) {
             if let Ok((mut old_sprite, mut old_transform, mut old_layer)) = quads.get_mut(*entity) {
                 if *old_layer != layer {
@@ -270,6 +292,16 @@ pub(super) fn project(
     for entity in entities.drain(count..) {
         commands.entity(entity).despawn();
     }
+}
+/// Where the map has no tile there is sea on the surface and nothing on the other floors. A live
+/// map view is on the native floor -7, one without a map on the legacy floor 7.
+fn void_colour(floor: i16, ambient: [u8; 3]) -> Color {
+    if floor.unsigned_abs() != oteryn_session::world_map::SURFACE_FLOOR.unsigned_abs() {
+        return Color::BLACK;
+    }
+    let sea = Color::srgb_u8(0x27, 0x4C, 0xA5).to_linear();
+    let [red, green, blue] = ambient.map(|level| f32::from(level) / 255.);
+    Color::linear_rgb(sea.red * red, sea.green * green, sea.blue * blue)
 }
 /// Atlas cells touch each other. At a zoom with fractions, a screen pixel on the edge of a quad
 /// can sample exactly on the border and take the neighbouring cell, which draws a stray line.

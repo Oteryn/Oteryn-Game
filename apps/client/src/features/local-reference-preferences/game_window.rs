@@ -33,7 +33,7 @@ impl Default for GameWindowPreferences {
         Self {
             messages: true,
             attack_animation: true,
-            combat_frames: false,
+            combat_frames: true,
             target_highlight: false,
             upper_pane_height: 0,
             loot_style: 0,

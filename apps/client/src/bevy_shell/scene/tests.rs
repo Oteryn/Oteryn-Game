@@ -791,9 +791,20 @@ fn constant_uv_preserves_texel_tint_clipping_and_dpi() -> TestResult {
 }
 
 #[test]
-fn shared_map_has_a_single_complete_black_backdrop() -> TestResult {
+fn shared_map_has_a_single_complete_backdrop_blue_only_on_the_surface() -> TestResult {
+    let sea = Color::from(Color::srgb_u8(39, 76, 165).to_linear());
+    for (floor, colour) in [(6, Color::BLACK), (7, sea), (-7, sea), (8, Color::BLACK)] {
+        backdrop_of(floor, colour)?;
+    }
+    // The night darkens the sea like the rest of the map.
+    let night = void_colour(7, [51; 3]).to_linear();
+    assert!((night.blue - sea.to_linear().blue / 5.).abs() < 1e-6);
+    Ok(())
+}
+
+fn backdrop_of(floor: i16, colour: Color) -> TestResult {
     use crate::play::{PlayView, play_channel};
-    let mut view = PlayView::new(TileCoord::new(100, 100), 7, &[])?;
+    let mut view = PlayView::new(TileCoord::new(100, 100), floor, &[])?;
     view.use_shared_frontend();
     let (width, height) = view.scene().view().viewport_px();
     let (link, _commands, _events) = play_channel();
@@ -832,7 +843,7 @@ fn shared_map_has_a_single_complete_black_backdrop() -> TestResult {
             map.origin.as_vec2() + Vec2::splat((padding / 2) as f32)
         );
         assert_eq!(rect.size(), Vec2::new(width as f32, height as f32));
-        assert_eq!(sprite.color, Color::BLACK);
+        assert_eq!(sprite.color, colour);
     }
     Ok(())
 }

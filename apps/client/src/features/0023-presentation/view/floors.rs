@@ -1,7 +1,8 @@
-//! Received lower-floor effects stay within their terrain painter range.
+//! Received effects are painted with the tile they are on and missiles over their floor, so
+//! what stands south east of them, every higher floor, names and bars cover them.
 use super::*;
-type FloorVisuals = Vec<(i16, Vec<QuadInstance>, u8)>;
-pub(super) fn project(play: &PlayView, frames: &[Option<Vec<crate::map::Draw>>], order: &[usize], now: Instant) -> Result<FloorVisuals, BatchError> {
+use crate::scene::FloorVisual;
+pub(super) fn project(play: &PlayView, frames: &[Option<Vec<crate::map::Draw>>], order: &[usize], now: Instant) -> Result<Vec<FloorVisual>, BatchError> {
     let mut result = Vec::new();
     if !play.preferences().show_effects {
         return Ok(result);
@@ -17,7 +18,8 @@ pub(super) fn project(play: &PlayView, frames: &[Option<Vec<crate::map::Draw>>],
             PresentationEventKind::Missile { from, to, .. } if from.floor == to.floor => from.floor,
             _ => continue,
         };
-        if floor == play.floor || !floors.contains(&floor) { continue; }
+        let own = floor == play.floor;
+        if !own && !floors.contains(&floor) { continue; }
         let Some(frame) = frame else { continue; };
         let alpha = cue.effect_alpha(
             play.preferences().effect_opacity,
@@ -33,7 +35,20 @@ pub(super) fn project(play: &PlayView, frames: &[Option<Vec<crate::map::Draw>>],
             PresentationEventKind::Missile { from,to,.. } => visual::missile(&mut batch, play.scene.view(), play.scene.atlas(), project(from), project(to), now.saturating_duration_since(cue.received).as_secs_f32(), Some(frame))?,
             _ => {}
         }
-        if !batch.is_empty() { result.push((floor,batch.instances().to_vec(),alpha)); }
+        if batch.is_empty() { continue; }
+        let tile = match cue.kind {
+            PresentationEventKind::MagicEffect { position, .. } => {
+                let at = project(position);
+                Some(TileCoord::new(at.x, at.y))
+            }
+            _ => None,
+        };
+        result.push(FloorVisual {
+            floor: if own { play.local.world().center().2 } else { floor },
+            tile,
+            quads: batch.instances().to_vec(),
+            alpha,
+        });
     }
     Ok(result)
 }

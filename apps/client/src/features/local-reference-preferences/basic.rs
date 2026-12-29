@@ -31,7 +31,10 @@ impl SettingsState {
         let mut prefs = self.preferences.clone();
         prefs.controls.movement = options.movement;
         prefs.controls.mouse = options.mouse;
-        prefs.ui_scale = options.world_zoom;
+        if prefs.ui_scale != options.world_zoom {
+            prefs.ui_scale = options.world_zoom;
+            prefs.graphics.fit_viewport = false;
+        }
         prefs.performance = Default::default();
         prefs.frames.foreground = options.foreground_fps;
         prefs.frames.background = options.background_fps;

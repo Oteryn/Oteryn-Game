@@ -77,6 +77,10 @@ fn three_dots_are_beside_the_name_of_a_player_who_types_until_he_stops() -> Test
         )?;
         assert!(dots(&mut live.client.app)?.is_empty(), "before he types");
 
+        // The map of a player does not show it unless the client is set up to.
+        live.client
+            .app
+            .insert_resource(super::super::typing::DrawTyping(true));
         say_typing(&mut live, 0, true)?;
         live.client.wait("the three dots", |app| {
             dots(app).is_ok_and(|dots| dots.len() == 3)

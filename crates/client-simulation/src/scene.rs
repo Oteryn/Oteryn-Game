@@ -62,6 +62,36 @@ pub fn visit_scene_entities_scrolled<'a, E>(
     scroll: [f32; 2],
     mut emit: impl FnMut((i32, i32), Draw) -> Result<(), E>,
 ) -> Result<(), E> {
+    for (x, y) in scan_tiles(origin, scroll) {
+        let tile = (x, y);
+        let map =
+            anchor.and_then(|anchor| tile_at(x.wrapping_add(anchor.0), y.wrapping_add(anchor.1)));
+        for draw in map.iter().flat_map(|map| &map.under) {
+            emit(tile, *draw)?;
+        }
+        let lift = map.map_or(0, |map| map.elevation);
+        let lifted = |draw: Draw| Draw {
+            offset: [draw.offset[0] - lift, draw.offset[1] - lift],
+            ..draw
+        };
+        for glyph in glyph_at(x, y) {
+            emit(tile, lifted(glyph))?;
+        }
+        if tile == player.0 {
+            for draw in player.1 {
+                emit(tile, lifted(*draw))?;
+            }
+        }
+        for draw in map.iter().flat_map(|map| &map.over) {
+            emit(tile, *draw)?;
+        }
+    }
+    Ok(())
+}
+
+/// The tiles of the resting and the scrolled viewport with the guard tiles, in painter order:
+/// one diagonal after the other from the north west, each from the south west up.
+pub fn scan_tiles(origin: (i32, i32), scroll: [f32; 2]) -> impl Iterator<Item = (i32, i32)> {
     let start = scroll.map(|v| (-(v.max(0.).ceil() as i32)).saturating_sub(1));
     let end = scroll.map(|v| {
         (v.min(0.).floor() as i32)
@@ -70,45 +100,21 @@ pub fn visit_scene_entities_scrolled<'a, E>(
     });
     let rows = start[1]..(SCENE_ROWS as i32 + SCAN_MARGIN).saturating_add(end[1]);
     let columns = start[0]..(SCENE_COLUMNS as i32 + SCAN_MARGIN).saturating_add(end[0]);
-    for diagonal in rows.start + columns.start
+    let diagonals = rows.start + columns.start
         ..(rows.end - 1)
             .saturating_add(columns.end - 1)
-            .saturating_add(1)
-    {
-        for column in columns.start.max(diagonal - (rows.end - 1))
-            ..=(columns.end - 1).min(diagonal - rows.start)
-        {
-            let row = diagonal - column;
+            .saturating_add(1);
+    diagonals.flat_map(move |diagonal| {
+        (columns.start.max(diagonal - (rows.end - 1))
+            ..=(columns.end - 1).min(diagonal - rows.start))
             // Past the edge of the coordinate space there is nothing to draw.
-            let (Some(x), Some(y)) = (origin.0.checked_add(column), origin.1.checked_add(row))
-            else {
-                continue;
-            };
-            let tile = (x, y);
-            let map = anchor
-                .and_then(|anchor| tile_at(x.wrapping_add(anchor.0), y.wrapping_add(anchor.1)));
-            for draw in map.iter().flat_map(|map| &map.under) {
-                emit(tile, *draw)?;
-            }
-            let lift = map.map_or(0, |map| map.elevation);
-            let lifted = |draw: Draw| Draw {
-                offset: [draw.offset[0] - lift, draw.offset[1] - lift],
-                ..draw
-            };
-            for glyph in glyph_at(x, y) {
-                emit(tile, lifted(glyph))?;
-            }
-            if tile == player.0 {
-                for draw in player.1 {
-                    emit(tile, lifted(*draw))?;
-                }
-            }
-            for draw in map.iter().flat_map(|map| &map.over) {
-                emit(tile, *draw)?;
-            }
-        }
-    }
-    Ok(())
+            .filter_map(move |column| {
+                Some((
+                    origin.0.checked_add(column)?,
+                    origin.1.checked_add(diagonal - column)?,
+                ))
+            })
+    })
 }
 
 #[cfg(test)]

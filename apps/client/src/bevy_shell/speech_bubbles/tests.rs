@@ -3,13 +3,13 @@ use oteryn_client_runtime::chat::{ActorPosition, ChatLine, ChatSpeaker, ChatSpee
 use std::num::NonZeroU64;
 
 mod live_speech;
+mod map_voices;
 mod placement;
 
-fn speech(name: &str, mode: ChatSpeechMode, text: &str, position: Position) -> Speech {
+fn speech(name: &str, mode: Mode, text: &str, position: Position) -> Speech {
     Speech {
         name: name.into(),
         mode,
-        npc: false,
         text: text.into(),
         position,
     }
@@ -31,15 +31,15 @@ fn local(name: &str, text: &str, x: i32) -> ChatLine {
 const HERE: Position = (10, 20, 7);
 
 fn first(texts: &Texts) -> Option<&StaticText> {
-    texts.on_floor(7).next()
+    texts.iter().next()
 }
 
 #[test]
 fn same_position_name_and_mode_join_one_text() {
     let mut texts = Texts::default();
-    texts.add(&speech("Ann", ChatSpeechMode::Say, "one", HERE), 0);
-    texts.add(&speech("Ann", ChatSpeechMode::Say, "two", HERE), 10);
-    assert_eq!(texts.on_floor(7).count(), 1);
+    texts.add(&speech("Ann", Mode::Say, "one", HERE), 0);
+    texts.add(&speech("Ann", Mode::Say, "two", HERE), 10);
+    assert_eq!(texts.iter().count(), 1);
     assert_eq!(
         first(&texts).map(StaticText::compose).as_deref(),
         Some("Ann says:\none\ntwo")
@@ -49,21 +49,18 @@ fn same_position_name_and_mode_join_one_text() {
 #[test]
 fn another_name_mode_or_position_is_a_separate_text() {
     let mut texts = Texts::default();
-    texts.add(&speech("Ann", ChatSpeechMode::Say, "a", HERE), 0);
-    texts.add(&speech("Bob", ChatSpeechMode::Say, "b", HERE), 0);
-    texts.add(&speech("Ann", ChatSpeechMode::Yell, "c", HERE), 0);
-    texts.add(&speech("Ann", ChatSpeechMode::Say, "d", (11, 20, 7)), 0);
-    assert_eq!(texts.on_floor(7).count(), 4);
+    texts.add(&speech("Ann", Mode::Say, "a", HERE), 0);
+    texts.add(&speech("Bob", Mode::Say, "b", HERE), 0);
+    texts.add(&speech("Ann", Mode::Yell, "c", HERE), 0);
+    texts.add(&speech("Ann", Mode::Say, "d", (11, 20, 7)), 0);
+    assert_eq!(texts.iter().count(), 4);
 }
 
 #[test]
 fn a_text_keeps_ten_messages_and_drops_the_oldest() {
     let mut texts = Texts::default();
     for n in 0..12 {
-        texts.add(
-            &speech("Ann", ChatSpeechMode::Say, &format!("m{n}"), HERE),
-            0,
-        );
+        texts.add(&speech("Ann", Mode::Say, &format!("m{n}"), HERE), 0);
     }
     let text = first(&texts).map(|t| (t.len(), t.compose()));
     let expected = format!(
@@ -78,20 +75,20 @@ fn a_text_keeps_ten_messages_and_drops_the_oldest() {
 
 #[test]
 fn lifetime_is_sixty_ms_per_char_at_least_three_seconds_and_doubled_for_a_yell() {
-    assert_eq!(lifetime_ms(ChatSpeechMode::Say, "hi"), 3000);
-    assert_eq!(lifetime_ms(ChatSpeechMode::Say, &"x".repeat(50)), 3000);
-    assert_eq!(lifetime_ms(ChatSpeechMode::Say, &"x".repeat(100)), 6000);
-    assert_eq!(lifetime_ms(ChatSpeechMode::Whisper, &"x".repeat(100)), 6000);
-    assert_eq!(lifetime_ms(ChatSpeechMode::Yell, "hi"), 6000);
-    assert_eq!(lifetime_ms(ChatSpeechMode::Yell, &"x".repeat(100)), 12000);
-    assert_eq!(lifetime_ms(ChatSpeechMode::Say, &"ł".repeat(100)), 6000);
+    assert_eq!(lifetime_ms(Mode::Say, "hi"), 3000);
+    assert_eq!(lifetime_ms(Mode::Say, &"x".repeat(50)), 3000);
+    assert_eq!(lifetime_ms(Mode::Say, &"x".repeat(100)), 6000);
+    assert_eq!(lifetime_ms(Mode::Whisper, &"x".repeat(100)), 6000);
+    assert_eq!(lifetime_ms(Mode::Yell, "hi"), 6000);
+    assert_eq!(lifetime_ms(Mode::Yell, &"x".repeat(100)), 12000);
+    assert_eq!(lifetime_ms(Mode::Say, &"ł".repeat(100)), 6000);
 }
 
 #[test]
 fn the_first_message_expires_alone_then_the_empty_text_goes() {
     let mut texts = Texts::default();
-    texts.add(&speech("Ann", ChatSpeechMode::Say, "one", HERE), 0);
-    texts.add(&speech("Ann", ChatSpeechMode::Say, "two", HERE), 2000);
+    texts.add(&speech("Ann", Mode::Say, "one", HERE), 0);
+    texts.add(&speech("Ann", Mode::Say, "two", HERE), 2000);
     texts.expire(2999);
     assert_eq!(first(&texts).map(StaticText::len), Some(2));
     texts.expire(3000);
@@ -105,48 +102,51 @@ fn the_first_message_expires_alone_then_the_empty_text_goes() {
 
 #[test]
 fn header_and_colour_follow_the_mode() {
-    assert_eq!(header(ChatSpeechMode::Say, "Ann"), "Ann says:\n");
-    assert_eq!(header(ChatSpeechMode::Whisper, "Ann"), "Ann whispers:\n");
-    assert_eq!(header(ChatSpeechMode::Yell, "Ann"), "Ann yells:\n");
-    assert_eq!(header(ChatSpeechMode::MonsterSay, "Rat"), "");
-    for mode in [
-        ChatSpeechMode::Say,
-        ChatSpeechMode::Whisper,
-        ChatSpeechMode::Yell,
-    ] {
-        assert_eq!(colour(mode, false), [239, 239, 0]);
+    assert_eq!(header(Mode::Say, "Ann"), "Ann says:\n");
+    assert_eq!(header(Mode::Whisper, "Ann"), "Ann whispers:\n");
+    assert_eq!(header(Mode::Yell, "Ann"), "Ann yells:\n");
+    assert_eq!(header(Mode::MonsterSay, "Rat"), "");
+    for mode in [Mode::Say, Mode::Whisper, Mode::Yell] {
+        assert_eq!(colour(mode), [239, 239, 0]);
     }
-    assert_eq!(colour(ChatSpeechMode::MonsterSay, false), [254, 101, 0]);
-    // `privateNpcToPlayer` in OTClient's console.lua.
-    assert_eq!(colour(ChatSpeechMode::Say, true), [95, 247, 247]);
+    assert_eq!(colour(Mode::MonsterSay), [254, 101, 0]);
     let mut texts = Texts::default();
-    texts.add(
-        &speech("Rat", ChatSpeechMode::MonsterSay, "squeak", HERE),
-        0,
-    );
+    texts.add(&speech("Rat", Mode::MonsterSay, "squeak", HERE), 0);
     assert_eq!(
         first(&texts).map(StaticText::compose).as_deref(),
         Some("squeak")
     );
 }
 
+/// As on the map, each floor above is drawn a tile further north west, each below south east.
 #[test]
-fn only_the_camera_floor_is_drawn() {
+fn speech_of_another_floor_hangs_where_that_floor_is_drawn() {
     let mut texts = Texts::default();
-    texts.add(&speech("Ann", ChatSpeechMode::Say, "up", (1, 1, 6)), 0);
-    texts.add(&speech("Bob", ChatSpeechMode::Say, "here", (1, 1, 7)), 0);
-    let names: Vec<_> = texts.on_floor(7).map(StaticText::compose).collect();
-    assert_eq!(names, ["Bob says:\nhere"]);
+    for floor in 6..=9 {
+        texts.add(&speech("Ann", Mode::Say, "hi", (30, 40, floor)), 0);
+    }
+    // Chat carries the legacy floor (surface 7); a live map view is on its native floor (-7).
+    for camera in [7, -7] {
+        let tiles: Vec<_> = texts.iter().map(|text| text.tile(camera)).collect();
+        assert_eq!(tiles, [(29, 39), (30, 40), (31, 41), (32, 42)]);
+    }
 }
 
 #[test]
-fn legacy_floor_speech_is_drawn_on_the_native_live_map_floor() {
-    // Chat carries the legacy floor (surface 7); a live map view is on its native floor (-7).
-    let mut texts = Texts::default();
-    texts.add(&speech("Ann", ChatSpeechMode::Say, "up", (1, 1, 6)), 0);
-    texts.add(&speech("Bob", ChatSpeechMode::Say, "here", (1, 1, 7)), 0);
-    let names: Vec<_> = texts.on_floor(-7).map(StaticText::compose).collect();
-    assert_eq!(names, ["Bob says:\nhere"]);
+fn what_an_npc_says_is_light_blue_without_the_braces_of_its_keywords() {
+    let line = local("Ned", "I {trade} {goods, wares} for {} {gold", 5);
+    let npc = Speech::from_line(&line, |_| true);
+    assert_eq!(
+        npc,
+        Some(speech(
+            "Ned",
+            Mode::Npc,
+            "I trade goods, wares for {} {gold",
+            (5, 2, 7)
+        ))
+    );
+    assert_eq!(header(Mode::Npc, "Ned"), "Ned says:\n");
+    assert_eq!(colour(Mode::Npc), [95, 247, 247]);
 }
 
 #[test]
@@ -172,10 +172,10 @@ fn rect_is_centred_above_the_tile_and_bound_inside_the_viewport() {
 
 #[test]
 fn only_local_lines_become_speech_and_only_new_ones_are_taken() {
-    assert_eq!(Speech::from_line(&ChatLine::Dropped), None);
+    assert_eq!(Speech::from_line(&ChatLine::Dropped, |_| false), None);
     assert_eq!(
-        Speech::from_line(&local("Ann", "hi", 5)),
-        Some(speech("Ann", ChatSpeechMode::Say, "hi", (5, 2, 7)))
+        Speech::from_line(&local("Ann", "hi", 5), |_| false),
+        Some(speech("Ann", Mode::Say, "hi", (5, 2, 7)))
     );
     let a = local("Ann", "a", 1);
     let b = local("Ann", "b", 2);
@@ -469,11 +469,11 @@ fn speech_receipts_wait_for_the_matching_log_snapshot() -> Result<(), Box<dyn st
     );
     app.update();
     let state = app.world().resource::<super::SpeechBubbles>();
-    assert_eq!(state.texts.on_floor(7).count(), 2);
+    assert_eq!(state.texts.iter().count(), 2);
     assert!(
         state
             .texts
-            .on_floor(7)
+            .iter()
             .any(|text| text.compose() == "Bob says:\ntwo")
     );
     Ok(())

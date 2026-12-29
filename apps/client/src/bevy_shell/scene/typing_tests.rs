@@ -43,6 +43,7 @@ fn typing_app() -> Result<(App, crate::play::Outbox), Box<dyn std::error::Error>
     let mut app = App::new();
     app.insert_non_send(host)
         .init_resource::<WorldViewport>()
+        .insert_resource(super::typing::DrawTyping(true))
         .add_systems(Update, super::typing::project);
     app.world_mut().spawn((Window::default(), PrimaryWindow));
     Ok((app, outbox))
@@ -112,6 +113,22 @@ fn typing_icon_drawn_for_active_indicator() -> TestResult {
     assert_eq!(dots[0].1.truncate(), expected);
     assert_eq!(dots[0].2, RenderLayers::layer(1));
     assert_eq!(dots[2].1.x - dots[0].1.x, 6.);
+    Ok(())
+}
+
+#[test]
+fn nobody_is_seen_typing_by_default() -> TestResult {
+    let (mut app, outbox) = typing_app()?;
+    app.insert_resource(super::typing::DrawTyping::default());
+    typing_update(&outbox, true, 9)?;
+    app.update();
+    assert_eq!(
+        app.world_mut()
+            .query_filtered::<Entity, With<super::typing::TypingDot>>()
+            .iter(app.world())
+            .count(),
+        0
+    );
     Ok(())
 }
 

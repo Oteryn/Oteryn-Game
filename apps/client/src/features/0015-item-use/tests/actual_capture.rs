@@ -110,11 +110,11 @@ async fn wave(capture: &Capture, stage: &serde_json::Value) -> Result<(), ScopeE
     // Any post-initial updates remain in this same captured cold epoch.
     trigger.send(()).await?;
     let wave = stage["wave"].as_u64().ok_or("actual wave number")?;
-    let label = match wave {
-        1 => "[ReducedHealth 1]",
-        2 => "[ReducedHealth 5]",
-        3 => "[ReducedHealth 15]",
-        4 => "[ReducedHealth! 0]",
+    let icon = match wave {
+        1 => (1, 6, 1),
+        2 => (1, 6, 5),
+        3 => (1, 6, 15),
+        4 => (1, 7, 0),
         _ => return Err("unexpected captured Soulpit wave".into()),
     };
     let (position, floor) = replay::position(&stage["position"])?;
@@ -123,9 +123,7 @@ async fn wave(capture: &Capture, stage: &serde_json::Value) -> Result<(), ScopeE
             view.tick(&link)
                 .map_err(|error| format!("actual wave render: {error:?}"))?;
             let scene = view.scene();
-            if view.own() == position
-                && view.floor == floor
-                && scene.native_name_fragment_rendered(label)
+            if view.own() == position && view.floor == floor && scene.native_icons_rendered(&[icon])
             {
                 assert!(scene.sprites().len() > 1);
                 break;
@@ -135,7 +133,7 @@ async fn wave(capture: &Capture, stage: &serde_json::Value) -> Result<(), ScopeE
         Ok::<(), ScopeError>(())
     })
     .await
-    .map_err(|_| format!("actual wave{wave} native badge not rendered: {label}"))??;
+    .map_err(|_| format!("actual wave{wave} native badge not rendered: {icon:?}"))??;
     drop(link);
     runner.await?;
     trigger.send(()).await?;

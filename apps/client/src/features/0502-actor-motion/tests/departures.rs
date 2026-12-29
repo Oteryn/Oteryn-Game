@@ -313,7 +313,7 @@ fn a_removed_target_loses_its_frame_and_its_battle_row() -> TestResult {
             .map_err(|error| format!("combat: {error:?}"))?;
             if attacked.is_none() {
                 // The body is gone before the server ends the attack.
-                assert!(near(client.target_frame()?, client.tile(&rat)));
+                assert!(near(client.target_frame(&rat)?, client.tile(&rat)));
                 client.remove(&rat).await?;
                 client.assert_no_target(target)?;
             }
@@ -357,7 +357,7 @@ impl Client {
             .sprites()
             .instances()
             .iter()
-            .filter(|quad| [[side, 2.], [2., side]].contains(&quad.size))
+            .filter(|quad| [[side, side / 16.], [side / 16., side]].contains(&quad.size))
             .count();
         assert_eq!(edges, 0, "the target frame stays");
         let rows = self.link.battle_panel().rows;

@@ -23,8 +23,9 @@ pub(super) struct Input {
 pub(super) struct Cache {
     batches: Vec<(Entity, Handle<Mesh>)>,
     material: Option<Handle<ColorMaterial>>,
-    pending: [Vec<Input>; 2],
-    drawn: [Vec<Input>; 2],
+    /// By camera layer: the window, the minimap and the picture of the map.
+    pending: [Vec<Input>; 3],
+    drawn: [Vec<Input>; 3],
     world_light: Option<(SceneLighting, Vec2)>,
     visible: bool,
     rebind: u8,
@@ -36,8 +37,8 @@ impl Cache {
         self.drawn.iter_mut().for_each(Vec::clear);
         self.rebind = 2;
     }
-    pub(super) fn queue(&mut self, minimap: bool, input: Input) {
-        self.pending[usize::from(minimap)].push(input);
+    pub(super) fn queue(&mut self, layer: usize, input: Input) {
+        self.pending[layer - 1].push(input);
     }
     pub fn hide(&mut self, commands: &mut Commands) {
         if self.visible {
@@ -87,11 +88,16 @@ impl Cache {
         if light_changed {
             self.world_light = Some((lighting.clone(), camera));
         }
-        for index in 0..2 {
+        for index in 0..3 {
+            let minimap = index == 1;
             let inputs = &mut self.pending[index];
+            if index == 2 && inputs.is_empty() && self.batches.len() == 2 {
+                // The map is not a picture here.
+                continue;
+            }
             if self.visible
                 && self.rebind == 0
-                && !(index == 0 && light_changed)
+                && (minimap || !light_changed)
                 && self.drawn[index] == *inputs
             {
                 inputs.clear();
@@ -139,7 +145,7 @@ impl Cache {
                     input.source_index,
                     input.source_layer,
                     (alpha, translation, viewport),
-                    (index == 0).then_some(camera),
+                    (!minimap).then_some(camera),
                     &mut self.samples,
                 );
             }

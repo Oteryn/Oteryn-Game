@@ -120,9 +120,7 @@ fn project(
         target,
     } = &mut *batch;
     pending.clear();
-    if (owner.settings.preferences.creature_bars || owner.settings.preferences.hud_mana)
-        && let Some(play) = &owner.play
-    {
+    if let Some(play) = &owner.play {
         let scene = play.view.scene();
         lighting_changed = light.sync(&scene.sprites().lighting);
         let camera = if light.scene.ambient != [255; 3] && !light.scene.sources.is_empty() {
@@ -144,56 +142,76 @@ fn project(
         let ui_scale = f32::from(owner.settings.preferences.interface_scale) / 100.;
         for bar in play.view.creature_health_bars() {
             let prefs = &owner.settings.preferences;
-            let own_bars = prefs.player_hud_enabled && prefs.hud_bars;
-            let health = prefs.creature_bars
-                && if bar.own {
-                    own_bars && prefs.hud_health
-                } else {
-                    prefs.other_hud_enabled && prefs.hud_other_health
-                };
+            let vitals = bar.own.then(|| play.link.actor_vitals()).flatten();
+            let own = play.view.own_bars(prefs, vitals.as_ref());
+            let health = if bar.own {
+                own.health
+            } else {
+                prefs.creature_bars && prefs.other_hud_enabled && prefs.hud_other_health
+            };
             let [r, g, b] = if bar.covered {
                 [96; 3]
             } else {
                 health_rgb(bar.health)
             };
-            let mana = bar
-                .own
-                .then(|| play.link.actor_vitals())
-                .flatten()
-                .filter(|v| v.max_mana > 0 && own_bars && prefs.hud_mana);
-            let gauges = [
-                health.then_some((false, f32::from(bar.health) / 100., Color::srgb_u8(r, g, b))),
-                mana.map(|v| {
-                    (
-                        true,
-                        v.mana.min(v.max_mana) as f32 / v.max_mana as f32,
-                        Color::srgb_u8(0, 0, 255),
-                    )
-                }),
-            ];
-            for (mana, fraction, fill) in gauges.into_iter().flatten() {
-                for (inset, width, height, colour) in [
-                    (0., bar.width, 4. * ui_scale, Color::BLACK),
-                    (
-                        ui_scale,
-                        (bar.width - 2. * ui_scale).max(0.) * fraction,
-                        2. * ui_scale,
-                        fill,
-                    ),
-                ] {
-                    let dimensions = Vec2::new(width, height);
-                    let at = Vec2::from(bar.at)
-                        + Vec2::splat(inset)
-                        + Vec2::Y * if mana && health { 3. * ui_scale } else { 0. };
+            let mut row = 0.;
+            let mut push = |[left, width]: [f32; 2], mana: bool, parts: &[([f32; 2], Color)]| {
+                let track = (0., 0., width, 4., Color::BLACK);
+                let fills = parts
+                    .iter()
+                    .map(|([at, width], colour)| (*at, 1., *width, 2., *colour));
+                for (x, y, width, height, color) in std::iter::once(track).chain(fills) {
+                    let dimensions = Vec2::new(width, height) * ui_scale;
+                    let at = Vec2::from(bar.at) + Vec2::new(left + x, row + y) * ui_scale;
                     pending.push(Strip {
                         corner: (at + offset - size * 0.5) / scale,
                         size: dimensions / scale,
                         at: at - camera,
                         dimensions,
-                        color: colour,
+                        color,
                         mana,
                     });
                 }
+                row += 3.;
+            };
+            // The width in interface pixels, without the frame of one on both sides.
+            let width = bar.width / ui_scale;
+            let gauge = (width - 2.).max(0.);
+            if health {
+                let fill = gauge * f32::from(bar.health) / 100.;
+                push([0., width], false, &[([1., fill], Color::srgb_u8(r, g, b))]);
+            }
+            let Some(vitals) = vitals else {
+                continue;
+            };
+            if own.mana {
+                let fill = gauge * vitals.mana.min(vitals.max_mana) as f32 / vitals.max_mana as f32;
+                push(
+                    [0., width],
+                    true,
+                    &[([1., fill], Color::srgb_u8(0, 0, 255))],
+                );
+            }
+            let empty = Color::srgb_u8(64, 64, 64);
+            if own.harmony {
+                let cells: [_; 5] = std::array::from_fn(|index| {
+                    let full = index < vitals.harmony as usize;
+                    let colour = if full {
+                        Color::srgb_u8(0xff, 0x98, 0x54)
+                    } else {
+                        empty
+                    };
+                    ([1. + 6. * index as f32, 5.], colour)
+                });
+                push([0., width], false, &cells);
+            }
+            if own.serene {
+                let colour = if vitals.serene {
+                    Color::srgb_u8(0xd4, 0x37, 0xff)
+                } else {
+                    empty
+                };
+                push([9., 13.], false, &[([1., 11.], colour)]);
             }
         }
     }

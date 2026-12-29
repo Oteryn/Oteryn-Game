@@ -61,6 +61,12 @@ impl Glide {
         self.duration
     }
 
+    /// The direction of the step, one tile at most on each axis.
+    #[must_use]
+    pub const fn direction(&self) -> [i32; 2] {
+        [self.to.x - self.from.x, self.to.y - self.from.y]
+    }
+
     #[must_use]
     pub fn finished(&self, elapsed: Duration) -> bool {
         elapsed >= self.duration

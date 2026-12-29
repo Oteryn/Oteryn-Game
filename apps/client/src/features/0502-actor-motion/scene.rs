@@ -17,6 +17,59 @@ pub(super) struct ActorClock {
     turned: bool,
     /// The direction of the step, drawn instead of the reported facing.
     pub(super) heading: Option<u32>,
+    legs: Legs,
+}
+
+/// One server beat: how long the legs stay as they are after a step.
+const LEGS_REST: Duration = Duration::from_millis(50);
+
+/// The legs of the reference client (`Creature::updateWalkAnimation`): a timer of their own
+/// moves them, and it runs on from one step to the next.
+#[derive(Clone, Copy, Debug, Default)]
+struct Legs {
+    /// Counted from one; zero stands.
+    phase: u32,
+    changed: Option<Instant>,
+    /// When the last step ends.
+    until: Option<Instant>,
+    diagonal: bool,
+}
+
+impl Legs {
+    fn at(&mut self, now: Instant, walk: Option<(Glide, Instant)>, phases: u32) -> u32 {
+        if let Some((glide, start)) = walk {
+            self.until = Some(start + glide.duration());
+            self.diagonal = !glide.direction().contains(&0);
+            let [divisor, shortest, longest] = if phases > 2 {
+                [phases * 2 / 3, 30, 80]
+            } else {
+                [phases.max(1), 20, 205]
+            };
+            let step = glide.duration().as_millis() as u32;
+            let delay = Duration::from_millis(u64::from((step / divisor).clamp(shortest, longest)));
+            if self
+                .changed
+                .is_none_or(|changed| now.saturating_duration_since(changed) >= delay)
+            {
+                self.phase = if self.phase >= phases {
+                    1
+                } else {
+                    self.phase + 1
+                };
+                self.changed = Some(now);
+            }
+        } else {
+            // A walk may also end early, on a teleport.
+            self.until = self.until.map(|until| until.min(now));
+            let rested = self
+                .until
+                .is_none_or(|until| now.saturating_duration_since(until) >= LEGS_REST);
+            if self.diagonal || rested {
+                self.phase = 0;
+            }
+        }
+        self.phase
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -78,6 +131,29 @@ impl Scene {
 }
 
 impl ActorClocks {
+    /// The direction of the step that `entity` is walking now.
+    pub(super) fn step(&self, entity: EntityRef) -> Option<[i32; 2]> {
+        let clock = self.entries.get(&entity)?;
+        let glide = clock.glide?;
+        (!glide.finished(self.now.saturating_duration_since(clock.since)))
+            .then(|| glide.direction())
+    }
+
+    /// The walking phase that `entity` shows after [`Self::sample`], `None` when it stands.
+    pub(super) fn legs(&mut self, entity: EntityRef, own: bool, phases: u32) -> Option<u32> {
+        let (now, own_walk) = (self.now, self.own_walk);
+        let clock = self.entries.get_mut(&entity)?;
+        let walk = if own {
+            own_walk
+        } else {
+            clock.glide.map(|glide| (glide, clock.since))
+        };
+        let walk =
+            walk.filter(|(glide, start)| !glide.finished(now.saturating_duration_since(*start)));
+        let phase = clock.legs.at(now, walk, phases);
+        (phase != 0).then_some(phase)
+    }
+
     pub(super) fn sample(
         &mut self,
         entity: &WorldSpatialEntity,
@@ -102,6 +178,7 @@ impl ActorClocks {
             reported,
             turned: false,
             heading: None,
+            legs: Legs::default(),
         });
         let changed_tile = clock.position != entity.position;
         let turned = clock.reported != reported;
@@ -278,6 +355,51 @@ mod tests {
             ..ActorMotion::default()
         });
         assert_eq!(clocks.sample(&fast, false).1, [-48., 0.]);
+        Ok(())
+    }
+
+    /// `Creature::updateWalkAnimation`: eight phases on a step of 200 ms change every 40 ms,
+    /// go on over the next step and stand one server beat after the last one.
+    #[test]
+    fn the_legs_keep_their_own_time_over_several_steps() -> Result<(), Box<dyn std::error::Error>> {
+        let origin = TileCoord::new(0, 0);
+        let step = |x, y, ms| {
+            let to = TileCoord::new(x, y);
+            Glide::new(origin, to, Duration::from_millis(ms)).ok_or("no step")
+        };
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        let mut legs = Legs::default();
+        let first = step(1, 0, 200)?;
+        let mut shown = Vec::new();
+        for ms in [0, 39, 40, 80, 120, 160] {
+            shown.push(legs.at(at(ms), Some((first, start)), 8));
+        }
+        assert_eq!(shown, [1, 1, 2, 3, 4, 5]);
+        // The next step does not start over.
+        let mut shown = Vec::new();
+        for ms in [200, 240, 280, 320] {
+            shown.push(legs.at(at(ms), Some((first, at(200))), 8));
+        }
+        assert_eq!(shown, [6, 7, 8, 1]);
+        assert_eq!(legs.at(at(449), None, 8), 1);
+        assert_eq!(legs.at(at(450), None, 8), 0);
+
+        // A slow step does not slow the legs under 80 ms, a fast one does not go under 30 ms.
+        for (ms, delay) in [(1000, 80), (100, 30)] {
+            let mut legs = Legs::default();
+            let walk = Some((step(0, 1, ms)?, start));
+            assert_eq!(legs.at(start, walk, 8), 1);
+            assert_eq!(legs.at(at(delay - 1), walk, 8), 1);
+            assert_eq!(legs.at(at(delay), walk, 8), 2);
+        }
+        // Two phases take half of the step each, at most 205 ms; a diagonal step ends standing.
+        let mut legs = Legs::default();
+        let walk = Some((step(1, 1, 1000)?, start));
+        assert_eq!(legs.at(start, walk, 2), 1);
+        assert_eq!(legs.at(at(204), walk, 2), 1);
+        assert_eq!(legs.at(at(205), walk, 2), 2);
+        assert_eq!(legs.at(at(1000), None, 2), 0);
         Ok(())
     }
 }

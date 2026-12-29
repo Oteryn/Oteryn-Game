@@ -34,9 +34,9 @@ impl Client {
     fn batch8_emblems_at(&self, remote: &Remote) -> Vec<Emblem> {
         let scene = self.view.scene();
         let atlas = scene.atlas();
-        let [x, y] = self.tile(remote);
-        // The emblem follows the shield and the skull.
-        let at = [x + 32., y];
+        // The emblem hangs below the skull.
+        let [x, y] = self.bar_corner(remote);
+        let at = [x + 27., y + 16.];
         let graphics = scene.hud_graphics().0;
         let quads = scene.sprites().instances();
         let from_bundle = |value| {

@@ -48,6 +48,8 @@ impl PlayView {
             hit_marks: Default::default(),
             combat_target: Default::default(),
             spell_words: std::collections::BTreeMap::new(),
+            #[cfg(bevy_shell)]
+            spoken_spells: Default::default(),
             tutorial_overlay: Default::default(),
             own,
             facing: StepDir::South,
