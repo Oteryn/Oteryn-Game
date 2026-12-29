@@ -257,6 +257,7 @@
     {"npc": "oteryn:npc.red_lilly", "roles": ["literal_shop_focus"]},
     {"npc": "oteryn:npc.rehon", "roles": ["regional"]},
     {"npc": "oteryn:npc.richard", "roles": ["literal_shop_focus"]},
+    {"npc": "oteryn:npc.rock_steady", "note": "https://tibia.fandom.com/wiki/Liquid_Black_Quest/Spoiler#First_Addon (transcript). Farewell from shared-reward-greetings.json.", "native_opening": {"greet": "Need {help}? Or are you only here for some {news}. Either way, make it short.", "farewell": "Good bye, |PLAYERNAME|."}},
     {"npc": "oteryn:npc.romir", "roles": ["regional"]},
     {"npc": "oteryn:npc.roswitha", "dark_trails": {"greet_reply": "roswitha:69"}},
     {"npc": "oteryn:npc.rotem_valos", "roles": ["regional"], "greet_override": "Welcome to the Adventurers' Guild, my friend."},
