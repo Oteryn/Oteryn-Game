@@ -326,7 +326,7 @@ async fn play(h: &Harness) -> TestResult {
         use_at(&mut owner, &mut admitted, treasure).await?.0,
         UseDisposition::NothingToUse
     );
-    claims(h, &admitted, &[&chest.claim], 0).await?;
+    claims(h, &admitted, &[&chest.claim], 1).await?;
     let bag = h
         .root
         .read_character_backpack(&authority, fence.character_id)
