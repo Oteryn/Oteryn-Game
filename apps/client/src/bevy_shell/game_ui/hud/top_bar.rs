@@ -4,6 +4,9 @@
 use super::{HostOwner, ModalGuard, Skins, source};
 use bevy::{prelude::*, ui_widgets::Activate};
 
+#[path = "top_bar/menu.rs"]
+mod menu;
+
 /// The value text of the health (false) or mana (true) bar.
 #[derive(Component)]
 pub(super) struct BarText(bool);
@@ -56,6 +59,7 @@ pub(super) fn setup(commands: &mut Commands, skins: &Skins, parent: Entity) -> E
             },
             BackgroundColor(Color::srgb_u8(60, 60, 60)),
         ))
+        .observe(menu::open)
         .id();
     let vitals = commands
         .spawn((
