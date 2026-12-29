@@ -87,7 +87,7 @@ pub(super) async fn run_packet(row: &'static str, clients: &SeamClients<'_>) {
 async fn report(clients: &SeamClients<'_>, fixture: &mut character_prep::PositionFixture) {
     character_prep::declare_seeded(
         "W03.full",
-        "level-1000-knight,royal-axe,health-potions,faceless-bane-placement,reward-chest-placement,uncollected-eight-day-old-copy-of-the-earned-reward",
+        "level-1000-knight,axe-220,royal-axe,phantasmal-axe,armour,health-and-strong-mana-potions,faceless-bane-placement,reward-chest-placement,uncollected-eight-day-old-copy-of-the-earned-reward",
         "Earn one boss reward and collect it at an authored chest within the row budget; an uncollected reward expires only after seven days",
     );
     let mut row = Row::new();

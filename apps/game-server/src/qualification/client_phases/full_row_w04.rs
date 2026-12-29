@@ -123,21 +123,6 @@ async fn query(client: &mut DevClientSession) -> TestResult<RaidScheduleState> {
         .map_err(|error| format!("raid query observed=malformed-state:{error:?}").into())
 }
 
-fn take_raid_notice(client: &mut DevClientSession) -> Option<ServerMessage> {
-    client
-        .take_events()
-        .into_iter()
-        .find_map(|event| match event {
-            oteryn_dev_client::SessionEvent::ServerMessage(delta) => match delta.value {
-                message @ (ServerMessage::Warning(_) | ServerMessage::Advance(_)) => Some(message),
-                ServerMessage::StatusText(_)
-                | ServerMessage::BossDefeated(_)
-                | ServerMessage::PartyLoot(_) | ServerMessage::LeaderMonsterKilled { .. } => None,
-            },
-            _ => None,
-        })
-}
-
 // The Badger wave in content/encounters/raids/catalogue.json is a random area
 // spawn on source floor 7 (protocol floor -7). Only part of it fits in one view.
 fn badger_wave_area(at: TilePos) -> bool {
@@ -168,7 +153,7 @@ fn new_wave_badger(entity: &WorldSpatialEntity, before: &std::collections::BTree
         && tile(entity.position).is_ok_and(badger_wave_area)
 }
 
-fn badger_raid_announces() -> TestResult<bool> {
+fn verify_badger_raid() -> TestResult {
     fn find(value: &serde_json::Value) -> Option<&serde_json::Value> {
         match value {
             serde_json::Value::Object(map)
@@ -189,11 +174,29 @@ fn badger_raid_announces() -> TestResult<bool> {
         .and_then(|raid| raid["variants"].as_array())
         .filter(|variants| !variants.is_empty())
         .ok_or("raid:badger absent from the raid catalogue")?;
-    Ok(variants.iter().any(|variant| {
-        variant["announcements"]
+    for variant in variants {
+        let entry = &variant["waves"][0]["entries"][0];
+        if entry["creature"] != "oteryn:creature.badger" || entry["amount"]["min"] != 100 {
+            return Err("W04 requires the authored 100-badger wave".into());
+        }
+        if !variant["announcements"]
             .as_array()
-            .is_none_or(|announcements| !announcements.is_empty())
-    }))
+            .is_some_and(Vec::is_empty)
+        {
+            return Err("W04 needs the new Badger announcement text".into());
+        }
+    }
+    Ok(())
+}
+
+fn empty_committed_wave(state: &RaidScheduleState) -> bool {
+    // Salgadora commits its warning before its first wave.
+    let first_wave = match state.raid_key.as_str() {
+        "raid:roshamuul.gaz_haragoth_opening" => 1,
+        "oteryn:raid.salgadora_moonspawn_invasion" => 2,
+        _ => return false,
+    };
+    state.active_creatures == 0 && state.committed_steps >= first_wave
 }
 
 async fn journey(
@@ -250,46 +253,56 @@ async fn journey(
     walk(&mut client, world, &path).await?;
     let baseline = client.world_entities().ok_or("missing pre-wave spatial view")?
         .iter().map(|entry| entry.entity).collect();
-    // Keep queued announcement frames from the walk. Spatial frames from the walk
-    // may show existing wildlife, so only observe wave entries from here onward.
-    let mut notice = take_raid_notice(&mut client);
+    verify_badger_raid()?;
+    client.take_events();
+    let mut last_other = None;
+    let mut empty_wave = empty_committed_wave(&initial).then_some(initial);
     let deadline = tokio::time::Instant::now() + Duration::from_secs(175);
     verdict::Harness::global().bounded_wait(deadline, "bounded-observation");
-    let mut noticed = false;
     let mut running = None;
     let mut spawned = None;
     let mut visible_wave = None;
     let completed = loop {
-        for event in client.take_events() {
-            match event {
-                SessionEvent::ServerMessage(delta)
-                    if matches!(&delta.value, ServerMessage::Warning(_) | ServerMessage::Advance(_)) =>
-                {
-                    notice = Some(delta.value);
-                }
-                SessionEvent::WorldSpatialEntities(delta) if visible_wave.is_none() => {
-                    visible_wave = delta.value.enter.iter()
-                        .find(|entry| new_wave_badger(entry, &baseline))
-                        .map(|entry| (entry.entity, entry.position));
-                }
-                _ => {}
-            }
-        }
-        if let Some(notice) = notice.take() {
-            noticed = true;
-            if !row.passed.contains("announcement") {
-                row.pass("announcement", &format!("delta={notice:?}"));
-            }
-        }
         let state = query(&mut client).await?;
-        if state.running && running.is_none() {
-            if state.raid_key != "raid:badger" {
-                return Err(
-                    format!("step=schedule-fired observed=unexpected-key:{state:?}").into(),
-                );
+        let events = client.take_events();
+        if state.raid_key != "raid:badger" {
+            if running.is_some() {
+                return Err(format!("step=completion observed=raid-changed:{state:?}").into());
             }
+            if last_other.as_ref() != Some(&state) {
+                evidence(&format!("W04_OTHER_RAID observed={state:?}"));
+                last_other = Some(state.clone());
+            }
+            if empty_committed_wave(&state) && empty_wave.is_none() {
+                evidence(&format!("W04_GAP observed=authored-wave-empty:{state:?}"));
+                empty_wave = Some(state.clone());
+            }
+        } else if state.running && running.is_none() {
             row.pass("schedule-fired", &format!("state={state:?}"));
             running = Some(state.clone());
+        }
+        if running.is_some() {
+            for event in events {
+                match event {
+                    SessionEvent::ServerMessage(delta)
+                        if matches!(
+                            &delta.value,
+                            ServerMessage::Warning(_) | ServerMessage::Advance(_)
+                        ) =>
+                    {
+                        return Err(format!("unexpected Badger notice: {:?}", delta.value).into());
+                    }
+                    SessionEvent::WorldSpatialEntities(delta) if visible_wave.is_none() => {
+                        visible_wave = delta
+                            .value
+                            .enter
+                            .iter()
+                            .find(|entry| new_wave_badger(entry, &baseline))
+                            .map(|entry| (entry.entity, entry.position));
+                    }
+                    _ => {}
+                }
+            }
         }
         if let Some(started) = &running
             && state.running
@@ -337,9 +350,13 @@ async fn journey(
             } else {
                 "completion"
             };
-            return Err(format!("step={step} observed=timeout:last-state:{state:?}:notice={noticed} server-needed=due-raid-lifecycle").into());
+            return Err(format!(
+                "step={step} observed=timeout:last-state:{state:?} empty-wave={empty_wave:?} server-needed=due-raid-lifecycle"
+            )
+            .into());
         }
-        client.service_liveness(Duration::from_secs(1)).await?;
+        // The first wave is due only one second after the start.
+        client.service_liveness(Duration::from_millis(200)).await?;
     };
 
     if client.session_mut().logout().await?.result
@@ -357,13 +374,9 @@ async fn journey(
         .into());
     }
     row.pass("fresh-admission", &format!("state={restored:?}"));
-    // The authored Badger raid announces nothing, so silence is right until its content says otherwise.
-    if !noticed && !badger_raid_announces()? {
-        row.pass("announcement", "none-authored none-observed");
-        noticed = true;
-    }
-    if !noticed {
-        return Err("step=announcement observed=no-warning-or-advance-delta server-needed=scheduled-raid-with-announcement".into());
+    row.pass("announcement", "none-authored none-observed");
+    if let Some(state) = empty_wave {
+        return Err(format!("step=wave-spawn observed=authored-wave-empty:{state:?}").into());
     }
     malformed.ok_or_else(|| "step=malformed-refusal observed=failed-see-its-gap".into())
 }

@@ -61,7 +61,7 @@ pub(super) async fn run_packet(row: &'static str, clients: &SeamClients<'_>) {
 async fn report(clients: &SeamClients<'_>, fixture: &mut character_prep::PositionFixture) {
     character_prep::declare_seeded(
         "W02.full",
-        "level-1000-knight,royal-axe,health-potions,faceless-bane-placement",
+        "level-1000-knight,axe-220,royal-axe,phantasmal-axe,armour,health-and-strong-mana-potions,faceless-bane-placement",
         "Enter the level-250 boss room and win it within the row budget",
     );
     let started = std::time::Instant::now();
@@ -132,6 +132,12 @@ async fn cooldowns(client: &mut DevClientSession) -> TestResult<Vec<u8>> {
 /// The boss-room knight with the potions that any player brings to a boss.
 pub(super) async fn supplied_knight(clients: &SeamClients<'_>) -> TestResult<DevClientSession> {
     let mut seed = client_row_w10::provision_boss_knight(clients, 1).await?;
+    use oteryn_protocol_oteryn::item_view::EquipmentSlot;
+    full_e2ef5::unequip(
+        &mut seed,
+        &[EquipmentSlot::RightHand, EquipmentSlot::LeftHand],
+    )
+    .await?;
     let armour = ARMOUR.map(|(id, _)| (id, 1));
     character_prep::grant_items(&seed, &armour).await?;
     harness_support::seed_logout(&mut seed).await?;
@@ -311,12 +317,17 @@ const TILES: [(u16, u16); 13] = [
 /// and heals itself twice, so one stack does not last for the fight.
 const HEALTH_POTIONS: [u32; 3] = [239, 7643, 23375];
 /// The potions of one admission in ascending ids: the mana potion pays for the healing words.
-const POTIONS: [u32; 4] = [239, MANA_POTION, 7643, 23375];
-const MANA_POTION: u32 = 268;
+const POTIONS: [u32; 4] = [MANA_POTION, 239, 7643, 23375];
+const MANA_POTION: u32 = 237;
 /// Knight armour against the fire, death and physical blows of the boss; it also raises the axe
 /// skill.
-const ARMOUR: [(u32, oteryn_protocol_oteryn::item_view::EquipmentSlot); 4] = [
+const ARMOUR: [(u32, oteryn_protocol_oteryn::item_view::EquipmentSlot); 5] = [
     (4033, oteryn_protocol_oteryn::item_view::EquipmentSlot::Feet),
+    // The boss resists physical damage. Burster Spectres ignore it entirely.
+    (
+        32616,
+        oteryn_protocol_oteryn::item_view::EquipmentSlot::RightHand,
+    ),
     (
         39147,
         oteryn_protocol_oteryn::item_view::EquipmentSlot::Armor,
@@ -333,10 +344,11 @@ const ARMOUR: [(u32, oteryn_protocol_oteryn::item_view::EquipmentSlot); 4] = [
 /// The attack spells leave this much mana for the healing words.
 const HEALING_MANA: u32 = 1_500;
 /// Attack spells of a Knight with their own cooldown.
-const ATTACK_SPELLS: [(&str, Duration); 3] = [
+const ATTACK_SPELLS: [(&str, Duration); 4] = [
     ("exori gran ico", Duration::from_secs(30)),
-    ("exori ico", Duration::from_secs(6)),
     ("exori gran", Duration::from_secs(6)),
+    ("exori", Duration::from_secs(4)),
+    ("exori ico", Duration::from_secs(6)),
 ];
 const PRESSES: usize = 6;
 const TILE_REUSE: Duration = Duration::from_millis(10_500);
@@ -568,7 +580,7 @@ impl Fight {
             }
             // A mana potion pays for more healing words than one health potion heals, so a fighter
             // without a deep wound refills the mana first.
-            let spent = vitals.mana < HEALING_MANA
+            let spent = vitals.mana * 2 < vitals.max_mana
                 && u64::from(vitals.health) * 10 >= u64::from(vitals.max_health) * 5;
             let wanted = if hurt && !spent {
                 self.potions.as_slice()
@@ -677,6 +689,7 @@ impl Fight {
                     continue;
                 };
                 self.step(client, world, &path).await?;
+                continue;
             }
             let target = client
                 .session_mut()
@@ -766,6 +779,7 @@ impl Fight {
                 if let Some(path) = route_avoiding(world, here, beside, |at| !taken.contains(&at)) {
                     self.step(client, world, &path).await?;
                 }
+                continue;
             }
             let target = client
                 .session_mut()

@@ -1267,7 +1267,6 @@ pub(super) async fn walk_exact_route(
         // stays blocked, or stays occupied, still fails below.
         let mut empty_retries = 2_u8;
         let mut around = None;
-        let stands_since = tokio::time::Instant::now();
         let occupied_until = tokio::time::Instant::now() + Duration::from_secs(20);
         while step.disposition == oteryn_protocol_oteryn::world_spatial::StepDisposition::Blocked
             && tile(client.world_spatial().actor_position)? == from
@@ -1282,9 +1281,9 @@ pub(super) async fn walk_exact_route(
             evidence(&format!(
                 "C12_STEP_OCCUPIED from={from:?} expected={expected:?}"
             ));
-            // One that stays there is walked around.
-            if detours > 0 && expected != goal && stands_since.elapsed() > Duration::from_secs(5) {
-                around = route_avoiding(world, from, |at| at == goal, |at| at != expected);
+            let taken = visible_blocking_tiles(client);
+            if detours > 0 && expected != goal && taken.contains(&expected) {
+                around = route_avoiding(world, from, |at| at == goal, |at| !taken.contains(&at));
                 if around.is_some() {
                     break;
                 }
