@@ -215,6 +215,7 @@ def document():
                 ],
                 "room_min": position(33217, 31655, 13),
                 "room_max": position(33225, 31663, 13),
+                "busy": "A team is already inside the quest room.",
             },
         )
     )
