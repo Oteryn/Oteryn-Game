@@ -1,4 +1,5 @@
 //! Test-only: the whole client on a real session, with the test as the server.
+mod batch7_exchange;
 pub(in crate::bevy_shell) mod batch17_script;
 use super::hud::wire_tests;
 use crate::{
@@ -8,6 +9,7 @@ use crate::{
     },
     play::{PlayView, play_channel, run_session},
 };
+pub(in crate::bevy_shell) use batch7_exchange::texts;
 use bevy::{
     input::{
         ButtonState,
