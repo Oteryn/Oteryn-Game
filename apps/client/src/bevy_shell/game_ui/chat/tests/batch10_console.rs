@@ -239,3 +239,22 @@ fn a_history_scrolled_back_stays_there_and_keeps_the_line_limit() -> TestResult 
         Ok(())
     })
 }
+
+#[test]
+fn the_first_wheel_notch_after_a_new_line_scrolls_the_history_back() -> TestResult {
+    scenario(|| {
+        for size in SIZES {
+            let mut live = console(size)?;
+            speak(&mut live, 1..=30)?;
+            holds(&mut live, 1..=30)?;
+            live.client.wait("the last line in view", |app| {
+                view(app).is_some_and(|(above, below)| above > 0. && below <= 3.)
+            })?;
+            live.client.wheel_over("the history", history, 1.)?;
+            live.client.wait("the history scrolled back", |app| {
+                view(app).is_some_and(|(_, below)| below > 3.)
+            })?;
+        }
+        Ok(())
+    })
+}
