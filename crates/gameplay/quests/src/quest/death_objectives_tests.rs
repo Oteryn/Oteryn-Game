@@ -12,8 +12,9 @@ fn merged_catalogue_retains_both_authored_and_questpc7_guardians() -> Result<(),
                 .any(|row| row.key == key && row.guardian.is_some())
         );
     }
-    // Wrath of the Emperor Payback adds the Zalamon terminal objective.
-    assert_eq!(objectives.len(), 112);
+    // Wrath of the Emperor Payback adds the Zalamon terminal objective; Graveborn adds five
+    // boss deaths and the Illuminator outfit two drops.
+    assert_eq!(objectives.len(), 119);
     assert_eq!(
         objectives
             .iter()

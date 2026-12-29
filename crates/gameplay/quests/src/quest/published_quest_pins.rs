@@ -29,6 +29,9 @@ pub(super) const fn hash(hex: &[u8; 64]) -> DefinitionHash {
 pub(super) const GRIMVALE_PRE_ANCIENT_FEUD: DefinitionHash =
     hash(b"76292da59bfc706d8cf0d82b909ac5e24b10fa8a8bc75df864bf324b8767e11c");
 
+#[cfg(test)]
+const SCATTERBRAINED_BEFORE_JOURNEY: DefinitionHash =
+    hash(b"c4c74a7363b38c496add8a8fd3f81a39729f225efde2debb4857d660017b702c");
 const TROLL_SABOTAGE_PRE_NPC: DefinitionHash =
     hash(b"f20fac3b939f0dbc0553079fd2894eb82c2e098e82944370cfecf0c150c49d96");
 
@@ -1827,6 +1830,13 @@ mod tests {
                             0,
                         ),
                     ]
+                    .into()
+                } else if pin == SCATTERBRAINED_BEFORE_JOURNEY {
+                    // The journey extends the definition, so a saved blend keeps its initial.
+                    [(
+                        "oteryn:quest-progress/qready1-craft/qready1-scatter-blend".into(),
+                        0,
+                    )]
                     .into()
                 } else if quest == ASURA_PALACE && pin == ASURA_THREE_CHAMBER_PIN {
                     // q115 train 5 registers the three-chamber save with the track

@@ -173,7 +173,14 @@ pub(super) fn check_stage_reachability(
             return Ok(());
         }
         if seen.len() > STATE_LIMIT {
-            findings.push(finding("storage-graph-state-limit", &binding.quest));
+            let missing: Vec<_> = targets
+                .iter()
+                .filter(|key| !enabled.contains(*key))
+                .collect();
+            findings.push(finding(
+                "storage-graph-state-limit",
+                format!("{} {missing:?}", binding.quest),
+            ));
             return Ok(());
         }
     }
@@ -191,10 +198,10 @@ pub(super) fn check_stage_reachability(
 }
 
 const START: i64 = 1_800_000_000;
-const STATE_LIMIT: usize = 10_000;
+const STATE_LIMIT: usize = 40_000;
 /// Time passes between player actions; native rules may wait on it unseen.
 const WAIT_SECONDS: i64 = 86_400;
-const STALL_LIMIT: usize = 2_000;
+const STALL_LIMIT: usize = 8_000;
 
 fn stored(catalogue: &QuestStateCatalogue, state: &BTreeMap<String, i64>, track: &str) -> i64 {
     state

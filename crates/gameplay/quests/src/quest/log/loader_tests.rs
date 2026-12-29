@@ -210,6 +210,8 @@ fn quest_log_content_loads_real_journals_and_records_unbound_entries() {
             vec!["Black Knight Villa", "Black Knight"]
         } else if key == "oteryn:quest.formal_dress_outfits_quest" {
             vec!["The Anniversary Exhibition"]
+        } else if key == "oteryn:quest.cradle_of_monsters" {
+            vec!["Access to the Laboratory", "Rhindeers"]
         } else if key == "oteryn:quest.hidden_threats_quest" {
             vec!["Concealed Corym Chamber"]
         } else if key == "oteryn:quest.makeshift_warrior_outfits_quest" {

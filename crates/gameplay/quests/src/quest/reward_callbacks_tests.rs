@@ -557,8 +557,8 @@ mod tests {
             .collect::<Vec<_>>();
         // q115 train 2 adds the three Within the Tides celestial chart readings
         // (within_the_tides_journey.json chart-smaller-rose, chart-turtle and
-        // chart-southern-crab); four before.
-        assert_eq!(readings.len(), 7);
+        // chart-southern-crab) and Graveborn its arrival reading; four before.
+        assert_eq!(readings.len(), 8);
         let thermometer = readings
             .iter()
             .find(|row| row.carried_item.as_deref() == Some("oteryn:item.tibia.i19206"))

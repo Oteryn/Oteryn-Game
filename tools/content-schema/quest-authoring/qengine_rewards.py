@@ -6014,7 +6014,16 @@ def build():
         + dream_callbacks,
         inputs,
     )
-    generated["content/dialogues/quests/shared-reward-greetings.json"] = encoded(
+    # An NPC greets from one document only; the other documents own their NPCs.
+    shared_greetings = "content/dialogues/quests/shared-reward-greetings.json"
+    greeted_elsewhere = {
+        row.get("npc")
+        for path in (ROOT / shared_greetings).parent.glob("*.json")
+        if path.name != Path(shared_greetings).name
+        for row in json.loads(path.read_bytes()).get("npcs", [])
+    }
+    greetings = [row for row in greetings if row["npc"] not in greeted_elsewhere]
+    generated[shared_greetings] = encoded(
         {"schema": 1, "npcs": greetings}
     )
     quest_shops = questl2_ready.djinn.shops(inputs, PIN)
