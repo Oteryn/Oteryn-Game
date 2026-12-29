@@ -545,7 +545,19 @@ impl DurabilityRoot {
                         continue;
                     }
                     let ordinal = i16::try_from(moved.len() + 1).map_err(|_| DurabilityError::InvalidStoredState)?;
-                    if !attempt_child(&mut tx, permit, &record, &node, &fence, command, content, &candidate, ordinal).await? {
+                    let obtain = if exact_item.is_none() {
+                        searched_destination(&mut tx, &fence, content, candidate.item).await?
+                    } else {
+                        None
+                    };
+                    let mut taken = false;
+                    for destination in obtain.into_iter().chain([LoopDestination::MainBackpack]) {
+                        taken = attempt_child(&mut tx, permit, &record, &node, &fence, command, content, &candidate, ordinal, destination).await?;
+                        if taken {
+                            break;
+                        }
+                    }
+                    if !taken {
                         // The backpack is full or the Character overweight: the rest stays.
                         break;
                     }
@@ -665,6 +677,30 @@ async fn finish_retrieval(
     Ok((retrieval, source))
 }
 
+/// The container that a Premium Character's Obtain settings assign to a searched item.
+async fn searched_destination<C: ItemLoopContent>(
+    tx: &mut Transaction<'_, Postgres>,
+    fence: &CurrentCharacterItemFence,
+    content: &C,
+    item: [u8; 16],
+) -> LoopResult<Option<LoopDestination>> {
+    let account: Vec<u8> = sqlx::query_scalar(
+        "SELECT uuid_send(account_id) FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid",
+    )
+    .bind(fence.character_id.as_bytes().as_slice())
+    .fetch_one(&mut **tx)
+    .await?;
+    let account = account.try_into().map_err(|_| DurabilityError::InvalidStoredState)?;
+    if !content.wheel_premium_current(account) {
+        return Ok(None);
+    }
+    let world = *fence.runtime_scope.world_id().as_bytes();
+    let Some((definition, _, _)) = lock_live_item(tx, item, world).await? else {
+        return refuse(LoopMoveRefusal::Stale);
+    };
+    depot_move::obtain_destination(tx, fence.character_id, world, content, &definition).await
+}
+
 /// One child move under a savepoint: a refusal (no room, overweight) rolls back only itself.
 #[allow(clippy::too_many_arguments)]
 async fn attempt_child<C: ItemLoopContent>(
@@ -677,7 +713,9 @@ async fn attempt_child<C: ItemLoopContent>(
     content: &C,
     candidate: &Candidate,
     ordinal: i16,
+    destination: LoopDestination,
 ) -> LoopResult<bool> {
+    let main = destination == LoopDestination::MainBackpack;
     sqlx::query("SAVEPOINT depot_search_item")
         .execute(&mut **tx)
         .await?;
@@ -686,7 +724,7 @@ async fn attempt_child<C: ItemLoopContent>(
             item: candidate.item,
             count: None,
             pickup_cell: None,
-            destination: LoopDestination::MainBackpack,
+            destination,
         };
         let depot = candidate.depot.map(|(town, box_number)| DepotMove {
             town,
@@ -728,6 +766,8 @@ async fn attempt_child<C: ItemLoopContent>(
         Err(LoopError::Refused(
             LoopMoveRefusal::NoRoom | LoopMoveRefusal::Overweight | LoopMoveRefusal::NoBackpack,
         )) => false,
+        // An assigned container that cannot take the item leaves it to the main backpack.
+        Err(LoopError::Refused(_)) if !main => false,
         Err(error) => return Err(error),
     };
     if !accepted {

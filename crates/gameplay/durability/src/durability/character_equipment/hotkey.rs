@@ -532,6 +532,39 @@ pub(super) async fn main_room(
     Ok(())
 }
 
+/// What enters the main backpack counts with its contents, less what leaves the carried tree in
+/// the same move.
+pub(super) async fn tree_room(
+    tx: &mut Transaction<'_, Postgres>,
+    authority: &EquipmentAuthority,
+    entering: &[[u8; 16]],
+    leaving: Option<[u8; 16]>,
+) -> Result<()> {
+    let mut added = 0_i64;
+    for item in entering {
+        added += sqlx::query_scalar::<_, i64>(
+            "SELECT size FROM game_item_loop_subtree(encode($1,'hex')::uuid)",
+        )
+        .bind(item.as_slice())
+        .fetch_one(&mut **tx)
+        .await?;
+    }
+    if added == 0 {
+        return Ok(());
+    }
+    let (tree, removed): (i64, i64) = sqlx::query_as("SELECT game_item_loop_tree_size(encode($1,'hex')::uuid),COALESCE((SELECT t.size FROM game_item_loop_owner(encode($2,'hex')::uuid) o CROSS JOIN LATERAL game_item_loop_subtree(encode($2,'hex')::uuid) t WHERE o.owner_character=encode($1,'hex')::uuid AND o.depth>0),0)")
+        .bind(authority.fence.character_id.as_bytes().as_slice()).bind(leaving.map(|id| id.to_vec())).fetch_one(&mut **tx).await?;
+    if tree_overflows(tree, removed, added) {
+        return Err(rejected("equipment backpack capacity"));
+    }
+    Ok(())
+}
+
+/// A move that does not grow the tree always fits.
+fn tree_overflows(tree: i64, removed: i64, added: i64) -> bool {
+    added > removed && tree - removed + added > ITEM_LOOP_TREE_ITEMS_MAX
+}
+
 pub(super) fn room_for(entries: usize, removed: usize, added: usize, capacity: usize) -> bool {
     entries
         .checked_sub(removed)
@@ -543,6 +576,17 @@ pub(super) fn room_for(entries: usize, removed: usize, added: usize, capacity: u
 mod tests {
     use super::super::super::item_transfer::{CharacterBackpack, InventoryItem};
     use super::*;
+    #[test]
+    fn an_unequipped_quiver_counts_with_its_contents() {
+        // A quiver with 20 stacks into a tree of 479 and of 480 items.
+        assert!(!tree_overflows(479, 0, 21));
+        assert!(tree_overflows(480, 0, 21));
+        // A sword takes its place on the hand.
+        assert!(!tree_overflows(480, 1, 21));
+        assert!(tree_overflows(481, 1, 21));
+        assert!(!tree_overflows(500, 1, 1));
+    }
+
     fn definition() -> super::super::super::item_mint::TypedDefinitionRef {
         super::super::super::item_mint::TypedDefinitionRef {
             family: "Item".into(),

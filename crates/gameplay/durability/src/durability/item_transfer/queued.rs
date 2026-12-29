@@ -222,7 +222,9 @@ fn plan(
     }
     let bag = carried.backpack.as_ref()?;
     // A refusal is told by the transaction as well. It costs one look and changes nothing.
-    let plan = plan_transfer(&PlanInput {
+    // Nobody is bound to loot, so a bound stack does not take it.
+    let bound: Vec<_> = carried.bound.iter().copied().collect();
+    let input = PlanInput {
         destination: request.destination,
         item: &request.item,
         backpack: request.backpack.as_ref(),
@@ -230,10 +232,17 @@ fn plan(
         source_has_entries: false,
         slot: Some(&bag.backpack),
         entries: &bag.entries,
-    })
-    .ok()?;
+    };
+    let plan = plan_transfer_beside(&input, &bound).ok()?;
     if let TransferPlan::FullMerge { receiver, .. } | TransferPlan::TopUp { receiver, .. } = &plan
         && carried.clock_runs(&receiver.item_instance_id)
+    {
+        return None;
+    }
+    // A new carried item must leave the tree within what its reader accepts.
+    if !matches!(plan, TransferPlan::FullMerge { .. })
+        && bag.entries.len().checked_add(carried.nested.len())?
+            >= usize::try_from(crate::durability::item_loop_move::ITEM_LOOP_TREE_ITEMS_MAX).ok()?
     {
         return None;
     }
