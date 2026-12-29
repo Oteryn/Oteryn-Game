@@ -106,11 +106,11 @@ pub(super) fn relabel(shop: &LiveShop, lines: &mut Query<(&Line, &mut Text, &mut
     }
 }
 
-/// The pictures this client already knows: carried goods and the last page of the market. The
-/// server's quote names no appearance, so other goods keep the plain mark.
+/// The pictures of the goods: by definition, and as carried or as the market shows them.
 pub(super) fn pictures(
     shop: &LiveShop,
     link: &crate::play::PlayLink,
+    rows: &[Quote],
 ) -> std::collections::BTreeMap<u32, u16> {
     let carried = shop
         .inventory
@@ -124,17 +124,20 @@ pub(super) fn pictures(
         })
         .chain(shop.containers.views.iter().flat_map(|view| &view.entries))
         .map(|entry| (entry.item_definition_ref.get(), entry.appearance_id));
-    link.market_panel()
-        .details
-        .items
-        .iter()
-        .filter_map(|ware| {
-            let art = ware
-                .appearance
-                .as_ref()
-                .filter(|art| art.catalogue_digest != [0; 32])?;
-            Some((ware.definition, art.object_appearance_id.get()))
+    let market = link.market_panel();
+    let wares = market.details.items.iter().filter_map(|ware| {
+        let art = ware
+            .appearance
+            .as_ref()
+            .filter(|art| art.catalogue_digest != [0; 32])?;
+        Some((ware.definition, art.object_appearance_id.get()))
+    });
+    rows.iter()
+        .filter_map(|quote| {
+            let appearance = crate::play::PlayLink::definition_appearance(quote.item)?;
+            Some((quote.item, appearance))
         })
+        .chain(wares)
         .chain(carried)
         .filter(|(_, appearance)| *appearance != 0)
         .collect()

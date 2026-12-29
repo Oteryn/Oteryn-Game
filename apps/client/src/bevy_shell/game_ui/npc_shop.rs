@@ -445,7 +445,7 @@ fn project(
             generation,
             &rows,
             &panel.live,
-            &goods::pictures(&panel.live, &play.link),
+            &goods::pictures(&panel.live, &play.link, &rows),
             state.selection,
         );
         state.lines = Some(goods::shown(&panel.live));

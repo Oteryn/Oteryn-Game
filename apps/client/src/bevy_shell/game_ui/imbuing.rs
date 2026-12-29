@@ -121,6 +121,8 @@ struct State {
     selection: Selection,
     root: Option<Entity>,
     dirty: bool,
+    /// The last operation succeeded; the window says so until the next action.
+    succeeded: bool,
 }
 pub(super) fn install(app: &mut App) {
     app.init_resource::<State>().add_systems(
@@ -257,7 +259,7 @@ fn project(
         .play
         .as_ref()
         .filter(|_| owner.phase == Phase::Playing);
-    let panel = play
+    let mut panel = play
         .map(|play| play.link.imbue_panel())
         .filter(|panel| panel.open);
     let items = play
@@ -270,7 +272,29 @@ fn project(
     {
         play.link.imbue_details_request();
     }
-    let notice = play.and_then(|play| play.link.imbue_outcome_notice());
+    if panel.is_none() || state.generation != owner.generation() {
+        state.succeeded = false;
+    }
+    // The answer to an operation carries no slots, so the window asks for them at once.
+    if let (Some(play), Some(shown)) = (play, &panel)
+        && shown.refresh_required
+        && !shown.pending
+        && shown.feedback.is_none()
+        && !widgets::scroll_created(shown, &items)
+        && play
+            .link
+            .imbue_dispatch_bound(shown, ImbueViewAction::Request(Intent::Refresh))
+    {
+        state.succeeded = true;
+        panel = Some(play.link.imbue_panel()).filter(|panel| panel.open);
+    }
+    let notice = play
+        .and_then(|play| play.link.imbue_outcome_notice())
+        .or_else(|| {
+            state
+                .succeeded
+                .then(|| localized("Imbuement operation succeeded.", "Operacja się powiodła."))
+        });
     if state.generation == owner.generation()
         && state.polish == polish()
         && state.panel == panel
@@ -416,4 +440,5 @@ fn perform(owner: &HostOwner, state: &mut State, control: &Control) {
     };
     state.dirty = true;
     play.link.imbue_dispatch_bound(panel, action);
+    state.succeeded = false;
 }

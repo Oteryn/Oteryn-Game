@@ -103,6 +103,27 @@ impl super::PreferenceStore {
     }
 }
 
+/// The item catalogue of this build, for windows that are told only a definition or its key.
+#[cfg(bevy_shell)]
+impl crate::play::PlayLink {
+    pub(crate) fn definition_key(definition: u32) -> Option<&'static str> {
+        let index = usize::try_from(definition).ok()?.checked_sub(1)?;
+        catalogue().ok()?.active.get(index).copied()
+    }
+
+    pub(crate) fn key_definition(key: &str) -> Option<u32> {
+        let index = catalogue().ok()?.active.binary_search(&key).ok()?;
+        u32::try_from(index + 1).ok()
+    }
+
+    /// The server draws an item keyed by its Tibia number with that number.
+    pub(crate) fn definition_appearance(definition: u32) -> Option<u16> {
+        super::PreferenceStore::item_source_id(std::num::NonZeroU32::new(definition)?)?
+            .try_into()
+            .ok()
+    }
+}
+
 #[derive(Clone, Copy)]
 pub(super) enum Operation {
     Save,

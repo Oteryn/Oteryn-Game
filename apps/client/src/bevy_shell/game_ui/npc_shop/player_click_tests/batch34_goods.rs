@@ -159,3 +159,19 @@ fn the_options_menu_lists_the_goods_by_price() -> TestResult {
         Ok(())
     })
 }
+
+#[test]
+fn goods_nobody_carries_are_listed_with_their_pictures() -> TestResult {
+    use crate::bevy_shell::game_ui::item_facts::pictures_in;
+
+    scenario(|| {
+        let mut client = Client::new(SIZES[0], |_, outbox| shop(outbox, &SALES))?;
+        client.wait("the picture of the first goods", |app| {
+            let item = listed(app).first().copied();
+            let expected = item.and_then(crate::play::PlayLink::definition_appearance);
+            expected.is_some()
+                && line(app, 0).is_some_and(|line| pictures_in(app, line) == expected.as_slice())
+        })?;
+        Ok(())
+    })
+}

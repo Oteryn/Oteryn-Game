@@ -1,5 +1,5 @@
 mod layout;
-use super::*;
+use super::{super::item_facts, *};
 use bevy::{
     input_focus::tab_navigation::TabGroup, ui::InteractionDisabled, ui_widgets::ScrollArea,
 };
@@ -63,10 +63,7 @@ pub(super) fn build(
     let selected_item = items.iter().find(|item| Some(item.handle) == panel.item);
     let selected_blank_scroll =
         selected_item.is_some_and(|item| item.appearance_id == LABELS.blank_scroll_appearance);
-    let scroll_created = panel.refresh_required
-        && panel.feedback.is_none()
-        && selected_item
-            .is_some_and(|item| selected_blank_scroll || filled_scroll(item.appearance_id));
+    let scroll_created = scroll_created(panel, items);
     let control = |kind| Control {
         generation,
         serial,
@@ -134,7 +131,8 @@ pub(super) fn build(
             info,
             localized("Item Information", "Informacje o przedmiocie"),
         );
-        text(commands, skins, info, &item_label(item, ""));
+        let line = picture_line(commands, skins, info, &item_label(item, ""));
+        item_picture(commands, line, item);
     }
     if let Some(mode) = selection.picker {
         let picker = layout::group(
@@ -143,10 +141,7 @@ pub(super) fn build(
             body,
             "backpack",
             match mode {
-                Picker::Item => localized(
-                    "Main backpack (definition id / count)",
-                    "Główny plecak (ID przedmiotu / liczba sztuk)",
-                ),
+                Picker::Item => localized("Main backpack", "Główny plecak"),
                 Picker::Scroll => localized("Blank Imbuement Scroll", "Pusty zwój nasycenia"),
             },
             198.,
@@ -179,7 +174,7 @@ pub(super) fn build(
             } else {
                 ""
             };
-            button(
+            let entry = button(
                 commands,
                 skins,
                 list,
@@ -187,6 +182,16 @@ pub(super) fn build(
                 &item_label(item, marker),
                 !panel.pending,
             );
+            commands.entity(entry).try_insert(Node {
+                width: percent(100.),
+                min_height: px(36.),
+                flex_shrink: 0.,
+                padding: px(1.).all(),
+                column_gap: px(6.),
+                align_items: AlignItems::Center,
+                ..default()
+            });
+            item_picture(commands, entry, item);
         }
     } else if let Some(model) = &panel.window {
         let left = column(commands, top, 0);
@@ -309,7 +314,7 @@ pub(super) fn build(
         {
             if quote.recipe_available {
                 for material in &quote.materials {
-                    text(
+                    let line = picture_line(
                         commands,
                         skins,
                         requirements,
@@ -319,6 +324,12 @@ pub(super) fn build(
                             material_name(&material.definition_key)
                         ),
                     );
+                    if let Some(appearance) =
+                        crate::play::PlayLink::key_definition(&material.definition_key)
+                            .and_then(crate::play::PlayLink::definition_appearance)
+                    {
+                        item_facts::picture(commands, line, appearance, 1, false);
+                    }
                 }
             } else {
                 text(
@@ -435,16 +446,6 @@ pub(super) fn build(
             body,
             localized("Imbuement scroll created.", "Utworzono zwój nasycenia."),
         );
-    } else if panel.refresh_required && panel.feedback.is_none() {
-        text(
-            commands,
-            skins,
-            body,
-            localized(
-                "Imbuement operation succeeded. Refresh the item to load its updated slots.",
-                "Operacja się powiodła. Odśwież przedmiot, aby zobaczyć aktualny stan gniazd.",
-            ),
-        );
     }
     if let Some(feedback) = panel.feedback
         && !matches!(
@@ -490,21 +491,38 @@ fn imbuing_labels_load() {
     }
 }
 
+/// A scroll was inscribed; the item it was is gone, so there are no slots to load.
+pub(super) fn scroll_created(panel: &ImbuePanel, items: &[ItemEntry]) -> bool {
+    panel.refresh_required
+        && panel.feedback.is_none()
+        && items
+            .iter()
+            .find(|item| Some(item.handle) == panel.item)
+            .is_some_and(|item| {
+                item.appearance_id == LABELS.blank_scroll_appearance
+                    || filled_scroll(item.appearance_id)
+            })
+}
+
+fn item_picture(commands: &mut Commands, parent: Entity, item: &ItemEntry) {
+    let appearance = Some(item.appearance_id)
+        .filter(|appearance| *appearance != 0)
+        .or_else(|| crate::play::PlayLink::definition_appearance(item.item_definition_ref.get()));
+    if let Some(appearance) = appearance {
+        item_facts::picture(commands, parent, appearance, item.count.get(), true);
+    }
+}
+
 pub(super) fn matches_picker(item: &ItemEntry, mode: Picker) -> bool {
     (item.appearance_id == LABELS.blank_scroll_appearance) == (mode == Picker::Scroll)
 }
 fn item_label(item: &ItemEntry, selected: &str) -> String {
     if item.appearance_id == LABELS.blank_scroll_appearance {
         let label = localized(&LABELS.blank_scroll_label, "Pusty zwój nasycenia");
-        format!("{selected}{label} #{} × {}", item.handle, item.count)
+        format!("{selected}{label} × {}", item.count)
     } else {
-        shrine_format!(
-            "{selected}Item #{} — {} × {}",
-            "{selected}Przedmiot #{} — {} × {}",
-            item.handle,
-            item.item_definition_ref,
-            item.count
-        )
+        let name = item_facts::label(&item_facts::Names::new(), item.item_definition_ref.get());
+        format!("{selected}{name} × {}", item.count)
     }
 }
 fn filled_scroll(appearance: u16) -> bool {
@@ -608,6 +626,32 @@ fn text(commands: &mut Commands, skins: &Skins, parent: Entity, label: &str) {
         .id();
     commands.entity(parent).add_child(entity);
 }
+/// A text beside the picture that is added to the line next.
+fn picture_line(commands: &mut Commands, skins: &Skins, parent: Entity, label: &str) -> Entity {
+    let line = commands
+        .spawn(Node {
+            flex_direction: FlexDirection::RowReverse,
+            justify_content: JustifyContent::End,
+            column_gap: px(6.),
+            align_items: AlignItems::Center,
+            flex_shrink: 0.,
+            ..default()
+        })
+        .id();
+    let caption = commands
+        .spawn(source::text(label, source::font(skins.font.clone(), false)))
+        .try_insert((
+            TextLayout::default(),
+            Node {
+                min_width: px(0.),
+                ..default()
+            },
+        ))
+        .id();
+    commands.entity(line).add_child(caption);
+    commands.entity(parent).add_child(line);
+    line
+}
 fn button(
     commands: &mut Commands,
     skins: &Skins,
@@ -615,7 +659,7 @@ fn button(
     control: Control,
     label: &str,
     enabled: bool,
-) {
+) -> Entity {
     let entity = commands
         .spawn((source::button(skins.buttons.clone(), 220.), control))
         .try_insert(Node {
@@ -640,6 +684,7 @@ fn button(
         .id();
     commands.entity(entity).add_child(caption);
     commands.entity(parent).add_child(entity);
+    entity
 }
 
 // The retained panel may carry already-localized feedback from the legacy UI.

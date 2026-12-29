@@ -41,6 +41,7 @@ pub(super) use inventory::ItemPointerCapture;
 #[cfg(test)]
 pub(super) use inventory::initialize_item_pointer_test_state;
 pub(super) mod item_details;
+mod item_facts;
 mod journal;
 pub(super) mod layout;
 #[cfg(test)]
