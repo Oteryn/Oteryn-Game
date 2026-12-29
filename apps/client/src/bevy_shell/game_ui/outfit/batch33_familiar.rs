@@ -32,7 +32,7 @@ fn view(root_revision: u64, selected: usize) -> TestResult<Vec<u8>> {
 }
 
 /// The looks of "Knight" and "Ally", whom the server of [`Live`] shows, and the own wardrobe.
-fn looks() -> TestResult<Vec<u8>> {
+pub(super) fn looks() -> TestResult<Vec<u8>> {
     let context = Context {
         content_generation: [17; 32],
         cosmetics_digest: [2; 32],
@@ -79,7 +79,7 @@ fn looks() -> TestResult<Vec<u8>> {
     Ok(snapshot.encode().map_err(|error| format!("{error:?}"))?)
 }
 
-fn press(live: &mut Live, caption: &str) -> TestResult {
+pub(super) fn press(live: &mut Live, caption: &str) -> TestResult {
     live.client
         .click_scrolled(caption, |app| button_captioned(app, caption))
 }
