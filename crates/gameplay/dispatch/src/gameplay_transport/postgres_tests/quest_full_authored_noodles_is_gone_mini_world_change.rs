@@ -217,12 +217,14 @@ fn scenario() -> TestResult {
         let callbacks = oteryn_gameplay_quests::quest::reward_callbacks::resolved_callbacks(
             owner.quest_catalogue.as_deref().ok_or("catalogue")?,
         )?;
-        let track = &callbacks
+        let phase_track = callbacks
             .iter()
             .find(|row| row.key == COLLAR)
             .and_then(|row| row.storage.first())
             .ok_or("phase")?
-            .track;
+            .track
+            .clone();
+        let track = &phase_track;
         let pool = &h.pool;
         let phase = |key: &'static str| async move {
             sqlx::query_scalar::<_, i64>(
