@@ -46,27 +46,24 @@ impl Client {
         Ok(())
     }
 
-    /// Clicks the named control of the options window, after the wheel has brought it into view.
-    pub fn click_option(&mut self, name: &str) -> TestResult {
-        let named = |app: &mut App, wanted: &str| {
-            let world = app.world_mut();
-            world
-                .query::<(Entity, &Name)>()
-                .iter(world)
-                .find_map(|(entity, name)| (name.as_str() == wanted).then_some(entity))
-        };
-        self.wait(name, |app| named(app, name).is_some())?;
+    /// Clicks the control after the wheel over its scrolled page has brought it into view.
+    pub fn click_scrolled(
+        &mut self,
+        what: &str,
+        find: impl Fn(&mut App) -> Option<Entity>,
+    ) -> TestResult {
+        self.wait(what, |app| find(app).is_some())?;
         for _ in 0..40 {
             for _ in 0..3 {
                 self.app.update();
             }
-            if named(&mut self.app, name).is_some_and(|entity| self.place(entity).is_ok()) {
+            if find(&mut self.app).is_some_and(|entity| self.place(entity).is_ok()) {
                 break;
             }
             self.wheel_over(
-                "the options page",
+                "the scrolled page",
                 |app| {
-                    let mut current = named(app, name)?;
+                    let mut current = find(app)?;
                     let world = app.world();
                     while world.get::<ScrollArea>(current).is_none() {
                         current = world.get::<ChildOf>(current)?.parent();
@@ -76,6 +73,17 @@ impl Client {
                 -1.,
             )?;
         }
-        self.click(name, |app| named(app, name))
+        self.click(what, find)
+    }
+
+    /// Clicks the named control of the options window.
+    pub fn click_option(&mut self, name: &str) -> TestResult {
+        self.click_scrolled(name, |app| {
+            let world = app.world_mut();
+            world
+                .query::<(Entity, &Name)>()
+                .iter(world)
+                .find_map(|(entity, found)| (found.as_str() == name).then_some(entity))
+        })
     }
 }
