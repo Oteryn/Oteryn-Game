@@ -29,6 +29,7 @@ pub enum Outcome {
     Failed,
     Cooldown,
     OutOfOrder,
+    PremiumRequired,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

@@ -2,6 +2,8 @@
 use super::*;
 use crate::durability::character_progression::assert_item_only_fence;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
+use crate::durability::quest_state::grizzly::GrizzlyPremiumGate;
+use crate::durability::quest_world_callback::character_requirements::premium_is_current;
 use crate::durability::world_event::changes::variants::WORLD_CHANGES;
 use crate::foundation::{ChannelId, CommandRef};
 use oteryn_gameplay_world_change::counter::ordered_use::{Death, Outcome, Rules, State, mummy};
@@ -121,15 +123,23 @@ impl Scope {
         Ok(receipt.map(|(same, Json(outcome))| same.then_some(outcome)))
     }
 
-    async fn attempt(
+    async fn attempt<G: GrizzlyPremiumGate>(
         self,
         tx: &mut Transaction<'_, Postgres>,
         character: crate::domain::CharacterId,
         command: CommandRef,
         step: u8,
+        premium: &G,
     ) -> Result<Option<Outcome>, DurabilityError> {
         if let Some(receipt) = self.receipt(tx, command, step).await? {
             return Ok(receipt);
+        }
+        if mummy::bindings()
+            .ok_or(DurabilityError::InvalidStoredState)?
+            .premium
+            && !premium_is_current(tx, character, premium).await?
+        {
+            return Ok(Some(Outcome::PremiumRequired));
         }
         let mut state = self.lock(tx).await?;
         let session = command.game_session_id();
@@ -244,7 +254,8 @@ pub struct MummyDeath {
 }
 
 impl DurabilityRoot {
-    pub async fn use_mummy_jar(
+    #[allow(clippy::too_many_arguments)] // The Premium owner must join the fenced command.
+    pub async fn use_mummy_jar<G: GrizzlyPremiumGate>(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,
         node: &NodeIncarnationProof,
@@ -252,6 +263,7 @@ impl DurabilityRoot {
         epoch: u64,
         command: CommandRef,
         step: u8,
+        premium: &G,
     ) -> Result<Option<Outcome>, DurabilityError> {
         let Some(scope) = Scope::channel(fence.runtime_scope, epoch, mummy_event()) else {
             return Ok(None);
@@ -281,7 +293,7 @@ impl DurabilityRoot {
                         return Ok(None);
                     }
                     let result = scope
-                        .attempt(&mut tx, fence.character_id, command, step)
+                        .attempt(&mut tx, fence.character_id, command, step, premium)
                         .await?;
                     commit_semantic_transaction(tx, deadline).await?;
                     Ok(result)

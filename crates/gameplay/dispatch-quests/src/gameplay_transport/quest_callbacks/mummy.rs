@@ -13,7 +13,7 @@ pub fn disposition(outcome: Option<Outcome>) -> UseDisposition {
     match outcome {
         Some(Outcome::Advanced) => UseDisposition::Committed,
         Some(Outcome::Failed | Outcome::Cooldown) => UseDisposition::Exhausted,
-        Some(Outcome::OutOfOrder) => UseDisposition::RequirementNotMet,
+        Some(Outcome::OutOfOrder | Outcome::PremiumRequired) => UseDisposition::RequirementNotMet,
         None => UseDisposition::Rejected,
     }
 }
@@ -67,6 +67,11 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         resolved: &oteryn_gameplay_dispatch_core::gameplay_transport::world_map::MapObjectTarget<()>,
         step: u8,
     ) -> UseDisposition {
+        // Settle delivery outside the spell lane. The writer decides under the root lock.
+        let _ = self
+            .host
+            .session_premium_gate(command.game_session_id)
+            .await;
         let Ok(_permit) = self.host.spell_lane_permit().await else {
             return UseDisposition::Rejected;
         };
@@ -153,6 +158,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 self.reset_epoch,
                 reference,
                 step,
+                &self.premium_coordinator,
             )
             .await
         else {

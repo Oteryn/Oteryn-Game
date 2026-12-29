@@ -1081,6 +1081,15 @@ async fn jars(
     .await?;
     assert_eq!(mummy::RULES.chance_denominator, 10); // mummy-mechanics.json:12
     sqlx::query("CREATE TRIGGER seed_jar BEFORE INSERT ON game_world_change_ordered_use FOR EACH ROW EXECUTE FUNCTION seed_jar_draw('10')").execute(&h.pool).await?;
+    let premium = o.premium_coordinator.take();
+    for _ in 0..2 {
+        assert_eq!(
+            jar_use(o, p, binding.jars[0]).await?,
+            UseDisposition::RequirementNotMet
+        );
+        assert_eq!(ordered(o, p, o.reset_epoch).await?, Default::default());
+    }
+    o.premium_coordinator = premium;
     assert_eq!(
         jar_use(o, p, binding.jars[1]).await?,
         UseDisposition::RequirementNotMet

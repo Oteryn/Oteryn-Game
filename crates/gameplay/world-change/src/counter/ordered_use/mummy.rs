@@ -66,6 +66,7 @@ impl Placement {
 
 #[derive(Deserialize)]
 pub struct Bindings {
+    pub premium: bool,
     pub jars: [Placement; RULES.steps as usize],
     pub walls: [Placement; 4],
     boss: [u16; 3],
