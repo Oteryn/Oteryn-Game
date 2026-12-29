@@ -1,6 +1,8 @@
 //! Task Board presentation over the retained session owner.
 #[cfg(test)]
 mod batch23_preferences;
+#[cfg(test)]
+mod batch34_results;
 mod delivery_market;
 mod extras;
 #[cfg(test)]

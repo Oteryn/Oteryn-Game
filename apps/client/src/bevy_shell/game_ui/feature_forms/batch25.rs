@@ -7,6 +7,7 @@ use crate::bevy_shell::{
 use bevy::prelude::*;
 
 mod account_friends;
+mod batch34_status;
 mod batch32_animus;
 mod batch32_podium;
 mod batch32_public_channels;

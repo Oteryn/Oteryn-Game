@@ -619,6 +619,7 @@ mod batch18_own_effects;
 mod batch18_picked;
 mod batch19_keys_transfer;
 mod batch20_pacing;
+mod batch34_theme;
 mod sound;
 
 #[test]

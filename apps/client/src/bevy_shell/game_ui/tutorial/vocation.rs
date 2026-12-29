@@ -532,6 +532,9 @@ mod tests {
 #[cfg(test)]
 #[path = "batch13_vocation.rs"]
 mod batch13_vocation;
+#[cfg(test)]
+#[path = "batch34_hints.rs"]
+mod batch34_hints;
 
 #[cfg(test)]
 #[path = "../../../features/0504-tutorial-vocation/tests/native_poll.rs"]
