@@ -80,9 +80,10 @@ fn the_death_window_lists_the_blessing_and_every_loss_before_continue() -> TestR
         async |app, outbox| {
             rendered(app, "Level: 42").await?;
             respawn(outbox, Some(id(7)));
-            death_text(app, "Experience lost: 1234").await?;
+            death_text(app, "Levels lost 0 · Progress lost 0.50%").await?;
             let window = window_text(app).ok_or("death window")?;
             for line in [
+                "Experience lost: 1234",
                 "Twist Of Fate",
                 "4 × oteryn:item.tibia.i3031",
                 "1 × oteryn:item.tibia.i2854 (equipped backpack)",
