@@ -120,6 +120,10 @@ async fn exercise(h: &Harness) -> TestResult {
         .await
         .map_err(debug)?
         .ok_or("fence")?;
+    // The live session must see the earned level, as the durable commit does.
+    owner.states.level_refresh.mark([fence.character_id]);
+    Box::pin(owner.refresh_level_up_vitals(deps.actor, session)).await;
+    assert!(!owner.states.level_refresh.is_marked(fence.character_id));
     let [kesar] = install(&owner, &admitted, [&offer.npc]).await?;
     talk(&mut owner, &admitted, kesar, 1000, "hi").await?;
     let refused = talk(&mut owner, &admitted, kesar, 1001, "help").await?;

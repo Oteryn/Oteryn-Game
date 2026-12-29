@@ -454,7 +454,8 @@ async fn play(h: &Harness) -> TestResult {
             .map_err(debug)?
             .ok_or("backpack")?;
         assert_eq!(bag.entries.len(), index + 1);
-        let item = &bag.entries[index].item;
+        // The backpack lists the newest item first.
+        let item = &bag.entries[0].item;
         assert_eq!(item.definition.production_key, chest.root);
         assert_eq!(item.quantity, chest.quantity);
         let children: Vec<(String, i64, i32)> = sqlx::query_as(

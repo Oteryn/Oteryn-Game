@@ -286,6 +286,25 @@ fn place_npcs(
     Ok(found)
 }
 
+/// PostgreSQL checks a stored time against its own transaction clock, so waiting time passes by
+/// aging the stored time instead of installing a fixture clock. Refresh the quest session after it.
+pub(super) async fn age_quest_track(h: &Harness, key: &str, seconds: i64) -> TestResult {
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    let aged = sqlx::query(
+        "UPDATE game_character_quest_tracks SET value=value-$2 WHERE track_key=$1 AND value>0",
+    )
+    .bind(key)
+    .bind(seconds)
+    .execute(&mut *tx)
+    .await?;
+    assert_eq!(aged.rows_affected(), 1);
+    tx.commit().await?;
+    Ok(())
+}
+
 pub(super) async fn talk(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &AdmittedSession,

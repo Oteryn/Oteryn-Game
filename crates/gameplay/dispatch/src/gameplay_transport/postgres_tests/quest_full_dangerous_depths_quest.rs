@@ -133,7 +133,7 @@ async fn scenario(admin: String) -> TestResult {
         1,
         1,
         "runtime-scope-assignment:1",
-        2,
+        32,
         pin,
     )
     .map_err(debug)?;
