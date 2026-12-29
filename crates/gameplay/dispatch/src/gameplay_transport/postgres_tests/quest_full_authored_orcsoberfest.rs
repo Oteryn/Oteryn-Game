@@ -9,7 +9,7 @@ use super::{
 };
 use crate::content::NativeEntryStart;
 use crate::foundation::{ChannelContentPin, ChannelRuntimeV1, NodeId};
-use crate::gameplay_transport::connection::{FirstEntryOutcome, FreshAdmissionAuthority};
+use crate::gameplay_transport::connection::FirstEntryOutcome;
 use crate::map::overlay::TilePos;
 use oteryn_protocol_oteryn::world_spatial::{
     COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT, StepDirection, StepDisposition, decode_step_result,
@@ -142,6 +142,7 @@ async fn exercise(h: &Harness) -> TestResult {
         .await
         .map_err(|()| "quest fence")?
         .ok_or("quest fence")?;
+    deps.bind_lease(fence.item_fence()).await?;
     admitted.item_fence = Some(fence.item_fence());
     sqlx::query("INSERT INTO game_control_scope_grants VALUES (session_user, encode($1,'hex')::uuid, encode($2,'hex')::uuid, 4)")
         .bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&h.pool).await?;
@@ -150,6 +151,7 @@ async fn exercise(h: &Harness) -> TestResult {
         .bind(generation.identity().server_artifact_digest().as_slice())
         .bind(generation.identity().client_artifact_digest().as_slice())
         .bind(frame.as_slice()).execute(&h.pool).await?;
+    owner.admit_progression_session(&mut admitted).await;
     deps.initialize(&owner).await;
     owner.admit_quest_session(&admitted).await;
     let date = "2026-10-09";
