@@ -68,9 +68,19 @@
       },
       "return_on_failure": false,
       "failure_message": null,
-      "effects": {},
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 33048,
+            "y": 32630,
+            "floor": -1
+          },
+          "effect": 14
+        }
+      },
       "sources": [
-        "crystalserver:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/actions/other/others/quest_system2.lua:2-484:sha256:04990d261d85479bf9a75de040f6c158bc6eb557018a7ad359374400c2a49635"
+        "crystalserver:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/actions/other/others/quest_system2.lua:2-484:sha256:04990d261d85479bf9a75de040f6c158bc6eb557018a7ad359374400c2a49635",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:4215-4218:sha256:7f551a398529e18ccad1ba56d740a4961874bbddd4736dd2df00272ddf6ea6ad"
       ]
     },
     {
