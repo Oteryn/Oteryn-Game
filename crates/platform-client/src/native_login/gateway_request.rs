@@ -62,7 +62,8 @@ impl<'a> GatewayOffer<'a> {
     }
 
     pub(super) fn digest(&self) -> Result<String, PlatformClientError> {
-        let canonical = serde_jcs::strict::to_vec(self).map_err(|_| PlatformClientError::InvalidPayload)?;
+        let canonical =
+            serde_jcs::strict::to_vec(self).map_err(|_| PlatformClientError::InvalidPayload)?;
         Ok(Sha256::digest(canonical)
             .iter()
             .map(|byte| format!("{byte:02x}"))
