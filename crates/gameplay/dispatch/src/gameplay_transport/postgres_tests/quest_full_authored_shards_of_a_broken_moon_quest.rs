@@ -388,7 +388,10 @@ async fn play(
         UseDisposition::Committed
     );
     assert_eq!(stage().await?, 8);
-    let passage = site("javala-passage")?;
+    let passage = world::callback("authored-shards/javala-passage")?
+        .selector
+        .position
+        .ok_or("red door")?;
     cross_red_door(owner, admitted, passage, 1).await?;
     let audience = offset(npc("javala-alliance")?, 0, 1);
     travel(owner, admitted, audience).await?;

@@ -1506,63 +1506,6 @@
           }
         },
         {
-          "key": "javala-passage",
-          "completes": false,
-          "trigger": {
-            "kind": "map_use",
-            "callback": {
-              "key": "oteryn:quest-callback/authored-shards/javala-passage",
-              "quest": "oteryn:quest.authored.shards_of_a_broken_moon_quest",
-              "trigger": "use",
-              "selector": {
-                "position": {
-                  "x": 33892,
-                  "y": 32666,
-                  "floor": -8
-                },
-                "appearance": 54613,
-                "unique": null,
-                "action": null,
-                "native": {
-                  "position": {
-                    "x": 33892,
-                    "y": 32666,
-                    "floor": -8
-                  },
-                  "ordinal": 1,
-                  "appearance": 54613
-                }
-              },
-              "teleport": {
-                "x": 33892,
-                "y": 32665,
-                "floor": -8
-              },
-              "lever": null,
-              "reversible": false,
-              "passages": [],
-              "storage": [
-                {
-                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/story",
-                  "minimum": 8,
-                  "maximum": 16,
-                  "set": 8,
-                  "read_only": true
-                }
-              ],
-              "offerings": [],
-              "requires_world_admission": true,
-              "return_on_failure": false,
-              "sources": [
-                "https://tibia.fandom.com/wiki/Shards_of_a_Broken_Moon_Quest/Spoiler#Mission_3:_Investigating_the_Asuri",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/15.30/asura_sanctuary_1530.otbm",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:90234-90237",
-                "content/world/placements/region-z08-x132-y127.b3"
-              ]
-            }
-          }
-        },
-        {
           "key": "javala-alliance",
           "completes": false,
           "trigger": {
