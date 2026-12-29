@@ -88,7 +88,8 @@ impl Server {
         Ok((ActivePlay { view, link }, server))
     }
 
-    fn write(&mut self, frame: &[u8]) -> TestResult {
+    /// Sends an encoded frame as it is.
+    pub fn write(&mut self, frame: &[u8]) -> TestResult {
         self.runtime.block_on(async {
             let mut frames = self.frames.lock().await;
             oteryn_session::write_frame(&mut *frames, frame).await
