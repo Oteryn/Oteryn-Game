@@ -122,9 +122,9 @@ fn wasd_in_the_chat_input_is_text_and_f1_still_casts() -> TestResult {
                 typed(app).as_deref() == Some("wasd")
             })?;
             {
+                // The first slot answers to F1 without any key setup, also while the chat is on.
                 let link = client.link()?;
                 assert!(link.spell_bar_bind(&["71", "", "", ""].map(str::to_owned)));
-                assert!(link.bind_action_key(0, "F1"));
             }
             strike(&mut client, F1)?;
             let mut stepped = false;

@@ -18,6 +18,14 @@ pub(super) fn entry(handle: u64, count: u32) -> Result<ItemEntry, Box<dyn std::e
         sub_type: 0,
     })
 }
+/// The time on the items is shown from the start and asks the server by itself; a test of it turns
+/// the option it needs on.
+pub(super) fn quiet(mut app: App) -> App {
+    let mut owner = app.world_mut().non_send_mut::<HostOwner>();
+    owner.settings.preferences.expiry_inventory = false;
+    owner.settings.preferences.expiry_containers = false;
+    app
+}
 pub(super) fn host(link: PlayLink) -> Result<HostOwner, Box<dyn std::error::Error>> {
     let mut owner = HostOwner::new(None)?;
     let mut view = crate::play::PlayView::new(oteryn_renderer::TileCoord::new(100, 100), 7, &[])?;

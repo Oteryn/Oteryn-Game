@@ -7,12 +7,16 @@ use crate::{
     },
     play::SettingsState,
 };
-use bevy::{prelude::*, ui::Checked};
+use bevy::{
+    input::{ButtonState, keyboard::Key},
+    prelude::*,
+    ui::Checked,
+};
 
 /// The store window opens with this chord until the player gives it another one.
 const STORE_CHORD: &str = "CTRL+SHIFT+S";
 const STORE: &str = "hotkeys.binding.0154-store-open";
-const OWN_CHORD: &str = "F2";
+const OWN_CHORD: &str = "F7";
 
 /// Whether the chord opens the store window; it is closed again.
 fn opens_store(client: &mut Client, chord: &str) -> TestResult<bool> {
@@ -47,7 +51,9 @@ fn reset_gives_a_rebound_action_its_default_key_again() -> TestResult {
                 "store",
             )?;
             client.option_click(STORE)?;
-            client.option_type("the key", |app| named(app, "hotkeys.binding.chord"), "f2")?;
+            for state in [ButtonState::Pressed, ButtonState::Released] {
+                client.key(KeyCode::F7, Key::F7, state)?;
+            }
             client.option_click("hotkeys.binding.primary")?;
             client.option_reads("Key binding changed")?;
             client.close_options()?;

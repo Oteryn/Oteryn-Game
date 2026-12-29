@@ -17,6 +17,9 @@ pub(in crate::bevy_shell) fn track_inputs(
     }
 }
 
+/// The tallest tooltip: an action button with its spell, formula, mana and key.
+const MAX_HEIGHT: f32 = 160.;
+
 #[derive(SystemParam)]
 pub(super) struct Sources<'w, 's> {
     owner: NonSend<'w, HostOwner>,
@@ -24,7 +27,16 @@ pub(super) struct Sources<'w, 's> {
     regions: Res<'w, GameRegions>,
     guard: ModalGuard<'w, 's>,
     windows: Query<'w, 's, (Entity, &'static Window), With<PrimaryWindow>>,
-    hovered: Query<'w, 's, (Entity, &'static Hovered, Has<EditableText>)>,
+    hovered: Query<
+        'w,
+        's,
+        (
+            Entity,
+            &'static Hovered,
+            Has<EditableText>,
+            Option<&'static Hint>,
+        ),
+    >,
     grips: Query<
         'w,
         's,
@@ -35,8 +47,20 @@ pub(super) struct Sources<'w, 's> {
     >,
     parents: Query<'w, 's, &'static ChildOf>,
     time: Res<'w, Time<Real>>,
-    aiming: Query<'w, 's, (), With<Aiming>>,
 }
+/// A window part under the pointer, as a target of the shared hover timing.
+fn part_target(part: Entity, label: &str) -> crate::play::TooltipTarget {
+    let mut identity = [0; 16];
+    identity[..8].copy_from_slice(&part.to_bits().to_le_bytes());
+    crate::play::TooltipTarget {
+        entity: oteryn_session::EntityRef {
+            identity,
+            generation: 0,
+        },
+        label: label.to_owned(),
+    }
+}
+
 // The read-only modal tree and the mutable tooltip nodes run in separate systems.
 pub(super) fn resolve(sources: Sources, mut state: ResMut<HintState>) {
     let scope = sources
@@ -57,9 +81,19 @@ pub(super) fn resolve(sources: Sources, mut state: ResMut<HintState>) {
         && window.focused
     {
         let mut over_ui = false;
-        for (entity, hovered, text) in &sources.hovered {
+        for (entity, hovered, text, hint) in &sources.hovered {
             if !hovered.get() || !sources.guard.allows(entity) {
                 continue;
+            }
+            if let Some(hint) = hint
+                && !hint.0.is_empty()
+                && sources.owner.settings.preferences.tooltips_enabled
+                && let Some(pointer) = window.physical_cursor_position()
+            {
+                state.pointer = Some(pointer);
+                target = Some(part_target(entity, &hint.0));
+                // A part drawn over the map hides the creature below it.
+                over_ui = true;
             }
             over_text |= text;
             let world = sources.regions.world;
@@ -120,14 +154,12 @@ pub(super) fn resolve(sources: Sources, mut state: ResMut<HintState>) {
     // OTClient sets the system's text cursor over a field at any time; its own text cursor gives
     // way to the crosshair (`uitextedit.cpp`, `onHoverChange`).
     let text_cursor = over_text && sources.owner.settings.preferences.system_cursor;
-    let aiming = !sources.aiming.is_empty();
-    if aiming
-        || !text_cursor
-            && sources
-                .owner
-                .play
-                .as_ref()
-                .is_some_and(|play| play.link.use_with_armed())
+    if !text_cursor
+        && sources
+            .owner
+            .play
+            .as_ref()
+            .is_some_and(|play| play.link.use_with_armed())
     {
         state.cursor = SystemCursorIcon::Crosshair;
     }
@@ -173,7 +205,7 @@ pub(super) fn present(
         if node.max_width != max_width {
             node.max_width = max_width;
         }
-        let max_height = px((window_size.y / total - 8.).clamp(1., 100.));
+        let max_height = px((window_size.y / total - 8.).clamp(1., MAX_HEIGHT));
         if node.max_height != max_height {
             node.max_height = max_height;
         }
@@ -182,7 +214,7 @@ pub(super) fn present(
             let bound = if state.fresh || computed.size().min_element() <= 0. {
                 Vec2::new(
                     (window_size.x / total - 8.).clamp(1., 400.),
-                    (window_size.y / total - 8.).clamp(1., 100.),
+                    (window_size.y / total - 8.).clamp(1., MAX_HEIGHT),
                 ) * total
             } else {
                 computed.size()

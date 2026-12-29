@@ -1,5 +1,7 @@
-//! One physical chord on the Edit Hotkey menu path. Saving still belongs to Edit::Key.
+//! The "Edit Hotkey" window shows every chord the player presses (`logics/ActionHotkeys.lua`);
+//! Edit::Key saves the last one.
 use super::*;
+use crate::play::ChordUse;
 
 pub(super) fn reserved(chord: &str) -> bool {
     matches!(
@@ -22,7 +24,7 @@ pub(super) fn reserved(chord: &str) -> bool {
     })
 }
 
-fn chord(held: &ButtonInput<KeyCode>) -> Option<String> {
+pub(in crate::bevy_shell::game_ui) fn chord(held: &ButtonInput<KeyCode>) -> Option<String> {
     use KeyCode::*;
     let modifiers = [
         (ControlLeft, ControlRight, "CTRL+"),
@@ -53,27 +55,38 @@ fn chord(held: &ButtonInput<KeyCode>) -> Option<String> {
     Some(out)
 }
 
+/// OTClient's warnings: a client key is refused, any other owner loses the key on "Ok".
+fn warning(used: Option<ChordUse>) -> &'static str {
+    match used {
+        Some(ChordUse::Keybind) => "This hotkey is already in use and cannot be overwritten.",
+        Some(ChordUse::ActionBar) => {
+            "This hotkey is already in use in Action Bar and will be overwritten."
+        }
+        Some(ChordUse::Custom) => {
+            "This hotkey is already in use in Hotkeys Manager and will be overwritten."
+        }
+        None => "",
+    }
+}
+
 pub(super) fn capture(
     guard: ModalGuard,
     roots: Query<Entity, With<EditorRoot>>,
     owner: NonSend<HostOwner>,
     mut state: ResMut<EditorState>,
-    focus: Res<InputFocus>,
     keys: Option<Res<ButtonInput<KeyCode>>>,
     mut fields: Query<(&Field, &mut EditableText)>,
 ) {
-    if !state.capture_key || state.selected != state.rendered || !state.active() {
+    // The window has to be up already: the key that opened it is not its own.
+    if state.kind != EditorKind::Hotkey || state.selected != state.rendered {
         return;
     }
-    let Some(root) = focus.get().filter(|e| roots.contains(*e)) else {
-        state.capture_key = false;
+    let Some((slot, generation)) = state.selected else {
         return;
     };
-    if !guard.allows(root)
+    if generation != owner.generation()
         || owner.modal_active()
-        || !state
-            .selected
-            .is_some_and(|(_, generation)| generation == owner.generation())
+        || !roots.iter().any(|root| guard.allows(root))
         || owner
             .play
             .as_ref()
@@ -81,30 +94,34 @@ pub(super) fn capture(
     {
         return;
     }
-    let Some(value) = keys.as_deref().and_then(chord) else {
+    let Some(keys) = keys else {
         return;
     };
-    if reserved(&value) {
-        state.message = if super::super::cooldown::polish() {
-            "Ten skr\u{f3}t jest zarezerwowany. Wybierz inny."
-        } else {
-            "This shortcut is reserved. Press a different combination."
-        }
-        .into();
+    let value = chord(&keys);
+    // Enter and Escape belong to the window; a modifier alone empties the display.
+    if keys.get_just_pressed().next().is_none()
+        || keys.just_pressed(KeyCode::Enter)
+        || keys.just_pressed(KeyCode::NumpadEnter)
+        || keys.just_pressed(KeyCode::Escape)
+    {
         return;
     }
+    let value = value.unwrap_or_default();
+    let used = if value.is_empty() {
+        None
+    } else if reserved(&value) {
+        Some(ChordUse::Keybind)
+    } else {
+        slot_binding(slot)
+            .and_then(|binding| owner.settings.preferences.chord_use(binding.id, &value))
+    };
+    state.key_blocked = value.is_empty() || used == Some(ChordUse::Keybind);
+    state.message = warning(used).into();
     for (field, mut text) in &mut fields {
         if field.0 == 3 {
             text.pending_edits.clear();
             text.pending_paste = None;
             text.editor_mut().set_text(&value);
-            state.message = if super::super::cooldown::polish() {
-                format!("{value} - zatwierd\u{17a} przyciskiem Bind key.")
-            } else {
-                format!("{value} - choose Bind key to save.")
-            };
-            state.capture_key = false;
-            return;
         }
     }
 }

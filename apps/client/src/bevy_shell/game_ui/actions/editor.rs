@@ -15,10 +15,12 @@ use bevy::{
 mod assign;
 mod capture;
 mod catalog;
+mod kinds;
 mod objects;
-#[cfg(test)]
-use assign::REFUSED;
-use assign::{add_to_multi, apply, toggle_multi};
+mod picker;
+use assign::{REFUSED, SAVED, add_to_multi, apply, toggle_multi};
+pub(in crate::bevy_shell::game_ui) use capture::chord as pressed_chord;
+use kinds::{EditorKind, ShownFor, section};
 #[cfg(test)]
 mod equip_tests;
 #[cfg(test)]
@@ -26,103 +28,95 @@ mod gift_of_life_tests;
 #[cfg(test)]
 mod tests;
 
-/// The assignment windows of the slot menu. Each shows its own part of the editor.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Page {
-    Spell,
-    Object,
-    Text,
-    Passive,
-    Action,
-    Hotkey,
-    Multi,
-}
-const SPELL_PAGES: &[Page] = &[Page::Spell, Page::Multi];
-const OBJECT_PAGES: &[Page] = &[Page::Object, Page::Multi];
-const TEXT_PAGES: &[Page] = &[Page::Text];
-const HOTKEY_PAGES: &[Page] = &[Page::Hotkey];
-/// The pages that show this part; a part without one is on every page.
-#[derive(Component)]
-pub(super) struct OnPages(&'static [Page]);
+const FIELDS: usize = catalog::PARAMETER_FIELD + 1;
 
 #[derive(Resource, Default)]
 pub(super) struct EditorState {
-    /// The open page, or `None` for the whole editor.
-    shown: Option<Page>,
-    /// The object an item pick chose, shown in place of the saved one.
-    picked: Option<(std::num::NonZeroU32, u32)>,
     selected: Option<(usize, u64)>,
     rendered: Option<(usize, u64)>,
-    capture_key: bool,
+    /// Which of the small assignment windows is open.
+    kind: EditorKind,
     message: String,
     page: usize,
     catalog_key: Option<catalog::Key>,
     pending: Option<Pending>,
     /// The multiaction being composed: spells and objects collect here until it is saved.
     multi: Option<Vec<BarAction>>,
+    /// The spell picked in the spell window.
+    spell: Option<catalog::Picked>,
+    /// The radio choice of the object or passive window.
+    mode: Option<Edit>,
+    /// The text window's "Send automatically" box.
+    send: bool,
+    /// The object shown in the object window.
+    object: Option<oteryn_session::ItemEntry>,
+    /// The pressed key belongs to the client itself and cannot be taken.
+    key_blocked: bool,
+    /// The crosshair is out and the next click chooses an object.
+    picking: bool,
 }
 impl EditorState {
-    pub(super) fn open_hotkey(&mut self, slot: usize, generation: u64) {
-        self.open_page(slot, generation, Page::Hotkey);
-        self.capture_key = true;
-        self.rendered = None;
-        self.message = if super::cooldown::polish() {
-            "Naci\u{15b}nij skr\u{f3}t i zatwierd\u{17a} go przyciskiem Bind key."
-        } else {
-            "Press a shortcut, then choose Bind key to save."
-        }
-        .into();
-    }
-
-    /// The field that takes the typing when the window opens.
-    fn first_field(&self) -> Option<usize> {
-        match self.shown {
-            _ if self.capture_key => None,
-            None | Some(Page::Spell | Page::Multi) => Some(0),
-            Some(Page::Text) => Some(2),
-            Some(Page::Object | Page::Passive | Page::Action | Page::Hotkey) => None,
-        }
-    }
-
     pub(super) fn active(&self) -> bool {
         self.selected.is_some()
     }
     pub(super) fn open(&mut self, slot: usize, generation: u64) {
-        self.pending = None;
-        self.selected = Some((slot, generation));
-        self.capture_key = false;
-        self.message.clear();
-        self.page = 0;
-        self.catalog_key = None;
-        self.multi = None;
-        self.shown = None;
-        self.picked = None;
-        self.rendered = None;
+        *self = Self {
+            selected: Some((slot, generation)),
+            ..Self::default()
+        };
     }
-    pub(super) fn open_page(&mut self, slot: usize, generation: u64, page: Page) {
+    fn open_kind(&mut self, slot: usize, generation: u64, kind: EditorKind) {
         self.open(slot, generation);
-        self.shown = Some(page);
+        self.kind = kind;
     }
-    /// The object window with the item the player pointed at.
-    pub(super) fn open_object(
+    /// "Assign Spell" and "Edit Spell".
+    pub(super) fn open_spell(&mut self, slot: usize, generation: u64) {
+        self.open_kind(slot, generation, EditorKind::Spell);
+    }
+    /// "Edit Object", or "Assign Object" for a slot without one: that starts the crosshair.
+    pub(super) fn open_object(&mut self, slot: usize, generation: u64) {
+        self.open_kind(slot, generation, EditorKind::Object);
+    }
+    /// The object window with an object the player dropped on the slot.
+    pub(super) fn open_dropped(
         &mut self,
         slot: usize,
         generation: u64,
-        object: (std::num::NonZeroU32, u32),
+        item: oteryn_session::ItemEntry,
     ) {
-        self.open_page(slot, generation, Page::Object);
-        self.picked = Some(object);
+        self.open_object(slot, generation);
+        self.object = Some(item);
     }
-    /// The multi-action window starts with the saved actions as its draft.
-    pub(super) fn open_multi(
-        &mut self,
-        link: &crate::play::PlayLink,
-        slot: usize,
-        generation: u64,
-        saved: Option<&BarAction>,
-    ) {
-        self.open_page(slot, generation, Page::Multi);
-        self.message = toggle_multi(link, slot, saved, &mut self.multi);
+    /// "Assign Text" and "Edit Text".
+    pub(super) fn open_text(&mut self, slot: usize, generation: u64) {
+        self.open_kind(slot, generation, EditorKind::Text);
+    }
+    /// "Assign Hotkey" and "Edit Hotkey".
+    pub(super) fn open_hotkey(&mut self, slot: usize, generation: u64) {
+        self.open_kind(slot, generation, EditorKind::Hotkey);
+    }
+    /// "Assign Passive Ability".
+    pub(super) fn open_passive(&mut self, slot: usize, generation: u64) {
+        self.open_kind(slot, generation, EditorKind::Passive);
+    }
+    /// "Assign Action": the client's own actions, such as attack next.
+    pub(super) fn open_action(&mut self, slot: usize, generation: u64) {
+        self.open_kind(slot, generation, EditorKind::Action);
+    }
+    /// "Assign Multi-Action", with the actions the slot already has.
+    pub(super) fn open_multi(&mut self, slot: usize, generation: u64, saved: Option<&BarAction>) {
+        self.open(slot, generation);
+        let actions = match saved {
+            Some(BarAction::Multi { actions }) => actions.clone(),
+            _ => Vec::new(),
+        };
+        self.message = assign::multi_message(&actions);
+        self.multi = Some(actions);
+    }
+    fn close(&mut self) {
+        self.selected = None;
+        self.pending = None;
+        self.picking = false;
     }
 }
 #[derive(Component)]
@@ -135,6 +129,14 @@ pub(super) struct Description;
 pub(super) struct Feedback;
 #[derive(Component, Clone, Copy, PartialEq, Eq)]
 enum Edit {
+    /// Saves the window's choice and closes the window.
+    Ok,
+    /// Saves the window's choice and leaves the window open.
+    Apply,
+    SendAutomatically,
+    SelectObject,
+    RemoveMulti(usize),
+    ClearKey,
     PreviousSpells,
     NextSpells,
     Text,
@@ -159,34 +161,6 @@ enum Edit {
     Key,
     Clear,
     Close,
-}
-impl Edit {
-    /// The pages with this button, or `None` for a button of every page.
-    fn pages(self) -> Option<&'static [Page]> {
-        Some(match self {
-            // The aim belongs to the spell of the slot or to the last one of the draft.
-            Self::PreviousSpells
-            | Self::NextSpells
-            | Self::AimTarget
-            | Self::AimFacing
-            | Self::AimCursor
-            | Self::AimSelfOrigin => SPELL_PAGES,
-            Self::Text | Self::InsertText => TEXT_PAGES,
-            Self::Equip
-            | Self::Use
-            | Self::CursorPosition
-            | Self::SelfActor
-            | Self::Target
-            | Self::Cursor => OBJECT_PAGES,
-            // A multi-action cannot hold it.
-            Self::ToggleContainer => &[Page::Object],
-            Self::Special(_) => &[Page::Action],
-            Self::Instinct | Self::Harmony | Self::Serene | Self::GiftOfLife => &[Page::Passive],
-            Self::Multi => &[Page::Multi],
-            Self::Key => HOTKEY_PAGES,
-            Self::Clear | Self::Close => return None,
-        })
-    }
 }
 
 struct Pending {
@@ -241,7 +215,15 @@ pub(super) fn setup(mut commands: Commands, skins: Res<Skins>) {
         ))
         .id();
     commands.entity(root).add_child(panel);
-    source::dialog_caption(&mut commands, panel, "Assign Action", skins.font.clone());
+    let title = source::dialog_caption(
+        &mut commands,
+        panel,
+        "Assign Multi-Action",
+        skins.font.clone(),
+    );
+    commands.entity(title).try_insert(kinds::Title);
+    kinds::spawn_preview(&mut commands, panel, &skins);
+    let overview = section(&mut commands, panel, &[EditorKind::Multi]);
     let description = commands
         .spawn((
             Description,
@@ -249,28 +231,34 @@ pub(super) fn setup(mut commands: Commands, skins: Res<Skins>) {
         ))
         .try_insert(TextLayout::default())
         .id();
-    commands.entity(panel).add_child(description);
-    for (index, (caption, pages)) in [
-        ("Search spells by name or words", SPELL_PAGES),
+    commands.entity(overview).add_child(description);
+    // Field order is their index: search, object, text, chord, subtype, tier.
+    const FIELD_ROWS: [(&str, &[EditorKind]); 6] = [
+        (
+            "Search spells by name or words",
+            &[EditorKind::Multi, EditorKind::Spell],
+        ),
         (
             "Objects carried (choose one, then an object action)",
-            OBJECT_PAGES,
+            &[EditorKind::Multi],
         ),
-        ("Text", TEXT_PAGES),
-        ("Keyboard chord", HOTKEY_PAGES),
-        ("Item subtype (blank: any)", OBJECT_PAGES),
+        ("Text", &[EditorKind::Text]),
+        ("Keyboard chord", &[EditorKind::Hotkey]),
+        (
+            "Item subtype (blank: any)",
+            &[EditorKind::Multi, EditorKind::Object],
+        ),
         (
             "Equip upgrade tier (0–10 on tiered worlds, otherwise blank)",
-            OBJECT_PAGES,
+            &[EditorKind::Multi, EditorKind::Object],
         ),
-    ]
-    .into_iter()
-    .enumerate()
-    {
+    ];
+    for (index, (caption, kinds)) in FIELD_ROWS.into_iter().enumerate() {
+        let part = section(&mut commands, panel, kinds);
         let label = commands
-            .spawn((
-                OnPages(pages),
-                source::text(caption, source::font(skins.font.clone(), false)),
+            .spawn(source::text(
+                caption,
+                source::font(skins.font.clone(), false),
             ))
             .id();
         let frame = commands
@@ -310,18 +298,20 @@ pub(super) fn setup(mut commands: Commands, skins: Res<Skins>) {
                 },
             ))
             .id();
-        commands.entity(frame).add_child(field);
-        // The object field stays hidden: the picker below fills it.
-        if index != 1 {
-            commands.entity(frame).try_insert(OnPages(pages));
+        if index == 3 {
+            // The window reads the keys itself; nobody types into its display.
+            commands
+                .entity(field)
+                .try_insert(Pickable::IGNORE)
+                .remove::<TabIndex>();
         }
-        commands.entity(panel).add_children(&[label, frame]);
+        commands.entity(frame).add_child(field);
+        commands.entity(part).add_children(&[label, frame]);
         if index == 0 {
-            catalog::spawn_parameter_field(&mut commands, panel, &skins);
+            catalog::spawn_parameter_field(&mut commands, part, &skins);
             let choices = commands
                 .spawn((
                     catalog::CatalogRoot,
-                    OnPages(pages),
                     Node {
                         width: percent(100.),
                         height: px(92.),
@@ -335,13 +325,12 @@ pub(super) fn setup(mut commands: Commands, skins: Res<Skins>) {
                     bevy::ui_widgets::ScrollArea,
                 ))
                 .id();
-            commands.entity(panel).add_child(choices);
+            commands.entity(part).add_child(choices);
         }
         if index == 1 {
             let objects = commands
                 .spawn((
                     objects::ObjectsRoot,
-                    OnPages(pages),
                     Node {
                         width: percent(100.),
                         max_height: px(62.),
@@ -354,71 +343,61 @@ pub(super) fn setup(mut commands: Commands, skins: Res<Skins>) {
                     bevy::ui_widgets::ScrollArea,
                 ))
                 .id();
-            commands.entity(panel).add_child(objects);
+            commands.entity(part).add_child(objects);
         }
     }
+    kinds::spawn_rows(&mut commands, panel, &skins);
     let actions = commands
         .spawn(Node {
             flex_wrap: FlexWrap::Wrap,
+            flex_shrink: 0.,
             column_gap: px(4.),
             row_gap: px(4.),
             ..default()
         })
         .id();
-    for (action, caption) in [
-        (Edit::PreviousSpells, "Previous spells"),
-        (Edit::NextSpells, "Next spells"),
-        (Edit::Text, "Send text"),
-        (Edit::InsertText, "Insert text"),
-        (Edit::Equip, "Equip"),
-        (Edit::Use, "Use item"),
-        (Edit::ToggleContainer, "Open / close container"),
-        (Edit::CursorPosition, "Use position"),
-        (Edit::SelfActor, "Use on self"),
-        (Edit::Target, "Use on target"),
-        (Edit::Cursor, "Use at cursor"),
-        (Edit::Instinct, "Instinct"),
-        (Edit::Harmony, "Harmony"),
-        (Edit::Serene, "Serene"),
-        (
-            Edit::GiftOfLife,
-            oteryn_client_ui::localization::tr("Gift of Life"),
-        ),
-        (
-            Edit::Special(crate::play::SpecialAction::ToggleChat),
-            crate::play::SpecialAction::ToggleChat.label(),
-        ),
-        (
-            Edit::Special(crate::play::SpecialAction::AttackNext),
-            crate::play::SpecialAction::AttackNext.label(),
-        ),
-        (
-            Edit::Special(crate::play::SpecialAction::AttackPrevious),
-            crate::play::SpecialAction::AttackPrevious.label(),
-        ),
-        (
-            Edit::Special(crate::play::SpecialAction::ToggleChase),
-            crate::play::SpecialAction::ToggleChase.label(),
-        ),
-        (Edit::AimTarget, "Towards target"),
-        (Edit::AimFacing, "Facing"),
-        (Edit::AimCursor, "Towards cursor"),
+    const MULTI: &[EditorKind] = &[EditorKind::Multi];
+    const SPELLS: &[EditorKind] = &[EditorKind::Multi, EditorKind::Spell];
+    let shared = [
+        (Edit::PreviousSpells, "Previous spells", MULTI),
+        (Edit::NextSpells, "Next spells", MULTI),
+        (Edit::Equip, "Equip", MULTI),
+        (Edit::Use, "Use item", MULTI),
+        (Edit::CursorPosition, "Use position", MULTI),
+        (Edit::SelfActor, "Use on self", MULTI),
+        (Edit::Target, "Use on target", MULTI),
+        (Edit::Cursor, "Use at cursor", MULTI),
+        (Edit::AimTarget, "Towards target", SPELLS),
+        (Edit::AimFacing, "Facing", SPELLS),
+        (Edit::AimCursor, "Towards cursor", SPELLS),
         (
             Edit::AimSelfOrigin,
             crate::play::SpellAim::SelfOrigin.option().label(),
+            SPELLS,
         ),
-        (Edit::Multi, "Multiaction"),
-        (Edit::Key, "Bind key"),
-        (Edit::Clear, "Clear"),
-        (Edit::Close, "Close"),
-    ] {
+    ];
+    let close: (Edit, &str, &'static [EditorKind]) = (
+        Edit::Close,
+        "Close",
+        &[
+            EditorKind::Multi,
+            EditorKind::Spell,
+            EditorKind::Object,
+            EditorKind::Text,
+            EditorKind::Hotkey,
+            EditorKind::Passive,
+            EditorKind::Action,
+        ],
+    );
+    for (action, caption, kinds) in shared.into_iter().chain(kinds::buttons()).chain([close]) {
         let button = commands
-            .spawn((source::button(skins.buttons.clone(), 90.), action))
+            .spawn((
+                source::button(skins.buttons.clone(), 90.),
+                action,
+                ShownFor(kinds),
+            ))
             .observe(activate)
             .id();
-        if let Some(pages) = action.pages() {
-            commands.entity(button).try_insert(OnPages(pages));
-        }
         let caption = commands
             .spawn(source::button_caption(caption, skins.font.clone()))
             .id();
@@ -433,23 +412,6 @@ pub(super) fn setup(mut commands: Commands, skins: Res<Skins>) {
         .try_insert(TextLayout::default())
         .id();
     commands.entity(panel).add_children(&[actions, feedback]);
-}
-
-/// Shows the parts of the open page.
-fn show_page(state: Res<EditorState>, mut parts: Query<(&OnPages, &mut Node)>) {
-    if !state.is_changed() {
-        return;
-    }
-    for (pages, mut node) in &mut parts {
-        let display = if state.shown.is_none_or(|page| pages.0.contains(&page)) {
-            Display::Flex
-        } else {
-            Display::None
-        };
-        if node.display != display {
-            node.display = display;
-        }
-    }
 }
 
 pub(super) fn slot_binding(slot: usize) -> Option<crate::play::PreferenceBinding> {
@@ -501,8 +463,7 @@ fn activate(
         return;
     }
     if matches!(action, Edit::Close) {
-        state.selected = None;
-        state.pending = None;
+        state.close();
         focus.clear();
         return;
     }
@@ -523,10 +484,38 @@ fn activate(
             let saved = owner.settings.preferences.bar_actions.0.get(&slot);
             let message = toggle_multi(&play.link, slot, saved, &mut state.multi);
             state.message = message;
-            // Its own window closes once the actions are saved, as OTClient's does.
-            if state.shown == Some(Page::Multi) && state.multi.is_none() {
-                state.selected = None;
+            // The window closes once the actions are saved, as OTClient's does.
+            if state.multi.is_none() {
+                state.close();
                 focus.clear();
+            }
+            return;
+        }
+        Edit::RemoveMulti(index) => {
+            state.pending = None;
+            if let Some(draft) = &mut state.multi
+                && *index < draft.len()
+            {
+                draft.remove(*index);
+                let message = assign::multi_message(draft);
+                state.message = message;
+            }
+            return;
+        }
+        Edit::SendAutomatically => {
+            state.send = !state.send;
+            return;
+        }
+        Edit::SelectObject => {
+            state.pending = None;
+            state.picking = true;
+            return;
+        }
+        Edit::AimTarget | Edit::AimFacing | Edit::AimCursor | Edit::AimSelfOrigin
+            if state.kind == EditorKind::Spell =>
+        {
+            if let (Some(spell), Some(aim)) = (&mut state.spell, assign::aim(*action)) {
+                spell.aim = aim;
             }
             return;
         }
@@ -549,13 +538,41 @@ fn activate(
         });
         return;
     }
-    let mut values: [String; 6] = Default::default();
+    let mut values: [String; FIELDS] = Default::default();
     for (_, field, text) in &fields {
         if let Some(value) = values.get_mut(field.0) {
             *value = text.value().to_string();
         }
     }
-    let message = apply(&mut owner, slot, *action, &values, &mut state.multi);
+    commit(&mut owner, &mut state, slot, *action, &values);
+    if !state.active() {
+        focus.clear();
+    }
+}
+
+/// Runs a button that saves; "Ok" and the buttons that are a whole choice also close the window.
+fn commit(
+    owner: &mut HostOwner,
+    state: &mut EditorState,
+    slot: usize,
+    action: Edit,
+    values: &[String],
+) {
+    let message = match action {
+        Edit::Ok | Edit::Apply if state.kind == EditorKind::Spell => {
+            catalog::assign(owner, state, slot, values)
+        }
+        Edit::Ok | Edit::Apply => match kinds::staged(state) {
+            Some(staged) => apply(owner, slot, staged, values, &mut None),
+            None => REFUSED.into(),
+        },
+        _ => apply(owner, slot, action, values, &mut state.multi),
+    };
+    let closes = matches!(action, Edit::Ok | Edit::ClearKey | Edit::Special(_))
+        || action == Edit::Key && state.kind == EditorKind::Hotkey;
+    if closes && message == SAVED {
+        state.close();
+    }
     state.message = message;
 }
 
@@ -576,12 +593,17 @@ pub(super) fn project(
                 .selected
                 .is_some_and(|(_, generation)| generation != owner.generation()))
     {
-        state.selected = None;
-        state.pending = None;
+        state.close();
         focus.clear();
     }
     for (entity, mut node) in &mut root {
-        if state.active() && state.first_field().is_none() && state.rendered != state.selected {
+        if state.active()
+            && matches!(
+                state.kind,
+                EditorKind::Hotkey | EditorKind::Object | EditorKind::Passive | EditorKind::Action
+            )
+            && state.rendered != state.selected
+        {
             // Keep printable chords out of the spell search and text editors.
             focus.set(entity, FocusCause::Navigated);
         }
@@ -597,7 +619,8 @@ pub(super) fn project(
     if state.rendered != state.selected {
         state.pending = None;
         if let Some((slot, _)) = state.selected {
-            let mut values: [String; catalog::PARAMETER_FIELD + 1] = Default::default();
+            kinds::begin(&owner, &mut state, slot);
+            let mut values: [String; FIELDS] = Default::default();
             if let Some(binding) = slot_binding(slot) {
                 let chat_on = owner
                     .play
@@ -632,16 +655,27 @@ pub(super) fn project(
                 }
                 _ => {}
             }
-            if let Some((definition, sub_type)) = state.picked {
-                values[1] = definition.to_string();
-                values[4] = sub_type.to_string();
+            if let Some(object) = state.object {
+                let object = object.item_definition_ref.to_string();
+                // A dropped object replaces the saved one, with its subtype and tier.
+                if values[1] != object {
+                    values[1] = object;
+                    values[4] = state
+                        .object
+                        .map_or_else(String::new, |item| item.sub_type.to_string());
+                    values[5] = String::new();
+                }
             }
-            let first = state.first_field();
+            let first = if state.kind == EditorKind::Text { 2 } else { 0 };
+            let typed = matches!(
+                state.kind,
+                EditorKind::Multi | EditorKind::Spell | EditorKind::Text
+            );
             for (entity, field, mut text) in &mut fields {
                 text.pending_edits.clear();
                 text.pending_paste = None;
                 text.editor_mut().set_text(&values[field.0]);
-                if Some(field.0) == first {
+                if field.0 == first && typed {
                     focus.set(entity, FocusCause::Navigated);
                 }
             }
@@ -677,10 +711,14 @@ fn keyboard(
             .play
             .as_ref()
             .is_some_and(|play| play.link.server_modal_active())
-        && roots.iter().any(|entity| guard.allows(entity))
+        && (state.picking || roots.iter().any(|entity| guard.allows(entity)))
     {
-        state.selected = None;
-        state.pending = None;
+        // Escape puts the crosshair away first.
+        if state.picking && state.object.is_some() {
+            state.picking = false;
+            return;
+        }
+        state.close();
         focus.clear();
     }
 }
@@ -688,6 +726,7 @@ fn finish(
     mut owner: NonSendMut<HostOwner>,
     guard: ModalGuard,
     mut state: ResMut<EditorState>,
+    mut focus: ResMut<InputFocus>,
     fields: Query<(&Field, &EditableText)>,
     actions: Query<&Edit>,
 ) {
@@ -712,7 +751,7 @@ fn finish(
     {
         return;
     }
-    let mut values: [String; 6] = Default::default();
+    let mut values: [String; FIELDS] = Default::default();
     let mut waiting = false;
     for &(entity, index) in &pending.fields {
         let Ok((field, text)) = fields.get(entity) else {
@@ -730,19 +769,34 @@ fn finish(
         state.pending = Some(pending);
         return;
     }
-    let message = apply(
+    commit(
         &mut owner,
+        &mut state,
         pending.selected.0,
         pending.action,
         &values,
-        &mut state.multi,
     );
-    state.message = message;
+    if !state.active() {
+        focus.clear();
+    }
 }
 pub(super) fn install(app: &mut App) {
-    app.add_systems(Update, (keyboard, capture::capture).chain().before(project));
+    app.add_systems(
+        Update,
+        (keyboard, kinds::enter, capture::capture)
+            .chain()
+            .before(project),
+    );
     app.add_systems(PostUpdate, finish.after(bevy::text::EditableTextSystems));
-    app.add_systems(Update, show_page.after(project));
-    app.add_systems(Update, catalog::project.after(project));
-    app.add_systems(Update, objects::project.after(project));
+    app.add_systems(
+        Update,
+        (
+            catalog::project,
+            objects::project,
+            picker::project,
+            kinds::project,
+        )
+            .chain()
+            .after(project),
+    );
 }

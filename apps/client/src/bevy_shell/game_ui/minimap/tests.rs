@@ -20,6 +20,8 @@ mod drag_then_click;
 mod layer_knob;
 #[path = "tests/marker_menu.rs"]
 mod marker_menu;
+#[path = "tests/otclient_marks.rs"]
+mod otclient_marks;
 #[path = "tests/wheel_up.rs"]
 mod wheel_up;
 
@@ -498,24 +500,16 @@ fn open_marker_editor(app: &mut App) -> TestResult {
         duration: std::time::Duration::ZERO,
         count: 1,
     });
+    app.update();
     choose_mark(app)
 }
 
-/// Chooses the entry of the mark menu that opens the editor.
+/// The entry of the open menu that shows the window of a mark, new or already here.
 fn choose_mark(app: &mut App) -> TestResult {
-    app.update();
-    let texts: Vec<_> = app
-        .world_mut()
-        .query::<&Text>()
-        .iter(app.world())
-        .map(|text| text.0.clone())
-        .collect();
-    let caption = if texts.iter().any(|text| text == "Create mark") {
-        "Create mark"
-    } else {
-        "Edit mark"
-    };
-    activate(app, caption)
+    if activate(app, "Create mark").is_err() {
+        activate(app, "Edit mark")?;
+    }
+    Ok(())
 }
 
 include!("marker_editor_tests.rs");

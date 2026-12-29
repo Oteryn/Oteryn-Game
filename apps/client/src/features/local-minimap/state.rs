@@ -140,6 +140,8 @@ pub struct Minimap {
     pub floor: i16,
     pub zoom: i32,
     pub tracking: bool,
+    /// The player holds the map with the mouse.
+    pub dragging: bool,
     // Read by the native Windows marker editor.
     #[allow(dead_code)]
     pub editor_open: bool,
@@ -182,6 +184,7 @@ impl Default for Minimap {
             floor: 7,
             zoom: 1,
             tracking: true,
+            dragging: false,
             editor_open: false,
             pending_edit: None,
             editor: None,

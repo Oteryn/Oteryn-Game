@@ -33,8 +33,40 @@ pub(super) fn show_bar(owner: &HostOwner) -> TestResult<&PlayLink> {
     Ok(link)
 }
 
-/// The open backpack with two items, the potion second.
-pub(super) fn carry(outbox: &Outbox) -> TestResult {
+pub(super) fn spells(outbox: &Outbox) -> TestResult {
+    let entries = [
+        (71, "Light Healing", "exura"),
+        (72, "Haste", "utani hur"),
+        (73, "Light", "utevo lux"),
+    ]
+    .map(|(cast_index, name, words)| SpellCatalogEntry {
+        cast_index,
+        name: name.into(),
+        words: words.into(),
+        level: 8,
+        mana: 20,
+        mana_percent: false,
+        soul: 0,
+        learned: true,
+        available: true,
+        cooldown_groups: vec![2],
+        rune_item: None,
+        needs_direction: None,
+        target_or_direction: None,
+    });
+    let payload = encode_catalog(&entries).map_err(|error| format!("{error:?}"))?;
+    outbox.bevy_journal_catalogue(payload)?;
+    Ok(())
+}
+
+/// An open backpack with two carried items; the potion is the second.
+pub(super) fn backpack(owner: &mut HostOwner, outbox: &Outbox) -> TestResult {
+    // The battle list would share the sidebar's height with the container.
+    owner
+        .settings
+        .preferences
+        .visible_panels
+        .retain(|panel| panel != "battle");
     let item = |handle: u64, definition: u32| -> TestResult<ItemEntry> {
         Ok(ItemEntry {
             appearance_id: 0,
@@ -68,32 +100,6 @@ pub(super) fn carry(outbox: &Outbox) -> TestResult {
     Ok(())
 }
 
-pub(super) fn spells(outbox: &Outbox) -> TestResult {
-    let entries = [
-        (71, "Light Healing", "exura"),
-        (72, "Haste", "utani hur"),
-        (73, "Light", "utevo lux"),
-    ]
-    .map(|(cast_index, name, words)| SpellCatalogEntry {
-        cast_index,
-        name: name.into(),
-        words: words.into(),
-        level: 8,
-        mana: 20,
-        mana_percent: false,
-        soul: 0,
-        learned: true,
-        available: true,
-        cooldown_groups: vec![2],
-        rune_item: None,
-        needs_direction: None,
-        target_or_direction: None,
-    });
-    let payload = encode_catalog(&entries).map_err(|error| format!("{error:?}"))?;
-    outbox.bevy_journal_catalogue(payload)?;
-    Ok(())
-}
-
 #[test]
 fn spell_picked_from_the_slot_menu_is_shown_and_cast_only_by_its_slot() -> TestResult {
     scenario(|| {
@@ -106,7 +112,11 @@ fn spell_picked_from_the_slot_menu_is_shown_and_cast_only_by_its_slot() -> TestR
             client.player_right_click("slot 2", |app| slot(app, 1).ok())?;
             client.click("Assign Spell", |app| button_captioned(app, "Assign Spell"))?;
             client.click("the Haste row", |app| button_captioned(app, "Haste"))?;
-            client.click("Close", |app| button_captioned(app, "Close"))?;
+            assert!(
+                !client.link()?.spell_slot_tooltips()[1].contains("Haste"),
+                "the row alone already assigned the spell"
+            );
+            client.click("Ok", |app| button_captioned(app, "Ok"))?;
             client.wait("the editor closed", |app| {
                 !app.world().resource::<editor::EditorState>().active()
             })?;
@@ -136,13 +146,7 @@ fn item_dragged_to_a_slot_stays_carried_and_is_used_by_the_slot_key() -> TestRes
     scenario(|| {
         let mut client = Client::new(SIZES[0], |owner, outbox| {
             assert!(show_bar(owner)?.bind_action_key(4, "F5"));
-            // The battle list would share the sidebar's height with the container.
-            owner
-                .settings
-                .preferences
-                .visible_panels
-                .retain(|panel| panel != "battle");
-            carry(outbox)
+            backpack(owner, outbox)
         })?;
         client.drain();
         client.drag(
@@ -156,9 +160,20 @@ fn item_dragged_to_a_slot_stays_carried_and_is_used_by_the_slot_key() -> TestRes
             }),
             ("slot 5", |app: &mut App| slot(app, 4).ok()),
         )?;
-        for _ in 0..3 {
-            client.app.update();
-        }
+        client.wait("the object window", |app| {
+            button_captioned(app, "With crosshair").is_some()
+        })?;
+        assert!(
+            !client.link()?.spell_slot_tooltips()[4].contains("43"),
+            "the drop alone already assigned the potion"
+        );
+        client.click("With crosshair", |app| {
+            button_captioned(app, "With crosshair")
+        })?;
+        client.click("Ok", |app| button_captioned(app, "Ok"))?;
+        client.wait("the closed window", |app| {
+            !app.world().resource::<editor::EditorState>().active()
+        })?;
         let outbox = client.outbox.clone();
         while let Ok(command) = client.commands.try_recv() {
             assert!(

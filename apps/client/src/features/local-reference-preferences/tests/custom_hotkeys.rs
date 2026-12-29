@@ -74,7 +74,7 @@ fn hotkey_use_with_crosshair_arms_mode()
     assert!(
         settings
             .preferences
-            .assign_custom_hotkey("1", actions[0].clone())
+            .assign_custom_hotkey("F1", actions[0].clone())
             .is_err()
     );
     assert_eq!(settings.preferences, before);

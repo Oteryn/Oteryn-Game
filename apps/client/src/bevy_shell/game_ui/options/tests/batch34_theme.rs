@@ -94,7 +94,7 @@ fn reopen(client: &mut Client) -> TestResult {
 }
 
 #[test]
-fn the_picked_theme_paints_the_open_windows_and_stays_only_when_applied() -> TestResult {
+fn the_picked_theme_paints_the_open_windows_and_stays_after_cancel() -> TestResult {
     scenario(|| {
         let folder = tempfile::tempdir()?;
         let path = folder.path().join("preferences.json");
@@ -104,16 +104,14 @@ fn the_picked_theme_paints_the_open_windows_and_stays_only_when_applied() -> Tes
         client.open_options(&["options.advanced", "options.page.Interface"])?;
         previewed(&mut client, "the Options window in Oteryn", OTERYN)?;
         client.option_click("interface.theme.1")?;
-        previewed(&mut client, "the preview of Soft", SOFT)?;
+        previewed(&mut client, "the windows in Soft", SOFT)?;
         client.option_click("interface.theme.2")?;
-        previewed(&mut client, "the preview of Classic", CLASSIC)?;
+        previewed(&mut client, "the windows in Classic", CLASSIC)?;
         client.option_click("options.cancel")?;
-        painted(&mut client, "the old colours after Cancel", OTERYN)?;
+        painted(&mut client, "Classic after Cancel", CLASSIC)?;
 
         reopen(&mut client)?;
-        previewed(&mut client, "the old colours in the window", OTERYN)?;
-        client.option_click("interface.theme.2")?;
-        client.option_click("options.apply")?;
+        previewed(&mut client, "Classic in the window", CLASSIC)?;
         client.wait("the theme saved", |app| {
             !app.world()
                 .non_send::<HostOwner>()

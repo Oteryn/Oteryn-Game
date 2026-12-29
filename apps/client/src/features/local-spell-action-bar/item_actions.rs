@@ -43,8 +43,11 @@ pub(super) fn use_item(
             tr!("That item is not visible in inventory or an open container").into();
         return;
     };
+    // Without a creature or a tile under the pointer the player picks the target, as OTClient's
+    // `useInventoryItemWith` crosshair does.
     if mode == ItemUseMode::Cursor
         || (mode == ItemUseMode::Target && item_target(mailbox, mode).is_none())
+        || (mode == ItemUseMode::CursorPosition && shortcut_cursor(mailbox, definition).is_none())
     {
         mailbox
             .world_context
@@ -62,11 +65,6 @@ pub(super) fn use_item(
         }
     } else if mode == ItemUseMode::CursorPosition {
         let Some((target, selection)) = shortcut_cursor(mailbox, definition) else {
-            mailbox.world_context.set_feedback(
-                tr!("Cursor is outside the game window or battle list").into(),
-                std::time::Instant::now(),
-            );
-            mailbox.spell_bar.feedback = tr!("Cursor is outside the game window or battle list").into();
             return;
         };
         Command {

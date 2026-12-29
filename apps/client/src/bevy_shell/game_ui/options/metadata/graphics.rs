@@ -205,34 +205,34 @@ impl Row {
     pub fn help(self) -> Option<&'static str> {
         Some(match self.id {
             "graphics.fullscreen" => {
-                "Use a borderless fullscreen window on the current monitor. Turn this off to return to a window. Choose Apply or OK to change the window mode."
+                "Use a borderless fullscreen window on the current monitor. Turn this off to return to a window."
             }
             "graphics.vsync" => {
-                "Synchronise presentation with the display to reduce tearing. The frame rate depends on your display and graphics backend. Turning this off allows unsynchronised presentation. Choose Apply or OK to change it."
+                "Synchronise presentation with the display to reduce tearing. The frame rate depends on your display and graphics backend. Turning this off allows unsynchronised presentation."
             }
             "graphics.integer_scaling" => {
-                "Round the game world's tile size to whole sprite-size multiples, keeping pixel edges consistent. The result is limited by the available game window. This does not change interface text size. Choose Apply or OK to change it."
+                "Round the game world's tile size to whole sprite-size multiples, keeping pixel edges consistent. The result is limited by the available game window. This does not change interface text size."
             }
             "graphics.world_zoom" => {
-                "Change the size of tiles and creatures in the game window. The scale is capped to fit the visible map; integral scaling can round it further. This does not change interface text size. Choose Apply or OK to change it."
+                "Change the size of tiles and creatures in the game window. The scale is capped to fit the visible map; integral scaling can round it further. This does not change interface text size."
             }
             "graphics.ambient" => {
-                "Raise the minimum ambient brightness used for world lighting. Higher values brighten dark surroundings before indoor dimming is applied. Show Lights on the Effects page must be enabled. Choose Apply or OK to change it."
+                "Raise the minimum ambient brightness used for world lighting. Higher values brighten dark surroundings before indoor dimming is applied. Show Lights on the Effects page must be enabled."
             }
             "graphics.indoor" => {
-                "Reduce ambient brightness underground or beneath a roof. Zero adds no indoor dimming; higher values darken the surroundings. Show Lights on the Effects page must be enabled. Choose Apply or OK to change it."
+                "Reduce ambient brightness underground or beneath a roof. Zero adds no indoor dimming; higher values darken the surroundings. Show Lights on the Effects page must be enabled."
             }
             "graphics.separator" => {
-                "Darken visible floors below your character to make floor boundaries easier to distinguish. Zero adds no lower-floor dimming. Show Lights on the Effects page must be enabled. Choose Apply or OK to change it."
+                "Darken visible floors below your character to make floor boundaries easier to distinguish. Zero adds no lower-floor dimming. Show Lights on the Effects page must be enabled."
             }
             "graphics.frame_limit" => {
-                "Limit how often the client draws while its window is focused. Zero draws as often as the display allows. Choose Apply or OK to change it."
+                "Limit how often the client draws while its window is focused. Zero draws as often as the display allows."
             }
             "graphics.background_limit" => {
-                "Limit how often the client draws while its window is not focused, saving power in the background. Choose Apply or OK to change it."
+                "Limit how often the client draws while its window is not focused, saving power in the background."
             }
             "graphics.show_fps" | "graphics.show_latency" => {
-                "Show the measured frame rate and the round trip of the last server command in the top-left corner. The FPS/lag indicator hotkey toggles both. Choose Apply or OK to change it."
+                "Show the measured frame rate and the round trip of the last server command in the top-left corner. The FPS/lag indicator hotkey toggles both."
             }
             _ => return None,
         })

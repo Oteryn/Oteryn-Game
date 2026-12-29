@@ -13,11 +13,11 @@ pub use action_bar::ActionBarPreferences;
 #[path = "diagnostics_options.rs"]
 mod diagnostics_options;
 pub use diagnostics_options::DiagnosticsPreferences;
-#[path="miscellaneous.rs"]
+#[path = "miscellaneous.rs"]
 mod miscellaneous;
-pub use miscellaneous::MiscellaneousPreferences;
 use crate::map::World;
 use crate::play::PlayView;
+pub use miscellaneous::MiscellaneousPreferences;
 use serde::{Deserialize, Serialize};
 use std::fmt::{self, Display, Formatter};
 use std::sync::Arc;
@@ -39,11 +39,15 @@ pub use frames::{FramePacer, FramePreferences};
 #[path = "performance.rs"]
 mod performance;
 pub use performance::{FramePacer as PerformancePacer, PerformanceSettings};
-#[path = "graphics.rs"]
-mod graphics;
 #[path = "gameplay.rs"]
 mod gameplay;
+#[path = "graphics.rs"]
+mod graphics;
 
+#[path = "custom_actions.rs"]
+mod custom_actions;
+#[path = "custom_dispatch.rs"]
+mod custom_dispatch;
 #[path = "help.rs"]
 pub mod help;
 #[path = "localization.rs"]
@@ -54,10 +58,6 @@ mod minimap_transfer;
 mod presentation;
 #[path = "profile_contexts.rs"]
 mod profile_contexts;
-#[path = "custom_actions.rs"]
-mod custom_actions;
-#[path = "custom_dispatch.rs"]
-mod custom_dispatch;
 #[path = "special.rs"]
 mod special;
 #[path = "utility_actions.rs"]
@@ -67,10 +67,10 @@ pub use special::SpecialAction;
 pub use utility_actions::UtilityAction;
 #[path = "profiles.rs"]
 mod profiles;
-#[path = "shortcuts.rs"]
-mod shortcuts;
 #[path = "screenshot.rs"]
 pub mod screenshot;
+#[path = "shortcuts.rs"]
+mod shortcuts;
 
 #[path = "status_order.rs"]
 mod status_order;
@@ -84,16 +84,16 @@ pub use shortcuts::ShortcutEdit;
 mod tooltips;
 #[path = "ui_geometry.rs"]
 mod ui_geometry;
-pub use ui_geometry::{FIXED_PIXEL_FONT_PROPERTY, fit_ui_scale, rescale_ui_rect, scale_ui_rect};
-pub use tooltips::{HoverTooltip, TooltipTarget};
 pub(crate) use bindings::parse_action_chord;
-pub use bindings::{PreferenceBinding, PreferenceInput, preference_bindings};
+pub use bindings::{ChordUse, PreferenceBinding, PreferenceInput, preference_bindings};
 pub use controls::{ControlPreferences, MousePreset, MouseScheme, MovementKeys, RotationModifier};
 pub use help::{HelpTopic, help_text};
 pub use profile_contexts::HotkeyProfiles;
 pub use shortcuts::SHORTCUTS;
 pub use store::PreferenceStore;
 pub use sync::{SettingsPage, SettingsState, WINDOW_ACTIONS};
+pub use tooltips::{HoverTooltip, TooltipTarget};
+pub use ui_geometry::{FIXED_PIXEL_FONT_PROPERTY, fit_ui_scale, rescale_ui_rect, scale_ui_rect};
 #[path = "defaults.rs"]
 mod defaults;
 use defaults::*;
@@ -111,7 +111,10 @@ pub enum ChatMode {
 fn read_status_bar_style<'de, D: serde::Deserializer<'de>>(input: D) -> Result<u8, D::Error> {
     #[derive(Deserialize)]
     #[serde(untagged)]
-    enum Style { Number(u8), Name(String) }
+    enum Style {
+        Number(u8),
+        Name(String),
+    }
     match Style::deserialize(input)? {
         Style::Number(value) => Ok(value),
         Style::Name(name) => match name.as_str() {
@@ -193,6 +196,9 @@ pub struct ReferencePreferences {
     pub chat_context_hotkeys: bool,
     #[serde(default)]
     pub chat_drag_locked: bool,
+    /// The control buttons under the Store button are folded away.
+    #[serde(default)]
+    pub toolbar_folded: bool,
     /// The chat mode the character last chose; `None` keeps the console default.
     #[serde(default)]
     pub chat_mode: Option<ChatMode>,
@@ -415,17 +421,18 @@ impl Default for ReferencePreferences {
             arc_opacity: 100,
             chat_context_hotkeys: false,
             chat_drag_locked: false,
+            toolbar_folded: false,
             chat_mode: None,
             manual_hotkey_profile: false,
             confirm_store_purchase: true,
             confirm_copy_link: true,
-            expiry_containers: false,
-            expiry_inventory: false,
+            expiry_containers: true,
+            expiry_inventory: true,
             expiry_unused: false,
-            highlight_mouse_target: false,
-            animated_cursor: false,
+            highlight_mouse_target: true,
+            animated_cursor: true,
             large_cursor: false,
-            system_cursor: true,
+            system_cursor: false,
             console_font_px: 14,
             compact_status: false,
             conditions_bar_enabled: true,
@@ -435,7 +442,7 @@ impl Default for ReferencePreferences {
             status_bar_visible: true,
             top_menu_visible: true,
             status_bar_bottom: false,
-            status_bar_style: 0,
+            status_bar_style: COMPACT_STATUS_BAR,
             status_bar_experience: true,
             status_bar_skills: [false; 8],
             skill_order: Vec::new(),
@@ -474,7 +481,7 @@ impl Default for ReferencePreferences {
             show_harmony: true,
             show_serene: true,
             creature_bars: true,
-            health_circle: false,
+            health_circle: true,
             shortcuts_collapsed: false,
             shortcut_order: default_shortcuts(),
             spellbook_filter: Default::default(),

@@ -90,10 +90,11 @@ fn a_text_assigned_to_a_slot_is_said_by_a_click_and_by_the_slot_key() -> TestRes
             live.client
                 .click("Assign Text", |app| button_captioned(app, "Assign Text"))?;
             live.client.option_type("the text", text_field, WORDS)?;
+            live.client.option_press("Send automatically", |app| {
+                button_captioned(app, "Send automatically")
+            })?;
             live.client
-                .option_press("Send text", |app| button_captioned(app, "Send text"))?;
-            live.client
-                .option_press("Close", |app| button_captioned(app, "Close"))?;
+                .option_press("Ok", |app| button_captioned(app, "Ok"))?;
             live.client.wait("the editor closed", |app| {
                 !app.world().resource::<editor::EditorState>().active()
             })?;

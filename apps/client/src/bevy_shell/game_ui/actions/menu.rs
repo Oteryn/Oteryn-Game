@@ -1,4 +1,3 @@
-use super::editor::Page;
 use super::*;
 use crate::bevy_shell::game_ui::hud_panes::context_menu;
 use crate::play::BarAction;
@@ -43,7 +42,8 @@ impl Filled {
 }
 
 /// The slot popup in OTClient's order (`ActionButtonLogic.lua`), then the bar's lock and
-/// visibility, which moved here from the removed configuration row.
+/// visibility, which moved here from the removed configuration row. A locked bar answers an
+/// assignment with a message.
 pub(super) fn menu_items(locked: bool, filled: Filled) -> Vec<(popup::Item, Option<MenuChoice>)> {
     let mut rows = Vec::new();
     for (choice, name) in [
@@ -120,23 +120,14 @@ pub(super) fn edit_click(
     if !row.enabled {
         return;
     }
-    // Assignments are refused on a locked bar.
     let rows = menu_items(row.locked, Filled::of(&owner, *slot))
         .into_iter()
         .map(|(item, choice)| {
-            let entry = choice
-                .filter(|choice| {
-                    !row.locked
-                        || matches!(
-                            choice,
-                            MenuChoice::Lock | MenuChoice::Hide | MenuChoice::ResetZoom
-                        )
-                })
-                .map(|choice| MenuEntry {
-                    slot: *slot,
-                    generation: owner.generation(),
-                    choice,
-                });
+            let entry = choice.map(|choice| MenuEntry {
+                slot: *slot,
+                generation: owner.generation(),
+                choice,
+            });
             (item, entry)
         })
         .collect();
@@ -217,26 +208,21 @@ fn menu_action(
                 scale.set(Module::ActionBars, 1.);
             }
         }
-        _ if !row.enabled || row.locked => {}
-        MenuChoice::AssignSpell => editor.open_page(entry.slot, generation, Page::Spell),
-        // An empty slot takes the item that the next click points at.
-        MenuChoice::AssignObject
-            if Filled::of(&owner, entry.slot).action != Some(MenuChoice::AssignObject) =>
-        {
-            pick::start(&mut commands, entry.slot, generation);
-        }
-        MenuChoice::AssignObject => editor.open_page(entry.slot, generation, Page::Object),
-        MenuChoice::SetText => editor.open_page(entry.slot, generation, Page::Text),
-        MenuChoice::AssignPassive => editor.open_page(entry.slot, generation, Page::Passive),
-        MenuChoice::AssignAction => editor.open_page(entry.slot, generation, Page::Action),
-        MenuChoice::EditHotkey => editor.open_hotkey(entry.slot, generation),
-        MenuChoice::AssignMulti => {
-            let saved = owner.settings.preferences.bar_actions.0.get(&entry.slot);
-            editor.open_multi(&play.link, entry.slot, generation, saved);
-        }
+        _ if !row.enabled => {}
         MenuChoice::Clear => {
             play.link.clear_bar_action(entry.slot);
             play.link.assign_spell_slot(entry.slot, None);
+        }
+        _ if row.locked => play.link.action_bar_notice("Action bar is locked"),
+        MenuChoice::AssignSpell => editor.open_spell(entry.slot, generation),
+        MenuChoice::AssignObject => editor.open_object(entry.slot, generation),
+        MenuChoice::SetText => editor.open_text(entry.slot, generation),
+        MenuChoice::AssignPassive => editor.open_passive(entry.slot, generation),
+        MenuChoice::AssignAction => editor.open_action(entry.slot, generation),
+        MenuChoice::EditHotkey => editor.open_hotkey(entry.slot, generation),
+        MenuChoice::AssignMulti => {
+            let saved = owner.settings.preferences.bar_actions.0.get(&entry.slot);
+            editor.open_multi(entry.slot, generation, saved);
         }
     }
 }

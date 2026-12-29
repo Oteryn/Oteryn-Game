@@ -11,16 +11,16 @@ fn key(code: u16, state: ButtonState) -> Result<NormalizedInputEvent, InputError
 }
 
 #[test]
-fn digit_hotkeys_route_to_spell_book_indices() -> Result<(), InputError> {
+fn function_keys_route_to_spell_book_indices() -> Result<(), InputError> {
     let mut hotkeys = SpellHotkeys::new()?;
-    let pressed = hotkeys.route(&[key(31, ButtonState::Pressed)?]);
+    let pressed = hotkeys.route(&[key(59, ButtonState::Pressed)?]);
     assert_eq!(pressed.iter().map(|s| s.get()).collect::<Vec<_>>(), [2]);
-    hotkeys.route(&[key(31, ButtonState::Released)?]);
-    // Outside the bar (digit 5) and while text is active nothing routes.
-    assert!(hotkeys.route(&[key(34, ButtonState::Pressed)?]).is_empty());
-    hotkeys.route(&[key(34, ButtonState::Released)?]);
+    hotkeys.route(&[key(59, ButtonState::Released)?]);
+    // Outside the bar (F5) and while text is active nothing routes.
+    assert!(hotkeys.route(&[key(62, ButtonState::Pressed)?]).is_empty());
+    hotkeys.route(&[key(62, ButtonState::Released)?]);
     hotkeys.set_text_active(true)?;
-    assert!(hotkeys.route(&[key(30, ButtonState::Pressed)?]).is_empty());
+    assert!(hotkeys.route(&[key(58, ButtonState::Pressed)?]).is_empty());
     Ok(())
 }
 
@@ -28,7 +28,7 @@ fn digit_hotkeys_route_to_spell_book_indices() -> Result<(), InputError> {
 fn all_default_spell_hotkeys_repeat_until_release_or_text_focus() -> Result<(), InputError> {
     for slot in 1..=super::SPELL_SLOTS {
         let mut hotkeys = SpellHotkeys::new()?;
-        let code = super::FIRST_DIGIT_KEY + slot - 1;
+        let code = super::FIRST_SLOT_KEY + slot - 1;
         let press = key(code, ButtonState::Pressed)?;
         let repeat = NormalizedInputEvent::Key {
             code: KeyCode::new(code)?,

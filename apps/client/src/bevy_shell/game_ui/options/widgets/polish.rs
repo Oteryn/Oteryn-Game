@@ -113,35 +113,35 @@ pub(crate) fn caption(source: &'static str) -> &'static str {
         "Other Players' Effects Opacity (%)" => "Krycie efektów innych graczy (%)",
         "Creature Effects Opacity (%)" => "Krycie efektów stworzeń (%)",
         "Cloud Dimming (%)" => "Przyciemnienie przez chmury (%)",
-        "Use a borderless fullscreen window on the current monitor. Turn this off to return to a window. Choose Apply or OK to change the window mode." => {
-            "Włącza pełny ekran bez ramek na bieżącym monitorze. Wyłącz, aby wrócić do okna. Wybierz Zastosuj lub OK, aby zatwierdzić zmianę."
+        "Use a borderless fullscreen window on the current monitor. Turn this off to return to a window." => {
+            "Włącza pełny ekran bez ramek na bieżącym monitorze. Wyłącz, aby wrócić do okna."
         }
-        "Synchronise presentation with the display to reduce tearing. The frame rate depends on your display and graphics backend. Turning this off allows unsynchronised presentation. Choose Apply or OK to change it." => {
-            "Synchronizuje obraz z monitorem, aby zapobiec rozrywaniu obrazu. Liczba klatek zależy od monitora i silnika graficznego. Wybierz Zastosuj lub OK, aby zatwierdzić zmianę."
+        "Synchronise presentation with the display to reduce tearing. The frame rate depends on your display and graphics backend. Turning this off allows unsynchronised presentation." => {
+            "Synchronizuje obraz z monitorem, aby zapobiec rozrywaniu obrazu. Liczba klatek zależy od monitora i silnika graficznego."
         }
-        "Round the game world's tile size to whole sprite-size multiples, keeping pixel edges consistent. The result is limited by the available game window. This does not change interface text size. Choose Apply or OK to change it." => {
-            "Zaokrągla rozmiar pól do całkowitych wielokrotności rozmiaru grafiki w granicach okna gry. Nie zmienia rozmiaru tekstu. Wybierz Zastosuj lub OK, aby zatwierdzić zmianę."
+        "Round the game world's tile size to whole sprite-size multiples, keeping pixel edges consistent. The result is limited by the available game window. This does not change interface text size." => {
+            "Zaokrągla rozmiar pól do całkowitych wielokrotności rozmiaru grafiki w granicach okna gry. Nie zmienia rozmiaru tekstu."
         }
-        "Change the size of tiles and creatures in the game window. The scale is capped to fit the visible map; integral scaling can round it further. This does not change interface text size. Choose Apply or OK to change it." => {
-            "Zmienia wielkość pól i stworzeń tak, aby mapa mieściła się w oknie. Skalowanie całkowite może dodatkowo zaokrąglić wynik. Nie zmienia rozmiaru tekstu. Wybierz Zastosuj lub OK, aby zatwierdzić zmianę."
+        "Change the size of tiles and creatures in the game window. The scale is capped to fit the visible map; integral scaling can round it further. This does not change interface text size." => {
+            "Zmienia wielkość pól i stworzeń tak, aby mapa mieściła się w oknie. Skalowanie całkowite może dodatkowo zaokrąglić wynik. Nie zmienia rozmiaru tekstu."
         }
-        "Raise the minimum ambient brightness used for world lighting. Higher values brighten dark surroundings before indoor dimming is applied. Show Lights on the Effects page must be enabled. Choose Apply or OK to change it." => {
-            "Rozjaśnia ciemne miejsca przed przyciemnieniem wnętrz. Włącz oświetlenie na stronie Efekty. Wybierz Zastosuj lub OK, aby zatwierdzić zmianę."
+        "Raise the minimum ambient brightness used for world lighting. Higher values brighten dark surroundings before indoor dimming is applied. Show Lights on the Effects page must be enabled." => {
+            "Rozjaśnia ciemne miejsca przed przyciemnieniem wnętrz. Włącz oświetlenie na stronie Efekty."
         }
-        "Reduce ambient brightness underground or beneath a roof. Zero adds no indoor dimming; higher values darken the surroundings. Show Lights on the Effects page must be enabled. Choose Apply or OK to change it." => {
-            "Zmniejsza jasność pod ziemią i pod dachem. Wartość 0 wyłącza przyciemnienie. Włącz oświetlenie na stronie Efekty. Wybierz Zastosuj lub OK, aby zatwierdzić zmianę."
+        "Reduce ambient brightness underground or beneath a roof. Zero adds no indoor dimming; higher values darken the surroundings. Show Lights on the Effects page must be enabled." => {
+            "Zmniejsza jasność pod ziemią i pod dachem. Wartość 0 wyłącza przyciemnienie. Włącz oświetlenie na stronie Efekty."
         }
-        "Darken visible floors below your character to make floor boundaries easier to distinguish. Zero adds no lower-floor dimming. Show Lights on the Effects page must be enabled. Choose Apply or OK to change it." => {
-            "Przyciemnia piętra poniżej postaci, aby łatwiej odróżnić ich granice. Wartość 0 wyłącza efekt. Włącz oświetlenie na stronie Efekty. Wybierz Zastosuj lub OK, aby zatwierdzić zmianę."
+        "Darken visible floors below your character to make floor boundaries easier to distinguish. Zero adds no lower-floor dimming. Show Lights on the Effects page must be enabled." => {
+            "Przyciemnia piętra poniżej postaci, aby łatwiej odróżnić ich granice. Wartość 0 wyłącza efekt. Włącz oświetlenie na stronie Efekty."
         }
-        "Limit how often the client draws while its window is focused. Zero draws as often as the display allows. Choose Apply or OK to change it." => {
-            "Ogranicza liczbę klatek w aktywnym oknie. Wartość 0 pozwala wykorzystać maksymalną częstotliwość monitora. Wybierz Zastosuj lub OK, aby zatwierdzić zmianę."
+        "Limit how often the client draws while its window is focused. Zero draws as often as the display allows." => {
+            "Ogranicza liczbę klatek w aktywnym oknie. Wartość 0 pozwala wykorzystać maksymalną częstotliwość monitora."
         }
-        "Limit how often the client draws while its window is not focused, saving power in the background. Choose Apply or OK to change it." => {
-            "Ogranicza liczbę klatek w nieaktywnym oknie, aby oszczędzać energię. Wybierz Zastosuj lub OK, aby zatwierdzić zmianę."
+        "Limit how often the client draws while its window is not focused, saving power in the background." => {
+            "Ogranicza liczbę klatek w nieaktywnym oknie, aby oszczędzać energię."
         }
-        "Show the measured frame rate and the round trip of the last server command in the top-left corner. The FPS/lag indicator hotkey toggles both. Choose Apply or OK to change it." => {
-            "Pokazuje liczbę klatek i czas odpowiedzi serwera na ostatnie polecenie w lewym górnym rogu. Skrót FPS włącza lub wyłącza oba wskaźniki. Wybierz Zastosuj lub OK, aby zatwierdzić zmianę."
+        "Show the measured frame rate and the round trip of the last server command in the top-left corner. The FPS/lag indicator hotkey toggles both." => {
+            "Pokazuje liczbę klatek i czas odpowiedzi serwera na ostatnie polecenie w lewym górnym rogu. Skrót FPS włącza lub wyłącza oba wskaźniki."
         }
         "Show Conditions in Status Bar" => "Pokaż stany na pasku stanu",
         "Show Conditions in HUD" => "Pokaż stany na ekranie gry",

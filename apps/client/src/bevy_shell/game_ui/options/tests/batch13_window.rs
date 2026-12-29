@@ -48,10 +48,10 @@ fn reopen(client: &mut Client) -> TestResult {
     Ok(())
 }
 
-/// `client_options/options.lua`: Cancel puts the old values back, Apply keeps the new ones, and a
-/// Cancel after it takes back only what was changed since.
+/// `client_options/options.lua`, `setOption`: a change takes effect at once, and Cancel only
+/// closes the window.
 #[test]
-fn cancel_drops_the_edits_of_the_options_window_and_apply_keeps_them() -> TestResult {
+fn a_change_takes_effect_at_once_and_stays_after_cancel() -> TestResult {
     scenario(|| {
         for size in SIZES {
             let mut client = Client::new(size, |_, _| Ok(()))?;
@@ -63,15 +63,14 @@ fn cancel_drops_the_edits_of_the_options_window_and_apply_keeps_them() -> TestRe
                 reads(app, STACK).is_some_and(|now| now != old)
             })?;
             let new = shows(&mut client, STACK)?;
+            client.wait("the changed option in the settings", |app| {
+                let owner = app.world().non_send::<HostOwner>();
+                let kept = owner.settings.preferences.controls.move_whole_stack;
+                kept.to_string() == new
+            })?;
             client.option_click("options.cancel")?;
             reopen(&mut client)?;
-            assert_eq!(shows(&mut client, STACK)?, old, "{size:?}: after Cancel");
-
-            client.option_click(STACK)?;
-            client.option_click("options.apply")?;
-            client.option_click("options.cancel")?;
-            reopen(&mut client)?;
-            assert_eq!(shows(&mut client, STACK)?, new, "{size:?}: after Apply");
+            assert_eq!(shows(&mut client, STACK)?, new, "{size:?}: after Cancel");
         }
         Ok(())
     })

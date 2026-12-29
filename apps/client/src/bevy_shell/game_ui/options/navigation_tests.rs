@@ -600,7 +600,8 @@ fn a_line_separates_the_footer_from_the_page() -> Result<(), Box<dyn std::error:
 }
 
 #[test]
-fn cancel_keeps_the_saved_checkbox_and_drops_the_edit() -> Result<(), Box<dyn std::error::Error>> {
+fn a_checkbox_takes_effect_at_once_and_stays_after_cancel() -> Result<(), Box<dyn std::error::Error>>
+{
     fn find(
         app: &mut App,
         wanted: fn(&Control) -> bool,
@@ -637,14 +638,14 @@ fn cancel_keeps_the_saved_checkbox_and_drops_the_edit() -> Result<(), Box<dyn st
     app.update();
     assert_eq!(dialog(&mut app)?, Display::None);
     let mut owner = app.world_mut().non_send_mut::<HostOwner>();
-    assert!(owner.settings.preferences.console.visible[0]);
+    assert!(!owner.settings.preferences.console.visible[0]);
     owner.open_graphics();
     app.update();
     app.update();
     assert_eq!(dialog(&mut app)?, Display::Flex);
     assert!(
-        find(&mut app, local_speech)?.1,
-        "the saved choice is shown again"
+        !find(&mut app, local_speech)?.1,
+        "the new choice is shown again"
     );
     Ok(())
 }

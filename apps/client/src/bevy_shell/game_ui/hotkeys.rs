@@ -11,8 +11,10 @@ use oteryn_client_ui_bevy as source;
 mod capture;
 mod map_picker;
 mod object_picker;
+mod rows;
 use capture::capture;
 use object_picker::project as objects;
+use rows::{MODES, Row, allowed, fitting, rows};
 
 fn save(
     p: &mut ReferencePreferences,
@@ -61,27 +63,6 @@ fn action(
         },
     })
 }
-fn rows(p: &ReferencePreferences) -> Vec<String> {
-    p.custom_hotkeys
-        .iter()
-        .map(|(key, action)| match action {
-            CustomAction::Text { text, send } => format!(
-                "{key} | Text{} | {text}",
-                if *send {
-                    " (send automatically)"
-                } else {
-                    " (draft)"
-                }
-            ),
-            CustomAction::Object {
-                definition,
-                sub_type,
-                target,
-            } => format!("{key} | Use {target:?} | {definition}:{sub_type}"),
-            other => format!("{key} | {other:?} |"),
-        })
-        .collect()
-}
 #[derive(Component)]
 struct Editor {
     generation: u64,
@@ -109,7 +90,8 @@ enum Control {
     Pick,
     PickMap,
     Object(ItemEntry),
-    Mode,
+    /// A radio row: what the key does, an index into [`MODES`].
+    Mode(usize),
     Auto,
     Save,
     Remove,
@@ -121,7 +103,7 @@ pub(super) fn install(app: &mut App) {
     app.add_message::<bevy::input::keyboard::KeyboardInput>()
         .add_systems(
             Update,
-            (capture, project, objects, map_picker::project).chain(),
+            (capture, project, rows::marks, objects, map_picker::project).chain(),
         );
 }
 pub(super) fn build(commands: &mut Commands, parent: Entity, skins: &Skins) {
@@ -146,7 +128,7 @@ pub(super) fn build(commands: &mut Commands, parent: Entity, skins: &Skins) {
         ))
         .id();
     commands.entity(parent).add_child(root);
-    label(commands, root, skins, "Hotkeys — key | action | text");
+    label(commands, root, skins, "Current hotkeys:");
     let listing = commands
         .spawn((
             Listing,
@@ -205,6 +187,18 @@ pub(super) fn build(commands: &mut Commands, parent: Entity, skins: &Skins) {
     }
     let caption = label(commands, root, skins, "");
     commands.entity(caption).try_insert(Caption);
+    let modes = commands
+        .spawn(Node {
+            flex_wrap: FlexWrap::Wrap,
+            column_gap: px(4.),
+            row_gap: px(2.),
+            ..default()
+        })
+        .id();
+    commands.entity(root).add_child(modes);
+    for (mode, title) in MODES.into_iter().enumerate() {
+        button(commands, modes, skins, title, Control::Mode(mode));
+    }
     let bar = commands
         .spawn(Node {
             flex_wrap: FlexWrap::Wrap,
@@ -218,7 +212,6 @@ pub(super) fn build(commands: &mut Commands, parent: Entity, skins: &Skins) {
         ("Capture key", Control::Capture),
         ("Choose carried object", Control::Pick),
         ("Choose on map", Control::PickMap),
-        ("Action", Control::Mode),
         ("Send automatically", Control::Auto),
         ("Add / Save", Control::Save),
         ("Remove", Control::Remove),
@@ -256,7 +249,9 @@ fn button(
         ))
         .observe(activate)
         .id();
-    label(commands, id, skins, text);
+    if !text.is_empty() {
+        label(commands, id, skins, text);
+    }
     commands.entity(parent).add_child(id);
     id
 }
@@ -378,7 +373,10 @@ fn activate(
                 return;
             }
             editor.picking = false;
-            if !(1..=5).contains(&editor.mode) {
+            // As in OTClient, an object used on something starts with the crosshair.
+            if let Some(mode) = fitting(&owner, item) {
+                editor.mode = mode;
+            } else if !(1..=5).contains(&editor.mode) {
                 editor.mode = 4;
             }
             values[2] = item.item_definition_ref.to_string();
@@ -392,7 +390,13 @@ fn activate(
             editor.selected = None;
             values = [String::new(), String::new(), String::new(), "0".into()];
         }
-        Control::Mode => editor.mode = (editor.mode + 1) % 10,
+        Control::Mode(mode) => {
+            if !allowed(&owner, &values[2], *mode) {
+                editor.feedback = "Choose an object that can be used this way first".into();
+                return;
+            }
+            editor.mode = *mode;
+        }
         Control::Auto => editor.send = !editor.send,
         Control::ClearObject => {
             if let Some(key) = &editor.selected {
@@ -422,7 +426,7 @@ fn activate(
             editor.mode = 0;
             editor.picking = false;
             editor.send = false;
-            editor.feedback = "Hotkeys reset; Apply to persist".into();
+            editor.feedback = "Hotkeys reset".into();
             values = [String::new(), String::new(), String::new(), "0".into()];
         }
         Control::Remove => {
@@ -444,11 +448,24 @@ fn activate(
             });
             editor.feedback = if result.is_ok() {
                 editor.selected = Some(values[0].trim().to_ascii_uppercase());
-                "Binding updated; Apply to persist"
+                "Binding updated"
             } else {
                 "Invalid or conflicting binding"
             }
             .into();
+        }
+    }
+    // A choice changes the selected hotkey at once; only a typed text or key needs Add / Save.
+    if matches!(
+        control,
+        Control::Mode(_) | Control::Auto | Control::Object(_)
+    ) && let Some(key) = editor.selected.clone()
+        && let Some(chosen) = action(editor.mode, &values[1], editor.send, &values[2], &values[3])
+    {
+        let mut result = Ok(());
+        owner.edit_preferences(|p| result = save(p, Some(&key), &key, chosen));
+        if result.is_ok() {
+            editor.feedback = "Binding updated".into();
         }
     }
     for (field, mut text) in &mut fields {
@@ -466,7 +483,7 @@ fn project(
     mut editors: Query<&mut Editor>,
     lists: Query<Entity, With<Listing>>,
     mut captions: Query<(&mut Text, &mut TextColor), With<Caption>>,
-    mut held: Local<Vec<String>>,
+    mut held: Local<Vec<Row>>,
 ) {
     let Some(p) = owner.preferences_draft() else {
         for mut editor in &mut editors {
@@ -495,34 +512,19 @@ fn project(
         };
         text.0 = format!(
             "Action: {} | Send automatically: {} | {}",
-            [
-                "Text",
-                "Use on self",
-                "Use on target",
-                "Use with crosshair",
-                "Use object",
-                "Use at pointer",
-                "Toggle WASD/chat mode",
-                "Attack next battle target",
-                "Attack previous battle target",
-                "Toggle chase mode"
-            ][editor.mode],
-            editor.send,
-            editor.feedback
+            MODES[editor.mode], editor.send, editor.feedback
         );
     }
-    let current = rows(p);
+    let carried = owner
+        .play
+        .as_ref()
+        .map_or_else(Vec::new, |play| object_picker::carried(&play.link));
+    let current = rows(p, &carried);
     if current != *held || lists.iter().any(|_| held.is_empty()) {
         for list in &lists {
             commands.entity(list).despawn_children();
-            for ((key, _), row) in p.custom_hotkeys.iter().zip(&current) {
-                button(
-                    &mut commands,
-                    list,
-                    &skins,
-                    row,
-                    Control::Select(key.clone()),
-                );
+            for row in &current {
+                rows::spawn(&mut commands, list, &skins, row);
             }
         }
         *held = current;

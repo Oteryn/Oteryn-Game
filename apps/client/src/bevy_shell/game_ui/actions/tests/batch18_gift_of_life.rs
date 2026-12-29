@@ -60,7 +60,7 @@ fn the_assigned_gift_of_life_shows_the_cooldown_of_the_server_on_its_slot() -> T
                 button_captioned(app, "Assign Passive Ability")
             })?;
             client.option_press("Gift of Life", |app| button_captioned(app, "Gift of Life"))?;
-            client.option_press("Close", |app| button_captioned(app, "Close"))?;
+            client.option_press("Ok", |app| button_captioned(app, "Ok"))?;
             client.wait("the editor closed", |app| {
                 !app.world().resource::<editor::EditorState>().active()
             })?;

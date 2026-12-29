@@ -36,7 +36,7 @@ impl Default for GameWindowPreferences {
             upper_pane_height: 0,
             loot_style: 0,
             boosted_messages: true,
-            hotkey_messages: true,
+            hotkey_messages: false,
             offline_training_messages: true,
             private_messages: true,
             store_messages: true,

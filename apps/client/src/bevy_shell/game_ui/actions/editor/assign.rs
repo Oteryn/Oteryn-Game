@@ -3,10 +3,10 @@ use super::*;
 
 pub(super) const REFUSED: &str =
     "Choose a valid live spell, carried item, text or unused keyboard chord.";
-const SAVED: &str = "Saved action assignment";
+pub(super) const SAVED: &str = "Saved action assignment";
 
 /// The draft's slots I-III and how the window uses them.
-fn multi_message(actions: &[BarAction]) -> String {
+pub(super) fn multi_message(actions: &[BarAction]) -> String {
     let slots = ["I", "II", "III"]
         .iter()
         .enumerate()
@@ -128,6 +128,18 @@ fn object_action(action: Edit, values: &[String]) -> Option<BarAction> {
     })
 }
 
+/// The spell aim an aim button stands for.
+pub(super) fn aim(action: Edit) -> Option<crate::play::SpellAim> {
+    use crate::play::SpellAim;
+    Some(match action {
+        Edit::AimTarget => SpellAim::Target,
+        Edit::AimFacing => SpellAim::Facing,
+        Edit::AimCursor => SpellAim::Cursor,
+        Edit::AimSelfOrigin => SpellAim::SelfOrigin,
+        _ => return None,
+    })
+}
+
 /// Applies one editor button; a multiaction draft collects objects instead of assigning them.
 pub(super) fn apply(
     owner: &mut HostOwner,
@@ -146,11 +158,8 @@ pub(super) fn apply(
     let assign_passive = |ability| link.assign_bar_action(slot, BarAction::Passive { ability });
     let saved = match action {
         Edit::AimTarget | Edit::AimFacing | Edit::AimCursor | Edit::AimSelfOrigin => {
-            let aim = match action {
-                Edit::AimTarget => crate::play::SpellAim::Target,
-                Edit::AimFacing => crate::play::SpellAim::Facing,
-                Edit::AimSelfOrigin => crate::play::SpellAim::SelfOrigin,
-                _ => crate::play::SpellAim::Cursor,
+            let Some(aim) = aim(action) else {
+                return REFUSED.into();
             };
             // While a draft is open the aim is the last drafted spell's, not the saved slot's.
             if let Some(actions) = draft {
@@ -168,21 +177,23 @@ pub(super) fn apply(
             }
             link.bar_gesture(BarGesture::Aim { slot, aim })
         }
-        Edit::Key => {
+        Edit::Key | Edit::ClearKey => {
             owner.settings.sync_bar_actions(link);
             let mut prefs = owner.settings.preferences.clone();
             let Some(binding) = slot_binding(slot) else {
                 return REFUSED.into();
             };
-            let chord = values[3].trim().to_ascii_uppercase();
-            if capture::reserved(&chord) {
+            let chord = if matches!(action, Edit::ClearKey) {
+                String::new()
+            } else {
+                values[3].trim().to_ascii_uppercase()
+            };
+            if capture::reserved(&chord)
+                || prefs.chord_use(binding.id, &chord) == Some(crate::play::ChordUse::Keybind)
+            {
                 return REFUSED.into();
             }
-            let chord = if chord.is_empty() {
-                binding.default_chord
-            } else {
-                &chord
-            };
+            let chord = chord.as_str();
             let live_context = link.preference_chat_open();
             if !binding.is_extra_action_bar_slot() {
                 if prefs.action_keys.0.get(&slot).is_some_and(|saved| {
@@ -195,13 +206,21 @@ pub(super) fn apply(
                 }
                 prefs.action_keys.0.remove(&slot);
             }
+            // Without a key the slot loses the one it has.
+            let bind = |prefs: &mut crate::play::ReferencePreferences| {
+                if chord.is_empty() {
+                    prefs.clear_chord(binding.id)
+                } else {
+                    prefs.take_chord(binding.id, chord)
+                }
+            };
             let options_context = prefs.hotkey_contexts.chat_on;
             let switch_context = !binding.is_extra_action_bar_slot()
                 && !prefs.manual_hotkey_profile
                 && !prefs.chat_context_hotkeys
                 && options_context != live_context;
             if (switch_context && prefs.select_hotkey_context(live_context).is_err())
-                || prefs.rebind(binding.id, chord).is_err()
+                || bind(&mut prefs).is_err()
                 || (switch_context && prefs.select_hotkey_context(options_context).is_err())
             {
                 return REFUSED.into();
@@ -260,7 +279,15 @@ pub(super) fn apply(
             }
             link.assign_bar_action(slot, object)
         }
-        Edit::Close | Edit::PreviousSpells | Edit::NextSpells | Edit::Multi => false,
+        Edit::Ok
+        | Edit::Apply
+        | Edit::SendAutomatically
+        | Edit::SelectObject
+        | Edit::RemoveMulti(_)
+        | Edit::Close
+        | Edit::PreviousSpells
+        | Edit::NextSpells
+        | Edit::Multi => false,
     };
     String::from(if saved { SAVED } else { REFUSED })
 }
@@ -289,7 +316,7 @@ pub(super) fn spell_catalogue() -> Result<Vec<u8>, String> {
 #[cfg(test)]
 mod gift_of_life_replacement_tests {
     use super::super::super::tests::{fixture, secondary_click, slot};
-    use super::super::tests::{TestResult, captioned};
+    use super::super::tests::{TestResult, captioned, control};
     use super::*;
     use crate::play::{BarDock, play_channel};
 
@@ -309,7 +336,7 @@ mod gift_of_life_replacement_tests {
         assert!(link.assign_bar_action(0, serde_json::from_str(GIFT)?));
         let mut owner = app.world_mut().non_send_mut::<HostOwner>();
         owner.play.as_mut().ok_or("play")?.link = link;
-        let code = KeyCode::new(30)?;
+        let code = KeyCode::new(58)?;
         for _ in 0..2 {
             let keys = [ButtonState::Pressed, ButtonState::Released].map(|state| {
                 NormalizedInputEvent::Key {
@@ -368,7 +395,7 @@ mod gift_of_life_replacement_tests {
             .link;
         assert!(link.spell_slot_tooltips()[0].contains("Mending"));
         assert!(link.assign_bar_action(0, gift.clone()));
-        let clear = captioned(&mut app, "Clear")?;
+        let clear = control(&mut app, |edit| matches!(edit, Edit::Clear))?;
         app.world_mut().trigger(Activate { entity: clear });
         let link = &app
             .world()
@@ -493,6 +520,22 @@ mod gift_of_life_replacement_tests {
             ),
             hit: HitData::new(window, 0., None, None),
         });
+        // The drop opens the object window; nothing changes before the player confirms it.
+        app.update();
+        let row = captioned(&mut app, "With crosshair")?;
+        app.world_mut().trigger(Activate { entity: row });
+        assert!(
+            app.world()
+                .non_send::<HostOwner>()
+                .play
+                .as_ref()
+                .ok_or("play")?
+                .link
+                .spell_slot_tooltips()[0]
+                .contains("Gift of Life")
+        );
+        let ok = control(&mut app, |edit| matches!(edit, Edit::Ok))?;
+        app.world_mut().trigger(Activate { entity: ok });
         let link = &app
             .world()
             .non_send::<HostOwner>()

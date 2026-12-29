@@ -41,7 +41,7 @@ fn app() -> std::result::Result<Fixture, Box<dyn std::error::Error>> {
         true,
         true,
     );
-    Ok((inventory_app(link)?, commands, outbox))
+    Ok((tests::quiet(inventory_app(link)?), commands, outbox))
 }
 
 fn inventory_app(link: PlayLink) -> Result<App> {

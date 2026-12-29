@@ -1,5 +1,8 @@
 use super::*;
 
+/// The "Compact" entry of the status bar styles.
+pub(super) const COMPACT_STATUS_BAR: u8 = 1;
+
 pub(super) fn enabled() -> bool {
     true
 }

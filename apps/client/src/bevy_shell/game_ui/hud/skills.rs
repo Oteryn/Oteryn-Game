@@ -3,7 +3,7 @@ use super::*;
 use bevy::picking::hover::Hovered;
 #[path = "skills_interaction.rs"]
 mod interaction;
-use crate::play::feature_0274_loyalty_skills::view::SkillsNumbers;
+use crate::play::feature_0274_loyalty_skills::view::{SkillsBar, SkillsNumbers};
 
 #[cfg(feature = "live-ui")]
 use crate::bevy_shell::hud_preview::Preview;
@@ -54,6 +54,12 @@ struct Header;
 /// The value of the level (0) or experience (1) row.
 #[derive(Component)]
 struct Base(usize);
+/// The level or stamina row: a click hides or shows its bar.
+#[derive(Component, Clone, Copy)]
+struct HeadRow(SkillsBar);
+/// The bar under the level or stamina row.
+#[derive(Component, Clone, Copy)]
+struct HeadTrack(SkillsBar);
 #[derive(Component)]
 struct LevelFill;
 #[derive(Component)]
@@ -162,14 +168,28 @@ fn setup(
             .spawn((Base(index), source::text("", font.clone())))
             .id();
         populate_line(&mut commands, line, label, value);
-        commands.entity(header).add_child(line);
         if index == 0 {
             let (track, fill) = progress(&mut commands);
             commands
                 .entity(fill)
                 .try_insert((LevelFill, BackgroundColor(Color::srgb_u8(198, 40, 35))));
-            commands.entity(track).try_insert(interaction::BaseTrack(0));
-            commands.entity(header).add_child(track);
+            commands
+                .entity(track)
+                .try_insert(HeadTrack(SkillsBar::Level));
+            let row = commands
+                .spawn((
+                    HeadRow(SkillsBar::Level),
+                    Node {
+                        width: percent(100.),
+                        flex_direction: FlexDirection::Column,
+                        ..default()
+                    },
+                ))
+                .add_children(&[line, track])
+                .id();
+            commands.entity(header).add_child(row);
+        } else {
+            commands.entity(header).add_child(line);
         }
     }
     for (index, caption) in [
@@ -215,8 +235,13 @@ fn setup(
             commands
                 .entity(fill)
                 .try_insert((StaminaFill, BackgroundColor(stamina_colour(42 * 60))));
-            commands.entity(track).try_insert(interaction::BaseTrack(1));
-            commands.entity(container).add_child(track);
+            commands
+                .entity(track)
+                .try_insert(HeadTrack(SkillsBar::Stamina));
+            commands
+                .entity(container)
+                .try_insert(HeadRow(SkillsBar::Stamina))
+                .add_child(track);
         }
         commands.entity(header).add_child(container);
     }
@@ -425,9 +450,16 @@ fn project(
             Option<&Track>,
             Option<&Fill>,
             Has<LevelFill>,
+            Option<&HeadTrack>,
             Option<&mut BackgroundColor>,
         ),
-        Or<(With<Slot>, With<Track>, With<Fill>, With<LevelFill>)>,
+        Or<(
+            With<Slot>,
+            With<Track>,
+            With<Fill>,
+            With<LevelFill>,
+            With<HeadTrack>,
+        )>,
     >,
 ) {
     let Some(play) = &owner.play else { return };
@@ -534,8 +566,17 @@ fn project(
             image.color = tint;
         }
     }
-    for (mut node, slot, track, fill, level, background) in &mut nodes {
-        if level {
+    for (mut node, slot, track, fill, level, head, background) in &mut nodes {
+        if let Some(head) = head {
+            let display = if layout.bar_shown(head.0) {
+                Display::Flex
+            } else {
+                Display::None
+            };
+            if node.display != display {
+                node.display = display;
+            }
+        } else if level {
             let width = percent(
                 widget
                     .level_progress
@@ -563,10 +604,9 @@ fn project(
                 node.margin.left = margin;
                 node.width = width;
             }
-            let display = if layout.progress
-                && widget.rows.get(track.0).is_some_and(|row| {
-                    row.progress.is_some() && layout.hidden_bars & (1 << row.family) == 0
-                }) {
+            let display = if widget.rows.get(track.0).is_some_and(|row| {
+                row.progress.is_some() && layout.bar_shown(SkillsBar::Skill(row.family))
+            }) {
                 Display::Flex
             } else {
                 Display::None
@@ -617,6 +657,9 @@ fn resource_text(index: usize, value: i64) -> String {
     }
 }
 
+/// The red of `checkAlert` in modules/game_skills/skills.lua.
+const ALERT: Color = Color::srgb_u8(178, 34, 34);
+
 /// The bands of onStaminaChange in modules/game_skills/skills.lua of the reference client.
 fn stamina_colour(minutes: i64) -> Color {
     match minutes {
@@ -630,9 +673,9 @@ fn stamina_colour(minutes: i64) -> Color {
 fn resources(
     owner: NonSend<HostOwner>,
     #[cfg(feature = "live-ui")] preview: Option<Res<Preview>>,
-    mut last: Local<Option<[Option<i64>; 9]>>,
+    mut last: Local<Option<([Option<i64>; 9], [bool; 9])>>,
     mut rows: Query<(&ResourceRow, &mut Node)>,
-    mut values: Query<(&ResourceValue, &mut Text)>,
+    mut values: Query<(&ResourceValue, &mut Text, &mut TextColor)>,
     mut stamina: Query<&mut Node, (With<StaminaFill>, Without<ResourceRow>)>,
     mut stamina_tint: Query<&mut BackgroundColor, With<StaminaFill>>,
 ) {
@@ -652,7 +695,8 @@ fn resources(
         next[2] = None;
         next[3] = None;
     }
-    if *last == Some(next) {
+    let alerts = play.link.skill_resource_alerts();
+    if *last == Some((next, alerts)) {
         return;
     }
     for (row, mut node) in &mut rows {
@@ -665,11 +709,19 @@ fn resources(
             node.display = display;
         }
     }
-    for (row, mut text) in &mut values {
-        if last.is_none_or(|old| old[row.0] != next[row.0]) {
+    for (row, mut text, mut tint) in &mut values {
+        if last.is_none_or(|(old, _)| old[row.0] != next[row.0]) {
             text.0 = next[row.0]
                 .map(|value| resource_text(row.0, value))
                 .unwrap_or_default();
+        }
+        // The XP gain rate keeps its own colour.
+        if row.0 != 0 {
+            tint.set_if_neq(TextColor(if alerts[row.0] {
+                ALERT
+            } else {
+                source::TEXT_COLOR
+            }));
         }
     }
     if let Some(minutes) = next[8] {
@@ -683,7 +735,7 @@ fn resources(
             tint.set_if_neq(BackgroundColor(stamina_colour(minutes)));
         }
     }
-    *last = Some(next);
+    *last = Some((next, alerts));
 }
 
 fn modifier_tint(base: u32, current: Option<u32>) -> Color {

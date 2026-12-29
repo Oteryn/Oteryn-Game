@@ -1,4 +1,5 @@
 //! What the pointer shows over the map and over a text field, in the whole client.
+use super::super::shown_text as tooltip;
 use super::*;
 use crate::{
     bevy_shell::{
@@ -30,21 +31,6 @@ fn two_creatures(owner: &mut HostOwner) -> TestResult {
         actor(EntityKind::Creature, entity, name, place)
     };
     show_actors(owner, vec![named(5, "Rat", RAT), named(6, "Wolf", WOLF)])
-}
-
-/// The tooltip that the player reads.
-fn tooltip(app: &mut App) -> Option<String> {
-    let world = app.world_mut();
-    let shown = world
-        .query_filtered::<&Node, With<HintRoot>>()
-        .iter(world)
-        .any(|node| node.display == Display::Flex);
-    let text = world
-        .query_filtered::<&Text, With<HintText>>()
-        .iter(world)
-        .next()
-        .map(|text| text.0.clone());
-    text.filter(|_| shown)
 }
 
 /// OTClient's `uigamemap.lua` shows the name of the creature under the resting pointer.
@@ -99,14 +85,7 @@ fn the_border_marks_the_hovered_tile_only_while_the_option_is_on() -> TestResult
     scenario(|| {
         for size in SIZES {
             let mut client = Client::new(size, |owner, _| two_creatures(owner))?;
-            client.hover_tile(at(RAT))?;
-            client.app.update();
-            assert!(
-                border(&mut client.app).is_none(),
-                "{size:?}: off by default"
-            );
-
-            turn_over_the_highlight(&mut client, &["options.advanced", "options.page.Interface"])?;
+            // OTClient has the option on from the start.
             for place in [RAT, WOLF] {
                 let point = client.hover_tile(at(place))?;
                 let side = {
@@ -122,7 +101,7 @@ fn the_border_marks_the_hovered_tile_only_while_the_option_is_on() -> TestResult
                 );
             }
 
-            turn_over_the_highlight(&mut client, &[])?;
+            turn_over_the_highlight(&mut client, &["options.advanced", "options.page.Interface"])?;
             client.hover_tile(at(RAT))?;
             for _ in 0..3 {
                 client.app.update();

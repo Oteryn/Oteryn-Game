@@ -1,6 +1,9 @@
 use crate::play::{PlayLink, mailbox::lock};
 #[path = "layout.rs"]
 mod layout;
+pub(crate) use layout::ALL_COMBAT_GROUPS;
+#[cfg(bevy_shell)]
+pub(crate) use layout::SkillsBar;
 #[cfg(bevy_shell)]
 pub use layout::SkillsNumbers;
 pub use layout::{SkillsLayout, SkillsLayoutState, SkillsWidget};

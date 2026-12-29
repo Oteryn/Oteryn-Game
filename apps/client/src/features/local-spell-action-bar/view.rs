@@ -20,6 +20,9 @@ mod layout;
 pub use layout::{BarDock, BarGesture, BarLayout};
 #[path = "assignments.rs"]
 mod assignments;
+#[cfg(bevy_shell)]
+#[path = "slot_state.rs"]
+mod slot_state;
 #[path = "item_cooldowns.rs"]
 mod item_cooldowns;
 use crate::play::PlayView;
@@ -247,6 +250,23 @@ impl crate::play::PlayLink {
             .map(str::to_owned)
     }
 
+    /// The catalogue spell a saved, automatically sent text casts.
+    #[cfg(bevy_shell)]
+    pub(crate) fn stored_spell(&self, text: &str) -> Option<u32> {
+        let mailbox = crate::play::mailbox::lock(&self.mailbox);
+        spoken_spell(text, mailbox.spell_catalog.catalog.entries())
+            .map(|(entry, _)| entry.cast_index)
+    }
+
+    /// A refusal of the action bar, shown on the game window like OTClient's failure text.
+    #[cfg(bevy_shell)]
+    pub(crate) fn action_bar_notice(&self, text: &str) {
+        crate::play::mailbox::lock(&self.mailbox).window_notice(
+            crate::play::feature_local_text_messages::view::NoticeKind::System,
+            text.to_owned(),
+        );
+    }
+
     #[cfg(bevy_shell)]
     pub(crate) fn parameter_spell_assignment(words: &str, parameter: &str) -> Option<BarAction> {
         if !accepts_parameter(words)
@@ -359,7 +379,10 @@ impl crate::play::PlayLink {
                     _ => return None,
                 };
                 let items = items.get_or_insert_with(|| carried_items(&mailbox));
-                let mut shown = matching_item(items, definition, subtype)?;
+                let Some(mut shown) = matching_item(items, definition, subtype) else {
+                    // An item that is used up keeps its picture; the slot greys it.
+                    return Some((slot, slot_state::missing_item(definition, subtype)?));
+                };
                 // The slot shows the carried total, not the stack the next use takes.
                 let total = items
                     .iter()

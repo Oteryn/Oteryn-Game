@@ -15,7 +15,7 @@ pub(super) fn build(
     draft: &crate::play::ReferencePreferences,
 ) {
     let label = commands.spawn(source::text(
-        "F12 saves a BMP of the window. Folder: absolute path, or empty for the default Oteryn/screenshots folder. Use folder, then Apply or OK.",
+        "F12 saves a BMP of the window. Folder: absolute path, or empty for the default Oteryn/screenshots folder. Then click Use folder.",
         source::font(skins.font.clone(), false),
     )).id();
     let field = commands

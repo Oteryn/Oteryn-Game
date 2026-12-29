@@ -1,4 +1,4 @@
-//! TibiaDialog's 17px caption drag, over upstream picking events and transient UI offsets.
+//! A dialog moves by its caption and, as OTClient's `UIWindow`, by its free background, over upstream picking events and transient UI offsets.
 use super::{
     game_ui::{ItemDragSource, modal::ModalGuard},
     owner::HostOwner,
@@ -6,13 +6,15 @@ use super::{
 };
 use bevy::{
     camera::NormalizedRenderTarget,
-    ecs::system::SystemParam,
+    ecs::{observer::ObservedBy, system::SystemParam},
     picking::{
         events::*,
         pointer::{PointerButton, PointerId},
     },
     prelude::*,
-    ui_widgets::{Button, Checkbox, Slider, TextInput},
+    ui_widgets::{
+        Button, Checkbox, RadioButton, ScrollArea, Scrollbar, ScrollbarThumb, Slider, TextInput,
+    },
     window::{PrimaryWindow, WindowFocused, WindowRef},
 };
 
@@ -100,6 +102,19 @@ type Tree<'w, 's> = Query<
         Has<ItemDragSource>,
     ),
 >;
+/// The parts of a dialog's body that answer the pointer themselves.
+type Taken<'w, 's> = Query<
+    'w,
+    's,
+    (),
+    Or<(
+        With<ObservedBy>,
+        With<RadioButton>,
+        With<ScrollArea>,
+        With<Scrollbar>,
+        With<ScrollbarThumb>,
+    )>,
+>;
 // The observer updates a panel projection and its private transient gesture together.
 #[allow(clippy::type_complexity)]
 type Panels<'w, 's> = Query<
@@ -126,6 +141,23 @@ fn panel(origin: Entity, tree: &Tree) -> Option<Entity> {
         next = parent.map(ChildOf::parent);
     }
     None
+}
+/// Whether the dialog's plain background is under the pointer.
+fn background(origin: Entity, dialog: Entity, tree: &Tree, taken: &Taken) -> bool {
+    let mut next = Some(origin);
+    while let Some(entity) = next {
+        if entity == dialog {
+            return true;
+        }
+        if taken.contains(entity) {
+            return false;
+        }
+        next = tree
+            .get(entity)
+            .ok()
+            .and_then(|(parent, ..)| parent.map(ChildOf::parent));
+    }
+    false
 }
 fn offset(transform: &UiTransform) -> Option<Vec2> {
     let value = |value| match value {
@@ -170,7 +202,13 @@ pub(in crate::bevy_shell) fn install(app: &mut App) {
         .add_observer(cancel)
         .add_systems(Update, maintain);
 }
-fn press(mut event: On<PointerPress>, tree: Tree, mut panels: Panels, environment: Environment) {
+fn press(
+    mut event: On<PointerPress>,
+    tree: Tree,
+    taken: Taken,
+    mut panels: Panels,
+    environment: Environment,
+) {
     if event.entity != event.original_event_target()
         || !matches!(
             event.button,
@@ -198,7 +236,14 @@ fn press(mut event: On<PointerPress>, tree: Tree, mut panels: Panels, environmen
         return;
     };
     let point = event.pointer.position / context.scale - position;
-    if !(0.0..size.x).contains(&point.x) || !(0.0..17.0).contains(&point.y) {
+    if !(0.0..size.x).contains(&point.x) || !(0.0..size.y).contains(&point.y) {
+        return;
+    }
+    let caption = point.y < 17.;
+    if !caption
+        && (event.button != PointerButton::Primary
+            || !background(event.original_event_target(), entity, &tree, &taken))
+    {
         return;
     }
     let Some(start) = offset(&transform) else {

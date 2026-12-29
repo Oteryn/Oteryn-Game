@@ -30,6 +30,7 @@ impl HostOwner {
             scope: self.scope,
             values: self.settings.preferences.clone(),
             baseline: self.settings.preferences.clone(),
+            edited: false,
         });
     }
     /// Global's ShowOptionsHotkeys: the options window, opened on its hotkey page.
@@ -56,7 +57,41 @@ impl HostOwner {
     pub fn edit_preferences(&mut self, edit: impl FnOnce(&mut ReferencePreferences)) {
         if let Some(draft) = &mut self.draft {
             edit(&mut draft.values);
+            draft.edited = true;
+            self.settings.feedback.clear();
         }
+    }
+    /// Whether an edit waits that may take effect at once. Leaving the remembered sign-in needs
+    /// Apply or OK, and the other edits wait with it.
+    pub fn edits_ready(&self) -> bool {
+        let before = self.settings.preferences.miscellaneous;
+        self.draft.as_ref().is_some_and(|draft| {
+            let after = draft.values.miscellaneous;
+            draft.edited
+                && !(before.stay_logged_in && !after.stay_logged_in)
+                && !(before.remember_device && !after.remember_device)
+        }) && self.forget_intent.is_none()
+            && !self.settings.preference_transfer_pending()
+    }
+    /// `setOption` of OTClient's `client_options/options.lua`: an edit takes effect at once. The
+    /// message of the edit stays, with the error if the options could not be saved.
+    pub fn apply_edits(&mut self) {
+        let Some(draft) = self.draft.as_mut().filter(|draft| draft.edited) else {
+            return;
+        };
+        draft.edited = false;
+        let note = std::mem::take(&mut self.settings.feedback);
+        self.apply(false);
+        if note.is_empty() {
+            return;
+        }
+        let saved = self.settings.preference_save_pending()
+            || self.settings.feedback == oteryn_client_ui::localization::tr("Applied and saved");
+        self.settings.feedback = if saved {
+            note
+        } else {
+            format!("{note}. {}", self.settings.feedback)
+        };
     }
     pub fn cancel(&mut self) {
         self.reset_input();

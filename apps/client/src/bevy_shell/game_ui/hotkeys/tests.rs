@@ -28,7 +28,21 @@ fn hotkeys_list() {
             send: true,
         },
     );
-    assert_eq!(rows(&p), vec!["F9 | Text (send automatically) | hello"]);
+    p.custom_hotkeys.insert(
+        "SHIFT+A".into(),
+        crate::play::CustomAction::Object {
+            definition: 42,
+            sub_type: 0,
+            target: crate::play::ObjectTarget::CurrentTarget,
+        },
+    );
+    p.custom_hotkeys
+        .insert("F10".into(), crate::play::CustomAction::Unassigned);
+    let texts: Vec<_> = rows(&p, &[]).into_iter().map(|row| row.text).collect();
+    assert_eq!(
+        texts,
+        ["F9: hello", "F10: ", "SHIFT+A: (use object on target)"]
+    );
 }
 #[test]
 fn hotkey_text_macro_auto_send() -> Result<(), Box<dyn std::error::Error>> {

@@ -61,11 +61,11 @@ fn the_system_cursor_option_changes_between_the_two_cursors() -> TestResult {
     scenario(|| {
         for size in SIZES {
             let mut client = Client::new(size, |_, _| Ok(()))?;
-            // The system's cursor is on from the start.
+            // The own cursor is on from the start, as in OTClient.
             turn(&mut client, &INTERFACE, "interface.system_cursor")?;
-            assert_eq!(cursors(&mut client.app)?, (true, false), "{size:?}: off");
-            turn(&mut client, &[], "interface.system_cursor")?;
             assert_eq!(cursors(&mut client.app)?, (false, true), "{size:?}: on");
+            turn(&mut client, &[], "interface.system_cursor")?;
+            assert_eq!(cursors(&mut client.app)?, (true, false), "{size:?}: off");
         }
         Ok(())
     })

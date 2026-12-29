@@ -29,6 +29,12 @@ fn docked_bars_lock_swaps_scroll_and_persist_all_rows() -> Result<(), Box<dyn st
             send_automatically: true
         }
     ));
+    assert!(link.bar_gesture(BarGesture::Configure {
+        bar: 0,
+        dock: BarDock::Bottom,
+        enabled: true,
+        locked: true
+    }));
     assert!(!link.bar_gesture(BarGesture::Swap { from: 0, to: 35 }));
     for (bar, dock) in [
         (0, BarDock::Bottom),
@@ -191,23 +197,26 @@ fn parity_a_nine_bars_keep_legacy_layout_and_dispatch_last_slot()
 #[test]
 fn a_dragged_default_slot_keeps_its_spell_in_the_next_session()
 -> Result<(), Box<dyn std::error::Error>> {
-    let spells: Vec<oteryn_session::spell_catalog::SpellCatalogEntry> = [(1, "First"), (2, "Second")]
-        .map(|(cast_index, name)| oteryn_session::spell_catalog::SpellCatalogEntry {
-            cast_index,
-            name: name.into(),
-            words: name.to_lowercase(),
-            level: 1,
-            mana: 1,
-            mana_percent: false,
-            soul: 0,
-            learned: true,
-            available: true,
-            cooldown_groups: vec![2],
-            rune_item: None,
-            needs_direction: None,
-            target_or_direction: None,
-        })
-        .into();
+    let spells: Vec<oteryn_session::spell_catalog::SpellCatalogEntry> =
+        [(1, "First"), (2, "Second")]
+            .map(
+                |(cast_index, name)| oteryn_session::spell_catalog::SpellCatalogEntry {
+                    cast_index,
+                    name: name.into(),
+                    words: name.to_lowercase(),
+                    level: 1,
+                    mana: 1,
+                    mana_percent: false,
+                    soul: 0,
+                    learned: true,
+                    available: true,
+                    cooldown_groups: vec![2],
+                    rune_item: None,
+                    needs_direction: None,
+                    target_or_direction: None,
+                },
+            )
+            .into();
     // A default slot onto an empty one, and two default slots onto each other.
     for (from, to, expected) in [
         (0_usize, 5_usize, [(1_u32, None), (6, Some(1_u32))]),
@@ -239,7 +248,10 @@ fn a_dragged_default_slot_keeps_its_spell_in_the_next_session()
         settings.sync_archive_bindings(&link);
         let next = session()?;
         SettingsState::new(Some(path.clone())).sync_archive_bindings(&next);
-        let bar = crate::play::mailbox::lock(&next.mailbox).spell_bar.bar.clone();
+        let bar = crate::play::mailbox::lock(&next.mailbox)
+            .spell_bar
+            .bar
+            .clone();
         for (slot, spell) in expected {
             let slot = std::num::NonZeroU32::new(slot).ok_or("slot")?;
             assert_eq!(

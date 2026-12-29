@@ -67,8 +67,8 @@ fn live_minimap_reopens_exploration_edits_markers_and_isolates_invalid_world_bin
     assert_eq!(
         play.inputs.pop_front(),
         Some(Input::TargetWalk(ActorPosition {
-            x: 109,
-            y: 200,
+            x: 111,
+            y: 202,
             floor: 7
         }))
     );

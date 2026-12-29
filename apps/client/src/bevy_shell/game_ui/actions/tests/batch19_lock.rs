@@ -46,21 +46,18 @@ fn a_slot_moves_with_the_pointer_only_while_its_bar_is_unlocked() -> TestResult 
             client.wait("the words on the first slot", |app| {
                 slots_with_words(app) == [0]
             })?;
-            // The bars start locked, so the first click on the option unlocks them.
+            // The bars start unlocked, as in OTClient.
+            drag_slot(&mut client, 0, 1)?;
+            client.wait("the words on the second slot", |app| {
+                slots_with_words(app) == [1]
+            })?;
+
             client.open_options(&[
                 "options.advanced",
                 "options.page.Interface",
                 "options.page.ActionBars",
                 LOCK,
             ])?;
-            client.close_options()?;
-            drag_slot(&mut client, 0, 1)?;
-            client.wait("the words on the second slot", |app| {
-                slots_with_words(app) == [1]
-            })?;
-
-            // The window opens on the same page again.
-            client.open_options(&[LOCK])?;
             client.close_options()?;
             drag_slot(&mut client, 1, 2)?;
             for _ in 0..5 {
@@ -77,7 +74,7 @@ fn a_slot_moves_with_the_pointer_only_while_its_bar_is_unlocked() -> TestResult 
 }
 
 #[test]
-fn enter_on_a_focused_bar_lock_unlocks_the_bar_and_leaves_the_chat_off() -> TestResult {
+fn enter_on_a_focused_bar_lock_changes_the_lock_and_leaves_the_chat_off() -> TestResult {
     scenario(|| {
         let mut client = Client::new(SIZES[0], |_, _| Ok(()))?;
         let locked = client.link()?.bar_layout().rows[0].locked;

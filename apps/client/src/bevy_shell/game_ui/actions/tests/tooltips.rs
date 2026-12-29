@@ -1,97 +1,99 @@
+//! The tooltip beside the pointer over a slot, over the whole client.
+use super::player_assignment::{backpack, show_bar, spells};
 use super::*;
+use crate::bevy_shell::{
+    click_harness::{Client, SIZES, TestResult, scenario},
+    hints::shown_text,
+};
+use std::time::{Duration, Instant};
 
-#[test]
-fn disabled_bar_tooltips_hide_object_hint() -> TestResult {
-    let (mut app, _) = fixture()?;
-    let first = slot(&mut app, 0)?;
-    {
-        let owner = &mut *app.world_mut().non_send_mut::<HostOwner>();
-        let link = &owner.play.as_ref().ok_or("play")?.link;
+/// Slot 1 uses a carried item, slot 2 casts Haste and slot 3 is empty.
+fn client() -> TestResult<Client> {
+    Client::new(SIZES[0], |owner, outbox| {
+        backpack(owner, outbox)?;
+        spells(outbox)?;
+        let link = show_bar(owner)?;
         assert!(link.assign_bar_action(
             0,
             crate::play::BarAction::Use {
-                definition: 256u32.try_into()?,
+                definition: 43.try_into()?,
                 sub_type: None,
-                mode: crate::play::ItemUseMode::Use,
+                mode: crate::play::ItemUseMode::SelfActor,
             }
         ));
-        owner.settings.sync_bar_actions(link);
-        owner.settings.preferences.action_bar.tooltips = false;
-        owner.settings.sync_local_preferences(link);
-    }
-    app.world_mut()
-        .entity_mut(first)
-        .insert(bevy::picking::hover::Hovered(true));
-    app.update();
-    assert!(
-        app.world_mut()
-            .query_filtered::<&Text, With<ActionHint>>()
-            .single(app.world())?
-            .0
-            .is_empty()
-    );
-    Ok(())
+        assert!(link.assign_spell_slot(1, Some(72)));
+        Ok(())
+    })
+}
+
+/// OTClient `setupButtonTooltip`.
+#[test]
+fn a_slot_tooltip_beside_the_pointer_names_the_action_and_the_key() -> TestResult {
+    scenario(|| {
+        let mut client = client()?;
+        let item = client.tooltip_of("slot 1", |app| slot(app, 0).ok())?;
+        assert!(
+            item.starts_with(
+                "Action Button 1.1\n\n       Action:  Use Object 43 on Yourself\n    Amount:  1"
+            ),
+            "{item}"
+        );
+        assert!(item.ends_with("   Hotkeys:  F1"), "{item}");
+        let spell = client.tooltip_of("slot 2", |app| slot(app, 1).ok())?;
+        assert!(
+            spell.contains("Action:  Cast Haste\n   Formula:  utani hur\n         Mana:  20"),
+            "{spell}"
+        );
+        assert!(spell.ends_with("   Hotkeys:  F2"), "{spell}");
+        let empty = client.tooltip_of("slot 3", |app| slot(app, 2).ok())?;
+        assert!(
+            empty.starts_with("Action Button 1.3\n\nAction:  None\nHotkeys:  "),
+            "{empty}"
+        );
+        Ok(())
+    })
+}
+
+fn switch(client: &mut Client, change: impl FnOnce(&mut crate::play::ReferencePreferences)) {
+    let mut owner = client.app.world_mut().non_send_mut::<HostOwner>();
+    change(&mut owner.settings.preferences);
 }
 
 #[test]
-fn action_hint_obeys_global_tooltip_setting_and_delay() -> TestResult {
-    use bevy::picking::{
-        backend::HitData,
-        hover::{HoverMap, update_is_hovered},
-        pointer::PointerId,
-    };
-    use bevy::time::TimeUpdateStrategy;
-    use std::time::Duration;
-    let (mut app, _) = fixture()?;
-    let first = slot(&mut app, 0)?;
-    let hint = app
-        .world_mut()
-        .query_filtered::<Entity, With<ActionHint>>()
-        .single(app.world())?;
-    {
-        let owner = &mut *app.world_mut().non_send_mut::<HostOwner>();
-        let link = &owner.play.as_ref().ok_or("play")?.link;
-        assert!(link.assign_bar_action(
-            0,
-            crate::play::BarAction::Use {
-                definition: 256u32.try_into()?,
-                sub_type: None,
-                mode: crate::play::ItemUseMode::Use,
+fn disabled_bar_tooltips_hide_object_hint() -> TestResult {
+    scenario(|| {
+        for global in [false, true] {
+            let mut client = client()?;
+            switch(&mut client, |prefs| {
+                prefs.tooltip_delay_ms = 0;
+                if global {
+                    prefs.tooltips_enabled = false;
+                } else {
+                    prefs.action_bar.tooltips = false;
+                }
+            });
+            client.reach("slot 1", |app| slot(app, 0).ok())?;
+            for _ in 0..3 {
+                client.app.update();
+                assert_eq!(shown_text(&mut client.app), None, "global option {global}");
             }
-        ));
-        owner.settings.sync_bar_actions(link);
-        let prefs = &mut owner.settings.preferences;
-        prefs.tooltips_enabled = false;
-        prefs.action_bar.tooltips = true;
-        prefs.tooltip_delay_ms = 100;
-    }
-    let mut hover = HoverMap::default();
-    hover
-        .entry(PointerId::Mouse)
-        .or_default()
-        .insert(first, HitData::new(Entity::PLACEHOLDER, 0., None, None));
-    app.insert_resource(hover)
-        .add_systems(PreUpdate, update_is_hovered);
-    for (enabled, ms, visible) in [
-        (false, 0, false),
-        (true, 0, false),
-        (true, 99, false),
-        (true, 1, true),
-        (false, 0, false),
-    ] {
-        app.world_mut()
-            .non_send_mut::<HostOwner>()
-            .settings
-            .preferences
-            .tooltips_enabled = enabled;
-        app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
-            ms,
-        )));
-        app.update();
-        assert_eq!(
-            app.world().get::<Text>(hint).ok_or("hint")?.0,
-            if visible { "Use 256  Visible: ?" } else { "" }
-        );
-    }
-    Ok(())
+        }
+        Ok(())
+    })
+}
+
+#[test]
+fn action_hint_obeys_the_tooltip_delay() -> TestResult {
+    scenario(|| {
+        let mut client = client()?;
+        switch(&mut client, |prefs| prefs.tooltip_delay_ms = 300);
+        client.reach("slot 3", |app| slot(app, 2).ok())?;
+        let start = Instant::now();
+        client.reach("slot 1", |app| slot(app, 0).ok())?;
+        client.wait("the tooltip", |app| {
+            shown_text(app).is_some_and(|text| text.contains("1.1"))
+        })?;
+        assert!(start.elapsed() >= Duration::from_millis(300));
+        Ok(())
+    })
 }

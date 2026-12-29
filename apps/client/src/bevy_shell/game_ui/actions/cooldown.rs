@@ -35,11 +35,10 @@ pub(super) struct Projection<'w, 's> {
     // This filter proves the root and fill Node queries are disjoint to Bevy.
     #[allow(clippy::type_complexity)]
     roots: Query<'w, 's, (Entity, &'static mut Node), (With<CooldownLine>, Without<Remaining>)>,
-    icons: Query<'w, 's, (Entity, &'static Key, &'static Children, &'static Hovered)>,
+    icons: Query<'w, 's, (Entity, &'static Key, &'static Children, &'static mut Hint)>,
     images: Query<'w, 's, &'static mut ImageNode>,
-    fills: Query<'w, 's, &'static mut Node, With<Remaining>>,
-    captions: Query<'w, 's, &'static mut Text, (With<Caption>, Without<ActionHint>)>,
-    hints: Query<'w, 's, &'static mut Text, (With<ActionHint>, Without<Caption>)>,
+    fills: Query<'w, 's, (&'static mut Node, &'static mut BackgroundGradient), With<Remaining>>,
+    captions: Query<'w, 's, &'static mut Text, With<Caption>>,
 }
 
 pub(super) fn project(
@@ -71,21 +70,14 @@ pub(super) fn project(
             commands.entity(entity).despawn();
         }
     }
-    if let Some(icon) = ui.icons.iter().find_map(|(_, key, _, hovered)| {
-        hovered
-            .get()
-            .then(|| icons.iter().find(|icon| *key == Key(icon.group, icon.id)))
-            .flatten()
-    }) {
-        for mut hint in &mut ui.hints {
+    for (_, key, _, mut hint) in &mut ui.icons {
+        if let Some(icon) = icons.iter().find(|icon| *key == Key(icon.group, icon.id)) {
             let mut next = cooldown_hint(icon, polish());
             if !icon.tooltip.is_empty() {
                 next.push('\n');
                 next.push_str(&icon.tooltip);
             }
-            if hint.0 != next {
-                hint.0 = next;
-            }
+            Hint::show(&mut hint, next);
         }
     }
     for icon in &icons {
@@ -102,15 +94,18 @@ pub(super) fn project(
             for child in children.iter() {
                 if let Ok(mut image) = ui.images.get_mut(child) {
                     let next = image.rect.and_then(|_| group_rect(icon));
-                    if image.rect != next {
+                    let color = picture_color(icon);
+                    if image.rect != next || image.color != color {
                         image.rect = next;
+                        image.color = color;
                     }
                 }
-                if let Ok(mut node) = ui.fills.get_mut(child) {
-                    let next = percent(f32::from(icon.overlay_per_mille.min(1000)) / 10.);
-                    if node.width != next {
-                        node.width = next;
+                if let Ok((mut node, mut shade)) = ui.fills.get_mut(child) {
+                    let display = sweep_display(icon);
+                    if node.display != display {
+                        node.display = display;
                     }
+                    shade.set_if_neq(sweep(icon.overlay_per_mille, SWEEP));
                 }
                 if let Ok(mut text) = ui.captions.get_mut(child) {
                     let next = caption(icon, artwork);
@@ -143,6 +138,48 @@ fn group_rect(icon: &CooldownIcon) -> Option<Rect> {
         let y = if icon.remaining_ms > 0 { 20. } else { 0. };
         Rect::new(x, y, x + 20., y + 20.)
     })
+}
+
+/// The background of the reference's `SpellProgressRect`.
+const SWEEP: [u8; 4] = [0x58, 0x58, 0x58, 0xaa];
+
+/// OTClient's `UIProgressRect`: the shade over the time left, which opens clockwise from the top.
+pub(super) fn sweep(left_per_mille: u16, [r, g, b, a]: [u8; 4]) -> BackgroundGradient {
+    use std::f32::consts::TAU;
+    let passed = TAU * (1. - f32::from(left_per_mille.min(1000)) / 1000.);
+    let (clear, dark) = (Color::srgba_u8(r, g, b, 0), Color::srgba_u8(r, g, b, a));
+    BackgroundGradient::from(ConicGradient::new(
+        UiPosition::CENTER,
+        vec![
+            AngularColorStop::new(clear, 0.),
+            AngularColorStop::new(clear, passed),
+            AngularColorStop::new(dark, passed),
+            AngularColorStop::new(dark, TAU),
+        ],
+    ))
+}
+
+/// The share of a [`sweep`] that is still dark, in percent.
+#[cfg(test)]
+pub(super) fn swept(shade: &BackgroundGradient) -> Option<f32> {
+    let Some(Gradient::Conic(ConicGradient { stops, .. })) = shade.0.first() else {
+        return None;
+    };
+    let passed = stops.get(2)?.angle?;
+    Some(100. * (1. - passed / std::f32::consts::TAU))
+}
+
+fn sweep_display(icon: &CooldownIcon) -> Display {
+    if icon.overlay_per_mille == 0 {
+        Display::None
+    } else {
+        Display::Flex
+    }
+}
+
+/// A group without a cooldown is at half strength.
+fn picture_color(icon: &CooldownIcon) -> Color {
+    Color::WHITE.with_alpha(if icon.remaining_ms > 0 { 1. } else { 0.5 })
 }
 
 pub(super) fn polish() -> bool {
@@ -192,12 +229,9 @@ fn group_translations_preserve_spell_names_and_english() {
 }
 
 fn caption(icon: &CooldownIcon, artwork: bool) -> String {
+    // The sweep over a picture tells the time; the tooltip has the seconds.
     if artwork {
-        if icon.remaining_ms == 0 {
-            String::new()
-        } else {
-            format!("{:.1}", icon.remaining_ms as f64 / 1000.)
-        }
+        String::new()
     } else if icon.remaining_ms == 0 {
         group_label(&icon.label, icon.group, polish()).to_owned()
     } else {
@@ -236,6 +270,7 @@ fn spawn(
             },
             BackgroundColor(Color::srgb(0.12, 0.12, 0.12)),
             Hovered::default(),
+            Hint::default(),
         ))
         .id();
     let picture = if has_sheet && let Some(rect) = group_rect(icon) {
@@ -254,6 +289,7 @@ fn spawn(
                 ImageNode {
                     image: handle,
                     rect,
+                    color: picture_color(icon),
                     ..default()
                 },
                 Node {
@@ -287,13 +323,12 @@ fn spawn(
             Name::new("Cooldown remaining"),
             Node {
                 position_type: PositionType::Absolute,
-                bottom: px(0.),
-                left: px(0.),
-                height: px(2.),
-                width: percent(f32::from(icon.overlay_per_mille.min(1000)) / 10.),
+                width: percent(100.),
+                height: percent(100.),
+                display: sweep_display(icon),
                 ..default()
             },
-            BackgroundColor(Color::WHITE),
+            sweep(icon.overlay_per_mille, SWEEP),
             Pickable::IGNORE,
         ))
         .id();
