@@ -299,6 +299,29 @@ pub(super) async fn exercise_curos(
         NpcIntentDisposition::Rejected
     );
     assert_eq!(stage(h, QUESTLINE).await?, None);
+    // Completing the settlement alone must never unlock the rebel mission.
+    super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
+        h,
+        owner,
+        admitted,
+        &[(
+            "oteryn:quest-progress/quest/u8_54/the_new_frontier/settlement_access".into(),
+            1,
+        )],
+        118,
+    )
+    .await?;
+    owner
+        .refresh_quest_session(admitted.game_session_id, false)
+        .await;
+    for _ in 0..2 {
+        assert_eq!(
+            grant(owner, admitted, curos, "l2-alliance-start").await?.0,
+            NpcIntentDisposition::Rejected
+        );
+        assert_eq!(stage(h, QUESTLINE).await?, None);
+        assert_eq!(stage(h, DOOR).await?, None);
+    }
     // Curos's donor requires a completed New Frontier Mission 06 before the
     // alliance begins. Restore that foreign progress in the canonical catalogue.
     super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
