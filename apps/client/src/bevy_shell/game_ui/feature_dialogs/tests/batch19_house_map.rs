@@ -38,7 +38,7 @@ fn markers(app: &mut App) -> Vec<String> {
     markers
 }
 
-/// `Houses::getHouseByName` and the house list of the map: the chosen house marks its own
+/// `HouseManager::getHouseByName` (`houses.cpp`) and the house list of the map: the chosen house marks its own
 /// entrance, and only the entrances of its floor are on the map.
 #[test]
 fn the_entrance_map_follows_the_row_that_the_player_chooses() -> TestResult {

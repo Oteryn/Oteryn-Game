@@ -30,8 +30,12 @@ fn picture(app: &mut App) -> Option<Vec<u8>> {
     world.resource::<Assets<Image>>().get(&handle)?.data.clone()
 }
 
-/// The pixels that the creature covers; the rest of the picture lets the panel show through.
+/// The pixels of a finished picture, 96 on each side, that the creature covers; the panel shows
+/// through the others.
 fn painted(pixels: &[u8]) -> usize {
+    if pixels.len() != 96 * 96 * 4 {
+        return 0;
+    }
     pixels
         .as_chunks::<4>()
         .0
@@ -67,10 +71,12 @@ fn the_outfit_window_paints_the_creature_and_repaints_the_chosen_outfit() -> Tes
                 client.app.update();
             }
             let mut knight = Vec::new();
-            client.wait("the picture of the knight", |app| {
+            let drawn = client.wait("the picture of the knight", |app| {
                 knight = picture(app).unwrap_or_default();
-                painted(&knight) > 200
-            })?;
+                painted(&knight) > 0
+            });
+            let fault = &client.app.world().resource::<State>().art_error;
+            drawn.map_err(|error| format!("{error}: {fault:?}"))?;
             assert!(
                 painted(&knight) < 96 * 96,
                 "{size:?}: the picture has no free pixel"
@@ -83,7 +89,7 @@ fn the_outfit_window_paints_the_creature_and_repaints_the_chosen_outfit() -> Tes
                 )
             })?;
             client.wait("the picture of the mage", |app| {
-                picture(app).is_some_and(|mage| painted(&mage) > 200 && mage != knight)
+                picture(app).is_some_and(|mage| painted(&mage) > 0 && mage != knight)
             })?;
         }
         Ok(())

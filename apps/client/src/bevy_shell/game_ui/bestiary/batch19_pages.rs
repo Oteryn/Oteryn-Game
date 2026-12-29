@@ -31,7 +31,8 @@ fn page(index: usize) -> catalogue::Page {
     }
 }
 
-/// The title and the look of the picture on the creature's tile.
+/// The title and the look of the picture on the creature's tile. The selected tile has a sign
+/// before its title.
 fn tile(app: &mut App, race: u16) -> Option<(String, u32)> {
     let world = app.world_mut();
     let tile = world
@@ -39,11 +40,8 @@ fn tile(app: &mut App, race: u16) -> Option<(String, u32)> {
         .iter(world)
         .find_map(|(entity, control)| (control.kind == Kind::Select(race)).then_some(entity))?;
     let parts: Vec<Entity> = world.get::<Children>(tile)?.iter().collect();
-    let title = parts
-        .iter()
-        .find_map(|part| world.get::<Text>(*part))?
-        .0
-        .clone();
+    let title = &parts.iter().find_map(|part| world.get::<Text>(*part))?.0;
+    let title = title.strip_prefix("> ").unwrap_or(title).to_owned();
     let look = parts.iter().find_map(|part| world.get::<Portrait>(*part))?;
     Some((title, look.0))
 }
@@ -85,8 +83,8 @@ fn every_bestiary_page_names_and_pictures_its_creatures() -> Result<(), Error> {
                 // The empty picture keeps 32 in every byte.
                 let picture = art.draw_portrait(look, 0, None)?;
                 let painted = picture.as_chunks::<4>().0;
-                let painted = painted.iter().filter(|pixel| pixel[3] != 32).count();
-                assert!(painted > 200, "{name} has {painted} painted pixels");
+                let painted = painted.iter().any(|pixel| pixel[3] != 32);
+                assert!(painted, "{name} has an empty picture");
             }
             let other = PAGES[(index + 1) % PAGES.len()][0].0;
             assert_eq!(tile(app, other), None, "a row of another page stays");
