@@ -1,0 +1,171 @@
+//! Six Rubies Quest/Spoiler. Prepare level 50, a rope and a bought Destroy Field
+//! rune at the Ancient Temple. The two dragons are hazards, not kill counters.
+use super::TestResult;
+use super::classic_quest_native_fixtures::{p, walk_to};
+use super::fixture::debug;
+use super::mintwallin_cyclops_quest_journey_fixtures::{Journey, Route, cell, run_journey};
+use super::quest_catalogue_chests_fixtures::cases_including;
+use crate::gameplay_transport::capabilities::SelectedCapabilities;
+use crate::map::overlay::TilePos;
+use oteryn_protocol_oteryn::{
+    actor_spell::SpellTargetPosition,
+    world_object::{
+        CAPABILITY_RUNE_USE_V1, UseDisposition, UseIntent, UseTarget, encode_item_use_intent,
+    },
+    world_spatial::{
+        CAPABILITY_DIAGONAL_MOVEMENT_V1,
+        StepDirection::{North, South},
+    },
+};
+use std::{sync::LazyLock, time::Instant};
+
+const CLAIM: &str = "oteryn:reward-claim.kv.sixrubies";
+const RUNE: &str = "oteryn:item.tibia.i3148";
+const RUBY: &str = "oteryn:item.tibia.i3030";
+
+#[test]
+fn ancient_temple_to_ruby_hole() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    let start = Instant::now();
+    let result = super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(
+        "six_rubies",
+        256 << 20,
+        || {
+            static QUESTS: LazyLock<serde_json::Result<serde_json::Value>> = LazyLock::new(|| {
+                serde_json::from_str(include_str!(
+                    "../../../../../../content/quests/definitions/quests-00000-00099.json"
+                ))
+            });
+            let definitions = QUESTS.as_ref().map_err(debug)?;
+            let quest = definitions["records"]
+                .as_array()
+                .ok_or("quest records")?
+                .iter()
+                .map(|r| &r["definition"])
+                .find(|q| q["display_name"] == "Six Rubies Quest")
+                .ok_or("Six Rubies")?;
+            assert_eq!(
+                quest["requirements"],
+                serde_json::json!({"min_level":0,"premium":false})
+            );
+            assert_eq!(quest["claims"][0]["key"], CLAIM);
+            run_journey(
+                Route {
+                    name: "six_rubies",
+                    quest: quest["identity"]["key"].as_str().ok_or("quest key")?,
+                    claim: CLAIM,
+                    reward: (RUBY, 6),
+                    bounds: [cell(32346, 32170, -12), cell(32371, 32265, -7)],
+                    start: cell(32356, 32171, -7),
+                    ground_loot: &[],
+                    level: Some(50),
+                    tools: &[("oteryn:item.tibia.i3003", 1), (RUNE, 3)],
+                },
+                play,
+            )
+        },
+    );
+    eprintln!(
+        "POSTGRES_CASE_COMPLETED six_rubies duration={:?} success={}",
+        start.elapsed(),
+        result.is_ok()
+    );
+    result
+}
+
+async fn play(j: &mut Journey<'_, '_, '_>) -> TestResult {
+    j.admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+        j.owner.offered_capabilities(),
+        &[
+            4,
+            6,
+            11,
+            15,
+            16,
+            18,
+            CAPABILITY_RUNE_USE_V1,
+            CAPABILITY_DIAGONAL_MOVEMENT_V1,
+        ],
+    )
+    .ok_or("journey capabilities")?;
+    // Crystal 201189f8 data-global/startup/tables/chest.lua:1798-1804.
+    let mut cases = cases_including(|key| key == CLAIM)?
+        .into_iter()
+        .filter(|c| c.claim == CLAIM);
+    let chest = cases.next().ok_or("small hole")?;
+    assert!(cases.next().is_none() && chest.servable);
+    assert_eq!((chest.unique, chest.appearance), (6156, 387));
+    assert_eq!((chest.root.as_str(), chest.quantity), (RUBY, 6));
+    let (x, y, floor) = chest.position;
+    let hole = cell(x, y, floor);
+    j.walk(&[North]).await?;
+    j.assert_at(cell(32356, 32171, -8)).await?;
+    j.walk(&[South, South]).await?;
+    j.assert_at(cell(32356, 32174, -9)).await?;
+    for (dx, dy) in [(32356, 32182), (32346, 32191)] {
+        walk_to(&mut j.owner, &mut j.admitted, p(dx, dy - 1, 9), 0).await?;
+        j.use_at(cell(dx, dy, -9), 1, UseDisposition::Committed)
+            .await?;
+        j.walk(&[South, South]).await?;
+        j.assert_at(cell(dx, dy + 1, -9)).await?;
+    }
+    // East hole into the orc caves, then the stairs to the fire corridor.
+    walk_to(&mut j.owner, &mut j.admitted, p(32371, 32242, 10), 0).await?;
+    j.assert_at(cell(32371, 32242, -10)).await?;
+    walk_to(&mut j.owner, &mut j.admitted, p(32356, 32250, 11), 0).await?;
+    j.assert_at(cell(32356, 32250, -11)).await?;
+    walk_to(&mut j.owner, &mut j.admitted, p(32361, 32264, 11), 0).await?;
+    j.walk(&[South]).await?;
+    j.assert_at(cell(32361, 32265, -12)).await?;
+    j.use_at(hole, 0, UseDisposition::TooFar).await?;
+    j.checkpoint(false).await?;
+    walk_to(&mut j.owner, &mut j.admitted, p(x - 1, y, -floor), 0).await?;
+    j.assert_at(cell(x - 1, y, floor)).await?;
+    let tile = j.world.base().tile(x, y, floor).ok_or("hole tile")?;
+    assert_eq!(tile.appearance(0), Some(chest.appearance));
+    assert_eq!(tile.appearance(1), Some(2123));
+    // Slice. Destroy Field cannot select the static fire. Probe the exposed
+    // underlying placement separately to verify the once-only reward.
+    destroy_field(j, hole).await?;
+    j.checkpoint(false).await?;
+    j.use_at(hole, 0, UseDisposition::Committed).await?;
+    j.checkpoint(true).await?;
+    j.reconnect().await?;
+    j.assert_at(cell(x - 1, y, floor)).await?;
+    j.use_at(hole, 0, UseDisposition::NothingToUse).await?;
+    j.checkpoint(true).await
+}
+
+async fn destroy_field(j: &mut Journey<'_, '_, '_>, hole: TilePos) -> TestResult {
+    let rune = j
+        .owner
+        .active_generation
+        .and_then(|g| g.native_gameplay())
+        .and_then(|n| n.item_index())
+        .and_then(|i| i.definition_ref("Item", RUNE, "definition-r1"))
+        .ok_or("Destroy Field")?;
+    let payload = encode_item_use_intent(&UseIntent {
+        target: UseTarget::Item(std::num::NonZeroU64::MIN),
+        use_with: None,
+        use_with_map_item: None,
+        use_with_position: Some(SpellTargetPosition {
+            x: hole.x.into(),
+            y: hole.y.into(),
+            floor: -i16::from(hole.floor),
+        }),
+    })
+    .map_err(debug)?;
+    let (admitted, result, _) = super::item_craft_fixtures::exchange(
+        &j.owner,
+        j.admitted,
+        j.admitted.continuity.next_command_id,
+        &payload,
+        Some(rune),
+    )
+    .await?;
+    j.admitted = admitted;
+    assert_eq!(result, UseDisposition::TargetIllegal);
+    Ok(())
+}
