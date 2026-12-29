@@ -21,11 +21,11 @@ fn combat_knife_quest_full_journey() -> TestResult {
     }
     let started = Instant::now();
     // Fandom Combat Knife Quest/Spoiler, mapper 125.117 / 125.221.
-    // Only prepare the surface position. No tools, level raise or Premium.
+    // The marker is on blocked terrain. Start south of the ramp without tools or Premium.
     let place = Place {
         from: tile(32097, 32209, -8),
         to: tile(32123, 32237, -7),
-        start: tile(32117, 32221, -7),
+        start: tile(32117, 32223, -7),
     };
     walk("combat_knife_quest", place, |player| {
         Box::pin(journey(player))
