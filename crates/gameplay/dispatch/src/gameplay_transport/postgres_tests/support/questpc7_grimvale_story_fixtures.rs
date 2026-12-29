@@ -225,11 +225,41 @@ pub(super) async fn exercise(
         assert_eq!(value(owner, a, &track("flowers")).await?, i + 1);
         at(owner, a, c.teleport.ok_or("plot destination")?).await?;
     }
+    let contact = |name| -> TestResult<Position> {
+        let p = callback(&rows, name)?.teleport.ok_or("contact approach")?;
+        Ok(Position { y: p.y + 1, ..p })
+    };
+    let [maeryn, rhargu, domizian] = super::classic_quests_fixtures::install_positions(
+        owner,
+        a,
+        [
+            "oteryn:npc.maeryn",
+            "oteryn:npc.rhargu",
+            "oteryn:npc.domizian",
+        ],
+        [
+            contact("nightshade-4")?,
+            contact("leader-passage-3")?,
+            contact("hyaena-passage")?,
+        ],
+    )
+    .await?;
+    assert_eq!(carried(h, 22082).await?, 5);
+    for _ in 0..2 {
+        let mut sequence = a.continuity.next_command_id;
+        super::questpc7_outfit_items_fixtures::talk(owner, a, maeryn, &mut sequence, "nightshade")
+            .await?;
+        assert_eq!(carried(h, 22082).await?, 2, "only one delivery to Maeryn");
+        assert_eq!(value(owner, a, TRACK).await?, 1);
+    }
     assert_eq!(value(owner, a, TRACK).await?, 1);
     let prepare = callback(&rows, "prepare-trap")?;
-    for i in 0..10 {
-        if i == 9 {
-            assert_eq!(value(owner, a, &track("afflicted")).await?, 9);
+    for i in 0..50 {
+        if i == 9 || i == 49 {
+            assert_eq!(
+                value(owner, a, &track("afflicted")).await?,
+                i64::try_from(i)?
+            );
             assert_eq!(click(owner, a, prepare).await?, UseDisposition::Rejected);
             assert_eq!(carried(h, 22074).await?, 0);
             assert_eq!(value(owner, a, TRACK).await?, 1);
@@ -248,7 +278,7 @@ pub(super) async fn exercise(
     }
     assert_eq!(click(owner, a, prepare).await?, UseDisposition::Committed);
     assert_eq!(carried(h, 22074).await?, 1);
-    assert_eq!(carried(h, 22082).await?, 5);
+    assert_eq!(carried(h, 22082).await?, 2);
     assert_eq!(value(owner, a, TRACK).await?, 2);
     at(owner, a, prepare.teleport.ok_or("Feroxa approach")?).await?;
     let deploy = callback(&rows, "deploy-trap")?;
@@ -298,9 +328,6 @@ pub(super) async fn exercise(
         );
     }
     assert_eq!(value(owner, a, TRACK).await?, 6);
-    let [rhargu, domizian] =
-        super::classic_quests_fixtures::install(owner, a, ["oteryn:npc.rhargu", "oteryn:npc.domizian"])
-            .await?;
     let mut sequence = a.continuity.next_command_id;
     super::questpc7_outfit_items_fixtures::talk(owner, a, rhargu, &mut sequence, "feud").await?;
     assert_eq!(value(owner, a, TRACK).await?, 7);
