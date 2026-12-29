@@ -862,7 +862,7 @@ async fn collect_and_bless_lava(
     assert_eq!(stage(h).await?, 15);
     assert_eq!(
         collect_at(owner, admitted, 18 * 60).await?,
-        UseDisposition::Rejected,
+        UseDisposition::NothingToUse,
     );
     assert_eq!(quantity(h, owner, BLUE_LAVA).await?, 1);
     travel(owner, admitted, NIRAL).await?;
