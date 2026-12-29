@@ -2,6 +2,129 @@
   "schema": 1,
   "callbacks": [
     {
+      "key": "oteryn:quest-reward/forgotten-knowledge/astral-rune-accept",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "npc": "oteryn:npc.albinius",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 8,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/last_lore_killed",
+          "minimum": 1,
+          "maximum": 9223372036854775807,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i24954",
+          "count": 1
+        },
+        {
+          "item": "oteryn:item.tibia.i24955",
+          "count": 1
+        },
+        {
+          "item": "oteryn:item.tibia.i24956",
+          "count": 1
+        },
+        {
+          "item": "oteryn:item.tibia.i24957",
+          "count": 1
+        },
+        {
+          "item": "oteryn:item.tibia.i24958",
+          "count": 1
+        },
+        {
+          "item": "oteryn:item.tibia.i24959",
+          "count": 1
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i24960",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "As you wish."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/albinius.lua:64-71,144-169",
+        "https://tibia.fandom.com/wiki/Astral_Shaper_Rune"
+      ],
+      "repeatable": true,
+      "failure_reply": [
+        "I'm sorry but you lack the needed rune parts."
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/forgotten-knowledge/astral-rune-decline",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "npc": "oteryn:npc.albinius",
+      "keywords": [
+        "no"
+      ],
+      "topic": 8,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/last_lore_killed",
+          "minimum": 1,
+          "maximum": 9223372036854775807,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "ok."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/albinius.lua:64-71,144-169",
+        "https://tibia.fandom.com/wiki/Astral_Shaper_Rune"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/forgotten-knowledge/astral-rune-offer",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "npc": "oteryn:npc.albinius",
+      "keywords": [
+        "astral shaper rune"
+      ],
+      "topic": 0,
+      "next_topic": 8,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/last_lore_killed",
+          "minimum": 1,
+          "maximum": 9223372036854775807,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Do you wish to merge your rune parts into an astral shaper rune?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/albinius.lua:64-71,144-169",
+        "https://tibia.fandom.com/wiki/Astral_Shaper_Rune"
+      ]
+    },
+    {
       "key": "oteryn:quest-reward/forgotten-knowledge/catch-parrot",
       "quest": "oteryn:quest.forgotten_knowledge_quest",
       "npc": "oteryn:npc.a_weakened_forest_fury",
@@ -360,7 +483,7 @@
         {
           "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/dragonking_killed",
           "minimum": 1,
-          "maximum": 1,
+          "maximum": 9223372036854775807,
           "set": 1,
           "preserve": true
         },
@@ -412,7 +535,7 @@
         {
           "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/dragonking_killed",
           "minimum": 1,
-          "maximum": 1,
+          "maximum": 9223372036854775807,
           "set": 1,
           "preserve": true
         },
@@ -463,7 +586,7 @@
         {
           "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/dragonking_killed",
           "minimum": 1,
-          "maximum": 1,
+          "maximum": 9223372036854775807,
           "set": 1,
           "preserve": true
         },
