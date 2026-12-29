@@ -7,12 +7,12 @@ use crate::bevy_shell::{
 use bevy::prelude::*;
 
 mod account_friends;
-mod batch34_status;
 mod batch32_animus;
 mod batch32_podium;
 mod batch32_public_channels;
 mod batch32_raids;
 mod batch32_rotation;
+mod batch34_status;
 mod boss_rewards;
 mod every_form;
 mod guild;
