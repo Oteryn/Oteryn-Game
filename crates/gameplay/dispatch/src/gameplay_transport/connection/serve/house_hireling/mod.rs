@@ -126,7 +126,7 @@ impl State {
         admitted: &mut AdmittedSession,
         command: oteryn_protocol_oteryn::ClientCommandView<'_>,
     ) -> Result<Dispatch, ServeEnd> {
-        use oteryn_protocol_oteryn::{hireling, stash, world_object};
+        use oteryn_protocol_oteryn::{container_tree, hireling, stash, world_object};
         // These legacy owners can lose a write acknowledgement or a later
         // projection. An opaque failure cannot authorize a terminal refusal.
         let unavailable = || {
@@ -280,7 +280,8 @@ impl State {
                 && matches!(
                     command.command_type,
                     world_object::COMMAND_TYPE_USE_INTENT
-                        | oteryn_protocol_oteryn::container_tree::COMMAND_TYPE_CONTAINER_VIEW_INTENT
+                        | container_tree::COMMAND_TYPE_CONTAINER_VIEW_INTENT
+                        | container_tree::COMMAND_TYPE_CONTAINER_VIEW_SEEK
                         | oteryn_protocol_oteryn::item_view::COMMAND_TYPE_ITEM_MOVE_INTENT
                 ))
         {
@@ -416,7 +417,8 @@ impl State {
                 )
                 .await)
             }
-            21 => routing::container_view::route(
+            container_tree::COMMAND_TYPE_CONTAINER_VIEW_INTENT
+            | container_tree::COMMAND_TYPE_CONTAINER_VIEW_SEEK => routing::container_view::route(
                 authority,
                 self.actor,
                 admitted,
@@ -539,7 +541,9 @@ impl State {
                     self.item_delta(stream, admitted, &delta).await?;
                 }
             }
-            Dispatch::UseItem(_, Some(delta)) | Dispatch::ContainerView(_, Some(delta)) => {
+            Dispatch::UseItem(_, Some(delta))
+            | Dispatch::ContainerView(_, Some(delta))
+            | Dispatch::ContainerPage(_, delta) => {
                 self.item_delta(stream, admitted, &delta).await?;
             }
             Dispatch::Stash(reply) => {
@@ -695,6 +699,21 @@ impl State {
         periodic: bool,
         moved_to: Option<WorldSpatialObservation>,
     ) -> Result<(), ServeEnd> {
+        if moved_to.is_some()
+            && let (Some(views), Some(items)) = (self.containers.as_mut(), self.items.as_mut())
+        {
+            let reads = crate::gameplay_transport::operation_deadline(
+                crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
+            );
+            let delta = super::super::moved_step::reobserve_containers(
+                authority, self.actor, admitted, views, items, reads,
+            )
+            .await
+            .map_err(|_| ServeEnd::Disconnected)?;
+            if let Some(delta) = delta {
+                self.item_delta(stream, admitted, &delta).await?;
+            }
+        }
         if let Some(view) = self.visibility.as_mut() {
             let selected = admitted.continuity.selected_capabilities;
             let mut entities = if moved_to.is_some() {
