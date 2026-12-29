@@ -128,7 +128,7 @@ fn text(app: &mut App, wanted: &str) -> bool {
 }
 
 /// What every entry of the table governs, by the entry's id.
-fn windows(app: &mut App) -> BTreeMap<&'static str, bool> {
+pub(super) fn windows(app: &mut App) -> BTreeMap<&'static str, bool> {
     let layers = layers(app);
     let mut open = BTreeMap::from([
         ("houses", layers.contains(&"houses")),

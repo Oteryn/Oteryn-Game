@@ -15,6 +15,7 @@ use crate::{
 use bevy::prelude::*;
 
 mod batch13_scale;
+mod batch26_default_keys;
 mod batch26_every_button;
 
 /// The fixed column's buttons, always beside the configurable grid.
