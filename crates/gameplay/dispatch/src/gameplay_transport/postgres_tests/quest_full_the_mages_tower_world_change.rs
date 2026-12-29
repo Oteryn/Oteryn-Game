@@ -308,12 +308,16 @@ async fn tower(
     let energized = "oteryn:creature.energized_raging_mage";
     let raging = "oteryn:creature.raging_mage";
 
-    // A premature final kill must not start collapse.
+    // Before the world goal an energized defeat cannot start the final fight.
     assert_eq!(earned(h, MAGESLAYER).await?, 0);
-    death(o, p, raging, 10).await?;
     assert_eq!(counter(h, kind).await?.stage, 1);
     for n in 1..=MAGESLAYER_GOAL {
         death(o, p, energized, 10 + u64::from(n)).await?;
+        let early = counter(h, kind).await?;
+        assert_eq!(
+            (early.stage, early.counts[0], early.deadline_ms),
+            (1, 0, None)
+        );
         assert_eq!(
             earned(h, MAGESLAYER).await?,
             i64::from(n == MAGESLAYER_GOAL)
@@ -379,20 +383,60 @@ async fn tower(
     death(o, p, energized, 3001).await?;
     let converted = counter(h, kind).await?;
     assert_eq!((converted.stage, converted.counts[0]), (2, 0));
+    use crate::gameplay_transport::npc_trade_command::unix_ms_now;
+    let before = u64::try_from(unix_ms_now())?;
     death(o, p, raging, 3002).await?;
+    let after = u64::try_from(unix_ms_now())?;
     let final_state = counter(h, kind).await?;
     assert_eq!(final_state.stage, 3);
 
     let deadline = final_state.deadline_ms.ok_or("collapse")?;
+    let goals: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../../content/encounters/world-changes/counter-goals.json"
+    ))?;
+    let delay = goals["tower_ms"].as_u64().ok_or("tower_ms")?;
+    assert!((before + delay..=after + delay).contains(&deadline));
     assert_eq!(
         final_state.tick(kind, deadline - 1).map_err(debug)?.stage,
         3
     );
     let closed = final_state.tick(kind, deadline).map_err(debug)?;
     assert_eq!((closed.stage, closed.deadline_ms), (4, None));
-    death(o, p, raging, 3003).await?;
-    assert_eq!(counter(h, kind).await?.deadline_ms, final_state.deadline_ms);
+    // The fixture submits the same lethal occurrence twice. Check the private
+    // chest after both drains, including the guaranteed roll from native loot.
+    let row = o
+        .active_generation
+        .and_then(|g| g.native_gameplay())
+        .ok_or("native")?
+        .reward_table()
+        .row(raging)
+        .map_err(debug)?;
+    let guaranteed = row
+        .loot_table
+        .entries
+        .iter()
+        .find(|item| item.probability_ppm == Some(1_000_000))
+        .ok_or("guaranteed boss drop")?;
+    let (chests, items, issued, guaranteed_count): (i64, i32, i64, i64) = sqlx::query_as(
+        "SELECT count(*) OVER (), c.item_count, count(i.item_ordinal),
+                coalesce(sum(i.quantity) FILTER (WHERE i.definition_production_key=$2),0)::bigint
+         FROM game_character_boss_reward_chests c
+         LEFT JOIN game_boss_reward_items i USING (world_id,character_id,death_id)
+         WHERE c.boss_key=$1 GROUP BY c.world_id,c.character_id,c.death_id,c.item_count",
+    )
+    .bind(raging)
+    .bind(&guaranteed.item.production_key)
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!((chests, issued), (1, i64::from(items)));
+    assert!(
+        (i64::from(guaranteed.min_count)..=i64::from(guaranteed.max_count))
+            .contains(&guaranteed_count)
+    );
     assert_eq!(earned(h, MAGESLAYER).await?, 1);
+    // Enter once more during the grace period and escape through the return portal.
+    visit(o, p, a).await?;
+    position(o, p, landing(a)?).await?;
     visit(o, p, b).await?;
     position(o, p, landing(b)?).await
 }
