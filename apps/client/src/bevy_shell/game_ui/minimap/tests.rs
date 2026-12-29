@@ -6,6 +6,8 @@ use crate::{
 use bevy::{asset::AssetPlugin, ui_widgets::Activate};
 #[path = "tests/batch15_out_of_range.rs"]
 mod batch15_out_of_range;
+#[path = "tests/batch20_navigation.rs"]
+mod batch20_navigation;
 #[path = "tests/drag_then_click.rs"]
 mod drag_then_click;
 #[path = "tests/layer_knob.rs"]
