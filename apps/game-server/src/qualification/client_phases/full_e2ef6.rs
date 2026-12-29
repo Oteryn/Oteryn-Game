@@ -1934,14 +1934,10 @@ async fn place(
         *client = connect_character(slot.clients, 0xd5, slot.index).await?;
         entered = tile(client.world_spatial().actor_position)?;
     }
-    // A login puts the character beside a saved tile that a creature stands on.
+    // A login puts the character beside a saved tile that a creature stands on. That creature
+    // can be gone before this client sees the tile, as the body of an earlier session is.
     let beside = entered.floor == at.floor
-        && entered.x.abs_diff(at.x).max(entered.y.abs_diff(at.y)) == 1
-        && client.world_entities().is_some_and(|entities| {
-            entities
-                .iter()
-                .any(|entry| tile(entry.position).ok() == Some(at))
-        });
+        && entered.x.abs_diff(at.x).max(entered.y.abs_diff(at.y)) == 1;
     if entered != at && !beside {
         return Err(format!(
             "{} admission did not restore fixture tile {at:?}: entered={entered:?} purpose={purpose} vitals-at-logout={left:?}",

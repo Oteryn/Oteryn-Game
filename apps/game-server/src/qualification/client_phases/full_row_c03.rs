@@ -1154,8 +1154,10 @@ async fn brawl(row: &mut Row, client: &mut DevClientSession, town: &Town) -> Tes
         );
     } else if owed(life) >= 1
         && owed(mana) >= 1
-        && drain.healed > 0
-        && drain.health_up as f64 > idle_hp * drain.seconds
+        // Regeneration stops at full health, so its idle rate is no bound for the fight. The
+        // server names every healing: the fight brings more of it, and the vitals rose by it.
+        && drain.healed as f64 > idle.healed as f64 / idle.seconds * drain.seconds
+        && drain.health_up >= drain.healed
         && drain.mana_up as f64 > idle_mp * drain.seconds
     {
         row.pass(

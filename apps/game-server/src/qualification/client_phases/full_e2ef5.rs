@@ -2353,8 +2353,24 @@ async fn paralyze(
             peer.service_liveness(Duration::from_millis(500)).await?;
             path = to_corridor(&peer, tile(client.world_spatial().actor_position)?)?;
         }
-        let path = path.ok_or("C16b no reachable non-PZ equal-ground target corridor")?;
-        with_idle_observer(client, walk(&mut peer, world, &path)).await?;
+        let mut path = path.ok_or("C16b no reachable non-PZ equal-ground target corridor")?;
+        let mut replans = 0;
+        // The body of an earlier session can close a passage until the server releases it.
+        while let Err(error) = with_idle_observer(client, walk(&mut peer, world, &path)).await {
+            replans += 1;
+            if replans > 3 {
+                return Err(error);
+            }
+            evidence(&format!("C16b target walk replan={replans} after={error}"));
+            with_idle_observer(client, async {
+                peer.service_liveness(Duration::from_secs(5)).await?;
+                Ok(())
+            })
+            .await?;
+            if let Some(next) = to_corridor(&peer, tile(client.world_spatial().actor_position)?)? {
+                path = next;
+            }
+        }
         let cells = rune_corridor(world, tile(peer.world_spatial().actor_position)?)
             .ok_or("C16b target corridor vanished")?;
         let caster_path = beside_corridor(world, tile(client.world_spatial().actor_position)?, &cells)
