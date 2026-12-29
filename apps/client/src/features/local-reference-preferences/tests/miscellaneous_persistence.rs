@@ -160,6 +160,7 @@ fn portable_import_then_apply_preserves_session_options() -> TestResult {
         startup_engine: None,
         character_sort_column: 2,
         character_sort_descending: true,
+        show_character_emblems: true,
         stay_logged_in: true,
         remember_device: true,
         quick_login: true,

@@ -182,3 +182,28 @@ fn the_link_of_the_support_article_opens_the_ticket_page_once() -> TestResult {
         Ok(())
     })
 }
+
+#[test]
+fn the_news_category_shows_the_published_news() -> TestResult {
+    scenario(|| {
+        for size in SIZES {
+            let mut client = opened(size)?;
+            client
+                .app
+                .world_mut()
+                .non_send_mut::<HostOwner>()
+                .bulletin
+                .replace(r#"{"news":[{"title":"Harvest feast","body":"The mills open at dawn."}],"events":[]}"#)?;
+            press::<Browse>(&mut client, "News")?;
+            page(
+                &mut client,
+                "News\n\nHarvest feast",
+                "The mills open at dawn.",
+            )?;
+            assert_eq!(articles(&mut client.app), Vec::<String>::new());
+            press::<Browse>(&mut client, "Player Guide")?;
+            page(&mut client, "Guide — 0 / 4", "")?;
+        }
+        Ok(())
+    })
+}

@@ -581,6 +581,7 @@ mod session_options_tests {
                 startup_engine: None,
                 character_sort_column: 2,
                 character_sort_descending: true,
+                show_character_emblems: true,
                 stay_logged_in: !global.stay_logged_in,
                 remember_device: !global.remember_device,
                 quick_login: !global.quick_login,

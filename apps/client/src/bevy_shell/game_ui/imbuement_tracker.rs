@@ -3,6 +3,8 @@
 mod batch23_bands;
 mod dock;
 #[cfg(test)]
+mod remembered_tests;
+#[cfg(test)]
 mod tests;
 use super::super::{
     owner::{HostOwner, Phase},
@@ -45,7 +47,29 @@ struct State {
     snapshot: Option<(String, String, [bool; 4])>,
 }
 pub(super) fn install(app: &mut App) {
-    app.init_resource::<State>().add_systems(Update, project);
+    app.init_resource::<State>()
+        .add_systems(Update, (remember, project).chain());
+}
+/// The hidden duration groups come back at the character's next login.
+fn remember(owner: NonSend<HostOwner>, mut last: Local<Option<(u64, [bool; 4])>>) {
+    let Some(play) = &owner.play else {
+        *last = None;
+        return;
+    };
+    let generation = owner.generation();
+    let hidden = play.link.imbue_panel().tracker_hidden;
+    if last.is_none_or(|(old, _)| old != generation) {
+        let saved: Option<[bool; 4]> = owner.recall("imbuement_tracker");
+        for (group, saved) in saved.unwrap_or(hidden).into_iter().enumerate() {
+            if saved != hidden[group] {
+                play.link.imbue_tracker_toggle_group(group);
+            }
+        }
+        *last = Some((generation, saved.unwrap_or(hidden)));
+    } else if *last != Some((generation, hidden)) {
+        owner.remember("imbuement_tracker", &hidden);
+        *last = Some((generation, hidden));
+    }
 }
 #[allow(clippy::too_many_arguments)] // Projection owns the retained window, its timers and its dock together.
 fn project(

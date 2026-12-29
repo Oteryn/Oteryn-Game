@@ -357,7 +357,14 @@ pub(super) fn project(
             Some(
                 notices
                     .as_ref()
-                    .map(|panel| guide.text(panel))
+                    .map(|panel| {
+                        if guide.shows_news() {
+                            let title = oteryn_client_ui::localization::tr("News");
+                            format!("{title}\n\n{}", owner.news_text())
+                        } else {
+                            guide.text(panel)
+                        }
+                    })
                     .unwrap_or_default(),
             )
         } else {

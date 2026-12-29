@@ -178,7 +178,7 @@ pub(super) fn render(
     }
     let compact = state.viewport.x <= 650;
     let padding = if compact { 8. } else { 16. };
-    let height = (state.order.len().clamp(1, 5) as f32) * 64. + 8.;
+    let height = (state.order.len().clamp(1, 5) as f32) * 64. + 38.;
     let body = commands
         .spawn((
             Node {
@@ -207,6 +207,9 @@ pub(super) fn render(
             ChildOf(body),
         ))
         .id();
+    if state.pinned.is_some() {
+        sort::header(commands, left, sans, request.id, state.sort);
+    }
     let list = commands
         .spawn((
             Name::new("selection.list"),

@@ -10,7 +10,7 @@ pub(super) const MAIN: [Row; 9] = [
         id: "misc.character_sort_column",
         label: "Character List Sort Column",
         editor: Editor::Choice {
-            values: &["Character", "Status", "World"],
+            values: &["Character", "Status", "World", "Level", "Vocation"],
             read: |p| usize::from(p.miscellaneous.character_sort_column),
             write: |p, v| p.miscellaneous.character_sort_column = v as u8,
         },

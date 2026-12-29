@@ -94,7 +94,7 @@ pub(super) struct HostOwner {
     pub phase: Phase,
     reconnect: reconnect::Schedule,
     pub status: String,
-    bulletin: crate::bulletin::Browser,
+    pub(super) bulletin: crate::bulletin::Browser,
     pub(super) login: super::login::LoginState,
     pub(super) selection: super::selection::SelectionBridge,
     selector: crate::character_selection::CharacterSelector,
@@ -107,6 +107,16 @@ pub(super) struct HostOwner {
     pub(super) hotkey_options: u64,
 }
 impl HostOwner {
+    /// The news of the latest admission with the events of today and tomorrow.
+    pub(in crate::bevy_shell) fn news_text(&self) -> String {
+        use oteryn_client_ui::localization::{Language, current};
+        let now = std::time::SystemTime::now();
+        if current() == Language::Pl {
+            self.bulletin.admission_news_pl(now)
+        } else {
+            self.bulletin.admission_news(now)
+        }
+    }
     /// Window layouts are saved beside the client preferences file.
     pub(in crate::bevy_shell) fn window_layouts_path(&self) -> Option<PathBuf> {
         self.preferences_path
