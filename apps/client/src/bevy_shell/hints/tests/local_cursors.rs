@@ -6,7 +6,6 @@ use crate::{
 };
 
 const ATTACK: Art = Art::new("cursors/cursor-attack.png", 256, 32);
-const TALK: Art = Art::new("cursors/cursor-talk.png", 256, 32);
 const DEFAULT: Art = Art::new("cursors/cursor-default.png", 23, 23);
 const CROSSHAIR: Art = Art::new("cursors/cursor-crosshair.png", 23, 23);
 
@@ -109,12 +108,8 @@ fn a_missing_or_wrong_cursor_keeps_the_drawn_one() -> TestResult {
 
 #[test]
 fn only_a_near_npc_of_the_left_click_scheme_offers_a_talk() -> TestResult {
-    let folder = tempfile::tempdir()?;
-    write(folder.path(), TALK)?;
-    let mut app = with_folder(folder.path())?;
-    let owner = app.world().non_send::<HostOwner>();
-    let play = owner.play.as_ref().ok_or("play")?;
-    let own = play.view.own();
+    let (link, _commands, _outbox) = play_channel();
+    let own = oteryn_renderer::TileCoord::new(100, 100);
     let npc = |x| oteryn_session::WorldSpatialEntity {
         motion: None,
         entity: oteryn_session::EntityRef {
@@ -143,7 +138,7 @@ fn only_a_near_npc_of_the_left_click_scheme_offers_a_talk() -> TestResult {
         let view = PlayView::new(own, 0, &[])?.with_entities(vec![npc(x)])?;
         let tile = oteryn_renderer::TileCoord::new(x, 100);
         assert_eq!(
-            view.pointer_action(tile, &play.link, scheme),
+            view.pointer_action(tile, &link, scheme),
             action,
             "{x} {scheme:?}"
         );
