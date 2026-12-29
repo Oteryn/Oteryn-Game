@@ -1,5 +1,6 @@
-//! One fresh character earns Feyrist access, the treasure and Maelyrra's rescue assignment.
-//! Compact contact tiles and travel between regions, external coins, gems, rake and teeth.
+//! One fresh character earns Feyrist access, the treasure and the restored barrier and cloak.
+//! Compact contact tiles and travel between regions, external coins, gems, rake, panpipes and teeth.
+//! Level 30 comes from the Tooth Fairy fixture. No quest prerequisites are seeded.
 //! All story items, kill credits and quest tracks are earned in the session.
 use super::classic_quests_fixtures::{install_positions, progress, talk, talk_expecting};
 use super::fixture::{Harness, debug, id, run};
@@ -152,6 +153,44 @@ fn scenario(configured_admin: &str) -> TestResult {
             tiles.push(west(site));
             props.push((site, appearance, Default::default()));
         }
+    }
+
+    let pipes = site("/play-lake-panpipes")?;
+    let herb = site("/qready1-threatened-raven-herb")?;
+    tiles.extend([pipes, herb, west(herb)]);
+    // Include transformation and night spawn appearances in the compact palette.
+    props.extend([
+        (south(camp), 25797, Default::default()),
+        (south(camp), 25783, Default::default()),
+    ]);
+    let mut ponds = std::collections::BTreeMap::new();
+    for callback in source_callbacks(&callbacks, "swan-pond-") {
+        let cycle = callback
+            .effects
+            .item_reward_cycle
+            .as_deref()
+            .ok_or("pond cycle")?;
+        ponds.entry(cycle).or_insert(callback);
+    }
+    assert_eq!(ponds.len(), 8);
+    let mut objects = vec![find("/dark-moon-mirror")?];
+    for number in 1..=5 {
+        objects.push(find(&format!("/fairy-release-{number}"))?);
+    }
+    for (kind, _, _, _, _) in LIGHTS {
+        tiles.push(site(&format!("/light-{kind}-gather"))?);
+        for n in 1..=5 {
+            objects.push(find(&format!("/light-{kind}-{n}"))?);
+        }
+    }
+    for row in objects.iter().chain(ponds.values()) {
+        let prop = row.selector.native.as_ref().ok_or("native site")?;
+        tiles.push(west(prop.position));
+        // Non-interactive layers below the selected fixture object.
+        for _ in 1..prop.ordinal {
+            props.push((prop.position, 2516, Default::default()));
+        }
+        props.push((prop.position, prop.appearance, Default::default()));
     }
     let world = super::quest_catalogue_chests_fixtures::catalogue_source_worlds(
         std::slice::from_ref(&chest),
@@ -321,6 +360,11 @@ fn scenario(configured_admin: &str) -> TestResult {
                 tree,
                 grumpy,
                 maelyrra,
+                aurita,
+                dancing,
+                taegen,
+                valindara,
+                rowenna,
             ] = install_positions(
                 &owner,
                 &admitted,
@@ -336,6 +380,11 @@ fn scenario(configured_admin: &str) -> TestResult {
                     "oteryn:npc.tired_tree",
                     "oteryn:npc.grumpy_stone",
                     "oteryn:npc.maelyrra",
+                    "oteryn:npc.aurita",
+                    "oteryn:npc.dancing_fairy",
+                    "oteryn:npc.taegen",
+                    "oteryn:npc.valindara",
+                    "oteryn:npc.rowenna",
                 ],
                 [
                     pos(0),
@@ -352,6 +401,11 @@ fn scenario(configured_admin: &str) -> TestResult {
                         ..MOSAIC
                     },
                     south(home),
+                    west(home),
+                    west(south(home)),
+                    south(south(home)),
+                    west(south(south(home))),
+                    pos(7),
                 ],
             )
             .await?;
@@ -449,7 +503,8 @@ fn scenario(configured_admin: &str) -> TestResult {
                     i64::try_from(index + 1)?
                 );
             }
-            stage!(14);
+            // The return checks all five personal flags at stage 13 and advances directly to 15.
+            stage!(13);
             relocate(&owner, actor, session, camp).await?;
             say!(swan, "hi", "mission");
             assert_eq!(quantity(&h, "oteryn:item.tibia.i25244").await?, 0);
@@ -479,6 +534,10 @@ fn scenario(configured_admin: &str) -> TestResult {
                 assert_eq!(quantity(&h, gem).await?, 0);
                 relocate(&owner, actor, session, camp).await?;
             }
+            // Crystal 201189f8 npc/rowenna.lua:117 and the Fandom Tooth Fairy transcript.
+            say!(rowenna, "hi");
+            let clue = talk(&mut owner, &admitted, rowenna, 2196, "child").await?;
+            assert!(clue.iter().any(|s| s.contains("two children")), "{clue:?}");
             earn_and_claim_treasure(
                 &mut owner,
                 &mut admitted,
@@ -565,6 +624,163 @@ fn scenario(configured_admin: &str) -> TestResult {
             eprintln!(
                 "PostgreSQL earned Feyrist, treasure, teeth and {total} nightmare kills plus Kroazur"
             );
+
+            let fairies = facts["fairies"].as_str().ok_or("fairies track")?;
+            for n in 1..=5 {
+                let fairy = find(&format!("/fairy-release-{n}"))?
+                    .selector
+                    .native
+                    .as_ref()
+                    .ok_or("fairy")?;
+                relocate(&owner, actor, session, west(fairy.position)).await?;
+                assert_eq!(
+                    use_site(&mut owner, &admitted, fairy.position, 4100 + n).await?,
+                    UseDisposition::Committed
+                );
+                assert_eq!(
+                    progress(&owner, &admitted, &authority, fairies).await?,
+                    i64::try_from(n)?
+                );
+            }
+            let stump = find("/dark-moon-mirror")?
+                .selector
+                .native
+                .as_ref()
+                .ok_or("mirror stump")?;
+            relocate(&owner, actor, session, west(stump.position)).await?;
+            assert_eq!(
+                use_site(&mut owner, &admitted, stump.position, 4110).await?,
+                UseDisposition::Committed
+            );
+            assert_eq!(quantity(&h, "oteryn:item.tibia.i25729").await?, 1);
+            relocate(&owner, actor, session, home).await?;
+            say!(maelyrra, "hi", "mission", "yes");
+            assert_eq!(progress(&owner, &admitted, &authority, phase).await?, 4);
+            say!(maelyrra, "yes");
+            assert_eq!(progress(&owner, &admitted, &authority, phase).await?, 5);
+            let couple = facts["couple"].as_str().ok_or("couple track")?;
+            say!(aurita, "hi", "mission", "yes");
+            assert_eq!(progress(&owner, &admitted, &authority, couple).await?, 1);
+            say!(dancing, "hi", "fishtail");
+            let instrument = "oteryn:item.tibia.i2953";
+            supply(&owner, &admitted, home, instrument, 1, 4200).await?;
+            relocate(&owner, actor, session, pipes).await?;
+            assert_eq!(
+                use_tool(&mut owner, &mut admitted, instrument, pipes, 0).await?,
+                UseDisposition::Committed
+            );
+            assert_eq!(quantity(&h, instrument).await?, 1);
+            assert_eq!(quantity(&h, "oteryn:item.tibia.i25782").await?, 1);
+            assert_eq!(progress(&owner, &admitted, &authority, couple).await?, 2);
+            relocate(&owner, actor, session, home).await?;
+            say!(aurita, "hi", "mission");
+            say!(taegen, "hi", "mission");
+            assert_eq!(quantity(&h, "oteryn:item.tibia.i25782").await?, 0);
+            assert_eq!(progress(&owner, &admitted, &authority, couple).await?, 3);
+            relocate(&owner, actor, session, west(herb)).await?;
+            harvest(&mut owner, &mut admitted, herb).await?;
+            assert_eq!(quantity(&h, "oteryn:item.tibia.i5953").await?, 1);
+            relocate(&owner, actor, session, home).await?;
+            // Fandom, An Unlikely Couple transcript. The second "mission" asks for the herb.
+            say!(taegen, "hi", "mission", "yes");
+            assert_eq!(quantity(&h, "oteryn:item.tibia.i5953").await?, 0);
+            assert_eq!(progress(&owner, &admitted, &authority, couple).await?, 4);
+            let gems = [
+                "oteryn:item.tibia.i675",
+                "oteryn:item.tibia.i676",
+                "oteryn:item.tibia.i677",
+                "oteryn:item.tibia.i678",
+            ];
+            for (n, gem) in gems.iter().enumerate() {
+                supply(&owner, &admitted, home, gem, 2, 4210 + u64::try_from(n)?).await?;
+            }
+            say!(taegen, "sun catcher", "yes");
+            for gem in gems {
+                assert_eq!(quantity(&h, gem).await?, 0);
+            }
+            say!(aurita, "hi", "starlight vial");
+            say!(maelyrra, "hi", "mission", "yes");
+            assert_eq!(progress(&owner, &admitted, &authority, phase).await?, 6);
+            for (kind, empty, charged, _, minute) in LIGHTS {
+                let place = site(&format!("/light-{kind}-gather"))?;
+                relocate(&owner, actor, session, place).await?;
+                assert_eq!(quantity(&h, empty).await?, 1);
+                light(&mut owner, &mut admitted, empty, place, 0, minute).await?;
+                assert_eq!(quantity(&h, charged).await?, 1);
+            }
+            relocate(&owner, actor, session, home).await?;
+            say!(maelyrra, "hi", "mission", "yes");
+            assert_eq!(progress(&owner, &admitted, &authority, phase).await?, 7);
+            for (kind, empty, charged, _, minute) in LIGHTS {
+                for n in 1..=5 {
+                    let prop = find(&format!("/light-{kind}-{n}"))?
+                        .selector
+                        .native
+                        .as_ref()
+                        .ok_or("barrier site")?;
+                    relocate(&owner, actor, session, west(prop.position)).await?;
+                    light(
+                        &mut owner,
+                        &mut admitted,
+                        charged,
+                        prop.position,
+                        prop.ordinal,
+                        minute,
+                    )
+                    .await?;
+                }
+                assert_eq!(quantity(&h, charged).await?, 0);
+                assert_eq!(quantity(&h, empty).await?, 1);
+            }
+            relocate(&owner, actor, session, home).await?;
+            say!(maelyrra, "hi", "mission", "yes");
+            assert_eq!(progress(&owner, &admitted, &authority, phase).await?, 8);
+            assert_eq!(quantity(&h, "oteryn:item.tibia.i25780").await?, 1);
+            for (kind, empty, _, permanent, minute) in LIGHTS {
+                let place = site(&format!("/light-{kind}-permanent"))?;
+                relocate(&owner, actor, session, place).await?;
+                light(&mut owner, &mut admitted, empty, place, 0, minute).await?;
+                assert_eq!(quantity(&h, empty).await?, 0);
+                assert_eq!(quantity(&h, permanent).await?, 1);
+            }
+            relocate(&owner, actor, session, home).await?;
+            say!(valindara, "hi", "swan cloak");
+            h.root.set_test_quest_clock(1_700_000_000)?;
+            for n in 0..20 {
+                if n == 8 || n == 16 {
+                    h.root.advance_test_quest_clock(72000)?;
+                }
+                let prop = ponds
+                    .values()
+                    .nth(n % 8)
+                    .and_then(|row| row.selector.native.as_ref())
+                    .ok_or("pond")?;
+                relocate(&owner, actor, session, west(prop.position)).await?;
+                let payload = oteryn_protocol_oteryn::world_object::encode_use_intent(&target(
+                    &owner,
+                    prop.position,
+                    prop.ordinal,
+                )?)
+                .map_err(debug)?;
+                owner.clock_origin -= std::time::Duration::from_secs(2);
+                let id = admitted.continuity.next_command_id;
+                assert_eq!(
+                    decode_use_result(&wire(&owner, &mut admitted, id, 2, payload).await?)
+                        .map_err(debug)?,
+                    UseDisposition::Committed
+                );
+                assert_eq!(
+                    quantity(&h, "oteryn:item.tibia.i26181").await?,
+                    i64::try_from(5 * (n + 1))?
+                );
+            }
+            relocate(&owner, actor, session, home).await?;
+            say!(valindara, "hi", "swan cloak", "yes");
+            assert_eq!(quantity(&h, "oteryn:item.tibia.i26181").await?, 0);
+            assert_eq!(quantity(&h, "oteryn:item.tibia.i25779").await?, 1);
+            eprintln!(
+                "PostgreSQL earned the Blossom Bag, all three permanent lights and the Swan Feather Cloak"
+            );
         }
         h.cleanup().await
     })
@@ -609,7 +825,11 @@ async fn use_tool(
     let payload = encode_item_use_intent(&UseIntent {
         target: UseTarget::ItemByDefinition(definition),
         use_with: None,
-        use_with_map_item: Some(MapUseTarget::Object(target(owner, site, ordinal)?)),
+        use_with_map_item: if ordinal == 0 {
+            None
+        } else {
+            Some(MapUseTarget::Object(target(owner, site, ordinal)?))
+        },
         use_with_position: None,
     })
     .map_err(debug)?;
@@ -646,6 +866,9 @@ async fn earn_and_claim_treasure(
     );
     deliver_tooth_fairy_presents(owner, admitted, authority, h, tooth_fairy).await?;
 
+    // Fandom Threatened Dreams Quest/Spoiler, The Tooth Fairy, after returning the milk teeth.
+    let hint = talk(owner, admitted, tooth_fairy, 2283, "parts").await?;
+    assert!(hint.iter().any(|s| s.contains("Carlin")), "{hint:?}");
     let fence = owner
         .current_quest_fence(session)
         .await
@@ -874,5 +1097,84 @@ async fn trade_collected_teeth(
             .fetch_one(&h.pool)
             .await?;
     assert_eq!(collected, 2);
+    Ok(())
+}
+
+// Empty, charged and permanent identities are independently checked against the rewards.
+const LIGHTS: [(&str, &str, &str, &str, u64); 3] = [
+    (
+        "moon",
+        "oteryn:item.tibia.i25729",
+        "oteryn:item.tibia.i25730",
+        "oteryn:item.tibia.i25975",
+        0,
+    ),
+    (
+        "star",
+        "oteryn:item.tibia.i25731",
+        "oteryn:item.tibia.i25732",
+        "oteryn:item.tibia.i25976",
+        0,
+    ),
+    (
+        "sun",
+        "oteryn:item.tibia.i25733",
+        "oteryn:item.tibia.i25734",
+        "oteryn:item.tibia.i25977",
+        720,
+    ),
+];
+
+async fn light(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    item: &str,
+    place: Position,
+    ordinal: u8,
+    minute: u64,
+) -> TestResult {
+    let result = crate::gameplay_transport::quest_callbacks::threatened_dreams::LIGHT_TEST_TIME
+        .scope(
+            minute * crate::world_clock::TIBIAN_MINUTE_MS,
+            use_tool(owner, admitted, item, place, ordinal),
+        )
+        .await?;
+    assert_eq!(result, UseDisposition::Committed, "{item} at {place:?}");
+    Ok(())
+}
+
+async fn harvest(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    position: Position,
+) -> TestResult {
+    use crate::map::view::MapFacts;
+    use oteryn_protocol_oteryn::world_object::{WorldObjectTarget, encode_use_intent};
+    let map = owner.bundle_map().ok_or("herb map")?;
+    oteryn_gameplay_dispatch_quests::gameplay_transport::world_respawns::raven_herb::sync(
+        map,
+        Some(1170 * crate::world_clock::TIBIAN_MINUTE_MS),
+    );
+    let tile = crate::gameplay_transport::quest_callbacks::tile(position);
+    let entries = map.facts.movement_items(tile);
+    let [entry] = entries.as_slice() else {
+        return Err("night bush".into());
+    };
+    let crate::map::view::EntrySource::Added(key) = entry.source else {
+        return Err("world clock bush".into());
+    };
+    let mut placement = map.overlay.base().digest().to_vec();
+    placement.extend_from_slice(&key.get().to_be_bytes());
+    let payload = encode_use_intent(&WorldObjectTarget {
+        placement,
+        expected_revision: map.facts.object_revision(key.get()),
+    })
+    .map_err(debug)?;
+    owner.clock_origin -= std::time::Duration::from_secs(2);
+    let id = admitted.continuity.next_command_id;
+    assert_eq!(
+        decode_use_result(&wire(owner, admitted, id, 2, payload).await?).map_err(debug)?,
+        UseDisposition::Committed
+    );
     Ok(())
 }

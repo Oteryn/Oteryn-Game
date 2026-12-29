@@ -192,6 +192,20 @@
       ]
     },
     {
+      "npc": "oteryn:npc.rowenna",
+      "keywords": [
+        "child"
+      ],
+      "topic": 0,
+      "any_topic": true,
+      "next_topic": 0,
+      "preserve_topic": true,
+      "storage": [],
+      "reply": [
+        "I have two children. Perhaps they are upstairs but I guess they are rather outside, playing."
+      ]
+    },
+    {
       "npc": "oteryn:npc.taegen",
       "keywords": [
         "mission",
@@ -427,6 +441,29 @@
         "But then I made the mistake of using a magical portal and entering this part of the world. Everything is strange and different here and the worst thing: my spells don't work! It will take some time until I can use the portal again. ...",
         "Thus I'm stuck here for a while. But there are some children who lost their first milk tooth and are now waiting for their presents. Without my spells, I'm feeling utterly helpless. ...",
         "I don't dare going to their homes at night but I know they will be sad about the missing presents. Would you help me?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.tooth_fairy",
+      "keywords": [
+        "parts"
+      ],
+      "topic": 0,
+      "any_topic": true,
+      "next_topic": 0,
+      "preserve_topic": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/tooth_fairy",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Three of my siblings and I have hidden the treasure after entering this part of the world. As you helped me with the children's presents it's fine by me if you find and take it. ...",
+        "Of course you must ask my brothers and sisters for the other map parts. Unfortunately I don't know all of their whereabouts. But you can find some of them north of a place called {Carlin}. They took over a group of trees"
       ]
     },
     {
