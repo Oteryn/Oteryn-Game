@@ -51,7 +51,7 @@ impl PlayLink {
         single: bool,
     ) {
         let mut mailbox = lock(&self.mailbox);
-        if mailbox.inventory_shutdown || mailbox.logout_pending() || mailbox.item_movement.pending {
+        if mailbox.inventory_shutdown || mailbox.logout_pending() {
             return;
         }
         let counted = mailbox.item_count_selected;
@@ -85,7 +85,7 @@ impl PlayLink {
     }
     pub fn item_move_confirm(&self, count: Option<u32>) {
         let mut mailbox = lock(&self.mailbox);
-        if mailbox.inventory_shutdown || mailbox.logout_pending() || mailbox.item_movement.pending {
+        if mailbox.inventory_shutdown || mailbox.logout_pending() {
             return;
         }
         let request = if let Some(count) = count {
@@ -138,8 +138,7 @@ pub(in crate::play) fn send_move(
     request: Option<oteryn_client_runtime::inventory::MoveRequest>,
 ) {
     if let Some(request) = request {
-        mailbox.item_movement.pending = false;
-        super::protocol::register_move(mailbox, commands, request, super::protocol::Feedback::Item);
+        mailbox.send_move_in_order(commands, request);
     }
 }
 
@@ -150,7 +149,7 @@ impl crate::play::PlayView {
             return false;
         }
         let mailbox = lock(&link.mailbox);
-        !mailbox.world_context.pending && !mailbox.world_context.armed()
+        !mailbox.world_context.armed()
     }
     /// The picture of a shown ground item: its appearance, count and sub-type.
     #[cfg(bevy_shell)]

@@ -116,6 +116,7 @@ pub(super) fn project(
         panes.show(ContainerPanes::default());
         return;
     };
+    play.link.run_queued_actions();
     // Retain picking identities during a gesture; refresh the authoritative stack again on drop.
     if ui
         .dragged

@@ -128,6 +128,10 @@ impl ContainerPanel {
         handle: ItemHandle,
         replace_view: Option<u8>,
     ) -> Option<ContainerViewIntent> {
+        // The repeat of an opening that waits for its answer would open the container twice.
+        if self.pending && self.focus == Some(handle) {
+            return None;
+        }
         let intent = self.request(ContainerViewIntent::Open {
             handle,
             replace_view,
@@ -150,7 +154,7 @@ impl ContainerPanel {
         })
     }
     fn request(&mut self, intent: ContainerViewIntent) -> Option<ContainerViewIntent> {
-        if self.ended || self.views.is_none() || self.pending || self.bulk.pending {
+        if self.ended || self.views.is_none() || self.bulk.pending {
             return None;
         }
         self.clear_focus();

@@ -49,9 +49,6 @@ impl PlayView {
     ) -> Option<Menu> {
         self.context_creature_position(target)?;
         let mailbox = lock(&link.mailbox);
-        if mailbox.world_context.pending {
-            return None;
-        }
         let menu = Menu::new(
             oteryn_client_runtime::world_interaction::Target::Creature(target),
             mailbox.world_context.look,
@@ -122,9 +119,6 @@ impl PlayView {
     ) -> Option<Menu> {
         let target = self.world_context_target_for(tile, prefer_item)?;
         let mailbox = lock(&link.mailbox);
-        if mailbox.world_context.pending {
-            return None;
-        }
         let mut menu = Menu::new(
             target,
             mailbox.world_context.look,
@@ -180,7 +174,7 @@ impl PlayView {
             }
         }
         let mut mailbox = lock(&link.mailbox);
-        if mailbox.logout_pending() || mailbox.world_context.pending {
+        if mailbox.logout_pending() {
             return false;
         }
         let mut position = menu.tile.map(|tile| oteryn_session::ActorPosition {
@@ -272,20 +266,17 @@ impl PlayView {
             mailbox.world_context.rune_targeting = action == Action::UseRune;
             return true;
         }
-        if link
-            .commands
-            .send(crate::combat_input::PlayCommand::WorldContext(Command {
-                target: menu.target.clone(),
-                action,
-                selection: position.map(|position| {
-                    oteryn_client_runtime::world_interaction::Selection {
-                        position,
-                        binding: menu.binding,
-                    }
-                }),
-            }))
-            .is_err()
-        {
+        let command = crate::combat_input::PlayCommand::WorldContext(Command {
+            target: menu.target.clone(),
+            action,
+            selection: position.map(|position| {
+                oteryn_client_runtime::world_interaction::Selection {
+                    position,
+                    binding: menu.binding,
+                }
+            }),
+        });
+        if !mailbox.send_in_order(&link.commands, command) {
             return false;
         }
         mailbox.world_context.pending = true;
@@ -345,11 +336,6 @@ impl PlayView {
                 return true;
             }
         };
-        // The first click is still with the server. A refused repeat would fall through to the
-        // plain left click, which walks to the tile instead.
-        if lock(&link.mailbox).world_context.pending {
-            return true;
-        }
         self.world_context_for(tile, link, true)
             .is_some_and(|menu| {
                 let action = if action == Action::UseWith

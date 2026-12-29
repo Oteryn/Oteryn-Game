@@ -70,8 +70,7 @@ impl PlayLink {
         parent: ItemHandle,
     ) {
         let mut mailbox = lock(&self.mailbox);
-        if mailbox.inventory_shutdown || mailbox.containers.pending || mailbox.world_input_blocked()
-        {
+        if mailbox.inventory_shutdown || mailbox.world_input_blocked() {
             return;
         }
         let entry = mailbox
@@ -269,11 +268,7 @@ impl PlayLink {
             let Some(intent) = request(&mut mailbox.containers) else {
                 return false;
             };
-            if self
-                .commands
-                .send(PlayCommand::ContainerView(intent))
-                .is_err()
-            {
+            if !mailbox.send_in_order(&self.commands, PlayCommand::ContainerView(intent)) {
                 mailbox.containers.end();
                 return false;
             }

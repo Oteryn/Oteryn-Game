@@ -244,7 +244,7 @@ fn after_press(
     let Some(play) = &owner.play else {
         return;
     };
-    if play.link.item_movement().pending || play.link.item_movement().prompt.is_some() {
+    if play.link.item_movement().prompt.is_some() {
         return;
     }
     let Some(tile) = tile(owner, viewport, Some(point)) else {

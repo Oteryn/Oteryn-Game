@@ -171,6 +171,52 @@ fn answers(live: &mut Live, id: u64, outcome: item_view::ItemMoveOutcome) -> Tes
     live.server.accept(id, &result)
 }
 
+/// Two quick moves and the closing of the bag reach the server in the order the player made them.
+#[test]
+fn actions_made_before_an_answer_are_kept_and_sent_in_order() -> TestResult {
+    scenario(|| {
+        let mut live = join(
+            [1920, 1080],
+            &[],
+            vec![
+                window(4, BACKPACK, single(&[11, 12])?)?,
+                window(5, BAG, Vec::new())?,
+            ],
+        )?;
+        live.client
+            .wait("the items", |app| shown(app, 4) == [11, 12])?;
+        let target = |app: &mut App| {
+            let world = app.world_mut();
+            world
+                .query::<(Entity, &Slot)>()
+                .iter(world)
+                .find_map(|(entity, slot)| {
+                    matches!(slot.location, Location::Container { view: 5, .. }).then_some(entity)
+                })
+        };
+        for item in [11, 12] {
+            live.client
+                .drag(("the item", |app| cell(app, item)), ("the bag", target))?;
+        }
+        live.client.click("close the bag", |app| {
+            named(app, "inventory.container.5.close")
+        })?;
+        moves(&mut live, 1, 11)?;
+        answers(&mut live, 1, item_view::ItemMoveOutcome::Moved)?;
+        live.client.wait("the waiting actions sent", |app| {
+            Live::play(app).is_some_and(|play| play.link.queued_actions() == 0)
+        })?;
+        moves(&mut live, 2, 12)?;
+        answers(&mut live, 2, item_view::ItemMoveOutcome::Moved)?;
+        let close = container_tree::encode_container_view_intent(&ContainerViewIntent::Close {
+            view_id: 5,
+        })
+        .map_err(|error| format!("{error:?}"))?;
+        live.server
+            .command(3, COMMAND_TYPE_CONTAINER_VIEW_INTENT, &close)
+    })
+}
+
 /// The next command after the refusal is the player's own, so the third item is not sent.
 #[test]
 fn move_contents_sends_the_items_in_order_and_a_refusal_keeps_the_rest_shown() -> TestResult {

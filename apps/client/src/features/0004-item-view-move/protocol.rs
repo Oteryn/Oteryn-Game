@@ -148,6 +148,7 @@ impl Outbox {
         mailbox.use_with_pending = false;
         mailbox.inventory = Default::default();
         mailbox.item_movement = Default::default();
+        mailbox.action_queue = Default::default();
         mailbox.item_count_selected = false;
         mailbox.container_manual_sort = Default::default();
         mailbox.inventory_shutdown = true;

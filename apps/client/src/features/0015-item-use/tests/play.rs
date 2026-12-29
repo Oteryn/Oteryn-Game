@@ -55,7 +55,7 @@ fn escape_cancels_only_active_targeting_and_shutdown_clears_it() {
 }
 
 #[test]
-fn pending_and_self_targets_preserve_targeting_and_send_nothing() -> Result<(), BatchError> {
+fn a_use_with_target_is_sent_while_an_earlier_use_waits() -> Result<(), BatchError> {
     let view = view()?;
     let (link, mut commands, outbox) = play_channel();
     outbox.targeting_initialize(true);
@@ -66,12 +66,16 @@ fn pending_and_self_targets_preserve_targeting_and_send_nothing() -> Result<(), 
         mailbox.world_context.pending = true;
     }
     assert!(view.use_with_click(TileCoord::new(98, 200), &link));
-    assert!(commands.try_recv().is_err());
+    assert!(matches!(
+        commands.try_recv(),
+        Ok(crate::combat_input::PlayCommand::WorldContext(command))
+            if command.action == oteryn_client_runtime::world_interaction::Action::UseOn(source)
+    ));
     assert_eq!(
         super::super::mailbox::lock(&link.mailbox)
             .world_context
             .targeting,
-        Some(source)
+        None
     );
     assert!(
         link.world_context_feedback()
