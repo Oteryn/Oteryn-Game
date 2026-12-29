@@ -68,11 +68,20 @@
       "sources": [
         "https://www.tibiawiki.com.br/index.php?curid=36271&oldid=431843",
         "https://tibia.fandom.com/index.php?curid=75152&oldid=926495",
+        "https://tibia.fandom.com/wiki/Cartography_101_Quest/Spoiler",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/rotem_valos.lua:58-61",
         "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/npc/rotem_valos.lua:116",
         "BR approach anchor: 32950,32695,7"
       ],
+      "achievements": [
+        "oteryn:achievement/cartography_101"
+      ],
       "effects": {
+        "achievement_at": {
+          "track": "oteryn:quest-progress/cartography-101/surveyed",
+          "minimum": 18,
+          "maximum": 18
+        },
         "direct_use_area": [
           {
             "x": 32948,
@@ -154,11 +163,20 @@
       "sources": [
         "https://www.tibiawiki.com.br/index.php?curid=36271&oldid=431843",
         "https://tibia.fandom.com/index.php?curid=75152&oldid=926495",
+        "https://tibia.fandom.com/wiki/Cartography_101_Quest/Spoiler",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/rotem_valos.lua:58-61",
         "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/npc/rotem_valos.lua:116",
         "BR approach anchor: 33111,31726,7"
       ],
+      "achievements": [
+        "oteryn:achievement/cartography_101"
+      ],
       "effects": {
+        "achievement_at": {
+          "track": "oteryn:quest-progress/cartography-101/surveyed",
+          "minimum": 18,
+          "maximum": 18
+        },
         "direct_use_area": [
           {
             "x": 33109,
@@ -240,11 +258,20 @@
       "sources": [
         "https://www.tibiawiki.com.br/index.php?curid=36271&oldid=431843",
         "https://tibia.fandom.com/index.php?curid=75152&oldid=926495",
+        "https://tibia.fandom.com/wiki/Cartography_101_Quest/Spoiler",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/rotem_valos.lua:58-61",
         "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/npc/rotem_valos.lua:116",
         "BR survey anchor: 32635,32566,9"
       ],
+      "achievements": [
+        "oteryn:achievement/cartography_101"
+      ],
       "effects": {
+        "achievement_at": {
+          "track": "oteryn:quest-progress/cartography-101/surveyed",
+          "minimum": 18,
+          "maximum": 18
+        },
         "direct_use_area": [
           {
             "x": 32620,
@@ -326,11 +353,20 @@
       "sources": [
         "https://www.tibiawiki.com.br/index.php?curid=36271&oldid=431843",
         "https://tibia.fandom.com/index.php?curid=75152&oldid=926495",
+        "https://tibia.fandom.com/wiki/Cartography_101_Quest/Spoiler",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/rotem_valos.lua:58-61",
         "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/npc/rotem_valos.lua:116",
         "BR survey anchor: 32267,32815,11"
       ],
+      "achievements": [
+        "oteryn:achievement/cartography_101"
+      ],
       "effects": {
+        "achievement_at": {
+          "track": "oteryn:quest-progress/cartography-101/surveyed",
+          "minimum": 18,
+          "maximum": 18
+        },
         "direct_use_area": [
           {
             "x": 32265,
@@ -412,11 +448,20 @@
       "sources": [
         "https://www.tibiawiki.com.br/index.php?curid=36271&oldid=431843",
         "https://tibia.fandom.com/index.php?curid=75152&oldid=926495",
+        "https://tibia.fandom.com/wiki/Cartography_101_Quest/Spoiler",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/rotem_valos.lua:58-61",
         "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/npc/rotem_valos.lua:116",
         "BR approach anchor: 33235,32577,7"
       ],
+      "achievements": [
+        "oteryn:achievement/cartography_101"
+      ],
       "effects": {
+        "achievement_at": {
+          "track": "oteryn:quest-progress/cartography-101/surveyed",
+          "minimum": 18,
+          "maximum": 18
+        },
         "direct_use_area": [
           {
             "x": 33233,
@@ -498,11 +543,20 @@
       "sources": [
         "https://www.tibiawiki.com.br/index.php?curid=36271&oldid=431843",
         "https://tibia.fandom.com/index.php?curid=75152&oldid=926495",
+        "https://tibia.fandom.com/wiki/Cartography_101_Quest/Spoiler",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/rotem_valos.lua:58-61",
         "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/npc/rotem_valos.lua:116",
         "BR survey anchor: 33070,32656,6"
       ],
+      "achievements": [
+        "oteryn:achievement/cartography_101"
+      ],
       "effects": {
+        "achievement_at": {
+          "track": "oteryn:quest-progress/cartography-101/surveyed",
+          "minimum": 18,
+          "maximum": 18
+        },
         "direct_use_area": [
           {
             "x": 33068,
@@ -584,11 +638,20 @@
       "sources": [
         "https://www.tibiawiki.com.br/index.php?curid=36271&oldid=431843",
         "https://tibia.fandom.com/index.php?curid=75152&oldid=926495",
+        "https://tibia.fandom.com/wiki/Cartography_101_Quest/Spoiler",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/rotem_valos.lua:58-61",
         "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/npc/rotem_valos.lua:116",
         "BR approach anchor: 33264,32013,7"
       ],
+      "achievements": [
+        "oteryn:achievement/cartography_101"
+      ],
       "effects": {
+        "achievement_at": {
+          "track": "oteryn:quest-progress/cartography-101/surveyed",
+          "minimum": 18,
+          "maximum": 18
+        },
         "direct_use_area": [
           {
             "x": 33262,
@@ -670,11 +733,20 @@
       "sources": [
         "https://www.tibiawiki.com.br/index.php?curid=36271&oldid=431843",
         "https://tibia.fandom.com/index.php?curid=75152&oldid=926495",
+        "https://tibia.fandom.com/wiki/Cartography_101_Quest/Spoiler",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/rotem_valos.lua:58-61",
         "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/npc/rotem_valos.lua:116",
         "BR approach anchor: 33316,32673,7"
       ],
+      "achievements": [
+        "oteryn:achievement/cartography_101"
+      ],
       "effects": {
+        "achievement_at": {
+          "track": "oteryn:quest-progress/cartography-101/surveyed",
+          "minimum": 18,
+          "maximum": 18
+        },
         "direct_use_area": [
           {
             "x": 33314,
@@ -756,11 +828,20 @@
       "sources": [
         "https://www.tibiawiki.com.br/index.php?curid=36271&oldid=431843",
         "https://tibia.fandom.com/index.php?curid=75152&oldid=926495",
+        "https://tibia.fandom.com/wiki/Cartography_101_Quest/Spoiler",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/rotem_valos.lua:58-61",
         "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/npc/rotem_valos.lua:116",
         "BR approach anchor: 33305,31719,7"
       ],
+      "achievements": [
+        "oteryn:achievement/cartography_101"
+      ],
       "effects": {
+        "achievement_at": {
+          "track": "oteryn:quest-progress/cartography-101/surveyed",
+          "minimum": 18,
+          "maximum": 18
+        },
         "direct_use_area": [
           {
             "x": 33303,
@@ -828,7 +909,7 @@
       },
       "offerings": [],
       "return_on_failure": false,
-      "failure_message": "Complete the Hive Outpost survey and use your assigned map on an uncharted landmark.",
+      "failure_message": "This landmark has already been charted or the survey is inactive.",
       "success_message": "You chart this landmark on your map. Check your quest journal for progress.",
       "requires_world_admission": true,
       "item_on_target": {
@@ -842,12 +923,20 @@
       "sources": [
         "https://www.tibiawiki.com.br/index.php?curid=36271&oldid=431843",
         "https://tibia.fandom.com/index.php?curid=75152&oldid=926495",
+        "https://tibia.fandom.com/wiki/Cartography_101_Quest/Spoiler",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/rotem_valos.lua:58-61",
         "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/npc/rotem_valos.lua:116",
-        "BR approach anchor: 32165,32834,7",
-        "https://tibia.fandom.com/index.php?curid=76240&oldid=969491"
+        "BR approach anchor: 32165,32834,7"
+      ],
+      "achievements": [
+        "oteryn:achievement/cartography_101"
       ],
       "effects": {
+        "achievement_at": {
+          "track": "oteryn:quest-progress/cartography-101/surveyed",
+          "minimum": 18,
+          "maximum": 18
+        },
         "direct_use_area": [
           {
             "x": 32163,
@@ -860,10 +949,7 @@
             "floor": -7
           }
         ]
-      },
-      "required_completed_quests": [
-        "oteryn:quest.authored.hive_outpost_mini_world_change"
-      ]
+      }
     },
     {
       "key": "oteryn:quest-callback/cartography-101/medusa-tower",
@@ -932,11 +1018,20 @@
       "sources": [
         "https://www.tibiawiki.com.br/index.php?curid=36271&oldid=431843",
         "https://tibia.fandom.com/index.php?curid=75152&oldid=926495",
+        "https://tibia.fandom.com/wiki/Cartography_101_Quest/Spoiler",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/rotem_valos.lua:58-61",
         "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/npc/rotem_valos.lua:116",
         "BR approach anchor: 32852,32814,7"
       ],
+      "achievements": [
+        "oteryn:achievement/cartography_101"
+      ],
       "effects": {
+        "achievement_at": {
+          "track": "oteryn:quest-progress/cartography-101/surveyed",
+          "minimum": 18,
+          "maximum": 18
+        },
         "direct_use_area": [
           {
             "x": 32850,
@@ -1018,11 +1113,20 @@
       "sources": [
         "https://www.tibiawiki.com.br/index.php?curid=36271&oldid=431843",
         "https://tibia.fandom.com/index.php?curid=75152&oldid=926495",
+        "https://tibia.fandom.com/wiki/Cartography_101_Quest/Spoiler",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/rotem_valos.lua:58-61",
         "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/npc/rotem_valos.lua:116",
         "BR approach anchor: 33080,32547,7"
       ],
+      "achievements": [
+        "oteryn:achievement/cartography_101"
+      ],
       "effects": {
+        "achievement_at": {
+          "track": "oteryn:quest-progress/cartography-101/surveyed",
+          "minimum": 18,
+          "maximum": 18
+        },
         "direct_use_area": [
           {
             "x": 33078,
@@ -1104,11 +1208,20 @@
       "sources": [
         "https://www.tibiawiki.com.br/index.php?curid=36271&oldid=431843",
         "https://tibia.fandom.com/index.php?curid=75152&oldid=926495",
+        "https://tibia.fandom.com/wiki/Cartography_101_Quest/Spoiler",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/rotem_valos.lua:58-61",
         "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/npc/rotem_valos.lua:116",
         "BR approach anchor: 33219,31661,7"
       ],
+      "achievements": [
+        "oteryn:achievement/cartography_101"
+      ],
       "effects": {
+        "achievement_at": {
+          "track": "oteryn:quest-progress/cartography-101/surveyed",
+          "minimum": 18,
+          "maximum": 18
+        },
         "direct_use_area": [
           {
             "x": 33217,
@@ -1190,11 +1303,20 @@
       "sources": [
         "https://www.tibiawiki.com.br/index.php?curid=36271&oldid=431843",
         "https://tibia.fandom.com/index.php?curid=75152&oldid=926495",
+        "https://tibia.fandom.com/wiki/Cartography_101_Quest/Spoiler",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/rotem_valos.lua:58-61",
         "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/npc/rotem_valos.lua:116",
         "BR approach anchor: 32206,32883,7"
       ],
+      "achievements": [
+        "oteryn:achievement/cartography_101"
+      ],
       "effects": {
+        "achievement_at": {
+          "track": "oteryn:quest-progress/cartography-101/surveyed",
+          "minimum": 18,
+          "maximum": 18
+        },
         "direct_use_area": [
           {
             "x": 32204,
@@ -1276,11 +1398,20 @@
       "sources": [
         "https://www.tibiawiki.com.br/index.php?curid=36271&oldid=431843",
         "https://tibia.fandom.com/index.php?curid=75152&oldid=926495",
+        "https://tibia.fandom.com/wiki/Cartography_101_Quest/Spoiler",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/rotem_valos.lua:58-61",
         "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/npc/rotem_valos.lua:116",
         "BR approach anchor: 32709,31939,7"
       ],
+      "achievements": [
+        "oteryn:achievement/cartography_101"
+      ],
       "effects": {
+        "achievement_at": {
+          "track": "oteryn:quest-progress/cartography-101/surveyed",
+          "minimum": 18,
+          "maximum": 18
+        },
         "direct_use_area": [
           {
             "x": 32707,
@@ -1362,11 +1493,20 @@
       "sources": [
         "https://www.tibiawiki.com.br/index.php?curid=36271&oldid=431843",
         "https://tibia.fandom.com/index.php?curid=75152&oldid=926495",
+        "https://tibia.fandom.com/wiki/Cartography_101_Quest/Spoiler",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/rotem_valos.lua:58-61",
         "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/npc/rotem_valos.lua:116",
         "BR approach anchor: 32851,32870,7"
       ],
+      "achievements": [
+        "oteryn:achievement/cartography_101"
+      ],
       "effects": {
+        "achievement_at": {
+          "track": "oteryn:quest-progress/cartography-101/surveyed",
+          "minimum": 18,
+          "maximum": 18
+        },
         "direct_use_area": [
           {
             "x": 32849,
@@ -1448,11 +1588,20 @@
       "sources": [
         "https://www.tibiawiki.com.br/index.php?curid=36271&oldid=431843",
         "https://tibia.fandom.com/index.php?curid=75152&oldid=926495",
+        "https://tibia.fandom.com/wiki/Cartography_101_Quest/Spoiler",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/rotem_valos.lua:58-61",
         "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/npc/rotem_valos.lua:116",
         "BR survey anchor: 33322,31946,8"
       ],
+      "achievements": [
+        "oteryn:achievement/cartography_101"
+      ],
       "effects": {
+        "achievement_at": {
+          "track": "oteryn:quest-progress/cartography-101/surveyed",
+          "minimum": 18,
+          "maximum": 18
+        },
         "direct_use_area": [
           {
             "x": 33320,
@@ -1534,11 +1683,20 @@
       "sources": [
         "https://www.tibiawiki.com.br/index.php?curid=36271&oldid=431843",
         "https://tibia.fandom.com/index.php?curid=75152&oldid=926495",
+        "https://tibia.fandom.com/wiki/Cartography_101_Quest/Spoiler",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/rotem_valos.lua:58-61",
         "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/npc/rotem_valos.lua:116",
         "BR approach anchor: 32678,32964,7"
       ],
+      "achievements": [
+        "oteryn:achievement/cartography_101"
+      ],
       "effects": {
+        "achievement_at": {
+          "track": "oteryn:quest-progress/cartography-101/surveyed",
+          "minimum": 18,
+          "maximum": 18
+        },
         "direct_use_area": [
           {
             "x": 32676,
