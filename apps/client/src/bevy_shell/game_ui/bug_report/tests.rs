@@ -8,6 +8,9 @@ use oteryn_client_runtime::{
     raw_feature::{CommandStatus, GatedCommandResult},
 };
 use oteryn_renderer::TileCoord;
+
+mod batch20_typed_report;
+
 type Result = std::result::Result<(), Box<dyn std::error::Error>>;
 
 fn fixture() -> std::result::Result<
