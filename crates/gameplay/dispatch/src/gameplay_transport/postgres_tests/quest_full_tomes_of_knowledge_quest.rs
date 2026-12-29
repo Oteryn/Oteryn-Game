@@ -1,4 +1,4 @@
-//! Foreign mission entry states use fenced fixture transitions. Fixture portals
+//! Foreign missions start at their report stages, as in M39. Fixture portals
 //! replace travel. Only rice, lantern, cloth and the extra traded book are supplied.
 use super::{
     AdmittedSession, ComposedFreshAdmission, Dependencies, TestResult,
@@ -51,43 +51,52 @@ fn twelve_sources_timed_handins_and_exchanges() -> TestResult {
 fn scenario() -> TestResult {
     let callbacks = reward_callbacks::load()?;
     let trigger = world::start()?;
-    let mut catalogue = loader::load_embedded_quest_state("content-1")
-        .map_err(debug)?
-        .catalogue()
-        .clone();
-    // No Tome track or source claim is part of these foreign prerequisites.
+    let source = loader::load_embedded_quest_state("content-1").map_err(debug)?;
+    let canonical = source.catalogue();
+    // Keep the production transitions intact. Only the three other quests'
+    // entry conditions are prepared. Their authored routes own those writes
+    // in the full catalogue, so use the M39 callback catalogue here.
+    let mut tracks: std::collections::BTreeMap<_, _> = canonical
+        .declared_tracks()
+        .map(|t| (t.key.clone(), t.clone()))
+        .collect();
+    for key in ["l2-alliance-finish", "l2-zalamon-tome"] {
+        for state in &step(&callbacks, key)?.storage {
+            tracks.get_mut(&state.track).ok_or("mission track")?.initial = state.minimum;
+        }
+    }
+    let worlds = world_callbacks::load()?;
+    let mut transitions = callbacks
+        .iter()
+        .map(|row| &row.key)
+        .chain(worlds.iter().map(|row| &row.key))
+        .filter_map(|key| canonical.transition(key).cloned())
+        .collect::<Vec<_>>();
     for (name, key) in [
-        ("curos", "l2-alliance-finish"),
-        ("zalamon", "l2-zalamon-tome"),
         ("frontier-eight", "l2-cael-tome-1"),
         ("frontier-end", "l2-cael-tome-7"),
     ] {
         let row = step(&callbacks, key)?;
-        let set = |track: &str, value| QuestEffect {
-            track: track.into(),
-            from: QuestComparison::Any,
-            effect: QuestEffectKind::Set(value),
-        };
-        let effects = if name.starts_with("frontier") {
-            let req = row.requires.last().ok_or("Frontier prerequisite")?;
-            vec![set(&req.track, req.minimum)]
-        } else {
-            row.storage
-                .iter()
-                .map(|s| set(&s.track, s.minimum))
-                .collect()
-        };
-        catalogue = catalogue
-            .with_fixture_transition(QuestTransition {
-                key: format!("oteryn:quest-transition/tomes-fixture/{name}"),
-                quest: row.quest.clone(),
-                world_change: None,
-                completes: false,
-                experience: None,
-                effects,
-            })
-            .map_err(debug)?;
+        let req = row.requires.last().ok_or("Frontier prerequisite")?;
+        transitions.push(QuestTransition {
+            key: format!("oteryn:quest-transition/tomes-fixture/{name}"),
+            quest: row.quest.clone(),
+            world_change: None,
+            completes: false,
+            experience: None,
+            effects: vec![QuestEffect {
+                track: req.track.clone(),
+                from: QuestComparison::Any,
+                effect: QuestEffectKind::Set(req.minimum),
+            }],
+        });
     }
+    let catalogue = oteryn_gameplay_quests::quest::QuestStateCatalogue::new(
+        canonical.content_revision(),
+        tracks.into_values().collect(),
+        transitions,
+    )
+    .map_err(debug)?;
     run(async |admin| {
         let h = Harness::create_quest_reward(admin, "tomes_of_knowledge", false).await?;
         {
@@ -276,18 +285,18 @@ async fn play(
     .await?;
     assert_eq!(stage(h, counter).await?, None);
     assert_eq!(quantity(h, book).await?, 0);
-    for (n, name) in ["curos", "zalamon", "frontier-eight"].iter().enumerate() {
-        commit_fixture(
-            owner,
-            a,
-            &format!("oteryn:quest-transition/tomes-fixture/{name}"),
-            18000 + u64::try_from(n)?,
-        )
-        .await?;
-    }
+    commit_fixture(
+        owner,
+        a,
+        "oteryn:quest-transition/tomes-fixture/frontier-eight",
+        18000,
+    )
+    .await
+    .map_err(|e| format!("Frontier mission eight: {e}"))?;
     owner.refresh_quest_session(a.game_session_id, false).await;
     assert_eq!(grant(owner, a, cael, "l2-cael-tome-1").await?.0, Rejected);
     for (npc, key) in [(curos, "l2-alliance-finish"), (zalamon, "l2-zalamon-tome")] {
+        println!("TOMES report {key}");
         let before = quantity(h, book).await?;
         assert_eq!(grant(owner, a, npc, key).await?.0, Accepted, "{key}");
         assert_eq!(quantity(h, book).await?, before + 1);
@@ -313,6 +322,7 @@ async fn play(
                 1
             };
             if low == circuit {
+                println!("TOMES source {key}");
                 let before = quantity(h, book).await?;
                 assert_eq!(
                     use_at(owner, a, *p).await?.0,
@@ -342,6 +352,7 @@ async fn play(
             );
         }
         for n in low..=high {
+            println!("TOMES hand-in {n}");
             let key = format!("l2-cael-tome-{n}");
             let row = step(rows, &key)?;
             let before = quantity(h, book).await?;
