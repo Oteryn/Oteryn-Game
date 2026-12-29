@@ -53,6 +53,12 @@ class InventoryGrantSources(unittest.TestCase):
                         physical[field], {"state": "KNOWN", "value": value}
                     )
 
+        temporal = profiles[f"{grants.PREFIX}25297"]["semantics"]["temporal"]["value"]
+        self.assertEqual(temporal["duration"]["value"], 300_000)
+        self.assertEqual(
+            temporal["decay_target"]["value"]["key"], f"{grants.PREFIX}25296"
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
