@@ -103,16 +103,10 @@ fn the_beginning_quest_to_firewood() -> TestResult {
             j.seat(Position { x: at.x + 1, ..at }).await?;
             j.use_at(at, ordinal, Committed).await?;
             stage(j, "santiago", 3, 3).await?;
-            let bag = j.inventory().await?;
-            assert_eq!(
-                bag,
-                [
-                    ("oteryn:item.tibia.i2853".into(), 1),
-                    ("oteryn:item.tibia.i3562".into(), 1)
-                ]
-            );
+            let bag = vec![("oteryn:item.tibia.i2853".into(), 1)];
+            assert_kit(j, &bag).await?;
             j.use_at(at, ordinal, Rejected).await?;
-            assert_eq!(j.inventory().await?, bag);
+            assert_kit(j, &bag).await?;
             stage(j, "santiago", 3, 3).await?;
 
             j.seat(contact).await?;
@@ -128,7 +122,7 @@ fn the_beginning_quest_to_firewood() -> TestResult {
             stage(j, "santiago", 5, 4).await?;
             let mut kit = bag;
             kit.insert(1, ("oteryn:item.tibia.i3270".into(), 1));
-            assert_eq!(j.inventory().await?, kit);
+            assert_kit(j, &kit).await?;
             j.seat(Position {
                 x: ladder.x - 1,
                 ..ladder
@@ -145,9 +139,9 @@ fn the_beginning_quest_to_firewood() -> TestResult {
             .await?;
             j.use_at(torch_at, torch_ordinal, Committed).await?;
             kit.insert(1, ("oteryn:item.tibia.i2920".into(), 1));
-            assert_eq!(j.inventory().await?, kit);
+            assert_kit(j, &kit).await?;
             j.use_at(torch_at, torch_ordinal, Rejected).await?;
-            assert_eq!(j.inventory().await?, kit);
+            assert_kit(j, &kit).await?;
             stage(j, "santiago", 6, 4).await?;
             j.seat(hunt).await?;
             super::l6_tomb_native_fixtures::hunt_loot(
@@ -174,7 +168,7 @@ fn the_beginning_quest_to_firewood() -> TestResult {
             assert_eq!(j.talk(santiago, &["hi"]).await?, NpcIntentDisposition::Ok);
             stage(j, "santiago", 7, 5).await?;
             assert_eq!(xp(j).await?, before + 100);
-            assert_eq!(j.inventory().await?, kit);
+            assert_kit(j, &kit).await?;
             for (word, greet, log) in [
                 ("yes", 8, 6),
                 ("hurt", 9, 7),
@@ -191,7 +185,7 @@ fn the_beginning_quest_to_firewood() -> TestResult {
                 if greet == 11 {
                     kit.push(("oteryn:item.tibia.i3578".into(), 1));
                 }
-                assert_eq!(j.inventory().await?, kit);
+                assert_kit(j, &kit).await?;
             }
             j.seat(Position { x: z.x - 1, ..z }).await?;
             // Each talk opens a new conversation, so each one starts with the greeting.
@@ -217,10 +211,29 @@ fn the_beginning_quest_to_firewood() -> TestResult {
             );
             stage(j, "zirella", 6, 6).await?;
             assert_eq!(xp(j).await?, before + 100);
-            assert_eq!(j.inventory().await?, kit);
+            assert_kit(j, &kit).await?;
             Ok(())
         },
     )
+}
+
+async fn assert_kit(j: &Journey<'_, '_, '_>, expected: &[(String, i64)]) -> TestResult {
+    assert_eq!(j.inventory().await?, expected);
+    // Crystal 201189f8 container_quest.lua:108-119 places Santiago's coat inside the bag.
+    let contents: Vec<(String, i64)> = sqlx::query_as(
+        "SELECT child.definition_production_key, child.quantity::bigint
+         FROM game_item_container_entries e
+         JOIN game_item_instances bag USING (item_instance_id)
+         JOIN game_item_nested_entries n ON n.parent_item_instance_id = bag.item_instance_id
+         JOIN game_item_instances child ON child.item_instance_id = n.item_instance_id
+         WHERE e.character_id = encode($1,'hex')::uuid AND bag.lifecycle = 1
+           AND bag.definition_production_key = 'oteryn:item.tibia.i2853' AND child.lifecycle = 1",
+    )
+    .bind(super::fixture::id(41).as_slice())
+    .fetch_all(&j.h.pool)
+    .await?;
+    assert_eq!(contents, [("oteryn:item.tibia.i3562".into(), 1)]);
+    Ok(())
 }
 
 async fn stage(j: &Journey<'_, '_, '_>, npc: &str, greet: i64, log: i64) -> TestResult {
