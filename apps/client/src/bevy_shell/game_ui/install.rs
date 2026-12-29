@@ -5,8 +5,8 @@ use super::{
     actions, analyser, bestiary, bosstiary, bug_report, chat, coin_market, cyclopedia,
     cyclopedia_items, cyclopedia_map, cyclopedia_tracker, depot, feature_dialogs, feature_forms,
     forge, highscores, hotkeys, hud, hud_panes, imbuement_tracker, imbuing, inventory,
-    item_details, journal, layout, market, minimap, modal, npc_shop, options, outfit, party, prey,
-    proficiency, project, projection, quick_loot, reward_wall, rule_violation, satellite_map,
+    item_details, journal, layout, market, minimap, modal, npc_shop, options, outfit, parts, party,
+    prey, proficiency, project, projection, quick_loot, reward_wall, rule_violation, satellite_map,
     stash, store, store_inbox, task_board, task_tracker, team_finder, trade, tutorial,
     unjustified_points, wheel,
 };
@@ -74,6 +74,7 @@ pub(in crate::bevy_shell) fn install(app: &mut App) {
     npc_shop::install(app);
     options::install(app);
     outfit::install(app);
+    parts::install(app);
     party::install(app);
     prey::install(app);
     proficiency::install(app);

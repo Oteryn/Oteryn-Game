@@ -9,9 +9,19 @@ use std::{
 };
 
 #[derive(Component, Clone, Copy, Ord, PartialOrd, Eq, PartialEq)]
-pub(super) struct Portrait {
+pub(in crate::bevy_shell::game_ui) struct Portrait {
     object: bool,
     pub look: u32,
+}
+impl Portrait {
+    /// The outfit, or with `object` the object, of this look id.
+    pub(in crate::bevy_shell::game_ui) fn new(object: bool, look: u32) -> Self {
+        Self { object, look }
+    }
+    /// The creature by its key in the shipped species list.
+    pub(in crate::bevy_shell::game_ui) fn of_creature(key: &str) -> Option<Self> {
+        catalogue::species(key).map(|species| Self::new(species.object, species.look))
+    }
 }
 type Batch = (Option<Artwork>, Vec<(Portrait, Option<Vec<u8>>)>);
 /// A loaded portrait and its visible region; `None` when no artwork exists.
@@ -32,16 +42,13 @@ pub(super) fn install(app: &mut App) {
     .add_systems(Update, project.after(super::project));
 }
 pub(super) fn attach_sized(commands: &mut Commands, parent: Entity, key: &str, size: f32) {
-    let Some(species) = catalogue::species(key) else {
+    let Some(portrait) = Portrait::of_creature(key) else {
         return;
     };
     let entity = commands
         .spawn((
             Name::new(format!("prey.portrait.{key}")),
-            Portrait {
-                object: species.object,
-                look: species.look,
-            },
+            portrait,
             Pickable::IGNORE,
             Node {
                 width: px(size),

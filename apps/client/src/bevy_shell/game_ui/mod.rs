@@ -52,6 +52,9 @@ pub(super) mod options;
 mod outfit;
 pub(super) use outfit::cancel_outfit;
 pub(super) mod party;
+// The large windows that use every part follow this change.
+#[allow(dead_code, unused_imports)]
+mod parts;
 mod prey;
 pub(in crate::bevy_shell) use prey::PreyTracker;
 mod proficiency;

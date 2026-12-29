@@ -1,6 +1,7 @@
 //! Expanded view. The actor catalogue owns live values. Detail pages supply
 //! premium and profession metadata only. Casting stays in the journal.
 use super::*;
+use crate::bevy_shell::game_ui::parts::scrollbar;
 use bevy::ui_widgets::{Button, ScrollArea};
 use oteryn_client_runtime::spell_catalog::spellbook_details::{DetailedSpell, PAGE_SIZE};
 use std::collections::BTreeMap;
@@ -488,35 +489,6 @@ fn spawn_frame(c: &mut Commands, s: &Skins) -> Entity {
         .try_insert(Overlay(content))
         .add_child(frame);
     content
-}
-fn scrollbar(c: &mut Commands, parent: Entity, target: Entity) {
-    use bevy::ui_widgets::{ControlOrientation, Scrollbar, ScrollbarThumb};
-    let id = c
-        .spawn((
-            Scrollbar {
-                target,
-                orientation: ControlOrientation::Vertical,
-                min_thumb_length: 12.,
-            },
-            Node {
-                width: px(12.),
-                flex_shrink: 0.,
-                border: px(1.).all(),
-                ..default()
-            },
-            BackgroundColor(Color::srgb_u8(37, 37, 37)),
-            BorderColor::all(Color::srgb_u8(21, 21, 21)),
-        ))
-        .with_child((
-            ScrollbarThumb {
-                border: px(1.).all(),
-                ..default()
-            },
-            BackgroundColor(Color::srgb_u8(96, 96, 96)),
-            BorderColor::all(Color::srgb_u8(125, 125, 125)),
-        ))
-        .id();
-    c.entity(parent).add_child(id);
 }
 fn render(
     c: &mut Commands,

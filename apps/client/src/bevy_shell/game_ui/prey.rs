@@ -13,7 +13,7 @@ use oteryn_client_ui::prey::{Intent, PreyPanel, creature_label};
 use oteryn_client_ui_bevy as source;
 use std::time::{Duration, Instant};
 mod catalogue;
-mod portraits;
+pub(super) mod portraits;
 #[cfg(test)]
 mod tests;
 mod tracker;
