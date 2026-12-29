@@ -48,6 +48,7 @@ const DOOR_TRACK: &str = "oteryn:quest-progress/quest/u8_6/an_interest_in_botany
 const CHEST_CLAIM: &str = "oteryn:reward-claim.quest.u8_6.an_interest_in_botany.botany_almanach";
 const FINISH: &str = "oteryn:quest-reward/an-interest-in-botany/s4";
 const KNIFE: u32 = 5908;
+const SWORD: u32 = 3264;
 const FIRE_BUG: u32 = 5467;
 const ALMANACH: u32 = 11699;
 const SEDGE_HAT: u32 = 11700;
@@ -248,7 +249,7 @@ fn journey(web_already_burned: bool, replace_almanach: bool) -> TestResult {
                 quest_fence,
             ));
             assert!(owner.session_premium_gate(admitted.game_session_id).await.premium_current());
-            for (index, tool) in [KNIFE, FIRE_BUG].into_iter().enumerate() {
+            for (index, tool) in [KNIFE, FIRE_BUG, SWORD].into_iter().enumerate() {
                 input_item(&owner, fence, &Offering {
                     position: START, item: format!("oteryn:item.tibia.i{tool}"), count: 1,
                 }, 600 + u64::try_from(index)?, true).await?;
@@ -470,6 +471,32 @@ async fn exercise(
             "a fresh Fire Bug USE burns the regrown web at stage 3"
         );
         assert!(target(owner, WEB, 4)?.expected_revision > regrown);
+
+        owner.clock_origin -= Duration::from_secs(61);
+        owner
+            .bundle_map()
+            .ok_or("Botany map")?
+            .facts
+            .expire_movement_items(owner.owner_now().get());
+        let closed = target(owner, WEB, 4)?.expected_revision;
+        assert_ne!(
+            use_object(owner, admitted, WEB, 4, Some(KNIFE)).await?,
+            UseDisposition::Committed
+        );
+        assert_eq!(target(owner, WEB, 4)?.expected_revision, closed);
+        for _ in 0..128 {
+            assert_eq!(
+                use_object(owner, admitted, WEB, 4, Some(SWORD)).await?,
+                UseDisposition::Committed
+            );
+            if target(owner, WEB, 4)?.expected_revision > closed {
+                break;
+            }
+        }
+        assert!(
+            target(owner, WEB, 4)?.expected_revision > closed,
+            "a melee strike cut the regrown web"
+        );
         checkpoint(h, Some(3), 1, 0, 0).await?;
         hidden_journal(owner, admitted).await?;
     }
@@ -894,6 +921,7 @@ async fn checkpoint(
         (GOLD_COIN, gold),
         (KNIFE, 1),
         (FIRE_BUG, 1),
+        (SWORD, 1),
         (3035, 0),
     ] {
         assert_eq!(

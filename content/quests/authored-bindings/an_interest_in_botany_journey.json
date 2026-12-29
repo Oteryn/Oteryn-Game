@@ -196,6 +196,7 @@
               ],
               "item_on_target": {
                 "item": "oteryn:item.tibia.i5467",
+                "alternatives": "destroy_weapons",
                 "count": 1,
                 "reusable": true,
                 "selected_instance": true
@@ -204,6 +205,7 @@
               "failure_message": "Sorry, not possible.",
               "success_message": "The spider web burns away.",
               "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/lib/register_actions.lua:236-322",
                 "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/others/actions_fire_bug.lua:123-134",
                 "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:302-309",
                 "https://tibia.fandom.com/wiki/An_Interest_In_Botany_Quest/Spoiler",
