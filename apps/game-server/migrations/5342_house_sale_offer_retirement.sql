@@ -70,7 +70,7 @@ BEGIN
 
  body:=pg_get_functiondef('game_house_sale_finish(uuid,uuid,numeric)'::regprocedure);
  old:='  RETURN jsonb_build_object(''changed'',CASE WHEN game_house_disposition_is_personal_move_out(op) THEN game_house_move_out_release(op) ELSE FALSE END);';
- new:='  IF NOT CASE WHEN game_house_disposition_is_personal_move_out(op) THEN game_house_move_out_release(op) ELSE FALSE END
+ new:='  IF NOT (CASE WHEN game_house_disposition_is_personal_move_out(op) THEN game_house_move_out_release(op) ELSE FALSE END)
   THEN RETURN jsonb_build_object(''changed'',FALSE); END IF;
   SELECT s.* INTO o FROM game_house_sale_offers s JOIN game_house_dispositions d USING(world_id,house_key)
    WHERE d.operation_id=op AND s.state=1;
