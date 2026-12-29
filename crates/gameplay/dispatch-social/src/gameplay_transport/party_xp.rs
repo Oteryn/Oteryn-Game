@@ -638,9 +638,14 @@ mod tests {
             lease_generation: 1,
             at: oteryn_simulation_determinism::SemanticTimeMicros::from_micros(1),
         };
-        assert_eq!(captured_activity(&captured, &[cell]), Some(Vec::new()));
+        assert!(captured_activity(&captured, &[cell]).is_some_and(|cells| cells.is_empty()));
         assert!(captured.remove(&[50; 16]));
-        assert_eq!(captured_activity(&captured, &[cell]), Some(vec![cell]));
+        assert!(matches!(
+            captured_activity(&captured, &[cell]).as_deref(),
+            Some([only]) if only.character == cell.character
+                && only.lease_generation == cell.lease_generation
+                && only.at == cell.at
+        ));
     }
 
     /// Crystal creature.cpp:1114-1133,1225-1238: each attacker is rounded down by itself, then a
