@@ -71,6 +71,15 @@ async fn install_world(
     boss.bounds = (arena.x - 1, arena.y - 5, arena.x + 14, arena.y + 10);
     let mut north = crop!(portal, "z15-x127-y122");
     north.bounds = (portal.x - 10, portal.y - 1, portal.x + 2, portal.y + 7);
+    let mut tunnel = crop!(
+        Position {
+            x: 32616,
+            y: 31513,
+            floor: -9
+        },
+        "z09-x127-y123"
+    );
+    tunnel.bounds = (32614, 31512, 32625, 31515);
     let map = native_scene_with_appearances(
         native,
         vec![
@@ -79,12 +88,13 @@ async fn install_world(
             crop!(landing, "z10-x127-y122"),
             crop!(wagon, "z09-x127-y122"),
             crop!(lair, "z14-x127-y122"),
+            tunnel,
             cave,
             boss,
             north,
         ],
         &[],
-        &[1949, 5815],
+        &[1272, 1624, 1949, 5815],
     )?;
     let start = local(entry);
     let (_, activated) = super::death_ml_loss_composed_fixtures::production_generation_with_pin(
@@ -246,6 +256,65 @@ async fn opening(
     Ok(())
 }
 
+async fn tunnel_repair(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    a: &mut AdmittedSession,
+    h: &Harness,
+) -> TestResult {
+    use super::classic_quest_native_fixtures::{use_object, use_tool};
+    use super::l6_native_signs_fixtures::relocate;
+    let actor = a.runtime_actor.ok_or("actor")?;
+    let at = |x, y| Position { x, y, floor: -9 };
+    let rubble = at(32619, 31514);
+    let wall = at(32617, 31513);
+    relocate(owner, actor, a.game_session_id, at(32618, 31514)).await?;
+    assert_eq!(
+        use_tool(owner, a, 3456, rubble, 3, 0).await?,
+        UseDisposition::Rejected,
+        "unsupported rubble must hold up the tunnel"
+    );
+    let fence = owner
+        .current_quest_fence(a.game_session_id)
+        .await
+        .map_err(debug)?
+        .ok_or("fence")?;
+    let kit = Offering {
+        position: wall,
+        item: "oteryn:item.tibia.i7785".into(),
+        count: 1,
+    };
+    for id in [510, 511] {
+        input_item(owner, fence.item_fence(), &kit, id, true).await?;
+    }
+    owner.admit_quest_session(a).await;
+    for expected in [UseDisposition::Committed, UseDisposition::Rejected] {
+        assert_eq!(use_tool(owner, a, 7785, wall, 0, 0).await?, expected);
+    }
+    let remaining: i64 = sqlx::query_scalar(
+        "SELECT coalesce(sum(quantity),0)::bigint FROM game_item_instances WHERE lifecycle=1 AND definition_production_key=$1",
+    ).bind(&kit.item).fetch_one(&h.pool).await?;
+    assert_eq!(remaining, 1);
+    assert_eq!(
+        use_tool(owner, a, 3456, rubble, 3, 0).await?,
+        UseDisposition::Committed
+    );
+    relocate(owner, actor, a.game_session_id, at(32616, 31513)).await?;
+    assert_eq!(
+        use_object(owner, a, at(32615, 31514), 2).await?,
+        UseDisposition::Committed
+    );
+    assert_eq!(
+        super::l6_paradox_native_fixtures::at(owner, a).await?,
+        at(32624, 31514)
+    );
+    relocate(owner, actor, a.game_session_id, at(32618, 31514)).await?;
+    assert_eq!(
+        use_tool(owner, a, 3456, rubble, 3, 0).await?,
+        UseDisposition::Rejected
+    );
+    Ok(())
+}
+
 async fn step(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     a: &mut AdmittedSession,
@@ -325,6 +394,9 @@ async fn lair(
     .await?;
     let [maris, npc] = install_positions(owner, a, keys, [contact(keys[0])?, p]).await?;
     opening(owner, a, h, maris).await?;
+    if can_enter {
+        tunnel_repair(owner, a, h).await?;
+    }
     eprintln!(
         "POSTGRES_BEREGAR Fenrock and wagon discovery committed, chamber eligible={can_enter}"
     );
