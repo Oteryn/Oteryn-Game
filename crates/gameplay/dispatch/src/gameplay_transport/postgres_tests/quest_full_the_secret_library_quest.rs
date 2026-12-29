@@ -1,5 +1,4 @@
-//! High and Dry slice. Premium, level 250 and travel (including the missing
-//! Charles shipwreck) are prepared. No mission state or items are supplied.
+//! High and Dry. Only unrelated travel, level, premium and fare funds are prepared.
 use super::{
     TestResult,
     m39_bone_journey_fixtures::{carried, stage},
@@ -66,7 +65,31 @@ fn dedoras_high_and_dry_postgres() -> TestResult {
         .selector
         .native
         .ok_or("telescope")?;
-    let areas = [home, chest, heap, raft, scope.position, landing].map(|p| (p.x, p.y));
+    let passage: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../../content/services/travel/r4_secret_library.json"
+    ))?;
+    let captain = passage["npc"].as_str().ok_or("captain")?;
+    let port = position(
+        &super::npc_placement_fixtures::published(captain)?.ok_or("captain placement")?["cell"],
+    )?;
+    let wreck = position(&passage["islands"][0])?;
+    let fare = passage["destinations"][0]["gold"].as_i64().ok_or("fare")?;
+    let town = passage["destinations"][0]["name"]
+        .as_str()
+        .ok_or("town")?
+        .to_owned();
+    let captain = captain.to_owned();
+    let areas = [
+        home,
+        port,
+        wreck,
+        chest,
+        heap,
+        raft,
+        scope.position,
+        landing,
+    ]
+    .map(|p| (p.x, p.y));
     journey::run(
         "dedoras_high_and_dry_postgres",
         library.quest,
@@ -74,8 +97,13 @@ fn dedoras_high_and_dry_postgres() -> TestResult {
         async move |j| {
             super::questpc8_secret_library_fixtures::raise_level(&j.owner, &j.admitted, 250, 201)
                 .await?;
-            let [dedoras] =
-                super::questl2_fixture::install_at(&j.owner, &j.admitted, [npc], [home]).await?;
+            let [dedoras, charles] = super::questl2_fixture::install_at(
+                &j.owner,
+                &j.admitted,
+                [npc, &captain],
+                [home, port],
+            )
+            .await?;
             let beside = |p: Position| Position { x: p.x - 1, ..p };
             let navigation = &boat.storage[0].track;
             let isle = &boat.storage[1].track;
@@ -85,6 +113,28 @@ fn dedoras_high_and_dry_postgres() -> TestResult {
                 NpcIntentDisposition::Ok
             );
             assert_eq!(stage(j.h, isle).await?, Some(1));
+            j.seat(beside(port)).await?;
+            let request = ["hi", "shortcut", "yes", town.as_str()];
+            let pool = j.h.pool.clone();
+            let receipts = || {
+                sqlx::query_scalar::<_, i64>(
+                "SELECT coalesce(sum(fare_gold_units),0)::bigint FROM game_newhaven_travel_receipts"
+            ).fetch_one(&pool)
+            };
+            j.talk(charles, &request).await?;
+            assert_eq!(j.position().await?, beside(port));
+            assert_eq!(receipts().await?, 0);
+            let mut funds = j.h.pool.begin().await?;
+            sqlx::query("SET LOCAL session_replication_role=replica")
+                .execute(&mut *funds)
+                .await?;
+            super::npc_paid_travel_fixtures::seed_bank(&mut funds).await?;
+            funds.commit().await?;
+            j.talk(charles, &request).await?;
+            assert_eq!(j.position().await?, wreck);
+            assert_eq!(receipts().await?, fare);
+            j.talk(charles, &[&town]).await?;
+            assert_eq!(receipts().await?, fare);
             j.seat(beside(chest)).await?;
             assert_eq!(carried(j.h, 28650).await?, 0);
             // World skips provisional 28828. The alias must never mint from
