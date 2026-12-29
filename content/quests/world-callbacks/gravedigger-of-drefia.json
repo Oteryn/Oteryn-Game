@@ -693,21 +693,34 @@
           "set": 1
         }
       ],
-      "offerings": [],
+      "offerings": [
+        {
+          "position": {
+            "x": 33020,
+            "y": 32332,
+            "floor": -10
+          },
+          "item": "oteryn:item.tibia.i9659",
+          "count": 1
+        },
+        {
+          "position": {
+            "x": 33025,
+            "y": 32332,
+            "floor": -10
+          },
+          "item": "oteryn:item.tibia.i9659",
+          "count": 1
+        }
+      ],
       "item_on_target": null,
       "return_on_failure": false,
       "failure_message": "No brains",
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_gravedigger_of_drefia/actions_brain.lua:1"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_gravedigger_of_drefia/actions_brain.lua:3-15"
       ],
       "requires_world_admission": true,
       "effects": {
-        "carried_inputs": [
-          {
-            "item": "oteryn:item.tibia.i9659",
-            "count": 2
-          }
-        ],
         "item_reward": {
           "item": "oteryn:item.tibia.i19078",
           "count": 1

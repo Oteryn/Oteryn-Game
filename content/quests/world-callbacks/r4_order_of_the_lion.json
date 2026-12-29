@@ -44,7 +44,8 @@
       "item_reward": {
         "item": "oteryn:item.tibia.i635",
         "count": 1,
-        "contents": []
+        "contents": [],
+        "text": "Shovels - 19 pieces\nLockpicks - 43 pieces\nBuckets - 20 pieces\nTrousers - 8 pairs\nFlour - 3 sacks\nTows - 26 pieces\nCheese - 5 wheels       *Who needs so much cheese...? -Belethor\nLongswords - 47 pieces\nLongbows - 35 pieces\nBoots - 27 pairs"
       },
       "success_message": "You have found a parchment.",
       "failure_message": "The chest is empty."
@@ -92,7 +93,8 @@
       "item_reward": {
         "item": "oteryn:item.tibia.i2822",
         "count": 1,
-        "contents": []
+        "contents": [],
+        "text": "A map of several known as well as completely exotic locations."
       },
       "success_message": "You have found a map.",
       "failure_message": "The chest is empty."

@@ -401,28 +401,18 @@ async fn play(h: &Harness) -> TestResult {
     let heater = tile(lab.x, lab.y - 5, lab.floor);
     let brain = row("brain-heater")?;
     let heated = &brain.storage.last().ok_or("heated")?.track;
-    let [parts] = brain.effects.carried_inputs.as_slice() else {
-        return Err("heater inputs".into());
+    let [left, right] = brain.offerings.as_slice() else {
+        return Err("heater offerings".into());
     };
-    // Crystal 201189f8 actions_brain.lua:3-11. Offer one brain on each side
-    // of the central altar. The current engine does not use those offerings.
-    for (n, x) in [(83, lab.x - 2), (84, lab.x + 3)] {
-        offering(
-            &owner,
-            fence.item_fence(),
-            &Offering {
-                position: Position {
-                    x,
-                    y: lab.y - 2,
-                    ..lab
-                },
-                item: parts.item.clone(),
-                count: 1,
-            },
-            n,
-        )
-        .await?;
+    // Crystal actions_brain.lua:3-11. A single altar must not pay or consume its brain.
+    assert!(brain.effects.carried_inputs.is_empty());
+    for (part, x) in [(left, lab.x - 2), (right, lab.x + 3)] {
+        assert_eq!((part.position.x, part.position.y), (x, lab.y - 2));
+        assert_eq!(part.position.floor, lab.floor);
+        assert_eq!(part.item, "oteryn:item.tibia.i9659");
+        assert_eq!(part.count, 1);
     }
+    offering(&owner, fence.item_fence(), left, 83).await?;
     assert_eq!(carried(h, 9659).await?, 0);
     super::desert_earned_route_fixtures::walk_to_adjacent(
         &mut owner,
@@ -445,20 +435,8 @@ async fn play(h: &Harness) -> TestResult {
     .await?;
     assert_eq!(track(heated).await?, None);
     assert_eq!(carried(h, 19078).await?, 0);
-    // Separately exercise the carried-input route with a second pair.
-    input_item(
-        &owner,
-        fence.item_fence(),
-        &Offering {
-            position: lab,
-            item: parts.item.clone(),
-            count: parts.count,
-        },
-        82,
-        true,
-    )
-    .await?;
-    assert_eq!(carried(h, 9659).await?, 2);
+    offering(&owner, fence.item_fence(), right, 84).await?;
+    assert_eq!(carried(h, 9659).await?, 0);
     use_placement(
         &mut owner,
         &mut admitted,

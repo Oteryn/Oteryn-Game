@@ -1,0 +1,81 @@
+{
+  "schema": 1,
+  "tracks": [],
+  "callbacks": [
+    {
+      "key": "oteryn:quest-reward/banshees/seventh-seal",
+      "quest": "oteryn:quest.the_queen_of_the_banshees_quest",
+      "npc": "oteryn:npc.the_queen_of_the_banshees",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 8,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_2/the_queen_of_the_banshees/last_seal",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_2/the_queen_of_the_banshees/last_seal_door",
+          "minimum": -1,
+          "maximum": 1,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_2/the_queen_of_the_banshees/banshee_door",
+          "minimum": 0,
+          "maximum": 1,
+          "set": 1
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_2/the_queen_of_the_banshees/fourth_seal",
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_2/the_queen_of_the_banshees/first_seal",
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_2/the_queen_of_the_banshees/second_seal",
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_2/the_queen_of_the_banshees/third_seal",
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_2/the_queen_of_the_banshees/fifth_seal",
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_2/the_queen_of_the_banshees/sixth_seal",
+          "minimum": 1,
+          "maximum": 1
+        }
+      ],
+      "take": [],
+      "reply": [
+        "So be it! Hmmmmmm..."
+      ],
+      "failure_reply": [
+        "You have spilled too much blood recently and the dead are hungry for your soul. Perhaps return when you regained you inner balance."
+      ],
+      "failure_topic": 0,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/the_queen_of_the_banshees.lua:62-72",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/the_queen_of_the_banshees.lua:89-150",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/the_queen_of_the_banshees.lua:170-175"
+      ]
+    }
+  ]
+}

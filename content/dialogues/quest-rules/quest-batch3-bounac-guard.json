@@ -1,0 +1,316 @@
+{
+  "schema": 1,
+  "program_key": "oteryn:quest-npc-program.bounac-guard",
+  "quest": "oteryn:quest.the_order_of_the_lion_quest",
+  "tracks": [
+    {
+      "key": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/access_eastern_side",
+      "quest": "oteryn:quest.the_order_of_the_lion_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bounac_guard.lua:53-89"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/bounac_trust",
+      "quest": "oteryn:quest.the_order_of_the_lion_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 2147483647,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bounac_guard.lua:53-89"
+      ]
+    }
+  ],
+  "rules": [
+    {
+      "key": "oteryn:quest-npc/bounac-guard/confirm",
+      "quest": "oteryn:quest.the_order_of_the_lion_quest",
+      "npc": "oteryn:npc.bounac_guard",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "keyword_mode": "exact",
+      "topics": [
+        1
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/bounac_trust",
+          "op": "ge",
+          "value": 5
+        }
+      ],
+      "reply": [
+        "The citizens have spoken in your favour. You may enter. Stay out of trouble."
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/access_eastern_side",
+          "value": 1
+        },
+        {
+          "kind": "teleport",
+          "position": {
+            "x": 32397,
+            "y": 32480,
+            "floor": -4
+          }
+        },
+        {
+          "kind": "magic_effect",
+          "effect": "CONST_ME_TELEPORT"
+        },
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bounac_guard.lua:53-104"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/bounac-guard/confirm-refused",
+      "quest": "oteryn:quest.the_order_of_the_lion_quest",
+      "npc": "oteryn:npc.bounac_guard",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "keyword_mode": "exact",
+      "topics": [
+        1
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/bounac_trust",
+          "op": "lt",
+          "value": 5
+        }
+      ],
+      "reply": [
+        "I'm afraid not. The citizens haven't vouched for you yet. ...",
+        "Earn their trust and come back."
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bounac_guard.lua:94-104"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/bounac-guard/enter",
+      "quest": "oteryn:quest.the_order_of_the_lion_quest",
+      "npc": "oteryn:npc.bounac_guard",
+      "trigger": "say",
+      "keywords": [
+        "pass",
+        "in"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/access_eastern_side",
+          "op": "ge",
+          "value": 1
+        }
+      ],
+      "reply": [
+        "Right this way."
+      ],
+      "effects": [
+        {
+          "kind": "teleport",
+          "position": {
+            "x": 32397,
+            "y": 32480,
+            "floor": -4
+          }
+        },
+        {
+          "kind": "magic_effect",
+          "effect": "CONST_ME_TELEPORT"
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bounac_guard.lua:53-71"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/bounac-guard/first-entry",
+      "quest": "oteryn:quest.the_order_of_the_lion_quest",
+      "npc": "oteryn:npc.bounac_guard",
+      "trigger": "say",
+      "keywords": [
+        "pass",
+        "in"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/access_eastern_side",
+          "op": "lt",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/bounac_trust",
+          "op": "ge",
+          "value": 5
+        }
+      ],
+      "reply": [
+        "The citizens have spoken in your favour. You may enter. Stay out of trouble."
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/access_eastern_side",
+          "value": 1
+        },
+        {
+          "kind": "teleport",
+          "position": {
+            "x": 32397,
+            "y": 32480,
+            "floor": -4
+          }
+        },
+        {
+          "kind": "magic_effect",
+          "effect": "CONST_ME_TELEPORT"
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bounac_guard.lua:53-73"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/bounac-guard/greet",
+      "quest": "oteryn:quest.the_order_of_the_lion_quest",
+      "npc": "oteryn:npc.bounac_guard",
+      "trigger": "greet",
+      "keywords": [],
+      "guards": [],
+      "reply": [
+        "Halt! This area is restricted during the siege. State your business or turn back."
+      ],
+      "effects": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bounac_guard.lua:108"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/bounac-guard/leave",
+      "quest": "oteryn:quest.the_order_of_the_lion_quest",
+      "npc": "oteryn:npc.bounac_guard",
+      "trigger": "say",
+      "keywords": [
+        "out"
+      ],
+      "exclude_keywords": [
+        "pass",
+        "in"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/access_eastern_side",
+          "op": "ge",
+          "value": 1
+        }
+      ],
+      "reply": [
+        "Safe travels, traveller."
+      ],
+      "effects": [
+        {
+          "kind": "teleport",
+          "position": {
+            "x": 32401,
+            "y": 32480,
+            "floor": -4
+          }
+        },
+        {
+          "kind": "magic_effect",
+          "effect": "CONST_ME_TELEPORT"
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bounac_guard.lua:53-87"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/bounac-guard/leave-refused",
+      "quest": "oteryn:quest.the_order_of_the_lion_quest",
+      "npc": "oteryn:npc.bounac_guard",
+      "trigger": "say",
+      "keywords": [
+        "out"
+      ],
+      "exclude_keywords": [
+        "pass",
+        "in"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/access_eastern_side",
+          "op": "lt",
+          "value": 1
+        }
+      ],
+      "reply": [
+        "You are not even supposed to be in here."
+      ],
+      "effects": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bounac_guard.lua:83-91"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/bounac-guard/pass-refused",
+      "quest": "oteryn:quest.the_order_of_the_lion_quest",
+      "npc": "oteryn:npc.bounac_guard",
+      "trigger": "say",
+      "keywords": [
+        "pass",
+        "in"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/access_eastern_side",
+          "op": "lt",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_40/the_order_of_the_lion/bounac_trust",
+          "op": "lt",
+          "value": 5
+        }
+      ],
+      "reply": [
+        "Pass? Not so fast, outsider. ...",
+        "The people of Bounac are cautious during these troubled times. Earn our trust and I may let you pass."
+      ],
+      "effects": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bounac_guard.lua:67-81"
+      ]
+    }
+  ]
+}
