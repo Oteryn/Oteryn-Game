@@ -124,14 +124,14 @@ fn the_window_tells_open_fights_skull_days_and_kills_without_details() -> TestRe
             })?;
             client.click("Unjustified Points", toolbar_button)?;
             let query = status_query(&mut client)?;
-            assert_eq!(
-                small_view(&mut client.app),
-                (
-                    ["Open: 0", "0 days"].map(String::from).to_vec(),
-                    3,
-                    vec![percent(0.); 3]
-                )
-            );
+            client.wait("the empty view", |app| {
+                small_view(app)
+                    == (
+                        ["Open: 0", "0 days"].map(String::from).to_vec(),
+                        3,
+                        vec![percent(0.); 3],
+                    )
+            })?;
             let status = PvpStatus {
                 points_milli: [3_000, 5_000, 15_000],
                 red_limits_milli: [3_000, 5_000, 10_000],
@@ -165,11 +165,11 @@ fn the_window_tells_open_fights_skull_days_and_kills_without_details() -> TestRe
             for (tip, says) in [
                 (summary::Tip::Open, "Open PvP Situations"),
                 (summary::Tip::Skull, "Remaining skull time"),
-                (summary::Tip::Days, "Remaining skull time"),
                 (
                     summary::Tip::Period(0),
                     "Unjustified points gained during the last 24 hours.\n3 kills left.",
                 ),
+                (summary::Tip::Days, "Remaining skull time"),
                 (
                     summary::Tip::Period(2),
                     "Unjustified points gained during the last 30 days.\n5 kills left.",

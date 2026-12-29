@@ -639,9 +639,16 @@ fn message_menu_mirrors_the_selected_tab_read_only_and_closes_it()
         let owner = app.world().non_send::<HostOwner>();
         let panel = owner.play.as_ref().ok_or("play")?.link.chat_panel();
         assert_eq!(panel.console.mirror, Some(panel.console.tab));
-        let shown = oteryn_client_ui::chat::mirror_text(&panel).ok_or("mirror text")?;
-        assert!(shown.contains(text.trim_end()), "{shown} / {text}");
     }
+    // The copy has the lines of the original and no other.
+    let world = app.world();
+    let original: Vec<_> = world
+        .resource::<ChatState>()
+        .row_entities
+        .iter()
+        .filter_map(|row| Some(world.get::<EditableText>(*row)?.value().to_string()))
+        .collect();
+    assert_eq!(text, original.join("\n"));
     action(&mut app, "Close Mirrored Tab")?;
     assert_eq!(pane(&mut app)?, (Display::None, String::new()));
     Ok(())
