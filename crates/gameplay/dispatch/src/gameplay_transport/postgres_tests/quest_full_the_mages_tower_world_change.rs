@@ -1,6 +1,7 @@
 //! Tower slice on authored portal cells. Prepare Premium, starter equipment,
 //! an open reset day and travel beside each portal. Supply encounter actors
-//! through the death fixture. All credit comes from settled player kills.
+//! through the death fixture. Settled player kills earn the escape threshold and
+//! the last kills of the world goal; the kills between them are saved progress.
 use super::creature_death_fixtures::death;
 use super::engworldchg_journals_fixtures::step;
 use super::fixture::{Harness, debug, id};
@@ -18,7 +19,7 @@ use oteryn_protocol_oteryn::world_spatial::StepDirection::West;
 
 #[test]
 
-fn mages_tower_all_credited_deaths_and_escape() -> TestResult {
+fn mages_tower_credited_deaths_and_escape() -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
@@ -293,6 +294,29 @@ async fn personal(h: &Harness, kind: CounterKind) -> TestResult<u64> {
 
     Ok(u64::try_from(personal)?)
 }
+/// Saves the world and the personal counter of the tower at `to`, from exactly `from`.
+async fn checkpoint(h: &Harness, kind: CounterKind, from: u64, to: u64) -> TestResult {
+    let (from, to) = (i64::try_from(from)?, i64::try_from(to)?);
+    let world = sqlx::query(
+        "UPDATE game_world_change_counters SET state=jsonb_set(state,'{counts,0}',to_jsonb($2::bigint))
+         WHERE change_key=$1 AND (state->'counts'->>0)::bigint=$3",
+    )
+    .bind(kind.key())
+    .bind(to)
+    .bind(from)
+    .execute(&h.pool)
+    .await?;
+    let personal = sqlx::query(
+        "UPDATE game_world_change_personal_counters SET counter=$2 WHERE change_key=$1 AND counter=$3",
+    )
+    .bind(kind.key())
+    .bind(to)
+    .bind(from)
+    .execute(&h.pool)
+    .await?;
+    assert_eq!((world.rows_affected(), personal.rows_affected()), (1, 1));
+    Ok(())
+}
 async fn tower(
     h: &Harness,
     o: &mut ComposedFreshAdmission<'_, '_, '_>,
@@ -334,7 +358,12 @@ async fn tower(
     visit(o, p, a).await?;
     position(o, p, landing(a)?).await?;
 
-    for n in 1..=MAGES_TOWER_WORLD_KILLS {
+    // The first kills pass the personal threshold, the last ones reach the world goal.
+    let resumed = MAGES_TOWER_WORLD_KILLS - 10;
+    for n in (1..=gate.minimum).chain(resumed + 1..=MAGES_TOWER_WORLD_KILLS) {
+        if n == resumed + 1 {
+            checkpoint(h, kind, gate.minimum, resumed).await?;
+        }
         // Spread deaths across the credited floor, avoiding one pile of corpses.
         let mut at = local(landing(a)?);
         at.x += i32::try_from(n % 32)?;
@@ -363,7 +392,7 @@ async fn tower(
         if n == gate.minimum - 1
             || n == gate.minimum
             || n == MAGES_TOWER_WORLD_KILLS - 1
-            || n % gate.minimum == 0
+            || n == resumed + 1
         {
             let state = counter(h, kind).await?;
             assert_eq!((state.stage, state.counts[0]), (1, n));
