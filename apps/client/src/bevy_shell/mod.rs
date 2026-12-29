@@ -25,6 +25,7 @@ mod hints;
 mod hud_preview;
 mod input;
 mod live_assets;
+mod local_art;
 mod login;
 pub(crate) mod maintenance;
 mod owner;

@@ -1,7 +1,15 @@
 //! The entry screens and the in-game chrome preview the same preferences draft.
 use super::{HostOwner, OptionsDialog};
 use crate::{
-    bevy_shell::{game_ui::hud_panes::WidgetFrame, login::LoginDialog, selection::Picker},
+    bevy_shell::{
+        game_ui::hud_panes::WidgetFrame,
+        local_art::{
+            LocalArt,
+            skin::{FRAME, Original},
+        },
+        login::LoginDialog,
+        selection::Picker,
+    },
     play::InterfaceTheme,
 };
 use bevy::{
@@ -192,6 +200,7 @@ type ThemedFrames<'w, 's> = Query<
         Has<Pressed>,
         Has<Checked>,
         Option<&'static source::FramePalette>,
+        Option<&'static Original>,
     ),
     (
         With<source::Frame>,
@@ -199,19 +208,31 @@ type ThemedFrames<'w, 's> = Query<
     ),
 >;
 
+/// The player's own window pictures replace the default theme's flat frames and their ink.
+fn framed(theme: InterfaceTheme, local: Option<&LocalArt>) -> InterfaceTheme {
+    if theme == InterfaceTheme::Oteryn && local.is_some_and(|art| art.known(FRAME).is_some()) {
+        InterfaceTheme::Classic
+    } else {
+        theme
+    }
+}
+
+#[allow(clippy::too_many_arguments)] // One system reads every surface of the theme.
 fn frames(
     mut commands: Commands,
     owner: NonSend<HostOwner>,
     palette: Theme,
     skins: Option<Res<crate::bevy_shell::ui::Skins>>,
+    local: Option<Res<LocalArt>>,
     parents: Query<&ChildOf>,
     roots: Query<(), Roots>,
     frames: ThemedFrames,
 ) {
     let Some(skins) = skins else { return };
-    let theme = active(&owner);
+    let theme = framed(active(&owner), local.as_deref());
     let sheet = palette.sheet();
-    for (entity, image, widget, button, pressed, checked, former) in &frames {
+    for (entity, image, widget, button, pressed, checked, former, original) in &frames {
+        let image = original.map_or(&image.image, |original| &original.0);
         if theme == InterfaceTheme::Classic {
             // Only undo palettes owned by this theme. HUD controls such as the
             // analyser selector supply their own palette even in classic mode.
@@ -222,9 +243,9 @@ fn frames(
         }
         let role = if button {
             Surface::Button
-        } else if widget || image.image == skins.frame {
+        } else if widget || *image == skins.frame {
             Surface::Panel
-        } else if image.image == skins.inset {
+        } else if *image == skins.inset {
             Surface::Inset
         } else {
             continue;
@@ -352,12 +373,14 @@ fn inks(
     parents: Query<&ChildOf>,
     roots: Query<(), Roots>,
     frame_parents: Query<(), With<source::Frame>>,
+    local: Option<Res<LocalArt>>,
     mut last: Local<Option<InterfaceTheme>>,
     mut texts: ThemedTexts,
 ) {
     let theme = active(&owner);
     let changed = last.replace(theme) != Some(theme) || palette.changed();
     let ink = Ink::Text.color(palette.sheet(), theme);
+    let plain = framed(theme, local.as_deref());
     for (entity, role, mut text, original) in &mut texts {
         if !changed && !text.is_changed() && !role.as_ref().is_some_and(|role| role.is_changed()) {
             continue;
@@ -384,7 +407,7 @@ fn inks(
                 commands.entity(entity).remove::<OriginalInk>();
                 continue;
             }
-            if theme == InterfaceTheme::Classic {
+            if plain == InterfaceTheme::Classic {
                 text.set_if_neq(TextColor(original.base));
                 commands.entity(entity).remove::<OriginalInk>();
             } else {
@@ -396,7 +419,7 @@ fn inks(
                 }
                 text.set_if_neq(TextColor(ink));
             }
-        } else if theme != InterfaceTheme::Classic
+        } else if plain != InterfaceTheme::Classic
             && text.0 == source::TEXT_COLOR
             && in_scope(entity, &parents, &roots)
             && parents

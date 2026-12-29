@@ -9,6 +9,7 @@ pub(super) fn build_app(
     let mut app = App::new();
     install_font_fallback(&mut app, &options.ui_assets);
     app.insert_resource(ui::OptionalArt::scan(&options.ui_assets));
+    app.insert_resource(local_art::LocalArt::from_env());
     if options.smoke {
         app.add_systems(Update, smoke_exit);
     }
@@ -115,6 +116,7 @@ pub(super) fn build_app(
     gameplay_dialogs::install(&mut app);
     health_circle::install(&mut app);
     hints::install(&mut app);
+    local_art::skin::install(&mut app);
     login::install(&mut app);
     scene::smooth::install(&mut app);
     preview_selection::install(&mut app);

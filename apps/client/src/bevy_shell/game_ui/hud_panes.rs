@@ -353,6 +353,7 @@ pub(super) fn frame(
             WindowId(widget.window_id()),
             Scaled::default(),
             source::frame(panel_skin, [BORDER, HEADER + 2., BORDER, BORDER]),
+            crate::bevy_shell::local_art::skin::Dress::Widget,
             Node {
                 width: percent(100.),
                 flex_shrink: 0.,

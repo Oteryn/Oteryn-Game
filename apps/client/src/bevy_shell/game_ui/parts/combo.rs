@@ -1,6 +1,7 @@
 //! The combo box of OTClient's corelib/ui/uicombobox.lua: opens on the press, the wheel over it
 //! changes the option, Escape or a press outside closes the menu.
 use super::*;
+use crate::bevy_shell::local_art::skin::Dress;
 use bevy::{
     ecs::system::SystemParam,
     input::{ButtonState, keyboard::KeyboardInput},
@@ -70,6 +71,7 @@ pub(in crate::bevy_shell::game_ui) fn combo(
         .observe(wheel)
         .id();
     arrow(commands, entity, false);
+    commands.entity(entity).try_insert(Dress::DropDown);
     entity
 }
 

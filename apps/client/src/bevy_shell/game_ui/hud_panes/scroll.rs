@@ -1,5 +1,6 @@
 use super::super::otui;
 use super::{Handle, HostOwner, ModalGuard, Widget};
+use crate::bevy_shell::local_art::skin::Dress;
 use bevy::{
     picking::hover::Hovered,
     prelude::*,
@@ -77,6 +78,11 @@ pub(in crate::bevy_shell::game_ui) fn spawn(
         let button = commands
             .spawn((
                 Step { target, direction },
+                if up {
+                    Dress::ScrollUp
+                } else {
+                    Dress::ScrollDown
+                },
                 Name::new(if up { "Scroll up" } else { "Scroll down" }),
                 Button,
                 bevy::input_focus::tab_navigation::TabIndex(0),

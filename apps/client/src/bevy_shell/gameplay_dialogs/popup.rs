@@ -254,6 +254,7 @@ pub(in crate::bevy_shell) fn spawn(
                             ..default()
                         },
                         BackgroundColor(Color::srgb_u8(112, 112, 112)),
+                        crate::bevy_shell::local_art::skin::Dress::Separator,
                     ))
                     .id();
                 commands.entity(root).add_child(line);

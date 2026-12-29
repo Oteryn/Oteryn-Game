@@ -1,5 +1,6 @@
 //! Progress bar, scroll bar and the small arrow drawn from fixed UI pixels.
 use super::*;
+use crate::bevy_shell::local_art::skin::Dress;
 use bevy::ui_widgets::{ControlOrientation, Scrollbar, ScrollbarThumb};
 
 /// The live state of a progress bar; change it to move the bar.
@@ -33,6 +34,7 @@ pub(in crate::bevy_shell::game_ui) fn progress(
                 ..default()
             },
             BackgroundColor(color),
+            Dress::Progress,
             Pickable::IGNORE,
         ))
         .id();
