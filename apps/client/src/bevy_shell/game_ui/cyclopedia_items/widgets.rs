@@ -1,411 +1,550 @@
-use super::*;
-#[path = "captions.rs"]
-mod captions;
-use captions::{caption, polish};
+//! The areas of `tab/items/items.otui` in the body of the Cyclopedia window.
+use super::{
+    super::{
+        cyclopedia_frame::frame,
+        cyclopedia_navigation::Subject,
+        parts::{Cells, ListSpec, SearchSpec, check_box, combo, list, scrollbar, search},
+    },
+    show::CLASSES,
+    *,
+};
+use bevy::{text::EditableTextFilter, ui_widgets::ScrollArea};
+use std::time::Duration;
 
-pub(super) fn build(
-    commands: &mut Commands,
-    skin: &Skins,
-    panel: &Panel,
-    details: &str,
-    (search_value, own_draft): (&str, Option<&str>),
-    control: Control,
-    (can_continue_drops, loot, filters): (bool, LootControls, Filters),
-) -> Entity {
-    use crate::bevy_shell::game_ui::{cyclopedia_frame::frame, cyclopedia_navigation::Subject};
-    let shown = frame(
-        commands,
-        skin,
-        "cyclopedia_items",
-        control.generation,
-        (Subject::Items, None),
-    );
-    let (overlay, window) = (shown.overlay, shown.body);
-    let controls = viewport(commands, window, true);
-    label(
-        commands,
-        skin,
-        controls,
-        if polish() {
-            "Wpisz nazwę, wybierz kategorię i kliknij „Przeglądaj”. Ceny uwzględniają oferty i zawarte transakcje."
-        } else {
-            "Search item name; choose a category, then Browse. Prices include market offers and completed trades."
-        },
-    );
-    let search = commands
-        .spawn((
-            Search,
-            TextInput,
-            bevy::input_focus::tab_navigation::TabIndex(0),
-            EditableText::new(search_value),
-            source::font(skin.font.clone(), false),
-            TextColor(source::TEXT_COLOR),
-            BackgroundColor(Color::srgb_u8(34, 34, 34)),
+/// The widgets the tab changes while it is open.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct View {
+    pub overlay: Entity,
+    pub categories: Entity,
+    pub level: Entity,
+    pub vocation: Entity,
+    pub one_hand: Entity,
+    pub two_hands: Entity,
+    pub class: Entity,
+    pub items: Entity,
+    pub picture: Entity,
+    pub search: Entity,
+    pub notice: Entity,
+    pub source: Entity,
+    pub npc: Entity,
+    pub average: Entity,
+    pub manage: Entity,
+    pub empty: Entity,
+    pub info: Entity,
+    pub details: Entity,
+    pub sell: Entity,
+    pub buy: Entity,
+    pub market: Entity,
+    pub own: Entity,
+    pub result: Entity,
+    pub track: Entity,
+    pub sale: Entity,
+    pub loot: Entity,
+}
+
+/// OTClient's left column.
+const LEFT: f32 = 200.;
+const GAP: f32 = 5.;
+
+struct Build<'a, 'w, 's> {
+    commands: &'a mut Commands<'w, 's>,
+    skins: &'a Skins,
+}
+impl Build<'_, '_, '_> {
+    fn node(&mut self, parent: Entity, node: Node) -> Entity {
+        self.commands.spawn((node, ChildOf(parent))).id()
+    }
+    fn row(&mut self, parent: Entity) -> Entity {
+        self.node(
+            parent,
             Node {
                 width: percent(100.),
-                min_height: px(24.),
                 flex_shrink: 0.,
-                padding: UiRect::all(px(4.)),
-                overflow: Overflow::clip(),
+                column_gap: px(GAP),
+                align_items: AlignItems::Center,
                 ..default()
             },
+        )
+    }
+    fn column(&mut self, parent: Entity, height: f32) -> Entity {
+        self.node(
+            parent,
+            Node {
+                width: percent(100.),
+                height: px(height),
+                flex_shrink: 0.,
+                flex_direction: FlexDirection::Column,
+                ..default()
+            },
+        )
+    }
+    fn text(&mut self, parent: Entity, value: &str) -> Entity {
+        self.commands
+            .spawn((
+                source::text(value, source::font(self.skins.font.clone(), false)),
+                ChildOf(parent),
+            ))
+            .id()
+    }
+    fn button(&mut self, parent: Entity, value: &str, width: f32) -> Entity {
+        let button = self
+            .commands
+            .spawn((
+                source::button(self.skins.buttons.clone(), width),
+                ChildOf(parent),
+            ))
+            .id();
+        self.commands.spawn((
+            source::button_caption(value, self.skins.font.clone()),
+            ChildOf(button),
+        ));
+        button
+    }
+    fn toggle(&mut self, parent: Entity, value: &str, toggle: Toggle) -> Entity {
+        let button = self.button(parent, value, 47.);
+        self.commands
+            .entity(button)
+            .try_insert(toggle)
+            .observe(toggled);
+        button
+    }
+    fn check(&mut self, parent: Entity, value: &str, check: Check) -> Entity {
+        let row = check_box(self.commands, self.skins, parent, value, false);
+        self.commands.entity(row).try_insert(check).observe(checked);
+        row
+    }
+    /// A sunken field whose text scrolls.
+    fn area(&mut self, parent: Entity) -> Entity {
+        let frame = self
+            .commands
+            .spawn((
+                Node {
+                    width: percent(100.),
+                    flex_grow: 1.,
+                    flex_basis: px(0.),
+                    min_height: px(0.),
+                    border: px(1.).all(),
+                    ..default()
+                },
+                BackgroundColor(Color::srgb_u8(65, 65, 65)),
+                BorderColor {
+                    top: Color::srgb_u8(20, 20, 20),
+                    left: Color::srgb_u8(20, 20, 20),
+                    right: Color::srgb_u8(116, 117, 117),
+                    bottom: Color::srgb_u8(116, 117, 117),
+                },
+                ChildOf(parent),
+            ))
+            .id();
+        let area = self
+            .commands
+            .spawn((
+                ScrollArea,
+                ScrollPosition::default(),
+                Node {
+                    flex_grow: 1.,
+                    flex_basis: px(0.),
+                    min_width: px(0.),
+                    height: percent(100.),
+                    overflow: Overflow::scroll_y(),
+                    flex_direction: FlexDirection::Column,
+                    ..default()
+                },
+                ChildOf(frame),
+            ))
+            .id();
+        scrollbar(self.commands, frame, area);
+        area
+    }
+    /// The gold value at the right end of a row.
+    fn value(&mut self, parent: Entity, label: &str) -> Entity {
+        let row = self.row(parent);
+        self.text(row, label);
+        self.node(
+            row,
+            Node {
+                flex_grow: 1.,
+                ..default()
+            },
+        );
+        let field = self
+            .commands
+            .spawn((
+                Node {
+                    width: px(100.),
+                    height: px(22.),
+                    flex_shrink: 0.,
+                    padding: UiRect::horizontal(px(4.)),
+                    column_gap: px(4.),
+                    justify_content: JustifyContent::FlexEnd,
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+                source::frame(self.skins.inset.clone(), [1.; 4]),
+                ChildOf(row),
+            ))
+            .id();
+        let text = self.text(field, "0");
+        picture(
+            self.commands,
+            self.skins,
+            field,
+            &Picture::Item {
+                appearance: 3031,
+                count: 1,
+            },
+            14.,
+        );
+        text
+    }
+}
+
+pub(super) fn build(commands: &mut Commands, skins: &Skins, generation: u64) -> View {
+    let shown = frame(
+        commands,
+        skins,
+        "cyclopedia_items",
+        generation,
+        (Subject::Items, None),
+    );
+    let mut build = Build { commands, skins };
+    let body = build.node(
+        shown.body,
+        Node {
+            width: percent(100.),
+            flex_grow: 1.,
+            flex_basis: px(0.),
+            min_height: px(0.),
+            ..default()
+        },
+    );
+    let left = build.node(
+        body,
+        Node {
+            width: px(LEFT),
+            height: percent(100.),
+            flex_shrink: 0.,
+            flex_direction: FlexDirection::Column,
+            row_gap: px(4.),
+            ..default()
+        },
+    );
+    build.commands.spawn((
+        Node {
+            width: px(2.),
+            height: percent(100.),
+            flex_shrink: 0.,
+            margin: UiRect::horizontal(px(10.)),
+            border: UiRect::horizontal(px(1.)),
+            ..default()
+        },
+        BorderColor {
+            left: Color::srgb_u8(27, 27, 27),
+            right: Color::srgb_u8(116, 116, 116),
+            ..BorderColor::all(Color::NONE)
+        },
+        ChildOf(body),
+    ));
+    let right = build.node(
+        body,
+        Node {
+            flex_grow: 1.,
+            flex_basis: px(0.),
+            min_width: px(0.),
+            height: percent(100.),
+            flex_direction: FlexDirection::Column,
+            ..default()
+        },
+    );
+
+    build.text(left, &format!("{}:", caption("Categories")));
+    let area = build.column(left, 60.);
+    let categories = list(
+        build.commands,
+        area,
+        ListSpec {
+            cells: Cells::Rows(16.),
+            count: 0,
+            selected: None,
+            remember: None,
+        },
+    );
+    build
+        .commands
+        .entity(categories)
+        .try_insert(Name::new("cyclopedia.items.categories"))
+        .observe(fill_category)
+        .observe(category_chosen);
+    let row = build.row(left);
+    let level = build.toggle(row, caption("Level"), Toggle::Level);
+    let vocation = build.toggle(row, caption("Voc."), Toggle::Vocation);
+    let one_hand = build.toggle(row, "1H", Toggle::OneHand);
+    let two_hands = build.toggle(row, "2H", Toggle::TwoHands);
+    let row = build.row(left);
+    build.text(row, &format!("{}:", caption("Items")));
+    build.node(
+        row,
+        Node {
+            flex_grow: 1.,
+            ..default()
+        },
+    );
+    let class = combo(
+        build.commands,
+        skins,
+        row,
+        CLASSES.map(|class| caption(class).to_owned()).into(),
+        0,
+        77.,
+    );
+    build.commands.entity(class).observe(class_chosen);
+    let area = build.node(
+        left,
+        Node {
+            width: percent(100.),
+            min_height: px(120.),
+            flex_grow: 1.,
+            flex_basis: px(0.),
+            flex_direction: FlexDirection::Column,
+            ..default()
+        },
+    );
+    let items = list(
+        build.commands,
+        area,
+        ListSpec {
+            cells: Cells::Rows(35.),
+            count: 0,
+            selected: None,
+            remember: None,
+        },
+    );
+    build
+        .commands
+        .entity(items)
+        .try_insert(Name::new("cyclopedia.items.list"))
+        .observe(fill_item)
+        .observe(item_chosen);
+    let row = build.row(left);
+    let slot = build
+        .commands
+        .spawn((
+            Node {
+                width: px(34.),
+                height: px(34.),
+                padding: px(1.).all(),
+                flex_shrink: 0.,
+                ..default()
+            },
+            source::frame(skins.inset.clone(), [1.; 4]),
+            ChildOf(row),
         ))
         .id();
-    if panel.pending || !panel.selected {
-        commands.entity(search).try_insert(InteractionDisabled);
-    }
-    commands.entity(controls).add_child(search);
-    commands.spawn((
-        ChildOf(controls),
-        Notice,
+    let drawn = picture(build.commands, skins, slot, &Picture::Unknown, 32.);
+    let side = build.node(
+        row,
+        Node {
+            flex_grow: 1.,
+            flex_direction: FlexDirection::Column,
+            ..default()
+        },
+    );
+    build.text(side, &format!("{}:", caption("Search")));
+    let line = build.row(side);
+    let field = search(
+        build.commands,
+        skins,
+        line,
+        SearchSpec {
+            text: "",
+            width: px(134.),
+            max: 64,
+            rest: Duration::from_millis(350),
+        },
+    );
+    build
+        .commands
+        .entity(field)
+        .try_insert(Name::new("cyclopedia.items.search"))
+        .observe(searched);
+    let clear = build.button(line, "X", 20.);
+    build
+        .commands
+        .entity(clear)
+        .try_insert(Name::new("cyclopedia.items.clear"))
+        .observe(cleared);
+    let notice = build.text(left, "");
+    build.commands.entity(notice).try_insert((
+        Name::new("cyclopedia.items.notice"),
+        TextLayout::linebreak(bevy::text::LineBreak::WordOrCharacter),
         Node {
             width: percent(100.),
             flex_shrink: 0.,
             ..default()
         },
-        Text::new(""),
-        source::font(skin.font.clone(), false),
-        TextColor(source::TEXT_COLOR),
     ));
-    label(
-        commands,
-        skin,
-        controls,
-        &format!(
-            "{}: {}",
-            caption("Category"),
-            if panel.category.is_empty() {
-                caption("All")
-            } else {
-                &panel.category
-            }
-        ),
-    );
-    let buttons = commands
-        .spawn(Node {
+    let source_area = build.node(
+        left,
+        Node {
+            display: Display::None,
             width: percent(100.),
             flex_shrink: 0.,
-            flex_wrap: FlexWrap::Wrap,
-            column_gap: px(4.),
+            flex_direction: FlexDirection::Column,
+            row_gap: px(2.),
+            ..default()
+        },
+    );
+    build.text(source_area, &format!("{}:", caption("Loot Value Source")));
+    let npc = build.check(source_area, caption("NPC Buy Value"), Check::Npc);
+    let average = build.check(source_area, caption("Market Average Value"), Check::Market);
+    let manage = build.button(left, caption("Manage Containers"), 128.);
+    build.commands.entity(manage).observe(manage_containers);
+
+    let empty = build.text(
+        right,
+        caption("Please select an item from the list to see its details here."),
+    );
+    let info = build.node(
+        right,
+        Node {
+            display: Display::None,
+            width: percent(100.),
+            flex_grow: 1.,
+            flex_basis: px(0.),
+            min_height: px(0.),
+            flex_direction: FlexDirection::Column,
             row_gap: px(4.),
             ..default()
-        })
-        .id();
-    commands.entity(controls).add_child(buttons);
-    let selected = panel
-        .catalogue_definition
-        .parse::<u32>()
-        .ok()
-        .is_some_and(|id| panel.catalogue.contains_key(&id));
-    if selected && loot.analyser {
-        let price_row = commands
-            .spawn((
-                ChildOf(controls),
-                Node {
-                    width: percent(100.),
-                    flex_shrink: 0.,
-                    align_items: AlignItems::Center,
-                    column_gap: px(6.),
-                    ..default()
-                },
-            ))
-            .id();
-        let price_label = loot.source.zip(loot.value).map_or_else(
-            || caption("Loot unit value").into(),
-            |(source, value)| captions::unit_price(source, value),
-        );
-        commands
-            .spawn((
-                ChildOf(price_row),
-                source::text(price_label, source::font(skin.font.clone(), false)),
-                Node {
-                    min_width: px(0.),
-                    ..default()
-                },
-            ))
-            .try_insert(TextLayout::linebreak(
-                bevy::text::LineBreak::WordOrCharacter,
-            ));
-        commands.spawn((
-            ChildOf(price_row),
-            OwnPrice,
-            TextInput,
-            bevy::input_focus::tab_navigation::TabIndex(1),
-            EditableText::new(
-                own_draft
-                    .or(loot.value.map(|v| v.to_string()).as_deref())
-                    .unwrap_or(""),
-            ),
-            source::font(skin.font.clone(), false),
-            TextColor(source::TEXT_COLOR),
-            BackgroundColor(Color::srgb_u8(34, 34, 34)),
+        },
+    );
+    build.text(info, &format!("{}:", caption("Basic Item Details")));
+    let area = build.column(info, 140.);
+    let details = build.area(area);
+    build
+        .commands
+        .entity(details)
+        .try_insert(Name::new("cyclopedia.items.details"));
+    let row = build.node(
+        info,
+        Node {
+            width: percent(100.),
+            height: px(100. + 17.),
+            flex_shrink: 0.,
+            column_gap: px(8.),
+            ..default()
+        },
+    );
+    let [sell, buy] = ["Sell To", "Buy From"].map(|title| {
+        let column = build.node(
+            row,
             Node {
-                width: px(160.),
-                min_height: px(24.),
-                flex_shrink: 0.,
-                padding: UiRect::all(px(4.)),
-                overflow: Overflow::clip(),
-                ..default()
-            },
-        ));
-    }
-    for (action, key, enabled) in [
-        (Action::Browse, "Browse", true),
-        (Action::Next, "Next page", panel.catalogue_next.is_some()),
-        (
-            Action::Category(true),
-            "Previous category",
-            !panel.categories().is_empty(),
-        ),
-        (
-            Action::Category(false),
-            "Next category",
-            !panel.categories().is_empty(),
-        ),
-        (Action::Details, "Item details", selected),
-        (Action::DropSources, "Drop sources", selected),
-        (
-            Action::NextDropSources,
-            "Next drop sources",
-            can_continue_drops,
-        ),
-        (
-            Action::Track,
-            if loot.tracked {
-                "Stop tracking drops"
-            } else {
-                "Track drops"
-            },
-            selected && loot.analyser,
-        ),
-        (
-            Action::ExcludeSale,
-            if loot.excluded {
-                "Allow quick selling"
-            } else {
-                "Exclude from quick selling"
-            },
-            selected,
-        ),
-        (
-            Action::MarketValue,
-            "Use market average",
-            selected && loot.analyser && loot.market.is_some(),
-        ),
-        (
-            Action::MerchantValue,
-            "Use merchant buy price",
-            selected && loot.analyser && loot.merchant.is_some(),
-        ),
-        (Action::OwnValue, "Use own value", selected && loot.analyser),
-        (Action::Prices, "Market prices", selected),
-        (
-            Action::Hands,
-            ["Hands: all", "One-handed weapons", "Two-handed weapons"][usize::from(filters.hands)],
-            true,
-        ),
-        (
-            Action::Class,
-            filters.class.map_or("Class: all", |c| {
-                ["Unclassified", "Class 1", "Class 2", "Class 3", "Class 4"][usize::from(c)]
-            }),
-            true,
-        ),
-        (
-            Action::Level,
-            if filters.level {
-                "Own level only"
-            } else {
-                "All levels"
-            },
-            true,
-        ),
-        (
-            Action::Vocation,
-            if filters.vocation {
-                "Own vocation only"
-            } else {
-                "All vocations"
-            },
-            true,
-        ),
-        (
-            Action::ManageLoot,
-            "Manage loot containers",
-            selected && loot.available,
-        ),
-        (
-            Action::LootFilter(Mode::Skip),
-            if loot.skipped {
-                "Remove from skip list"
-            } else {
-                "Add to skip list"
-            },
-            selected && loot.ready,
-        ),
-        (
-            Action::LootFilter(Mode::Accept),
-            if loot.accepted {
-                "Remove from accept list"
-            } else {
-                "Add to accept list"
-            },
-            selected && loot.ready,
-        ),
-        (Action::Close, "Close", true),
-    ] {
-        button(
-            commands,
-            skin,
-            buttons,
-            Control { action, ..control },
-            caption(key),
-            action != Action::Close && (!enabled || panel.pending || !panel.selected),
-        );
-    }
-    let scroll = viewport(commands, window, false);
-    for item in panel.catalogue.values() {
-        button(
-            commands,
-            skin,
-            scroll,
-            Control {
-                action: Action::Select(item.definition_ref),
-                ..control
-            },
-            &item.name,
-            panel.pending || !panel.selected,
-        );
-    }
-    label(commands, skin, scroll, &captions::details_text(details));
-    if panel.pending {
-        label(commands, skin, scroll, caption("Waiting for the server"));
-    }
-    overlay
-}
-
-// Keep navigation fixed and let narrow windows scroll the wrapped tools independently.
-// Height follows the preferred content size until the controls reach their cap.
-fn viewport(commands: &mut Commands, window: Entity, controls: bool) -> Entity {
-    use crate::bevy_shell::game_ui::{hud_panes, otui};
-    let frame = commands
-        .spawn((
-            ChildOf(window),
-            Node {
-                width: percent(100.),
-                min_height: px(0.),
-                max_height: if controls { percent(54.) } else { Val::Auto },
-                flex_basis: if controls { Val::Auto } else { px(0.) },
-                flex_grow: if controls { 0. } else { 1. },
-                flex_direction: FlexDirection::Column,
-                overflow: Overflow::clip(),
-                ..default()
-            },
-        ))
-        .id();
-    let area = commands
-        .spawn((
-            ChildOf(frame),
-            ScrollArea,
-            ScrollPosition::default(),
-            Node {
-                width: percent(100.),
                 flex_grow: 1.,
-                min_height: px(0.),
-                padding: UiRect::right(px(otui::SCROLL_W + otui::SCROLL_RIGHT + 3.)),
-                overflow: Overflow::scroll_y(),
+                flex_basis: px(0.),
+                min_width: px(0.),
+                height: percent(100.),
                 flex_direction: FlexDirection::Column,
                 row_gap: px(4.),
                 ..default()
             },
-        ))
-        .id();
-    hud_panes::scroll::spawn(commands, frame, None, area);
-    area
-}
-fn label(commands: &mut Commands, skin: &Skins, parent: Entity, text: &str) {
-    let child = commands
-        .spawn((
-            source::text(text, source::font(skin.font.clone(), false)),
+        );
+        build.text(column, &format!("{}:", caption(title)));
+        let area = build.area(column);
+        let text = build.text(area, "");
+        build.commands.entity(text).try_insert((
+            TextLayout::linebreak(bevy::text::LineBreak::WordOrCharacter),
             Node {
                 width: percent(100.),
                 flex_shrink: 0.,
+                padding: px(3.).all(),
                 ..default()
             },
-        ))
-        .try_insert(TextLayout::linebreak(
-            bevy::text::LineBreak::WordOrCharacter,
-        ))
-        .id();
-    commands.entity(parent).add_child(child);
-}
-fn button(
-    commands: &mut Commands,
-    skin: &Skins,
-    parent: Entity,
-    control: Control,
-    caption: &str,
-    disabled: bool,
-) {
-    let button = commands
-        .spawn((source::button(skin.buttons.clone(), 130.), control))
-        .observe(activate)
-        .id();
-    commands
-        .entity(button)
-        .entry::<Node>()
-        .and_modify(move |mut node| {
-            size_button(&mut node, control.action);
-        });
-    if disabled {
-        commands.entity(button).try_insert(InteractionDisabled);
-    }
-    let caption = commands
-        .spawn(source::button_caption(caption, skin.font.clone()))
+        ));
+        text
+    });
+    let market = build.value(info, &format!("{}:", caption("Average Market Value")));
+    let row = build.row(info);
+    build.text(row, &format!("{}:", caption("Own Value")));
+    build.node(
+        row,
+        Node {
+            flex_grow: 1.,
+            ..default()
+        },
+    );
+    let own = search(
+        build.commands,
+        skins,
+        row,
+        SearchSpec {
+            text: "",
+            width: px(100.),
+            max: 9,
+            rest: Duration::ZERO,
+        },
+    );
+    build
+        .commands
+        .entity(own)
         .try_insert((
-            TextLayout::linebreak(bevy::text::LineBreak::WordOrCharacter),
-            Node {
-                min_width: px(0.),
-                max_width: percent(100.),
-                ..default()
+            Name::new("cyclopedia.items.own"),
+            EditableTextFilter::new(|letter| letter.is_ascii_digit()),
+            TextLayout {
+                justify: Justify::Right,
+                linebreak: bevy::text::LineBreak::NoWrap,
             },
         ))
-        .id();
-    commands.entity(button).add_child(caption);
-    commands.entity(parent).add_child(button);
-}
-
-fn size_button(node: &mut Node, action: Action) {
-    node.width = if matches!(action, Action::Select(_)) {
-        percent(100.)
-    } else {
-        Val::Auto
-    };
-    node.min_width = if matches!(action, Action::Select(_)) {
-        px(0.)
-    } else {
-        px(72.)
-    };
-    node.max_width = percent(100.);
-    node.height = Val::Auto;
-    node.min_height = px(20.);
-    node.flex_shrink = 0.;
-    node.padding = UiRect::axes(px(6.), px(3.));
-}
-
-#[test]
-fn catalogue_items_fill_available_width_and_controls_can_wrap() {
-    let mut node = Node {
-        width: px(130.),
-        height: px(20.),
-        ..default()
-    };
-    size_button(&mut node, Action::Select(42));
-    assert_eq!(node.width, percent(100.));
-    assert_eq!(node.height, Val::Auto);
-    assert_eq!(node.flex_shrink, 0.);
-    size_button(&mut node, Action::ExcludeSale);
-    assert_eq!(node.width, Val::Auto);
-    assert_eq!(node.max_width, percent(100.));
-    assert_eq!(node.min_height, px(20.));
+        .observe(valued);
+    let result = build.value(info, &format!("{}:", caption("Resulting Value")));
+    build
+        .commands
+        .entity(result)
+        .try_insert(Name::new("cyclopedia.items.result"));
+    build.node(
+        info,
+        Node {
+            flex_grow: 1.,
+            ..default()
+        },
+    );
+    let foot = build.row(info);
+    let side = build.node(
+        foot,
+        Node {
+            flex_direction: FlexDirection::Column,
+            row_gap: px(4.),
+            flex_grow: 1.,
+            ..default()
+        },
+    );
+    let track = build.check(side, caption("Track drops of this item"), Check::Track);
+    let sale = build.check(side, caption("Skip when Quick Selling"), Check::Sale);
+    let loot = build.check(foot, caption("Skip when Quick Looting"), Check::Loot);
+    View {
+        overlay: shown.overlay,
+        categories,
+        level,
+        vocation,
+        one_hand,
+        two_hands,
+        class,
+        items,
+        picture: drawn,
+        search: field,
+        notice,
+        source: source_area,
+        npc,
+        average,
+        manage,
+        empty,
+        info,
+        details,
+        sell,
+        buy,
+        market,
+        own,
+        result,
+        track,
+        sale,
+        loot,
+    }
 }

@@ -36,6 +36,7 @@ pub(super) struct Frame {
     /// The empty column between the tab icons and the footer.
     pub body: Entity,
     /// The end of the footer's left side, for a button of the tab ("Bestiary Tracker").
+    #[allow(dead_code)] // The Bestiary tab puts its tracker button here.
     pub footer: Entity,
 }
 

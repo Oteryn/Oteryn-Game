@@ -1,39 +1,49 @@
-//! Refused search and price input must say why.
+//! Refused search and price input must say why, or not get into the field.
 use super::*;
-
-fn type_into<C: Component>(app: &mut App, value: &str) -> TestResult {
-    app.world_mut()
-        .query_filtered::<&mut EditableText, With<C>>()
-        .single_mut(app.world_mut())?
-        .editor_mut()
-        .set_text(value);
-    Ok(())
-}
 
 #[test]
 fn over_long_search_explains_itself() -> TestResult {
-    let (mut app, _link, _receiver, _outbox) = catalogue_window()?;
-    type_into::<Search>(&mut app, &format!("{}x", "é".repeat(128)))?;
-    click(&mut app, Action::Browse)?;
-    app.update();
-    assert!(visible(&mut app).contains("Search text is too long"));
-    type_into::<Search>(&mut app, "")?;
-    click(&mut app, Action::Browse)?;
-    app.update();
-    assert!(!visible(&mut app).contains("Search text is too long"));
-    Ok(())
+    scenario(|| {
+        for size in SIZES {
+            let mut client = tab(size)?;
+            search_for(&mut client, &"é".repeat(33))?;
+            client.wait("the reason", |app| {
+                visible(app).contains("Search text is too long")
+            })?;
+            client.click("X", |app| named(app, "cyclopedia.items.clear"))?;
+            client.wait("no reason", |app| {
+                !visible(app).contains("Search text is too long")
+            })?;
+        }
+        Ok(())
+    })
 }
 
+/// OTClient's own value takes digits only, nine at most.
 #[test]
 fn price_that_is_not_a_number_explains_itself() -> TestResult {
-    let (mut app, link, _receiver, outbox) = catalogue_window()?;
-    outbox.bevy_analyser_initialize();
-    click(&mut app, Action::Select(42))?;
-    app.update();
-    type_into::<OwnPrice>(&mut app, "10k")?;
-    click(&mut app, Action::OwnValue)?;
-    app.update();
-    assert!(!link.analyser_panel().loot_prices.contains_key(&42));
-    assert!(visible(&mut app).contains("Enter a price as a whole number"));
-    Ok(())
+    scenario(|| {
+        for size in SIZES {
+            let mut client = swords(size)?;
+            choose_sword(&mut client, Some(19))?;
+            client.click("own value", |app| named(app, OWN))?;
+            let keys = [
+                (KeyCode::KeyK, "k"),
+                (KeyCode::Digit1, "1"),
+                (KeyCode::Period, "."),
+                (KeyCode::Digit0, "0"),
+                (KeyCode::KeyK, "k"),
+            ];
+            client.type_text(&keys)?;
+            client.wait("the digits alone", |app| {
+                named(app, OWN)
+                    .and_then(|field| app.world().get::<EditableText>(field))
+                    .is_some_and(|field| field.value() == "10")
+                    && reads(app, RESULT) == "10"
+            })?;
+            let panel = client.link()?.analyser_panel();
+            assert_eq!(panel.loot_prices.get(&SWORD), Some(&10));
+        }
+        Ok(())
+    })
 }

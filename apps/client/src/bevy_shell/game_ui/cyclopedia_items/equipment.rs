@@ -1,6 +1,6 @@
 use super::*;
 
-#[derive(Clone, Copy, Default, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub(super) struct Filters {
     pub hands: u8,
     pub class: Option<u8>,
@@ -9,25 +9,20 @@ pub(super) struct Filters {
 }
 
 impl Filters {
+    /// Keeps the rows that pass; a row whose details are still on their way waits outside.
     pub fn project(self, panel: &mut Panel, link: &crate::play::PlayLink) {
         if self == Self::default() {
             return;
         }
-        link.request_equipment_details();
         let character = link.cyclopedia_character_panel();
         let level = character.general.map(|stats| stats.level);
         let profession = character
             .vocation_id
             .and_then(oteryn_client_ui::cyclopedia_character::vocation_title);
-        panel.catalogue.retain(|id, row| {
+        panel.catalogue.retain(|id, _| {
             let Some(Some(item)) = panel.equipment_details.get(id) else {
                 return false;
             };
-            for (key, value) in &item.attributes {
-                if !row.attributes.iter().any(|(name, _)| name == key) {
-                    row.attributes.push((key.clone(), value.clone()));
-                }
-            }
             let field = |name| {
                 item.attributes
                     .iter()
@@ -62,13 +57,5 @@ impl Filters {
                         })
                     }))
         });
-        if !panel
-            .catalogue_definition
-            .parse::<u32>()
-            .ok()
-            .is_some_and(|id| panel.catalogue.contains_key(&id))
-        {
-            panel.catalogue_definition.clear();
-        }
     }
 }

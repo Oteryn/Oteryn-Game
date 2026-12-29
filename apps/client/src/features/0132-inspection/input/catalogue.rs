@@ -50,40 +50,32 @@ impl PlayLink {
         let mailbox = lock(&self.mailbox);
         mailbox.catalogue_price(item)
     }
+    /// Values an item in the loot analyser. A source without a price leaves the item without
+    /// one until the source reports it.
     #[cfg(bevy_shell)]
     pub(crate) fn catalogue_choose_price(
         &self,
         id: u32,
         source: oteryn_client_ui::analyser::PriceSource,
-        shown: u64,
+        price: Option<u64>,
     ) -> bool {
-        use oteryn_client_ui::analyser::{PriceSource, Tool};
+        use oteryn_client_ui::analyser::Tool;
         let mut mailbox = lock(&self.mailbox);
-        let (market, merchant, _, _) = mailbox.catalogue_price(id);
-        if match source {
-            PriceSource::Market => market != Some(shown),
-            PriceSource::Merchant => merchant != Some(shown),
-            PriceSource::Own => false,
-        } {
+        if !mailbox.analyser.selected || !knows(&mailbox.discovery.inspection, id) {
             return false;
         }
-        let panel = &mailbox.discovery.inspection;
-        if !mailbox.analyser.selected
-            || !panel.catalogue_open
-            || !panel.selected
-            || panel.pending
-            || panel.catalogue_definition.parse() != Ok(id)
-            || !panel.catalogue.contains_key(&id)
-        {
-            return false;
-        }
+        let Some(price) = price else {
+            mailbox.analyser.loot_sources.insert(id, source);
+            mailbox.refresh_loot_quote(id, None, source);
+            return true;
+        };
         let analyser = &mut mailbox.analyser;
         let old = analyser.tool;
         analyser.tool = Tool::Loot;
         let saved = oteryn_client_ui::analyser::set_item_price(
             analyser,
             &id.to_string(),
-            &shown.to_string(),
+            &price.to_string(),
         );
         analyser.tool = old;
         if saved {
@@ -107,13 +99,7 @@ impl PlayLink {
     #[cfg(bevy_shell)]
     pub(crate) fn catalogue_loot_preference(&self, id: u32, tracking: bool, enabled: bool) {
         let mut mailbox = lock(&self.mailbox);
-        let panel = &mailbox.discovery.inspection;
-        if !panel.catalogue_open
-            || !panel.selected
-            || panel.pending
-            || panel.catalogue_definition.parse() != Ok(id)
-            || !panel.catalogue.contains_key(&id)
-        {
+        if !knows(&mailbox.discovery.inspection, id) {
             return;
         }
         if tracking {
@@ -198,9 +184,13 @@ impl PlayLink {
     pub fn item_catalogue_open(&self) {
         let mut mailbox = lock(&self.mailbox);
         set_catalogue_open(&mut mailbox, true);
-        mailbox.request_panel_read(crate::play::activity_scope::PanelRead::ItemCatalogue, &self.commands, |mailbox, commands| {
-            submit(mailbox, commands, 0);
-        });
+        mailbox.request_panel_read(
+            crate::play::activity_scope::PanelRead::ItemCatalogue,
+            &self.commands,
+            |mailbox, commands| {
+                submit(mailbox, commands, 0);
+            },
+        );
     }
     pub fn item_catalogue_input(
         &self,
@@ -218,6 +208,17 @@ impl PlayLink {
         self.item_catalogue_open();
         true
     }
+}
+/// Whether the open catalogue has shown this item; a page on its way does not matter here.
+#[cfg(bevy_shell)]
+fn knows(panel: &oteryn_client_ui::inspection::Panel, id: u32) -> bool {
+    panel.catalogue_open
+        && panel.selected
+        && (panel.catalogue.contains_key(&id)
+            || panel
+                .inspected_items
+                .iter()
+                .any(|item| item.definition_ref == id))
 }
 pub(super) fn set_catalogue_open(mailbox: &mut crate::play::mailbox::Mailbox, open: bool) {
     #[cfg(bevy_shell)]
@@ -253,9 +254,7 @@ pub(in crate::play) fn submit(
             return;
         };
         if crate::play::feature_0063_market::input::enqueue_legacy_book(
-            mailbox,
-            commands,
-            definition,
+            mailbox, commands, definition,
         ) {
             mailbox.discovery.inspection.catalogue_market = Some(definition);
         } else {
@@ -340,8 +339,10 @@ pub(in crate::play) fn submit(
                 Request::Catalogue(reference)
             } else {
                 let after = if action == 8 {
-                    if !matches!(panel.last_request, Some(Request::CatalogueQuery(catalogue::Query::Drops { reference: previous, .. })) if previous == reference) {
-                        panel.feedback = "Browse drop sources again after changing the selected item".into();
+                    if !matches!(panel.last_request, Some(Request::CatalogueQuery(catalogue::Query::Drops { reference: previous, .. })) if previous == reference)
+                    {
+                        panel.feedback =
+                            "Browse drop sources again after changing the selected item".into();
                         return;
                     }
                     let Some(next) = panel.catalogue_drop_next else {
@@ -358,14 +359,16 @@ pub(in crate::play) fn submit(
         _ => return,
     };
     // A refused or malformed reply must not leave a cursor from an older query usable.
-    if matches!(
-        query,
-        Request::CatalogueQuery(catalogue::Query::Items { .. })
-    ) {
-        panel.equipment_details.clear();
+    if let Request::CatalogueQuery(catalogue::Query::Items { after, .. }) = query {
+        if after == 0 {
+            panel.equipment_details.clear();
+        }
         panel.catalogue_next = None;
     }
-    if matches!(query, Request::CatalogueQuery(catalogue::Query::Drops { .. })) {
+    if matches!(
+        query,
+        Request::CatalogueQuery(catalogue::Query::Drops { .. })
+    ) {
         panel.catalogue_drop_next = None;
     }
     if let Some(command) = request(panel, query)
