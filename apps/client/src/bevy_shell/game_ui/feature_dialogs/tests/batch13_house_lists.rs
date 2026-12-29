@@ -81,7 +81,7 @@ fn type_members(client: &mut Client) -> TestResult {
     client.wait("both members on their own lines", |app| {
         field(app, LIST)
             .and_then(|field| app.world().get::<EditableText>(field))
-            .is_some_and(|field| field.value().to_string() == text)
+            .is_some_and(|field| field.value() == text.as_str())
     })
 }
 
