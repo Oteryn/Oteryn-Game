@@ -9,7 +9,7 @@ use super::source_map_walk_fixtures::{Place, Walk, tile, walk};
 use crate::gameplay_transport::capabilities::SelectedCapabilities;
 use crate::gameplay_transport::connection::FreshAdmissionAuthority;
 use crate::map::overlay::TilePos;
-use oteryn_protocol_oteryn::world_object::UseDisposition::{Committed, NothingToUse, TooFar};
+use oteryn_protocol_oteryn::world_object::UseDisposition::{Committed, NothingToUse};
 use oteryn_protocol_oteryn::world_spatial::{
     CAPABILITY_DIAGONAL_MOVEMENT_V1, CAPABILITY_PACED_MOVEMENT_V1,
 };
@@ -86,7 +86,8 @@ async fn play(w: &mut Walk<'_, '_, '_, '_>) -> TestResult {
     assert_eq!(w.shows(tile(33047, 32177, -8), 0), Some(469));
     walk_to(w.owner, w.admitted, tile(33046, 32177, -9)).await?;
     let first = chest(w.owner, &boxes[0].claim)?;
-    use_expect(w.owner, w.admitted, &first, TooFar).await?;
+    // Wire USE would auto-walk to the chest. Check reach before that walk.
+    super::annihilator_route_fixtures::refuse_distant_use(w.owner, w.admitted, &first).await?;
     claims(w.h, w.admitted, &[], 0).await?;
 
     let mut earned = Vec::new();
