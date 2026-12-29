@@ -29,8 +29,13 @@ fn ferumbras_ascension_opening_slice() -> TestResult {
         super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(NAME, 256 << 20, || {
             let gate = callback("authored-ferumbras-entrance")?;
             assert_eq!(gate.minimum_level, Some(150));
+            let approach = gate.failure_teleport.ok_or("approach")?;
+            // The scenario starts one tile west of its trigger.
             quest_npc_scenario(
-                gate.failure_teleport.ok_or("approach")?,
+                Position {
+                    x: approach.x + 1,
+                    ..approach
+                },
                 gate.minimum_level,
                 true,
                 16,
@@ -95,10 +100,14 @@ async fn play(
     let dungeon = gate.teleport.ok_or("dungeon")?;
     let back = callback("authored-ferumbras-return")?;
     let exit = back.selector.position.ok_or("return tile")?;
+    let bend = Position {
+        x: exit.x,
+        ..dungeon
+    };
     let world = super::quest_world_callbacks_fixtures::world_with_cells(
         &gate,
         start,
-        &[portal, dungeon, exit, pos],
+        &[portal, dungeon, bend, exit, pos],
     )?;
     owner.movement_cells = std::sync::Arc::new(
         world
