@@ -26,6 +26,7 @@ use oteryn_session::test_support::wire::{
 
 const EPOCH: u64 = 42;
 const REMOTE: &str = "Collect remotely (1 token)";
+const QUESTION: &str = "Claiming this reward will use 1 Instant Reward Access. Continue?";
 
 /// `daily_command` in the progression dispatch's gameplay_transport/daily_reward.rs for a player
 /// with two tokens and no shrine near. The first claim is refused, the next one takes a token.
@@ -138,7 +139,18 @@ fn a_token_collects_the_reward_once_away_from_the_shrine() -> TestResult {
 
             // The button of the shrine takes no click here.
             played.press_at("Collect")?;
+            // The tile of today asks before it spends a token, and so does the button.
+            played.press_named("reward_wall.free.2")?;
+            played.reads(QUESTION)?;
+            played.press("Cancel")?;
             played.press(REMOTE)?;
+            played.reads(QUESTION)?;
+            assert!(
+                played
+                    .unread(COMMAND_TYPE_DAILY_REWARD_REMOTE_CLAIM)
+                    .is_empty()
+            );
+            played.press("OK")?;
             assert!(
                 played
                     .sent(COMMAND_TYPE_DAILY_REWARD_REMOTE_CLAIM)?
@@ -150,6 +162,7 @@ fn a_token_collects_the_reward_once_away_from_the_shrine() -> TestResult {
             played.press("Refresh")?;
             refreshed(&mut played)?;
             played.press(REMOTE)?;
+            played.press("OK")?;
             assert!(
                 played
                     .sent(COMMAND_TYPE_DAILY_REWARD_REMOTE_CLAIM)?

@@ -80,7 +80,7 @@ fn manage_buttons_persists_visibility_order_and_restores_defaults() -> TestResul
     assert!(!expected.iter().any(|id| id == "battle"));
     assert_eq!(
         expected.iter().rev().take(2).collect::<Vec<_>>(),
-        ["tibia.prey_widget", "tibia.friends"]
+        ["tibia.friends", "tasks"]
     );
     assert!(
         expected

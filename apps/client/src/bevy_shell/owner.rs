@@ -88,6 +88,8 @@ pub(super) struct HostOwner {
     /// The toolbar asked for the boss slots while another boss request was pending.
     pub(in crate::bevy_shell) boss_slots_due: bool,
     pub(in crate::bevy_shell) boss_tab: BossTab,
+    /// The session that shows the task tracker in the sidebar.
+    pub(in crate::bevy_shell) task_tracker: Option<u64>,
     scope: Scope,
     pub phase: Phase,
     reconnect: reconnect::Schedule,
@@ -142,6 +144,7 @@ impl HostOwner {
             device_sign_out: None,
             boss_slots_due: false,
             boss_tab: BossTab::Catalogue,
+            task_tracker: None,
             scope: Scope {
                 character: None,
                 generation: 0,

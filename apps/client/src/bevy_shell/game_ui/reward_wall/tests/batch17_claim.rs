@@ -95,7 +95,8 @@ fn a_day_is_previewed_and_the_reward_is_claimed_once() -> TestResult {
             played.reads("Day 2 - today")?;
             assert!(played.unread(COMMAND_TYPE_DAILY_REWARD_CLAIM).is_empty());
 
-            played.press("Collect")?;
+            // The tile of today collects.
+            played.press_named("reward_wall.free.2")?;
             assert!(played.sent(COMMAND_TYPE_DAILY_REWARD_CLAIM)?.is_empty());
             played.reads("Open the daily reward shrine within reach, then refresh")?;
             played.reads("Day 2 - today")?;

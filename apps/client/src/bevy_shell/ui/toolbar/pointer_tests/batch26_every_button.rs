@@ -137,6 +137,10 @@ pub(super) fn windows(app: &mut App) -> BTreeMap<&'static str, bool> {
         ("memorial", link.appearance_panel().memorial.open),
         ("minimap", preferences.panel_visible("minimap")),
         ("outfit", link.appearance_panel().open),
+        (
+            "tibia.task_tracker",
+            owner.task_tracker == Some(owner.generation()),
+        ),
         ("premium", form_open(link, "Oteryn Premium overview")),
         ("prey", link.prey_panel().open),
         ("private", form_open(link, "Private channels")),

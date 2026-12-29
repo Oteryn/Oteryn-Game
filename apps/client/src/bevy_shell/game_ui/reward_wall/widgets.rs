@@ -63,7 +63,7 @@ pub(super) fn build(
     panel: &DailyRewardPanel,
     history: bool,
     help: Option<Help>,
-    preview: Option<u8>,
+    (preview, asking): (Option<u8>, bool),
     control: Control,
 ) -> Entity {
     let root = commands
@@ -416,6 +416,10 @@ pub(super) fn build(
             ),
         );
     }
+    if asking {
+        question(commands, skin, window, control);
+        return root;
+    }
     let tabs = controls(commands, window, JustifyContent::Center);
     for (kind, text) in [
         (Kind::Wall, local("Rewards", "Nagrody")),
@@ -504,6 +508,34 @@ pub(super) fn build(
     );
     root
 }
+/// `game_rewardwall.lua:1383`: the token is spent only after a yes.
+fn question(commands: &mut Commands, skin: &Skins, window: Entity, control: Control) {
+    centered(
+        commands,
+        skin,
+        window,
+        local(
+            "Claiming this reward will use 1 Instant Reward Access. Continue?",
+            "Odbiór tej nagrody zużyje 1 żeton zdalnego odbioru. Kontynuować?",
+        ),
+        true,
+    );
+    let answers = controls(commands, window, JustifyContent::Center);
+    let yes = Control {
+        kind: Kind::Spend,
+        ..control
+    };
+    let yes = button(commands, skin, answers, yes, "OK", true);
+    commands
+        .entity(yes)
+        .try_insert(super::super::window_focus::DefaultButton);
+    let no = Control {
+        kind: Kind::KeepToken,
+        ..control
+    };
+    button(commands, skin, answers, no, local("Cancel", "Anuluj"), true);
+}
+
 fn help_text(panel: &DailyRewardPanel, kind: Help) -> String {
     match kind {
         Help::RewardRules => {
@@ -767,7 +799,7 @@ fn button(
     control: Control,
     text: &str,
     enabled: bool,
-) {
+) -> Entity {
     let width = button_width(control.kind);
     let entity = commands
         .spawn((source::button(skin.buttons.clone(), width), control))
@@ -781,4 +813,5 @@ fn button(
         .id();
     commands.entity(entity).add_child(caption);
     commands.entity(parent).add_child(entity);
+    entity
 }

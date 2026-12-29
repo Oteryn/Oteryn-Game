@@ -2,7 +2,7 @@
 use super::board;
 use crate::bevy_shell::{
     click_harness::{SIZES, TestResult, scenario},
-    game_ui::live_client_tests::batch23_answers::{join, text_where},
+    game_ui::live_client_tests::batch23_answers::{join, text_where, toolbar},
 };
 use bevy::prelude::*;
 use oteryn_session::task_board::{
@@ -44,11 +44,16 @@ fn a_kill_of_the_server_moves_the_counts_of_the_task_tracker() -> TestResult {
         assert!(answer(3).is_some(), "the server's board does not encode");
         let kills = Arc::new(AtomicU32::new(3));
         let served = Arc::clone(&kills);
-        let mut live = join(SIZES[0], &[6, 72], &[], "tasks")?.answered(move |kind, _| {
-            (kind == COMMAND_TYPE_TASK_BOARD)
-                .then(|| answer(served.load(Ordering::Relaxed)))
-                .flatten()
-        });
+        let mut live =
+            join(SIZES[0], &[6, 72], &[], "tibia.task_tracker")?.answered(move |kind, _| {
+                (kind == COMMAND_TYPE_TASK_BOARD)
+                    .then(|| answer(served.load(Ordering::Relaxed)))
+                    .flatten()
+            });
+        assert!(rows(&mut live.client.app).is_empty(), "nobody opened it");
+        live.client.click("the task tracker button", |app| {
+            toolbar(app, "tibia.task_tracker")
+        })?;
         for (killed, end) in [(3, "3/10"), (4, "4/10"), (10, "10/10 (complete)")] {
             kills.store(killed, Ordering::Relaxed);
             live.until(end, |app| {
@@ -69,6 +74,9 @@ fn a_kill_of_the_server_moves_the_counts_of_the_task_tracker() -> TestResult {
             sent.len() >= 3 && sent.iter().all(|payload| *payload == query),
             "{sent:?}"
         );
-        Ok(())
+        live.client.click("the task tracker button", |app| {
+            toolbar(app, "tibia.task_tracker")
+        })?;
+        live.until("the closed tracker", |app| rows(app).is_empty())
     })
 }
