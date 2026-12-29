@@ -26,6 +26,9 @@ use oteryn_session::{
     },
 };
 
+#[path = "batch26_managed.rs"]
+mod batch26_managed;
+
 const BACKPACK: u64 = 100;
 const BAG: u64 = 200;
 
