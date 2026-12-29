@@ -77,7 +77,7 @@ async fn scenario(admin: String) -> TestResult {
         .await
         .map_err(debug)?;
     let deps = Dependencies::new()?;
-    let owner = deps.owner(&harness, &authority);
+    let mut owner = deps.owner(&harness, &authority);
     let session = deps.admitted.game_session_id;
     let catalogue = NpcDataCatalogue::load(
         std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../content")),
@@ -135,7 +135,9 @@ async fn scenario(admin: String) -> TestResult {
         .map_err(|_| "quest fence")?
         .ok_or("session")?
         .item_fence();
-    let talk = async |command_id, text: &str| {
+    let mut talk = async |command_id, text: &str| {
+        // Space the player messages across the production talk windows.
+        owner.clock_origin -= std::time::Duration::from_secs(1);
         owner
             .npc_talk(
                 deps.actor,
