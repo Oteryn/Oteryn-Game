@@ -16,7 +16,7 @@
   "props": [
     {
       "key": "oteryn:world-prop/kilmaresh/mirror-left",
-      "item": "oteryn:world-object.tibia.i31349",
+      "item": "oteryn:item.tibia.i31349",
       "position": {
         "x": 33899,
         "y": 31643,
@@ -26,7 +26,7 @@
     },
     {
       "key": "oteryn:world-prop/kilmaresh/mirror-right",
-      "item": "oteryn:world-object.tibia.i31349",
+      "item": "oteryn:item.tibia.i31349",
       "position": {
         "x": 33936,
         "y": 31647,
@@ -36,7 +36,7 @@
     },
     {
       "key": "oteryn:world-prop/kilmaresh/shrine",
-      "item": "oteryn:world-object.tibia.i31357",
+      "item": "oteryn:item.tibia.i31357",
       "position": {
         "x": 33914,
         "y": 31639,
