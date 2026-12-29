@@ -1,6 +1,6 @@
 //! Public Item templates and inverse loot sources from the admitted content pin.
 use oteryn_gameplay_dispatch_items::gameplay_transport::inspection::catalogue::{
-    name, native_category, project, records,
+    native_category, project, records,
 };
 use oteryn_protocol_oteryn::inspection::catalogue as wire;
 use oteryn_protocol_oteryn::inspection::catalogue::Query;
@@ -36,21 +36,45 @@ mod tests {
                 .ok_or("item page")?;
                 assert!(!page.items.is_empty());
                 let first = &page.items[0];
-                let categories: Vec<_> = first.attributes.iter()
+                let categories: Vec<_> = first
+                    .attributes
+                    .iter()
                     .find(|(key, _)| key == "Catalogue categories")
-                    .ok_or("categories")?.1.split('|').collect();
+                    .ok_or("categories")?
+                    .1
+                    .split('|')
+                    .collect();
                 assert_eq!(categories.len(), wire::MAX_CATEGORIES);
-                let (overflow_ref, _) = records(native, index).into_iter()
+                let (overflow_ref, _) = records(native, index)
+                    .into_iter()
                     .find(|(_, record)| !categories.contains(&native_category(record)))
                     .ok_or("fixture must exercise category overflow")?;
-                let other = u8::try_from(categories.iter().position(|name| *name == "Other")
-                    .ok_or("Other category")? + 1)?;
-                let overflow = project(native, index,
-                    wire::items(overflow_ref - 1, other, "").map_err(|e| format!("{e:?}"))?)
-                    .ok_or("overflow category page")?;
-                assert_eq!(overflow.items.first().ok_or("overflow item")?.definition_ref, overflow_ref);
-                assert!(overflow.items.iter().all(|item| item.attributes.iter()
-                    .any(|(key, value)| key == "Category" && value == "Other")));
+                let other = u8::try_from(
+                    categories
+                        .iter()
+                        .position(|name| *name == "Other")
+                        .ok_or("Other category")?
+                        + 1,
+                )?;
+                let overflow = project(
+                    native,
+                    index,
+                    wire::items(overflow_ref - 1, other, "").map_err(|e| format!("{e:?}"))?,
+                )
+                .ok_or("overflow category page")?;
+                assert_eq!(
+                    overflow
+                        .items
+                        .first()
+                        .ok_or("overflow item")?
+                        .definition_ref,
+                    overflow_ref
+                );
+                assert!(overflow.items.iter().all(|item| {
+                    item.attributes
+                        .iter()
+                        .any(|(key, value)| key == "Category" && value == "Other")
+                }));
                 let searched = project(
                     native,
                     index,
@@ -97,6 +121,6 @@ mod tests {
 
 #[path = "page_catalogue.rs"]
 mod page_catalogue;
-pub(super) use page_catalogue::project_page;
 #[allow(unused_imports)]
 pub(super) use page_catalogue::category;
+pub(super) use page_catalogue::project_page;

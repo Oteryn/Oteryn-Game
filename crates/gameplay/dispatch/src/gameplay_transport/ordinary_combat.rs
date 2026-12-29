@@ -8,7 +8,7 @@ use crate::spell::ResolvedEffect;
 #[cfg(test)]
 use crate::spell::cast::PaidOrdinaryCast;
 #[cfg(test)]
-use crate::spell::chain::{ChainCreature, ChainStart, ChainWorld};
+use crate::spell::chain::{ChainCreature, ChainStart};
 #[cfg(test)]
 use crate::spell::combat_batch::{OwnerCombatChange, OwnerCombatEffect};
 #[cfg(test)]

@@ -4,8 +4,6 @@
 #[cfg(test)]
 use crate::movement::relocate::{accepted_entry_movement, cell_open, creature_cell_admissible};
 
-#[cfg(test)]
-use super::actor_spell::ChannelSpellStates;
 use super::{
     ComposedFreshAdmission,
     source_death::{KillDrainError, KillOutcome},
