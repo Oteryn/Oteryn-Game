@@ -466,7 +466,9 @@ pub(super) async fn exercise(
     open_lower_citadel(owner, admitted, h, javala).await?;
     investigate_laboratory(owner, admitted, h, sharai).await?;
     defeat_rakesh(owner, admitted, h, niral).await?;
-    collect_and_bless_lava(owner, admitted, h, niral).await?;
+    crate::gameplay_transport::quest_callbacks::threatened_dreams::LIGHT_TEST_TIME
+        .scope(6 * 60 * crate::world_clock::TIBIAN_MINUTE_MS, collect_and_bless_lava(owner, admitted, h, niral))
+        .await?;
     seal_moonsilver(owner, admitted, h).await?;
     if finish_escape {
         super::magnolia_fixtures::finish(owner, admitted, h, nilavarna).await?;
