@@ -134,6 +134,28 @@
         "Farewell, human!"
       ],
       "completes": true
+    },
+    {
+      "quest": "oteryn:quest.the_djinn_war_efreet_faction",
+      "npc": "oteryn:npc.partos",
+      "trigger": "say",
+      "guards": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/partos.lua:71-76"
+      ],
+      "key": "oteryn:quest-npc/the_djinn_war_efreet_faction/partos/ankrahmun",
+      "keywords": [
+        "ankrahmun"
+      ],
+      "exclude_keywords": [
+        "supplies"
+      ],
+      "effects": [],
+      "reply": [
+        "Yes, I've lived in Ankrahmun for quite some time. Ahh, good old times! ...",
+        "Unfortunately I had to relocate. <sigh> ...",
+        "Business reasons - you know."
+      ]
     }
   ],
   "source_files": [
@@ -141,6 +163,11 @@
       "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
       "path": "data-global/npc/malor.lua",
       "sha256": "abcae4a2c7ba46ea369355a0c31e905189a3489c18bba843d06f9a0310cc09ec"
+    },
+    {
+      "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+      "path": "data-global/npc/partos.lua",
+      "sha256": "3daaacdba17e06a3dd4c465d281ddc91299a17bfda1f81aed8a9deec0ceb1b21"
     }
   ]
 }

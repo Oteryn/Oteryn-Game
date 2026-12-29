@@ -38,8 +38,8 @@
         "Now go! Travel to the northern city Thais! Keep your eyes open and look around for something that might give you a clue!"
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/baa_leal.lua:114-119:sha256:92c51f8e789a74a87a28ba5f50e9ee570d728885214d349b113d9992d97a38e7",
-        "https://tibia.fandom.com/wiki/The_Djinn_War_-_Efreet_Faction/Spoiler?oldid=999894"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/baa_leal.lua:113-120:sha256:92c51f8e789a74a87a28ba5f50e9ee570d728885214d349b113d9992d97a38e7",
+        "tibiawiki-fandom:The Djinn War - Efreet Faction/Spoiler:2023-04-26"
       ],
       "requires": [
         {
@@ -96,9 +96,9 @@
         "Farewell, human!"
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/malor.lua:138-143:sha256:abcae4a2c7ba46ea369355a0c31e905189a3489c18bba843d06f9a0310cc09ec",
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/malor.lua:147:sha256:abcae4a2c7ba46ea369355a0c31e905189a3489c18bba843d06f9a0310cc09ec",
-        "https://tibia.fandom.com/wiki/The_Djinn_War_-_Efreet_Faction/Spoiler?oldid=999894"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/malor.lua:137-144:sha256:abcae4a2c7ba46ea369355a0c31e905189a3489c18bba843d06f9a0310cc09ec",
+        "tibiawiki-fandom:The Djinn War - Efreet Faction/Spoiler:2023-04-26",
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/malor.lua:147:sha256:abcae4a2c7ba46ea369355a0c31e905189a3489c18bba843d06f9a0310cc09ec"
       ],
       "requires": [
         {
@@ -142,7 +142,8 @@
         "I was waiting for this day! Take the lamp and let Malor feel my wrath!"
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/the_orc_king.lua:105:sha256:f3150f54d1eaa69191179ce8a78f4d8ce94d10653120f2aa8ff2b969340c5b5a"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/the_orc_king.lua:105:sha256:f3150f54d1eaa69191179ce8a78f4d8ce94d10653120f2aa8ff2b969340c5b5a",
+        "tibiawiki-fandom:The Djinn War - Efreet Faction/Spoiler:2023-04-26"
       ],
       "requires": [
         {
@@ -181,7 +182,8 @@
         "If you succeed, the war could be over one night later!"
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/malor.lua:124-128:sha256:abcae4a2c7ba46ea369355a0c31e905189a3489c18bba843d06f9a0310cc09ec"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/malor.lua:123-129:sha256:abcae4a2c7ba46ea369355a0c31e905189a3489c18bba843d06f9a0310cc09ec",
+        "tibiawiki-fandom:The Djinn War - Efreet Faction/Spoiler:2023-04-26"
       ],
       "requires": [
         {
@@ -221,8 +223,8 @@
         "I won't tell you anything! Shove off!"
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/partos.lua:64-65:sha256:3daaacdba17e06a3dd4c465d281ddc91299a17bfda1f81aed8a9deec0ceb1b21",
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/partos.lua:73-75:sha256:3daaacdba17e06a3dd4c465d281ddc91299a17bfda1f81aed8a9deec0ceb1b21"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/partos.lua:63-66:sha256:3daaacdba17e06a3dd4c465d281ddc91299a17bfda1f81aed8a9deec0ceb1b21",
+        "tibiawiki-fandom:The Djinn War - Efreet Faction/Spoiler:2023-04-26"
       ],
       "requires": [
         {
@@ -270,7 +272,8 @@
         "Needless to say, the Marid won't be too eager to part with it. Try not to get killed until you have delivered the stone to me."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/alesar.lua:151-158:sha256:8fe5c7989b23914657f82c45fa4ba37399115923b5d37f29cb52a56a089bed20"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/alesar.lua:150-159:sha256:8fe5c7989b23914657f82c45fa4ba37399115923b5d37f29cb52a56a089bed20",
+        "tibiawiki-fandom:The Djinn War - Efreet Faction/Spoiler:2023-04-26"
       ],
       "requires": [
         {
@@ -314,7 +317,8 @@
         "Looks like you have managed to extended your life expectancy - for just a bit longer."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/alesar.lua:173-177:sha256:8fe5c7989b23914657f82c45fa4ba37399115923b5d37f29cb52a56a089bed20"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/alesar.lua:172-178:sha256:8fe5c7989b23914657f82c45fa4ba37399115923b5d37f29cb52a56a089bed20",
+        "tibiawiki-fandom:The Djinn War - Efreet Faction/Spoiler:2023-04-26"
       ]
     },
     {
@@ -348,7 +352,8 @@
         "If you are interested go to Alesar and ask him about it."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/baa_leal.lua:141-143:sha256:92c51f8e789a74a87a28ba5f50e9ee570d728885214d349b113d9992d97a38e7"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/baa_leal.lua:140-144:sha256:92c51f8e789a74a87a28ba5f50e9ee570d728885214d349b113d9992d97a38e7",
+        "tibiawiki-fandom:The Djinn War - Efreet Faction/Spoiler:2023-04-26"
       ]
     },
     {
