@@ -244,7 +244,32 @@ fn scenario() -> TestResult {
             owner.admit_progression_session(&mut admitted).await;
             deps.initialize(&owner).await;
             owner.admit_quest_session(&admitted).await;
+            // The wire folds Locked into Rejected without WORLD_INTERACTION_V1.
+            use oteryn_protocol_oteryn::world_object::CAPABILITY_WORLD_INTERACTION_V1;
+            use oteryn_protocol_oteryn::world_spatial::{
+                CAPABILITY_DIAGONAL_MOVEMENT_V1, CAPABILITY_PACED_MOVEMENT_V1,
+            };
+            admitted.continuity.selected_capabilities =
+                crate::gameplay_transport::capabilities::SelectedCapabilities::select(
+                    owner.offered_capabilities(),
+                    &[
+                        4,
+                        6,
+                        CAPABILITY_WORLD_INTERACTION_V1,
+                        CAPABILITY_PACED_MOVEMENT_V1,
+                        15,
+                        18,
+                        CAPABILITY_DIAGONAL_MOVEMENT_V1,
+                    ],
+                )
+                .ok_or("quest world capabilities")?;
             select_outfit_capabilities(&owner, &mut admitted)?;
+            assert!(
+                admitted
+                    .continuity
+                    .selected_capabilities
+                    .contains(CAPABILITY_WORLD_INTERACTION_V1)
+            );
             Box::pin(play(
                 &mut owner,
                 &mut admitted,
