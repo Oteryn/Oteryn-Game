@@ -7,8 +7,6 @@ use std::collections::BTreeSet;
 const GROUNDS: [u16; 5] = [106, 231, 351, 369, 356];
 /// A wall, whose map colour covers that of the ground.
 const WALL: u16 = 1_081;
-/// A movable thing with map colour 129, which the minimap does not show.
-const MOVABLE: u16 = 571;
 /// The minimap at its first zoom: 31 x 25 tiles of 4 pixels with the player in the middle.
 const CELLS: [i32; 2] = [31, 25];
 const MIDDLE: [i32; 2] = [15, 12];
@@ -22,8 +20,6 @@ fn things(position: ActorPosition) -> Vec<u16> {
     let [ground, ..] = ground;
     if position.y % 4 == 0 && position.x % 2 == 0 {
         vec![ground, WALL]
-    } else if position.y % 4 == 2 && position.x % 3 == 0 {
-        vec![ground, MOVABLE]
     } else {
         vec![ground]
     }
@@ -66,7 +62,7 @@ fn from8bit(code: u8) -> [u8; 3] {
     [code / 36 % 6 * 51, code / 6 % 6 * 51, code % 6 * 51]
 }
 
-/// OTClient's `Tile::getMinimapColorByte`: the topmost fixed thing that has a map colour.
+/// OTClient's `Tile::getMinimapColorByte`: the topmost thing that has a map colour.
 fn colour_of(colours: &BTreeMap<u16, u8>, position: ActorPosition) -> Result<[u8; 3], Failure> {
     let code = things(position)
         .iter()

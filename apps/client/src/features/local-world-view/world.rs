@@ -124,14 +124,8 @@ impl World {
                     if let Some((level, color)) = appearance.light.filter(|(level, _)| *level > 0) {
                         item_lights.push((tile.position, level, color));
                     }
-                    // OTClient's `Tile::getMinimapColorByte` skips the common, movable things.
-                    let fixed = appearance.ground
-                        || appearance.ground_border
-                        || appearance.on_bottom
-                        || appearance.on_top;
                     // A truncated stack can hide a coloured item above the ground.
-                    if fixed
-                        && (!tile.more || stack_index != 0)
+                    if (!tile.more || stack_index != 0)
                         && let Some(value) = appearance.minimap_color.filter(|value| *value != 0)
                     {
                         color = Some(value);
