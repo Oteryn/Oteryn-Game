@@ -48,8 +48,8 @@ pub(super) async fn exercise(
                 )
         })
         .collect::<Vec<_>>();
-    assert_eq!(source.programs().len(), 32);
-    assert_eq!(inherited.len(), 26);
+    assert_eq!(source.programs().len(), 36);
+    assert_eq!(inherited.len(), 30);
     // Quest package 3 (#3290) added seven rules for Gelidrazah's Thirst.
     // Under oteryn:quest-npc/the_first_dragon_quest/gelidrazahs_thirst/:
     // greet, quiz-57-1-1-1, quiz-63-2-1-1, quiz-66-3-1-1,
@@ -59,19 +59,24 @@ pub(super) async fn exercise(
     // Tower Defence moved its offer and accept out of this source program.
     // The quest audit then added 17: Elemental Spheres 8, Dream Courts 7,
     // Bigfoot's Burden 1 and A Pirate's Tail 1.
-    // The later quest packages added two programs with 199 rules and 14 more NPCs.
+    // From staging's 24 inherited programs (1,273 rules, 101 distinct NPCs):
+    // Bounac Guard +8, Explorer Brooch +4, Markwin +2, Pits of Inferno +34,
+    // Shattered Isles Tavern +2 and Shadows of Yalahar +73 add six programs.
+    // Blood Brothers +87, Bigfoot's Burden +3, Efreet +1, A Pirate's Tail +2,
+    // Hero of Rathleton +4, Order of the Stag +2, Beregar -1 and Oramond -1
+    // add another 97 rules. Across both groups 17 NPCs are new.
     assert_eq!(
         inherited
             .iter()
             .map(|p| p.document.rules.len())
             .sum::<usize>(),
-        1472
+        1493
     );
     let unique = inherited
         .iter()
         .flat_map(|p| p.document.rules.iter().map(|r| r.npc.as_str()))
         .collect::<std::collections::BTreeSet<_>>();
-    assert_eq!(unique.len(), 113);
+    assert_eq!(unique.len(), 118);
     for (quest, program_key, count, npcs) in [
         (
             "oteryn:quest.spike_task",
