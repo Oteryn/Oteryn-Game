@@ -4,11 +4,11 @@ pub(super) mod bars;
 mod charm_page;
 mod detail;
 mod loading;
-mod model;
+pub(super) mod model;
 mod pages;
 #[cfg(test)]
 mod tests;
-mod widgets;
+pub(super) mod widgets;
 use super::{
     super::{
         gameplay_dialogs::popup::context_caption as localized,
@@ -567,7 +567,7 @@ fn keyboard(
     }
 }
 
-fn clear_focus(focus: &mut InputFocus, root: Entity, parents: &Query<&ChildOf>) {
+pub(super) fn clear_focus(focus: &mut InputFocus, root: Entity, parents: &Query<&ChildOf>) {
     let mut current = focus.get();
     while let Some(entity) = current {
         if entity == root {

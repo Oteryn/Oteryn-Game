@@ -11,23 +11,27 @@ pub(super) struct Shell {
     pub notice: Entity,
 }
 
-pub(super) const GREY: Color = Color::srgb_u8(192, 192, 192);
-pub(super) const RED: Color = Color::srgb_u8(211, 60, 60);
+pub(in crate::bevy_shell::game_ui) const GREY: Color = Color::srgb_u8(192, 192, 192);
+pub(in crate::bevy_shell::game_ui) const RED: Color = Color::srgb_u8(211, 60, 60);
 
-pub(super) fn node(commands: &mut Commands, parent: Entity, node: Node) -> Entity {
+pub(in crate::bevy_shell::game_ui) fn node(
+    commands: &mut Commands,
+    parent: Entity,
+    node: Node,
+) -> Entity {
     commands
         .spawn((node, Pickable::IGNORE, ChildOf(parent)))
         .id()
 }
 
-pub(super) fn row(gap: f32) -> Node {
+pub(in crate::bevy_shell::game_ui) fn row(gap: f32) -> Node {
     Node {
         column_gap: px(gap),
         flex_shrink: 0.,
         ..default()
     }
 }
-pub(super) fn column(gap: f32) -> Node {
+pub(in crate::bevy_shell::game_ui) fn column(gap: f32) -> Node {
     Node {
         flex_direction: FlexDirection::Column,
         row_gap: px(gap),
@@ -37,7 +41,7 @@ pub(super) fn column(gap: f32) -> Node {
 }
 
 /// A sunken field of the window.
-pub(super) fn framed(
+pub(in crate::bevy_shell::game_ui) fn framed(
     commands: &mut Commands,
     skins: &Skins,
     parent: Entity,
@@ -51,7 +55,7 @@ pub(super) fn framed(
 }
 
 /// One line of text.
-pub(super) fn label(
+pub(in crate::bevy_shell::game_ui) fn label(
     commands: &mut Commands,
     skins: &Skins,
     parent: Entity,
@@ -68,7 +72,7 @@ pub(super) fn label(
 }
 
 /// Text that breaks into lines at the width of its parent.
-pub(super) fn paragraph(
+pub(in crate::bevy_shell::game_ui) fn paragraph(
     commands: &mut Commands,
     skins: &Skins,
     parent: Entity,
@@ -149,7 +153,12 @@ pub(super) fn card(
 }
 
 /// The line at the top of a card or panel, in its middle.
-pub(super) fn heading(commands: &mut Commands, skins: &Skins, parent: Entity, value: &str) {
+pub(in crate::bevy_shell::game_ui) fn heading(
+    commands: &mut Commands,
+    skins: &Skins,
+    parent: Entity,
+    value: &str,
+) {
     let line = node(
         commands,
         parent,

@@ -134,28 +134,106 @@ fn boss_gallery_next_restarts_when_current_filters_change() -> Result<(), &'stat
     Ok(())
 }
 
+fn entry(name: &str, category: u8, kills: u64) -> Entry {
+    Entry {
+        key: format!("oteryn:creature.{}", name.to_lowercase()),
+        name: name.into(),
+        category,
+        kills,
+        thresholds: [3, 10, 20],
+        points: [5, 20, 50],
+        look: 21,
+        object: false,
+    }
+}
+
+/// One accepted page of the boss list.
+fn answer(
+    panel: &mut BossEncounterPanel,
+    next: Option<u32>,
+    entries: Vec<Entry>,
+) -> Result<(), &'static str> {
+    let payload = Page {
+        next,
+        points: 0,
+        entries,
+    }
+    .encode()
+    .ok_or("page")?;
+    assert!(apply_result(
+        panel,
+        &GatedCommandResult {
+            command_id: 1,
+            server_sequence: 1,
+            status: CommandStatus::Accepted,
+            payload,
+        }
+    ));
+    Ok(())
+}
+
+fn keys(panel: &BossEncounterPanel) -> Vec<(&str, u64)> {
+    catalogue_cards(panel)
+        .iter()
+        .map(|entry| (entry.name.as_str(), entry.kills))
+        .collect()
+}
+
 #[test]
-fn boss_refresh_requeries_the_loaded_gallery_page_including_progress_outside_snapshot()
--> Result<(), &'static str> {
+fn the_pages_of_the_boss_list_add_up_and_a_new_read_updates_them() -> Result<(), &'static str> {
     use oteryn_client_runtime::boss_encounter::catalogue::Query;
-    let query = Query {
-        after: 64,
-        category: 0,
-        search: String::new(),
-    };
     let mut panel = BossEncounterPanel {
         selected: true,
-        catalogue_query: Some(query.clone()),
-        catalogue: Some(Page {
-            next: None,
-            points: 0,
-            entries: vec![],
-        }),
         ..Default::default()
     };
-    let refresh = request(&mut panel, Intent::CatalogueRefresh).ok_or("refresh")?;
-    assert_eq!(Some(refresh.payload), query.encode());
-    assert_eq!(panel.pending_catalogue, Some(query));
+    request(&mut panel, Intent::Catalogue).ok_or("first page")?;
+    answer(
+        &mut panel,
+        Some(16),
+        vec![entry("Ahau", 2, 0), entry("A", 1, 1)],
+    )?;
+    let next = request(&mut panel, Intent::CatalogueNext).ok_or("second page")?;
+    assert_eq!(Query::decode(&next.payload).ok_or("query")?.after, 16);
+    // A boss chosen on an earlier page stays chosen.
+    assert_eq!(panel.fields[0], "oteryn:creature.ahau");
+    answer(&mut panel, None, vec![entry("A", 1, 2), entry("B", 3, 1)])?;
+    assert_eq!(keys(&panel), [("Ahau", 0), ("A", 2), ("B", 1)]);
+    assert_eq!(panel.fields[0], "oteryn:creature.ahau");
+    assert!(request(&mut panel, Intent::CatalogueNext).is_none());
+
+    // Reading the list again keeps the bosses on the screen and brings their new kills.
+    let again = request(&mut panel, Intent::Catalogue).ok_or("read again")?;
+    assert_eq!(Query::decode(&again.payload).ok_or("query")?.after, 0);
+    answer(&mut panel, Some(16), vec![entry("Ahau", 2, 7)])?;
+    assert_eq!(keys(&panel), [("Ahau", 7), ("A", 2), ("B", 1)]);
+    Ok(())
+}
+
+#[test]
+fn a_tracked_boss_is_selected_once_its_page_is_loaded() -> Result<(), &'static str> {
+    let mut panel = BossEncounterPanel {
+        selected: true,
+        tracker_target: Some("oteryn:boss.b".into()),
+        ..Default::default()
+    };
+    request(&mut panel, Intent::Catalogue).ok_or("first page")?;
+    answer(&mut panel, Some(16), vec![entry("A", 1, 1)])?;
+    assert_eq!(panel.fields[0], "");
+    assert!(panel.focus.is_none());
+    request(&mut panel, Intent::CatalogueNext).ok_or("second page")?;
+    answer(&mut panel, None, vec![entry("B", 3, 1)])?;
+    assert_eq!(panel.fields[0], "oteryn:creature.b");
+    assert_eq!(panel.focus.as_deref(), Some("oteryn:creature.b"));
+    assert!(panel.tracker_target.is_none());
+
+    panel.tracker_target = Some("oteryn:boss.unknown".into());
+    request(&mut panel, Intent::Catalogue).ok_or("read again")?;
+    answer(&mut panel, None, vec![entry("A", 1, 1)])?;
+    assert!(panel.tracker_target.is_none());
+    assert_eq!(
+        panel.feedback,
+        Some("Tracked boss is absent from the catalogue")
+    );
     Ok(())
 }
 
@@ -273,45 +351,4 @@ fn assert_gallery_cooldown_room(creature: &str, room: &str) -> Result<(), &'stat
         room
     );
     Ok(())
-}
-
-#[test]
-fn filters_restore_ahau_unless_the_player_selects_another_boss() {
-    let entry = |name: &str, category, kills| Entry {
-        key: format!("oteryn:creature.{}", name.to_lowercase()),
-        name: name.into(),
-        category,
-        kills,
-        thresholds: [3, 10, 20],
-        points: [5, 20, 50],
-        look: 21,
-        object: false,
-    };
-    let mut panel = BossEncounterPanel {
-        selected: true,
-        catalogue: Some(Page {
-            next: None,
-            points: 0,
-            entries: vec![entry("Ahau", 2, 0), entry("A", 1, 1), entry("B", 3, 1)],
-        }),
-        ..Default::default()
-    };
-    panel.fields[0] = "oteryn:creature.ahau".into();
-    assert!(panel.toggle_visibility(true, 2));
-    assert_eq!(panel.fields[0], "oteryn:creature.a");
-    assert!(panel.toggle_visibility(true, 2));
-    assert_eq!(panel.fields[0], "oteryn:creature.ahau");
-
-    // Re-enabling a category cannot override a still-active progress filter.
-    assert!(panel.toggle_visibility(true, 2));
-    assert!(!panel.toggle_visibility(false, 0));
-    assert!(!panel.toggle_visibility(true, 2));
-    assert_eq!(panel.fields[0], "oteryn:creature.a");
-    assert!(panel.toggle_visibility(false, 0));
-    assert_eq!(panel.fields[0], "oteryn:creature.ahau");
-
-    assert!(panel.toggle_visibility(true, 2));
-    panel.select_boss(false);
-    assert!(!panel.toggle_visibility(true, 2));
-    assert_eq!(panel.fields[0], "oteryn:creature.b");
 }

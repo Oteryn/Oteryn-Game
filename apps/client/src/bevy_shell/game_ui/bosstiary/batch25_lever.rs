@@ -1,17 +1,22 @@
 //! The lever names the boss that the player picked, and a boss leaves its slot only after the
 //! confirmation, in the whole client.
 use super::{
-    batch24_slot::{BOSSES, open, payload, press},
+    batch24_slot::{BOSSES, choose, open, open_tab, payload, press},
     *,
 };
-use crate::bevy_shell::click_harness::{Client, SIZES, TestResult, scenario};
+use crate::bevy_shell::click_harness::{
+    Client, SIZES, TestResult,
+    player_keys::{PlayerKey, button_captioned},
+    scenario,
+};
 use oteryn_client_runtime::boss_encounter::{
     BossActivityRefusal, BossActivityReply,
     bosstiary_slots::{BossSlotReply, SlotDetails},
     encode_boss_activity_reply, encode_boss_key,
 };
 
-const QUESTION: &str = "Remove the boss from slot 2 for 100000 gold?";
+const QUESTION: &str =
+    "Do you want to remove Maxxenius from slot 2? This will cost you 100,000 gold.";
 
 /// `DurabilityRoot::bosstiary_slots` of the server answers a query and a change with this.
 fn slots(
@@ -63,18 +68,12 @@ fn the_lever_names_the_second_boss_after_it_was_picked() -> TestResult {
         for size in SIZES {
             let mut client = open(size)?;
             slots(&client, (0, 0, 0), 1_000, "")?;
-            reads(&mut client, "the slots", "Slot 2: Empty")?;
-            client.click("the Encounter tab", |app| {
-                let world = app.world_mut();
-                world
-                    .query::<(Entity, &TabButton)>()
-                    .iter(world)
-                    .find_map(|(entity, tab)| (tab.1 == BossTab::Encounter).then_some(entity))
-            })?;
+            reads(&mut client, "the slots", "Slot 2: Select Boss")?;
+            open_tab(&mut client, BossTab::Encounter)?;
             let [_, (key, name)] = BOSSES;
             let first = format!("Selected boss: {}", BOSSES[0].1);
             reads(&mut client, "the first boss", &first)?;
-            press(&mut client, "Next boss", Kind::Boss(false))?;
+            choose(&mut client, SLOT_LISTS, name)?;
             let second = format!("Selected boss: {name}");
             reads(&mut client, "the second boss", &second)?;
 
@@ -114,50 +113,42 @@ fn the_boss_of_slot_two_leaves_only_after_the_confirmation() -> TestResult {
             // The third removal of a day costs 100000 gold and the fourth 400000.
             slots(&client, (0, 100_000, 0), 1_000, key)?;
             reads(&mut client, "the slots", &format!("Slot 2: {second}"))?;
-            // The first press marks slot 1 when no slot is marked yet.
-            for _ in 0..2 {
-                if client.link()?.boss_encounter_panel().fields[1] != "2" {
-                    press(&mut client, "Next slot", Kind::Slot)?;
-                }
-            }
-            let marked = format!("> Slot 2: {second}");
-            reads(&mut client, "the marked slot", &marked)?;
+            reads(&mut client, "the price", "100,000 gold")?;
+            let title = format!("Slot 2: {second}");
 
-            let remove = Kind::Request(Intent::SlotRemoveSelected);
-            press(&mut client, "Remove slot", remove)?;
+            let remove = Kind::Remove(1);
+            press(&mut client, "Remove", remove)?;
             reads(&mut client, "the question", QUESTION)?;
-            press(&mut client, "Cancel", Kind::CancelRemove)?;
+            client.click("No", |app| button_captioned(app, "No"))?;
             client.wait("the question gone", |app| {
                 !window_text(app).contains(QUESTION)
             })?;
-            // The next slot command is the refresh: the question and Cancel sent nothing.
-            press(&mut client, "Refresh", Kind::Request(Intent::SlotsDetailed))?;
-            assert_eq!(payload(&mut client, 491)?, [3, 0]);
-            slots(&client, (0, 100_000, 0), 2_000, key)?;
 
-            // Without the gold the server changes nothing: status 4.
-            press(&mut client, "Remove slot", remove)?;
+            // Without the gold the server changes nothing: status 4. This is the next slot
+            // command, so the question and "No" sent nothing.
+            press(&mut client, "Remove", remove)?;
             reads(&mut client, "the question", QUESTION)?;
-            press(&mut client, "Confirm", Kind::ConfirmRemove)?;
+            client.click("Yes", |app| button_captioned(app, "Yes"))?;
             assert_eq!(payload(&mut client, 491)?, [3, 2, 2]);
             slots(&client, (4, 100_000, 0), 3_000, key)?;
             client.wait("the refusal", |app| {
                 let text = window_text(app);
                 text.contains("Not enough gold.")
-                    && text.contains(&marked)
+                    && text.contains(&title)
                     && !text.contains(QUESTION)
             })?;
 
-            press(&mut client, "Remove slot", remove)?;
+            // Enter is Yes.
+            press(&mut client, "Remove", remove)?;
             reads(&mut client, "the question", QUESTION)?;
-            press(&mut client, "Confirm", Kind::ConfirmRemove)?;
+            client.player_key(PlayerKey::ENTER)?;
             assert_eq!(payload(&mut client, 491)?, [3, 2, 2]);
             slots(&client, (0, 400_000, 4_490), 4_000, "")?;
             client.wait("the free slot", |app| {
                 let text = window_text(app);
-                text.contains("> Slot 2: Empty")
+                text.contains("Slot 2: Select Boss")
                     && text.contains(&format!("Slot 1: {first}"))
-                    && text.contains("Removal fee: 400000 gold")
+                    && text.contains("400,000 gold")
                     && !text.contains("Not enough gold.")
             })?;
         }

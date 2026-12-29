@@ -132,7 +132,7 @@ fn shadow(card: &Card) -> Picture {
 }
 
 /// Each word starts with a capital letter, as `(%l)(%w*)` replaces it.
-pub(super) fn title(name: &str) -> String {
+pub(in crate::bevy_shell::game_ui) fn title(name: &str) -> String {
     let mut inside = false;
     name.chars()
         .map(|letter| {
@@ -148,7 +148,7 @@ pub(super) fn title(name: &str) -> String {
 }
 
 /// A name of more than `max` letters keeps the first `max - 3` and gets three dots.
-pub(super) fn shorten(name: &str, max: usize) -> String {
+pub(in crate::bevy_shell::game_ui) fn shorten(name: &str, max: usize) -> String {
     if name.chars().count() <= max {
         return name.into();
     }
@@ -157,7 +157,7 @@ pub(super) fn shorten(name: &str, max: usize) -> String {
 }
 
 /// `comma_value`.
-pub(super) fn thousands(value: u64) -> String {
+pub(in crate::bevy_shell::game_ui) fn thousands(value: u64) -> String {
     let digits = value.to_string();
     let mut text = String::new();
     for (index, digit) in digits.chars().enumerate() {

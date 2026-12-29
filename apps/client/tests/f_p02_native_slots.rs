@@ -170,7 +170,7 @@ fn native_bosstiary_replays_mastery_bonus_and_preserves_slot_selection_on_remova
                     replay(
                         &mut peer,
                         &link,
-                        Intent::CatalogueRefresh,
+                        Intent::Catalogue,
                         133,
                         catalogue,
                         AFTER_KILL,
@@ -190,8 +190,7 @@ fn native_bosstiary_replays_mastery_bonus_and_preserves_slot_selection_on_remova
                     );
                     assert_eq!(after.entries[0].earned_points(), 100);
                     replay(&mut peer, &link, Intent::SlotsDetailed, 491, &[3, 0], SLOTS).await?;
-                    link.boss_slot_select_slot();
-                    link.boss_slot_select_slot();
+                    link.boss_encounter_edit(1, "2".into());
                     let before = link.boss_encounter_panel();
                     assert_eq!(&before.fields[..2], &["oteryn:creature.oberon", "2"]);
                     let slots = before.slots.as_ref().ok_or("detailed slots")?;

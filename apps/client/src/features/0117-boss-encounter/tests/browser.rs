@@ -4,6 +4,12 @@ use oteryn_client_runtime::raw_feature::GatedCommandResult;
 use oteryn_client_ui::boss_encounter::{BossCategory, Intent, boss_records, panel_text};
 use oteryn_session::CommandStatus;
 
+fn browse(link: &crate::play::PlayLink, search: &str, category: BossCategory) {
+    let mut mailbox = crate::play::mailbox::lock(&link.mailbox);
+    mailbox.boss_encounter.browser_search = search.into();
+    mailbox.boss_encounter.browser_category = category;
+}
+
 #[test]
 fn bosstiary_browser_actions_select_details_and_enter_confirmed_record()
 -> Result<(), Box<dyn std::error::Error>> {
@@ -21,11 +27,13 @@ fn bosstiary_browser_actions_select_details_and_enter_confirmed_record()
             34, 7, 10, 3, b'a', b':', b'c', 16, 2,
         ],
     });
-    link.boss_encounter_browse(" A:C ", BossCategory::Progress, false);
+    browse(&link, " A:C ", BossCategory::Progress);
+    link.boss_encounter_edit(0, "a:c".into());
     let p = link.boss_encounter_panel();
     assert_eq!(boss_records(&p), ["a:c"]);
     assert!(panel_text(&p).contains("Boss details: a:c\nProgress: 2 kills"));
-    link.boss_encounter_browse("", BossCategory::Cooldown, false);
+    browse(&link, "", BossCategory::Cooldown);
+    link.boss_encounter_edit(0, "a:b".into());
     let p = link.boss_encounter_panel();
     assert_eq!(boss_records(&p), ["a:b"]);
     assert!(panel_text(&p).contains("Cooldown: 20 ms"));
@@ -33,7 +41,7 @@ fn bosstiary_browser_actions_select_details_and_enter_confirmed_record()
     assert!(
         matches!(commands.try_recv()?, PlayCommand::Feature(c) if c.kind == 178 && c.payload == b"\x0a\x03a:b")
     );
-    link.boss_encounter_browse("a:c", BossCategory::Progress, false);
+    link.boss_encounter_edit(0, "a:c".into());
     assert_eq!(
         link.boss_encounter_panel().fields[0],
         "a:b",
@@ -43,7 +51,7 @@ fn bosstiary_browser_actions_select_details_and_enter_confirmed_record()
 }
 
 #[test]
-fn browsing_a_pity_boss_requests_server_progress() -> Result<(), Box<dyn std::error::Error>> {
+fn choosing_a_pity_boss_requests_server_progress() -> Result<(), Box<dyn std::error::Error>> {
     use oteryn_client_runtime::boss_difficulty as wire;
     let (link, mut commands, outbox) = play_channel();
     outbox.boss_encounter_initialize(true);
@@ -56,15 +64,19 @@ fn browsing_a_pity_boss_requests_server_progress() -> Result<(), Box<dyn std::er
             ..Default::default()
         });
     }
-    link.boss_encounter_browse(key, BossCategory::Progress, false);
+    link.boss_encounter_edit(0, key.into());
     assert_eq!(link.boss_encounter_panel().fields[0], key);
     let PlayCommand::Feature(command) = commands.try_recv()? else {
         return Err("expected boss difficulty command".into());
     };
     assert_eq!(command.capability, wire::CAPABILITY_BOSS_DIFFICULTY_V1);
     assert_eq!(command.kind, wire::COMMAND_TYPE_BOSS_DIFFICULTY);
-    assert_eq!(wire::decode_request(&command.payload).map_err(|err| format!("{err:?}"))?,
-        wire::Request::OpenWithProgress { boss_key: "oteryn:boss.phosphorus".into() });
+    assert_eq!(
+        wire::decode_request(&command.payload).map_err(|err| format!("{err:?}"))?,
+        wire::Request::OpenWithProgress {
+            boss_key: "oteryn:boss.phosphorus".into()
+        }
+    );
     Ok(())
 }
 
@@ -77,19 +89,27 @@ fn confirmed_catalogue_selection_requests_pity_on_bosstiary_update()
     outbox.boss_encounter_initialize(true);
     outbox.boss_difficulty_initialize(true, true);
     // The catalogue reducer writes the confirmed selected row to the shared panel.
-    crate::play::mailbox::lock(&link.mailbox).boss_encounter.fields[0] =
-        "oteryn:creature.maior_domus".into();
+    crate::play::mailbox::lock(&link.mailbox)
+        .boss_encounter
+        .fields[0] = "oteryn:creature.maior_domus".into();
     link.tracked_boss_continue();
     let PlayCommand::Feature(command) = commands.try_recv()? else {
         return Err("expected boss difficulty command".into());
     };
     assert_eq!(
         wire::decode_request(&command.payload).map_err(|err| format!("{err:?}"))?,
-        wire::Request::OpenWithProgress { boss_key: "oteryn:boss.maior_domus".into() },
+        wire::Request::OpenWithProgress {
+            boss_key: "oteryn:boss.maior_domus".into()
+        },
     );
-    crate::play::mailbox::lock(&link.mailbox).boss_difficulty.pending = false;
+    crate::play::mailbox::lock(&link.mailbox)
+        .boss_difficulty
+        .pending = false;
     link.tracked_boss_continue();
-    assert!(commands.try_recv().is_err(), "a frame update must not retry the same boss");
+    assert!(
+        commands.try_recv().is_err(),
+        "a frame update must not retry the same boss"
+    );
     Ok(())
 }
 
@@ -112,7 +132,9 @@ fn catalogue_retries_pity_after_refused_standalone_boss_open()
         .copied()
         .find(|form| form.title(&link) == "Boss difficulty")
         .ok_or("missing boss difficulty form")?;
-    crate::play::mailbox::lock(&link.mailbox).boss_difficulty.open = true;
+    crate::play::mailbox::lock(&link.mailbox)
+        .boss_difficulty
+        .open = true;
     link.feature_form_submit(form, 0, vec![boss.into()]);
     link.feature_form_close(form);
     let expect_open = |command| {
@@ -161,7 +183,10 @@ fn catalogue_retries_pity_after_refused_standalone_boss_open()
             .map_err(|_| "catalogue selection must retry the refused Open")?,
     );
     link.tracked_boss_continue();
-    assert!(commands.try_recv().is_err(), "a pending Open must suppress duplicates");
+    assert!(
+        commands.try_recv().is_err(),
+        "a pending Open must suppress duplicates"
+    );
 
     outbox.boss_difficulty_result(&GatedCommandResult {
         command_id: 3,

@@ -1,6 +1,6 @@
 //! Both ways out of a boss room name the picked boss; the server refuses the early one.
 use super::{
-    batch24_slot::{BOSSES, open, payload, press},
+    batch24_slot::{BOSSES, choose, open, open_tab, payload, press},
     *,
 };
 use crate::bevy_shell::click_harness::{Client, SIZES, TestResult, scenario};
@@ -50,18 +50,12 @@ fn both_ways_out_name_the_picked_boss_and_show_the_answer() -> TestResult {
         for size in SIZES {
             let mut client = open(size)?;
             free_slots(&client)?;
-            client.click("the Encounter tab", |app| {
-                let world = app.world_mut();
-                world
-                    .query::<(Entity, &TabButton)>()
-                    .iter(world)
-                    .find_map(|(entity, tab)| (tab.1 == BossTab::Encounter).then_some(entity))
-            })?;
+            open_tab(&mut client, BossTab::Encounter)?;
             let [(_, first), (key, second)] = BOSSES;
             client.wait("the first boss", |app| {
                 window_text(app).contains(&format!("Selected boss: {first}"))
             })?;
-            press(&mut client, "Next boss", Kind::Boss(false))?;
+            choose(&mut client, SLOT_LISTS, second)?;
             client.wait("the second boss", |app| {
                 window_text(app).contains(&format!("Selected boss: {second}"))
             })?;

@@ -23,9 +23,7 @@ pub fn resolve(panel: &Panel, field: usize, name: &str) -> Option<String> {
             .names
             .iter()
             .map(|(&id, caption)| (id, caption))
-            .chain(
-                (panel.catalogue.cards.iter()).map(|card| (card.race, &card.name)),
-            )
+            .chain((panel.catalogue.cards.iter()).map(|card| (card.race, &card.name)))
             .filter(|(_, caption)| caption.eq_ignore_ascii_case(name.trim()))
             .map(|(id, _)| id)
             .collect::<std::collections::BTreeSet<_>>()

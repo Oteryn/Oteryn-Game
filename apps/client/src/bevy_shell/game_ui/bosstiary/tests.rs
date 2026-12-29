@@ -12,8 +12,10 @@ mod batch32_leave;
 mod batch33_tracker;
 #[path = "confirm_cases.rs"]
 mod confirm_cases;
+#[path = "window_cases.rs"]
+mod window_cases;
 
-use super::*;
+use super::{controls::Filter, *};
 
 #[test]
 fn bosstiary_activation_is_fenced_by_foreground_map_modal() -> Result<(), Box<dyn std::error::Error>>
@@ -27,16 +29,17 @@ fn bosstiary_activation_is_fenced_by_foreground_map_modal() -> Result<(), Box<dy
         link,
         view: crate::play::PlayView::new(oteryn_renderer::TileCoord::new(100, 100), 7, &[])?,
     });
+    let mut preferences = owner.settings.preferences.clone();
+    preferences.visible_panels.push("bosstiary".into());
+    owner.settings.apply(preferences);
     let mut app = App::new();
-    app.init_resource::<Snapshot>()
-        .init_resource::<Removal>()
-        .insert_non_send(owner);
+    app.init_resource::<State>().insert_non_send(owner);
     let entity = app
         .world_mut()
         .spawn((
             Action {
                 generation,
-                kind: Kind::Request(Intent::Catalogue),
+                kind: Kind::Request(Intent::HazardQuery),
             },
             Node::default(),
         ))
@@ -115,9 +118,17 @@ fn bosstiary_toolbar_requests_catalogue_and_projects_window()
         .iter(app.world())
         .map(|text| text.0.clone())
         .collect();
-    assert!(texts.iter().any(|text| text.contains("Confirmed boss")
-        && text.contains("Prowess: 5/5")
-        && text.contains("Mastery: 5/20")));
+    for shown in ["Confirmed boss", "Total Kills", "5", "Track", "1 / 1"] {
+        assert!(texts.iter().any(|text| text == shown), "{shown}");
+    }
+    let mut goals: Vec<String> = app
+        .world_mut()
+        .query_filtered::<&HoverText, With<super::super::bestiary::bars::KillBar>>()
+        .iter(app.world())
+        .map(|text| text.0.trim().to_owned())
+        .collect();
+    goals.sort();
+    assert_eq!(goals, ["5 / 10", "5 / 20", "5 / 5"]);
     let close = app
         .world_mut()
         .query_filtered::<Entity, With<Close>>()
@@ -273,6 +284,50 @@ fn click(app: &mut App, kind: Kind) -> Result<(), Box<dyn std::error::Error>> {
     app.world_mut().trigger(Activate { entity });
     Ok(())
 }
+/// Picks the boss with this name in one of the lists, as a press on its row does.
+pub(super) fn pick(
+    app: &mut App,
+    list: usize,
+    name: &str,
+) -> Result<(), Box<dyn std::error::Error>> {
+    app.update();
+    let index = (app.world().resource::<State>().rows[list].0.iter())
+        .position(|row| row.name == name)
+        .ok_or("boss in the list")?;
+    let source = app
+        .world_mut()
+        .query::<(Entity, &BossList)>()
+        .iter(app.world())
+        .find_map(|(entity, shown)| (shown.0 == list).then_some(entity))
+        .ok_or("boss list")?;
+    app.world_mut().trigger(ValueChange {
+        source,
+        value: index,
+        is_final: true,
+    });
+    Ok(())
+}
+/// Changes a check box as a click on it does.
+fn check<C: Component>(
+    app: &mut App,
+    wanted: impl Fn(&C) -> bool,
+    value: bool,
+) -> Result<(), Box<dyn std::error::Error>> {
+    app.update();
+    let source = app
+        .world_mut()
+        .query_filtered::<(Entity, &C), Without<InteractionDisabled>>()
+        .iter(app.world())
+        .find_map(|(entity, component)| wanted(component).then_some(entity))
+        .ok_or("check box")?;
+    app.world_mut().trigger(ValueChange {
+        source,
+        value,
+        is_final: true,
+    });
+    app.update();
+    Ok(())
+}
 fn window_text(app: &mut App) -> String {
     app.update();
     app.world_mut()
@@ -339,9 +394,9 @@ fn bosstiary_window_pulls_boss_lever_and_equips_boss_slot() -> Result<(), Box<dy
     .insert_non_send(owner)
     .add_systems(Startup, crate::bevy_shell::ui::setup);
     install(&mut app);
+    tab(&mut app, BossTab::Encounter)?;
     assert!(window_text(&mut app).contains("Selected boss: Confirmed boss"));
 
-    tab(&mut app, BossTab::Encounter)?;
     click(&mut app, Kind::Request(Intent::Enter))?;
     let PlayCommand::Feature(lever) = commands.try_recv()? else {
         return Err("boss lever command".into());
@@ -398,21 +453,13 @@ fn bosstiary_window_pulls_boss_lever_and_equips_boss_slot() -> Result<(), Box<dy
         matches!(commands.try_recv()?, PlayCommand::Feature(c) if c.kind == 491 && Some(c.payload.clone()) == BossSlotRequest::Detailed(Box::new(BossSlotRequest::Query)).encode())
     );
     outbox.bevy_bosstiary_result(&accepted(slots(["", ""]).encode().ok_or("slots")?));
-    assert!(window_text(&mut app).contains("Slot 1: Empty"));
-    click(&mut app, Kind::Slot)?;
-    tab(&mut app, BossTab::Catalogue)?;
-    app.world_mut()
-        .query_filtered::<&mut bevy::text::EditableText, With<BossSearch>>()
-        .single_mut(app.world_mut())?
-        .editor_mut()
-        .set_text("Confirmed");
-    click(&mut app, Kind::Search)?;
-    assert!(matches!(commands.try_recv()?, PlayCommand::Feature(c) if c.kind == 133));
-    outbox.bevy_bosstiary_result(&accepted(page.encode().ok_or("matched boss")?));
-    app.update();
-    tab(&mut app, BossTab::Slots)?;
-    click(&mut app, Kind::SlotBoss(false))?;
-    click(&mut app, Kind::Request(Intent::SlotEquipSelected))?;
+    let text = window_text(&mut app);
+    assert!(text.contains("Slot 1: Select Boss") && text.contains("Slot 2: Locked"));
+    // Nothing is picked yet: the button does nothing.
+    click(&mut app, Kind::Select(0))?;
+    assert!(commands.try_recv().is_err());
+    pick(&mut app, 0, "Confirmed boss")?;
+    click(&mut app, Kind::Select(0))?;
     let PlayCommand::Feature(equip) = commands.try_recv()? else {
         return Err("boss slot command".into());
     };
@@ -430,7 +477,9 @@ fn bosstiary_window_pulls_boss_lever_and_equips_boss_slot() -> Result<(), Box<dy
             .encode()
             .ok_or("slots")?,
     ));
-    assert!(window_text(&mut app).contains("> Slot 1: Confirmed boss | +4% equipment loot"));
+    let text = window_text(&mut app);
+    assert!(text.contains("Slot 1: Confirmed boss"));
+    assert!(text.contains("Equipment loot bonus: 4%"));
     Ok(())
 }
 
@@ -492,27 +541,31 @@ fn bosstiary_entry_track_kills_toggle_adds_and_removes_the_boss_on_the_tracker()
     .add_systems(Startup, crate::bevy_shell::ui::setup);
     install(&mut app);
     app.update();
-    let toggle =
-        |app: &mut App, key: &str| -> Result<(Entity, bool, bool), Box<dyn std::error::Error>> {
-            app.update();
-            let (entity, track) = app
-                .world_mut()
-                .query::<(Entity, &TrackToggle)>()
-                .iter(app.world())
-                .find_map(|(entity, toggle)| (toggle.key == key).then_some((entity, toggle.track)))
-                .ok_or("track toggle")?;
-            let disabled = app
-                .world()
-                .get::<bevy::ui::InteractionDisabled>(entity)
-                .is_some();
-            Ok((entity, track, disabled))
-        };
-    // No kill of Morgaroth yet: the server would refuse, so the toggle is disabled.
-    assert!(toggle(&mut app, "oteryn:creature.morgaroth")?.2);
-    let (entity, track, disabled) = toggle(&mut app, "oteryn:creature.ferumbras")?;
-    assert!(track && !disabled);
-    assert!(window_text(&mut app).contains("Track kills"));
-    app.world_mut().trigger(Activate { entity });
+    let toggle = |app: &mut App, key: &str| -> Result<(bool, bool), Box<dyn std::error::Error>> {
+        app.update();
+        app.world_mut()
+            .query::<(
+                &TrackToggle,
+                Has<bevy::ui::Checked>,
+                Has<InteractionDisabled>,
+            )>()
+            .iter(app.world())
+            .find_map(|(toggle, checked, disabled)| {
+                (toggle.key == key).then_some((checked, disabled))
+            })
+            .ok_or_else(|| "track box".into())
+    };
+    let ferumbras = |toggle: &TrackToggle| toggle.key == "oteryn:creature.ferumbras";
+    // No kill of Morgaroth yet: the server would refuse, so the box is disabled.
+    assert_eq!(
+        toggle(&mut app, "oteryn:creature.morgaroth")?,
+        (false, true)
+    );
+    assert_eq!(
+        toggle(&mut app, "oteryn:creature.ferumbras")?,
+        (false, false)
+    );
+    check(&mut app, ferumbras, true)?;
     let PlayCommand::Feature(add) = commands.try_recv()? else {
         return Err("tracker add".into());
     };
@@ -527,10 +580,11 @@ fn bosstiary_entry_track_kills_toggle_adds_and_removes_the_boss_on_the_tracker()
     outbox.bevy_cyclopedia_tracker_result(&accepted(
         encode_snapshot(&tracker(&["oteryn:creature.ferumbras"])).ok_or("snapshot")?,
     ));
-    let (entity, track, _) = toggle(&mut app, "oteryn:creature.ferumbras")?;
-    assert!(!track);
-    assert!(window_text(&mut app).contains("Stop tracking kills"));
-    app.world_mut().trigger(Activate { entity });
+    assert_eq!(
+        toggle(&mut app, "oteryn:creature.ferumbras")?,
+        (true, false)
+    );
+    check(&mut app, ferumbras, false)?;
     let PlayCommand::Feature(remove) = commands.try_recv()? else {
         return Err("tracker remove".into());
     };
@@ -550,6 +604,11 @@ fn bosstiary_entry_track_kills_toggle_adds_and_removes_the_boss_on_the_tracker()
         },
     );
     assert!(window_text(&mut app).contains("The server refused the tracker action"));
+    // The refused change leaves the box checked.
+    assert_eq!(
+        toggle(&mut app, "oteryn:creature.ferumbras")?,
+        (true, false)
+    );
     Ok(())
 }
 
@@ -576,7 +635,8 @@ fn two_boss_page() -> oteryn_client_runtime::boss_encounter::catalogue::Page {
 }
 
 #[test]
-fn catalogue_page_controls_preserve_selected_boss() -> Result<(), Box<dyn std::error::Error>> {
+fn the_filters_stay_in_the_client_and_preserve_the_selected_boss()
+-> Result<(), Box<dyn std::error::Error>> {
     use crate::combat_input::PlayCommand;
     let mut owner = HostOwner::new(None)?;
     let (link, mut commands, outbox) = crate::play::play_channel();
@@ -604,76 +664,33 @@ fn catalogue_page_controls_preserve_selected_boss() -> Result<(), Box<dyn std::e
     .add_systems(Startup, crate::bevy_shell::ui::setup);
     install(&mut app);
     app.update();
-    click(&mut app, Kind::Stage(0))?;
-    assert!(!window_text(&mut app).contains("Morgaroth"));
-    click(&mut app, Kind::Stage(0))?;
-    click(&mut app, Kind::Rarity(1))?;
-    assert!(!window_text(&mut app).contains("Ferumbras —"));
-    click(&mut app, Kind::Rarity(1))?;
-    {
-        let mut search = app
-            .world_mut()
-            .query_filtered::<&mut bevy::text::EditableText, With<BossSearch>>();
-        *search.single_mut(app.world_mut())? = bevy::text::EditableText::new("morga");
-    }
-    click(&mut app, Kind::Search)?;
-    let PlayCommand::Feature(query) = commands.try_recv()? else {
-        return Err("search request".into());
+    let cards = |app: &mut App| {
+        app.update();
+        app.world_mut()
+            .query::<&TrackToggle>()
+            .iter(app.world())
+            .map(|toggle| toggle.key.clone())
+            .collect::<Vec<_>>()
     };
-    assert_eq!(
-        oteryn_client_runtime::boss_encounter::catalogue::Query::decode(&query.payload)
-            .ok_or("query")?
-            .search,
-        "morga"
-    );
-    let mut filtered = page.clone();
-    filtered.entries.remove(0);
-    outbox.bevy_bosstiary_result(&accepted(filtered.encode().ok_or("filtered page")?));
-    app.update();
-    click(&mut app, Kind::ClearSearch)?;
-    let PlayCommand::Feature(clear) = commands.try_recv()? else {
-        return Err("clear search request".into());
-    };
-    assert_eq!(clear.kind, 133);
-    let reset = oteryn_client_runtime::boss_encounter::catalogue::Query::decode(&clear.payload)
-        .ok_or("clear query")?;
-    assert!(reset.search.is_empty());
-    assert_eq!(reset.after, 0);
-    let mut field = app
-        .world_mut()
-        .query_filtered::<&bevy::text::EditableText, With<BossSearch>>();
-    assert_eq!(field.single(app.world())?.value().to_string(), "");
-    let mut first = page.clone();
-    first.entries.pop();
-    first.next = Some(1);
-    outbox.bevy_bosstiary_result(&accepted(first.encode().ok_or("first")?));
-    app.update();
-    click(&mut app, Kind::Request(Intent::CatalogueNext))?;
-    assert!(matches!(commands.try_recv()?, PlayCommand::Feature(c) if c.kind == 133));
-    outbox.bevy_bosstiary_result(&accepted(filtered.encode().ok_or("second")?));
-    app.update();
-    click(&mut app, Kind::Request(Intent::CataloguePrevious))?;
-    let PlayCommand::Feature(previous) = commands.try_recv()? else {
-        return Err("previous request".into());
-    };
-    assert_eq!(
-        oteryn_client_runtime::boss_encounter::catalogue::Query::decode(&previous.payload)
-            .ok_or("previous")?
-            .after,
-        0
-    );
-    outbox.bevy_bosstiary_result(&accepted(page.encode().ok_or("page")?));
-    app.update();
+    let [ferumbras, morgaroth] = ["oteryn:creature.ferumbras", "oteryn:creature.morgaroth"];
+    let shown = cards(&mut app);
+    assert!(shown.iter().any(|key| key == ferumbras) && shown.iter().any(|key| key == morgaroth));
+    check(&mut app, |filter| *filter == Filter::Stage(0), false)?;
+    assert_eq!(cards(&mut app), [ferumbras]);
+    check(&mut app, |filter| *filter == Filter::Stage(0), true)?;
+    check(&mut app, |filter| *filter == Filter::Type(0), false)?;
+    assert!(cards(&mut app).is_empty());
+    assert!(window_text(&mut app).contains("No bosses match the filters."));
+    check(&mut app, |filter| *filter == Filter::Type(0), true)?;
+    // The filters and the pages are the client's own: nothing was sent for them.
+    assert!(commands.try_recv().is_err());
+
     tab(&mut app, BossTab::Encounter)?;
-    click(&mut app, Kind::Boss(false))?;
+    pick(&mut app, SLOT_LISTS, "Morgaroth")?;
+    pick(&mut app, SLOT_LISTS, "Ferumbras")?;
     tab(&mut app, BossTab::Catalogue)?;
-    for intent in [Intent::CatalogueNext, Intent::CatalogueRefresh] {
-        click(&mut app, Kind::Request(intent))?;
-        assert!(window_text(&mut app).contains("Selected boss: Ferumbras"));
-    }
-    assert!(matches!(commands.try_recv()?, PlayCommand::Feature(c) if c.kind == 133));
-    outbox.bevy_bosstiary_result(&accepted(page.encode().ok_or("catalogue")?));
     tab(&mut app, BossTab::Encounter)?;
+    assert!(window_text(&mut app).contains("Selected boss: Ferumbras"));
     click(&mut app, Kind::Request(Intent::Enter))?;
     let PlayCommand::Feature(enter) = commands.try_recv()? else {
         return Err("enter boss room".into());
@@ -687,10 +704,8 @@ fn catalogue_page_controls_preserve_selected_boss() -> Result<(), Box<dyn std::e
 }
 
 #[test]
-fn opening_a_tracked_boss_replaces_the_search_text() -> Result<(), Box<dyn std::error::Error>> {
-    use crate::combat_input::PlayCommand;
-    use oteryn_client_runtime::boss_encounter::catalogue::Query as Search;
-    let key = "oteryn:creature.morgaroth";
+fn opening_a_tracked_boss_turns_to_its_page_and_clears_the_search()
+-> Result<(), Box<dyn std::error::Error>> {
     let mut owner = HostOwner::new(None)?;
     let (link, mut commands, outbox) = crate::play::play_channel();
     link.use_shared_frontend();
@@ -703,7 +718,14 @@ fn opening_a_tracked_boss_replaces_the_search_text() -> Result<(), Box<dyn std::
         crate::bevy_shell::ui::Control::Panel("bosstiary"),
     );
     assert!(commands.try_recv().is_ok());
-    let page = two_boss_page();
+    let mut page = two_boss_page();
+    let example = page.entries[0].clone();
+    page.entries.extend((0..12).map(|id| {
+        let mut boss = example.clone();
+        boss.key = format!("oteryn:creature.boss_{id:02}");
+        boss.name = format!("Boss {id:02}");
+        boss
+    }));
     outbox.bevy_bosstiary_result(&accepted(page.encode().ok_or("catalogue")?));
     let mut app = App::new();
     app.add_plugins((
@@ -717,60 +739,40 @@ fn opening_a_tracked_boss_replaces_the_search_text() -> Result<(), Box<dyn std::
     .add_systems(Startup, crate::bevy_shell::ui::setup);
     install(&mut app);
     app.update();
-    let write = |app: &mut App, text: &str| -> Result<(), Box<dyn std::error::Error>> {
-        let mut field = app
-            .world_mut()
-            .query_filtered::<&mut bevy::text::EditableText, With<BossSearch>>();
-        *field.single_mut(app.world_mut())? = bevy::text::EditableText::new(text);
-        Ok(())
+    let search = |app: &mut App| -> Result<(Entity, String), Box<dyn std::error::Error>> {
+        app.world_mut()
+            .query_filtered::<(Entity, &EditableText), With<controls::BossSearch>>()
+            .single(app.world())
+            .map(|(entity, field)| (entity, field.value().to_string()))
+            .map_err(|error| error.to_string().into())
     };
-    let shown = |app: &mut App| -> Result<String, Box<dyn std::error::Error>> {
-        let mut field = app
-            .world_mut()
-            .query_filtered::<&bevy::text::EditableText, With<BossSearch>>();
-        Ok(field.single(app.world())?.value().to_string())
-    };
-    let open = |app: &App| {
-        app.world()
-            .non_send::<HostOwner>()
-            .play
-            .as_ref()
-            .is_some_and(|play| play.link.tracked_boss_open(key))
-    };
-    write(&mut app, "ferum")?;
-    click(&mut app, Kind::Search)?;
-    assert!(commands.try_recv().is_ok());
-    let mut ferumbras = page.clone();
-    ferumbras.entries.pop();
-    outbox.bevy_bosstiary_result(&accepted(ferumbras.encode().ok_or("ferumbras")?));
-    app.update();
-    assert_eq!(shown(&mut app)?, "ferum");
+    let (source, _) = search(&mut app)?;
+    app.world_mut().trigger(ValueChange {
+        source,
+        value: String::from("ferum"),
+        is_final: false,
+    });
+    let text = window_text(&mut app);
+    assert!(text.contains("1 / 1") && text.contains("Ferumbras") && !text.contains("Boss 00"));
 
-    // The catalogue stays open with its submitted search.
-    assert!(open(&app));
-    let PlayCommand::Feature(query) = commands.try_recv()? else {
-        return Err("tracked boss request".into());
-    };
-    assert_eq!(
-        Search::decode(&query.payload).ok_or("query")?.search,
-        "Morgaroth"
+    // Morgaroth has no kill, so it stands on the second page and no search finds it.
+    let opened = app
+        .world()
+        .non_send::<HostOwner>()
+        .play
+        .as_ref()
+        .is_some_and(|play| play.link.tracked_boss_open("oteryn:creature.morgaroth"));
+    assert!(opened);
+    let text = window_text(&mut app);
+    assert!(text.contains("2 / 2"), "{text}");
+    assert!(
+        app.world_mut()
+            .query::<&TrackToggle>()
+            .iter(app.world())
+            .any(|toggle| toggle.key == "oteryn:creature.morgaroth")
     );
-    app.update();
-    // Equal to the requested search, so live search has nothing to submit.
-    assert_eq!(shown(&mut app)?, "Morgaroth");
-
-    // Text typed while the reply is on its way is kept.
-    write(&mut app, "typed")?;
-    let mut morgaroth = page;
-    morgaroth.entries.remove(0);
-    outbox.bevy_bosstiary_result(&accepted(morgaroth.encode().ok_or("morgaroth")?));
-    app.update();
-    assert_eq!(shown(&mut app)?, "typed");
-
-    // Opening the same boss again leaves the search as it was, but drops the unsent text.
-    assert!(open(&app));
-    app.update();
-    assert_eq!(shown(&mut app)?, "Morgaroth");
+    assert_eq!(search(&mut app)?.1, "");
+    assert!(commands.try_recv().is_err());
     Ok(())
 }
 

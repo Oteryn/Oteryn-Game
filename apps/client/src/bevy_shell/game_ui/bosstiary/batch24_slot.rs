@@ -37,6 +37,38 @@ pub(super) fn payload(client: &mut Client, kind: u32) -> TestResult<Vec<u8>> {
     })
 }
 
+/// The row or tile of the boss with this name in one of the three lists.
+pub(super) fn boss_cell(app: &mut App, list: usize, name: &str) -> Option<Entity> {
+    let index = (app.world().get_resource::<State>()?.rows[list].0.iter())
+        .position(|row| row.name == name)?;
+    let world = app.world_mut();
+    let shown = world
+        .query::<(Entity, &BossList)>()
+        .iter(world)
+        .find_map(|(entity, shown)| (shown.0 == list).then_some(entity))?;
+    world
+        .query::<(Entity, &parts::Cell)>()
+        .iter(world)
+        .find_map(|(entity, cell)| {
+            (cell.list() == shown && cell.index() == Some(index)).then_some(entity)
+        })
+}
+
+/// Clicks a boss in one of the lists.
+pub(super) fn choose(client: &mut Client, list: usize, name: &str) -> TestResult {
+    client.click(name, |app| boss_cell(app, list, name))
+}
+
+pub(super) fn open_tab(client: &mut Client, tab: BossTab) -> TestResult {
+    client.click(&format!("the {tab:?} tab"), |app| {
+        let world = app.world_mut();
+        world
+            .query::<(Entity, &TabButton)>()
+            .iter(world)
+            .find_map(|(entity, button)| (button.1 == tab).then_some(entity))
+    })
+}
+
 /// The window as its toolbar button opens it, with the two bosses and the slots asked for.
 pub(super) fn open(size: [u32; 2]) -> TestResult<Client> {
     let mut client = Client::new(size, |_, outbox| {
@@ -108,53 +140,56 @@ fn the_picked_boss_goes_into_slot_two_after_a_refused_try() -> TestResult {
             slots(&client, 0, 1_000, 0, "")?;
             client.wait("two empty slots", |app| {
                 let text = window_text(app);
-                text.contains("Slot 1: Empty") && text.contains("Slot 2: Empty")
+                text.contains("Slot 1: Select Boss") && text.contains("Slot 2: Select Boss")
             })?;
 
-            // The first press marks slot 1 when no slot is marked yet.
-            for _ in 0..2 {
-                if client.link()?.boss_encounter_panel().fields[1] != "2" {
-                    press(&mut client, "Next slot", Kind::Slot)?;
-                }
-            }
-            client.wait("the marked slot", |app| {
-                window_text(app).contains("> Slot 2: Empty")
+            // "Select" does nothing before a boss is picked, and typing takes a pick back.
+            let [(_, first), (key, name)] = BOSSES;
+            press(&mut client, "Select", Kind::Select(1))?;
+            choose(&mut client, 1, first)?;
+            client.option_type("the search of slot two", |app| find(app, 1), "maxx")?;
+            client.wait("one boss in the list", |app| {
+                let state = app.world().resource::<State>();
+                state.rows[1].0.len() == 1
+                    && state.rows[1].1.is_none()
+                    && state.rows[0].0.len() == 2
             })?;
-            let first = client.link()?.boss_encounter_panel().fields[0].clone();
-            press(&mut client, "Next slot boss", Kind::SlotBoss(false))?;
-            let (key, name) = BOSSES
-                .into_iter()
-                .find(|(key, _)| *key != first)
-                .ok_or("no other boss")?;
-            client.wait("the picked boss", |app| {
-                window_text(app).contains(&format!("Selected boss: {name}"))
-            })?;
+            press(&mut client, "Select", Kind::Select(1))?;
 
-            let equip = Kind::Request(Intent::SlotEquipSelected);
-            press(&mut client, "Equip slot", equip)?;
+            choose(&mut client, 1, name)?;
+            press(&mut client, "Select", Kind::Select(1))?;
             let expected = [&[3, 1, 2][..], key.as_bytes()].concat();
+            // The presses without a pick sent nothing: this is the next slot command.
             assert_eq!(payload(&mut client, 491)?, expected);
             // Another change of the slots is less than 490 ms old: status 3, nothing changed.
             slots(&client, 3, 1_200, 1_400, "")?;
             client.wait("the refusal", |app| {
                 let text = window_text(app);
-                text.contains("Wait before changing slots.") && text.contains("Slot 2: Empty")
+                text.contains("Wait before changing slots.") && text.contains("Slot 2: Select Boss")
             })?;
 
-            press(&mut client, "Refresh", Kind::Request(Intent::SlotsDetailed))?;
+            // The pick stays. The slots are read again first, because their time was not over.
+            press(&mut client, "Select", Kind::Select(1))?;
             assert_eq!(payload(&mut client, 491)?, [3, 0]);
             slots(&client, 0, 2_000, 1_400, "")?;
-            client.wait("the refusal gone", |app| {
-                !window_text(app).contains("Wait before changing slots.")
-            })?;
-            press(&mut client, "Equip slot", equip)?;
             assert_eq!(payload(&mut client, 491)?, expected);
             slots(&client, 0, 2_100, 2_590, key)?;
             client.wait("the boss in slot two", |app| {
                 let text = window_text(app);
-                text.contains(&format!("> Slot 2: {name}")) && text.contains("Slot 1: Empty")
+                text.contains(&format!("Slot 2: {name}"))
+                    && text.contains("Slot 1: Select Boss")
+                    && !text.contains("Wait before changing slots.")
+                    && app.world().resource::<State>().rows[0].0.len() == 1
             })?;
         }
         Ok(())
     })
+}
+
+fn find(app: &mut App, list: usize) -> Option<Entity> {
+    let world = app.world_mut();
+    world
+        .query::<(Entity, &BossFind)>()
+        .iter(world)
+        .find_map(|(entity, find)| (find.0 == list).then_some(entity))
 }

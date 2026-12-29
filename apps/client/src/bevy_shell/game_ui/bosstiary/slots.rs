@@ -1,0 +1,431 @@
+//! The Boss Slots page: the bonus, the boosted boss and the two slots.
+use super::{
+    controls::{found_bosses, picked_boss},
+    frame::{button, progress, type_icon},
+    model::{Slot, Slots},
+    *,
+};
+
+/// `SlotBossSlots`.
+const SLOT: Vec2 = Vec2::new(222., 360.);
+
+/// Draws the page and returns the search fields of the two slots.
+pub(super) fn page(
+    commands: &mut Commands,
+    skins: &Skins,
+    main: Entity,
+    generation: u64,
+    slots: Option<&Slots>,
+    (view, rows): (&View, &[(Vec<Row>, Option<usize>); 3]),
+) -> [Option<Entity>; SLOT_LISTS] {
+    let mut fields = [None; SLOT_LISTS];
+    let Some(slots) = slots else {
+        let text = caption("Loading boss slots…", "Wczytywanie miejsc…");
+        label(commands, skins, main, text, GREY);
+        return fields;
+    };
+    top(commands, skins, main, slots);
+    let line = node(
+        commands,
+        main,
+        Node {
+            width: percent(100.),
+            justify_content: JustifyContent::SpaceBetween,
+            ..row(0.)
+        },
+    );
+    for (index, field) in fields.iter_mut().enumerate() {
+        if index == 1 {
+            boosted(commands, skins, line, slots.boosted.as_ref());
+        }
+        *field = slot(
+            commands,
+            skins,
+            line,
+            (generation, index),
+            &slots.slots[index],
+            (&view.finds[index], &rows[index]),
+        );
+    }
+    fields
+}
+
+fn top(commands: &mut Commands, skins: &Skins, main: Entity, slots: &Slots) {
+    let base = framed(
+        commands,
+        skins,
+        main,
+        Node {
+            width: percent(100.),
+            height: px(50.),
+            padding: UiRect::axes(px(10.), px(2.)),
+            justify_content: JustifyContent::SpaceBetween,
+            ..column(0.)
+        },
+    );
+    heading(commands, skins, base, caption("Progress", "Postęp"));
+    let line = node(
+        commands,
+        base,
+        Node {
+            width: percent(100.),
+            height: px(24.),
+            align_items: AlignItems::Center,
+            ..row(8.)
+        },
+    );
+    let text = caption("Boss Points", "Punkty bossów");
+    label(commands, skins, line, text, GREY);
+    let bar = framed(
+        commands,
+        skins,
+        line,
+        Node {
+            width: px(278.),
+            height: px(20.),
+            justify_content: JustifyContent::Center,
+            align_items: AlignItems::Center,
+            flex_shrink: 0.,
+            ..default()
+        },
+    );
+    label(commands, skins, bar, slots.points.to_string(), GREY);
+    node(
+        commands,
+        line,
+        Node {
+            flex_grow: 1.,
+            ..default()
+        },
+    );
+    let bonus = label(
+        commands,
+        skins,
+        line,
+        format!(
+            "{}: {}%",
+            caption("Equipment Loot Bonus", "Premia do wyposażenia"),
+            slots.bonus
+        ),
+        GREY,
+    );
+    commands.entity(bonus).try_insert((
+        Pickable::default(),
+        HoverText(
+            caption(
+                "Whenever you defeat a creature, it drops a set of loot with a\n\
+                 certain chance. The equipment loot bonus shows your chance to\n\
+                 get a second set of loot, but limited to equipment.",
+                "Pokonane stworzenie z pewną szansą zostawia łup. Premia\n\
+                 do wyposażenia to szansa na drugi łup, ale tylko\n\
+                 z wyposażeniem.",
+            )
+            .into(),
+        ),
+    ));
+}
+
+/// The portrait with the type icon at its left, and the kills below it.
+fn body(commands: &mut Commands, skins: &Skins, parent: Entity, boss: Option<&Boss>) {
+    let place = node(
+        commands,
+        parent,
+        Node {
+            height: px(64.),
+            align_items: AlignItems::Start,
+            ..row(2.)
+        },
+    );
+    // The boost and the slot name the boss, so its picture is never the outline.
+    let picture = boss.map_or(Picture::Unknown, |boss| {
+        Boss {
+            kills: boss.kills.max(1),
+            ..boss.clone()
+        }
+        .picture()
+    });
+    if let Some(boss) = boss {
+        type_icon(commands, skins, place, boss.category);
+    }
+    parts::picture(commands, skins, place, &picture, 64.);
+    let Some(boss) = boss else {
+        return;
+    };
+    node(
+        commands,
+        parent,
+        Node {
+            height: px(12.),
+            flex_shrink: 0.,
+            ..default()
+        },
+    );
+    let text = caption("Total Kills", "Zabójstwa");
+    label(commands, skins, parent, text, GREY);
+    progress(commands, skins, parent, 42., (boss.kills, boss.goals));
+}
+
+fn boosted(
+    commands: &mut Commands,
+    skins: &Skins,
+    line: Entity,
+    boosted: Option<&(String, Option<Boss>)>,
+) {
+    let place = node(
+        commands,
+        line,
+        Node {
+            width: px(214.),
+            align_items: AlignItems::Center,
+            ..column(3.)
+        },
+    );
+    let Some((name, boss)) = boosted else {
+        return;
+    };
+    let title = format!(
+        "{}: {}",
+        caption("Boosted Boss", "Boss dnia"),
+        shorten(name, 18)
+    );
+    heading(commands, skins, place, &title);
+    node(
+        commands,
+        place,
+        Node {
+            height: px(24.),
+            flex_shrink: 0.,
+            ..default()
+        },
+    );
+    body(commands, skins, place, boss.as_ref());
+}
+
+/// Draws one slot and returns its search field, if it is free.
+fn slot(
+    commands: &mut Commands,
+    skins: &Skins,
+    line: Entity,
+    (generation, index): (u64, usize),
+    slot: &Slot,
+    (find, (rows, picked)): (&str, &(Vec<Row>, Option<usize>)),
+) -> Option<Entity> {
+    let base = framed(
+        commands,
+        skins,
+        line,
+        Node {
+            width: px(SLOT.x),
+            height: px(SLOT.y),
+            padding: px(3.).all(),
+            align_items: AlignItems::Center,
+            ..column(3.)
+        },
+    );
+    let state = match slot {
+        Slot::Locked => caption("Locked", "Zablokowane"),
+        Slot::Choose => caption("Select Boss", "Wybierz bossa"),
+        Slot::Filled { name, .. } => name.as_str(),
+    };
+    let title = format!("{} {}: {state}", caption("Slot", "Miejsce"), index + 1);
+    heading(commands, skins, base, &title);
+    match slot {
+        Slot::Locked => {
+            let place = node(
+                commands,
+                base,
+                Node {
+                    flex_grow: 1.,
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+            );
+            let text = if index == 0 {
+                caption(
+                    "Unlocks if you reach the\nProwess level for any boss",
+                    "Odblokujesz je, gdy osiągniesz\nbiegłość u dowolnego bossa",
+                )
+            } else {
+                caption(
+                    "Unlocks at 1500 Boss Points",
+                    "Odblokujesz je za 1500 punktów bossów",
+                )
+            };
+            let text = paragraph(commands, skins, place, text);
+            commands
+                .entity(text)
+                .try_insert(TextLayout::justify(Justify::Center));
+            None
+        }
+        Slot::Choose => {
+            let place = node(
+                commands,
+                base,
+                Node {
+                    width: px(212.),
+                    height: px(281.),
+                    flex_shrink: 0.,
+                    ..column(0.)
+                },
+            );
+            let list = parts::list(
+                commands,
+                place,
+                ListSpec {
+                    cells: Cells::Tiles(Vec2::new(92., 107.)),
+                    count: rows.len(),
+                    selected: *picked,
+                    remember: None,
+                },
+            );
+            commands
+                .entity(list)
+                .try_insert(BossList(index))
+                .observe(fill)
+                .observe(picked_boss);
+            let field = parts::search(
+                commands,
+                skins,
+                base,
+                SearchSpec {
+                    text: find,
+                    width: px(212.),
+                    ..default()
+                },
+            );
+            commands
+                .entity(field)
+                .try_insert(BossFind(index))
+                .observe(found_bosses);
+            let line = node(
+                commands,
+                base,
+                Node {
+                    width: percent(100.),
+                    justify_content: JustifyContent::End,
+                    ..row(0.)
+                },
+            );
+            let select = button(
+                commands,
+                skins,
+                line,
+                (caption("Select", "Wybierz"), 48.),
+                Action {
+                    generation,
+                    kind: Kind::Select(index),
+                },
+            );
+            if picked.is_none() {
+                commands.entity(select).try_insert(InteractionDisabled);
+            }
+            Some(field)
+        }
+        Slot::Filled {
+            boss, bonus, fee, ..
+        } => {
+            node(
+                commands,
+                base,
+                Node {
+                    height: px(7.),
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            );
+            body(commands, skins, base, boss.as_ref());
+            let text = format!(
+                "{}: {bonus}%",
+                caption("Equipment loot bonus", "Premia do wyposażenia")
+            );
+            label(commands, skins, base, text, GREY);
+            node(
+                commands,
+                base,
+                Node {
+                    flex_grow: 1.,
+                    ..default()
+                },
+            );
+            let price = thousands(*fee);
+            let remove = button(
+                commands,
+                skins,
+                base,
+                (caption("Remove", "Usuń"), 128.),
+                Action {
+                    generation,
+                    kind: Kind::Remove(index),
+                },
+            );
+            commands
+                .entity(remove)
+                .try_insert(HoverText(if model::pl() {
+                    format!("Usunięcie wybranego bossa z tego miejsca kosztuje {price} złota.")
+                } else {
+                    format!(
+                        "It will cost you {price} gold to remove the currently selected boss \
+                         from this slot."
+                    )
+                }));
+            let value = framed(
+                commands,
+                skins,
+                base,
+                Node {
+                    width: px(128.),
+                    height: px(20.),
+                    justify_content: JustifyContent::Center,
+                    align_items: AlignItems::Center,
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            );
+            let text = format!("{price} {}", caption("gold", "złota"));
+            label(commands, skins, value, text, GREY);
+            None
+        }
+    }
+}
+
+/// `SelectBossBossSlots`.
+fn fill(
+    event: On<FillCell>,
+    lists: Query<&BossList>,
+    state: Res<State>,
+    skins: Res<Skins>,
+    mut commands: Commands,
+) {
+    let Some(row) = lists
+        .get(event.list)
+        .ok()
+        .and_then(|list| state.rows[list.0].0.get(event.index))
+    else {
+        return;
+    };
+    let commands = &mut commands;
+    let cell = framed(
+        commands,
+        &skins,
+        event.cell,
+        Node {
+            width: px(88.),
+            height: px(103.),
+            align_items: AlignItems::Center,
+            ..column(4.)
+        },
+    );
+    heading(commands, &skins, cell, &shorten(&row.name, 12));
+    parts::picture(commands, &skins, cell, &row.picture, 64.);
+    let corner = node(
+        commands,
+        cell,
+        Node {
+            position_type: PositionType::Absolute,
+            left: px(2.),
+            top: px(18.),
+            ..default()
+        },
+    );
+    type_icon(commands, &skins, corner, row.category);
+}

@@ -1,5 +1,23 @@
-//! Tabs, filters, search and card choice of the boss window.
+//! Tabs, filters, searches and lists of the boss window.
 use super::*;
+
+/// The lists of the two slots; the third list belongs to the Encounter page.
+pub(super) const SLOT_LISTS: usize = 2;
+
+/// The search of the Bosstiary page.
+#[derive(Component)]
+pub(super) struct BossSearch;
+/// One of the three boss lists and the search below it.
+#[derive(Component)]
+pub(super) struct BossList(pub usize);
+#[derive(Component)]
+pub(super) struct BossFind(pub usize);
+/// A check box of the Bosstiary page.
+#[derive(Component, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Filter {
+    Type(usize),
+    Stage(usize),
+}
 
 pub(super) fn close(
     event: On<Activate>,
@@ -31,12 +49,11 @@ pub(in crate::bevy_shell::game_ui) fn bind_tab(
         .observe(change_tab);
 }
 
-pub(super) fn change_tab(
+fn change_tab(
     event: On<Activate>,
     buttons: Query<&TabButton>,
     guard: WindowAccess,
     mut owner: NonSendMut<HostOwner>,
-    mut removal: ResMut<Removal>,
 ) {
     if let Ok(button) = buttons.get(event.entity)
         && guard.allows(event.entity)
@@ -46,7 +63,6 @@ pub(super) fn change_tab(
         && owner.settings.preferences.panel_visible("bosstiary")
         && owner.boss_tab != button.1
     {
-        removal.0 = None;
         owner.boss_tab = button.1;
         owner.boss_slots_due = button.1 == BossTab::Slots
             && owner
@@ -57,147 +73,96 @@ pub(super) fn change_tab(
     }
 }
 
-pub(super) fn select_card(
-    event: On<Activate>,
-    cards: Query<&SelectCard>,
-    owner: NonSend<HostOwner>,
-    guard: WindowAccess,
-    mut removal: ResMut<Removal>,
+/// `changeBosstiaryFilter`.
+pub(super) fn filtered(
+    event: On<ValueChange<bool>>,
+    filters: Query<&Filter>,
+    guard: ModalGuard,
+    mut state: ResMut<State>,
 ) {
-    if let Ok(card) = cards.get(event.entity)
-        && card.generation == owner.generation()
-        && owner.phase == Phase::Playing
-        && !owner.modal_active()
-        && owner.settings.preferences.panel_visible("bosstiary")
-        && guard.allows(event.entity)
-        && let Some(play) = &owner.play
+    if guard.allows(event.source)
+        && let Ok(filter) = filters.get(event.source)
     {
-        let panel = play.link.boss_encounter_panel();
-        if panel.selected
-            && !panel.pending
-            && panel.fields[0] != card.key
-            && catalogue_cards(&panel).iter().any(|e| e.key == card.key)
-        {
-            removal.0 = None;
-            play.link.boss_encounter_edit(0, card.key.clone());
+        let view = &mut state.view;
+        view.follow = None;
+        match *filter {
+            Filter::Type(index) => view.types[index] = event.value,
+            Filter::Stage(index) => view.stages[index] = event.value,
         }
     }
 }
 
-pub(super) fn filter_change(
-    event: On<bevy::ui_widgets::ValueChange<bool>>,
-    mut commands: Commands,
-    controls: Query<(&Action, Has<bevy::ui::Checked>), Without<bevy::ui::InteractionDisabled>>,
+pub(super) fn searched_bosses(event: On<ValueChange<String>>, mut state: ResMut<State>) {
+    state.view.follow = None;
+    state.view.search.clone_from(&event.value);
+}
+
+/// `SelectBossSearchText`: typing takes the pick back.
+pub(super) fn found_bosses(
+    event: On<ValueChange<String>>,
+    finds: Query<&BossFind>,
+    mut state: ResMut<State>,
 ) {
-    if event.is_final
-        && let Ok((action, checked)) = controls.get(event.source)
-        && matches!(action.kind, Kind::Stage(_) | Kind::Rarity(_))
-        && event.value != checked
-    {
-        commands.trigger(Activate {
-            entity: event.source,
-        });
+    if let Ok(find) = finds.get(event.source) {
+        state.view.finds[find.0].clone_from(&event.value);
+        if let Some(pick) = state.view.picks.get_mut(find.0) {
+            *pick = None;
+        }
     }
 }
 
-pub(super) fn filter_row(
-    commands: &mut Commands,
-    skins: &Skins,
-    parent: Entity,
-    label: &str,
-    action: Action,
-    checked: bool,
-    disabled: bool,
-) {
-    use oteryn_client_ui_bevy as source;
-    let mut node = source::checkbox_row(false);
-    node.min_width = px(if matches!(action.kind, Kind::Rarity(_)) {
-        100.
-    } else {
-        0.
-    });
-    let filter = commands
-        .spawn((ChildOf(parent), source::checkbox(node), action))
-        .observe(activate)
-        .observe(filter_change)
-        .id();
-    if checked {
-        commands.entity(filter).try_insert(bevy::ui::Checked);
-    }
-    if disabled {
-        commands
-            .entity(filter)
-            .try_insert(bevy::ui::InteractionDisabled);
-    }
-    commands.spawn((
-        ChildOf(filter),
-        source::checkbox_indicator(if checked {
-            skins.checked.clone()
-        } else {
-            skins.unchecked.clone()
-        }),
-    ));
-    commands.spawn((
-        ChildOf(filter),
-        source::text(label, source::font(skins.font.clone(), false)),
-    ));
-}
-
-pub(super) fn switch_sheet(
-    event: On<Activate>,
-    buttons: Query<&SheetButton>,
+pub(super) fn picked_boss(
+    event: On<ValueChange<usize>>,
+    lists: Query<&BossList>,
+    guard: ModalGuard,
     owner: NonSend<HostOwner>,
-    guard: WindowAccess,
-    mut page: ResMut<CardPage>,
+    mut state: ResMut<State>,
 ) {
-    if let Ok(button) = buttons.get(event.entity)
-        && guard.allows(event.entity)
-        && owner.generation() == button.generation
-        && owner.phase == Phase::Playing
-        && !owner.modal_active()
-        && owner.settings.preferences.panel_visible("bosstiary")
-    {
-        page.0 = button.page;
+    if !guard.allows(event.source) || state.generation != owner.generation() {
+        return;
     }
-}
-
-// Wait for typing to settle before requesting a fresh server catalogue.
-pub(super) fn live_search(
-    owner: NonSend<HostOwner>,
-    fields: Query<&bevy::text::EditableText, With<BossSearch>>,
-    snapshot: Res<Snapshot>,
-    mut draft: Local<Option<(u64, String, std::time::Instant)>>,
-) {
-    let (Ok(field), Some((generation, panel, ..)), Some(play)) =
-        (fields.single(), snapshot.0.as_ref(), owner.play.as_ref())
-    else {
-        *draft = None;
+    let Ok(list) = lists.get(event.source) else {
         return;
     };
-    let value = field.value().to_string();
-    let value = value.trim();
-    if owner.phase != Phase::Playing
-        || owner.boss_tab != BossTab::Catalogue
-        || *generation != owner.generation()
-        || !panel.selected
-        || value.len() > 48
-        || value == panel.browser_search
-        || owner.modal_active()
-    {
-        *draft = None;
-        return;
-    }
-    let Some((_, _, since)) = draft
-        .as_ref()
-        .filter(|(g, q, _)| g == generation && q == value)
-    else {
-        *draft = Some((*generation, value.into(), std::time::Instant::now()));
+    let Some(boss) = (state.rows[list.0].0.get(event.value)).map(|row| row.key.clone()) else {
         return;
     };
-    if !panel.pending && since.elapsed() >= std::time::Duration::from_millis(350) {
-        play.link
-            .boss_encounter_browse(value, BossCategory::All, false);
-        play.link.boss_encounter_request(Intent::Catalogue);
-        *draft = None;
+    if let Some(pick) = state.view.picks.get_mut(list.0) {
+        *pick = Some(boss);
+    } else if let Some(play) = actions::playing(&owner) {
+        order(play, &mut state, actions::Order::Pick(boss));
+    }
+}
+
+/// Bosstiary is an ordinary sidebar window. Its controls can sit above an
+/// existing dialog without turning the window itself into a gameplay fence.
+#[derive(bevy::ecs::system::SystemParam)]
+pub(super) struct WindowAccess<'w, 's> {
+    guard: ModalGuard<'w, 's>,
+    windows: Query<'w, 's, &'static GlobalZIndex, With<Shell>>,
+    parents: Query<'w, 's, &'static ChildOf>,
+    modals: Query<'w, 's, (Entity, &'static GlobalZIndex), With<super::super::GameModal>>,
+    nodes: Query<'w, 's, (&'static Node, Option<&'static Visibility>)>,
+}
+
+impl WindowAccess<'_, '_> {
+    pub fn allows(&self, entity: Entity) -> bool {
+        if self.guard.allows(entity) {
+            return true;
+        }
+        for ancestor in std::iter::once(entity).chain(self.parents.iter_ancestors(entity)) {
+            if self.nodes.get(ancestor).is_ok_and(|(node, visibility)| {
+                node.display == Display::None || visibility == Some(&Visibility::Hidden)
+            }) {
+                return false;
+            }
+            if let Ok(window) = self.windows.get(ancestor) {
+                return self
+                    .modals
+                    .iter()
+                    .any(|(modal, depth)| depth.0 < window.0 && self.guard.allows(modal));
+            }
+        }
+        false
     }
 }

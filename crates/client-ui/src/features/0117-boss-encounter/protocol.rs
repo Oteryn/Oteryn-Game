@@ -7,8 +7,6 @@ use oteryn_client_runtime::{
 pub enum Intent {
     Catalogue,
     CatalogueNext,
-    CataloguePrevious,
-    CatalogueRefresh,
     Refresh,
     Next,
     Enter,
@@ -57,32 +55,14 @@ pub fn request(panel: &mut BossEncounterPanel, intent: Intent) -> Option<Feature
             payload,
         });
     }
-    if matches!(
-        intent,
-        Intent::Catalogue
-            | Intent::CatalogueNext
-            | Intent::CataloguePrevious
-            | Intent::CatalogueRefresh
-    ) {
+    if matches!(intent, Intent::Catalogue | Intent::CatalogueNext) {
         let mut query = boss_encounter::catalogue::Query {
             after: 0,
             category: panel.browser_category.server_filter(),
             search: panel.browser_search.trim().into(),
         };
-        if matches!(
-            intent,
-            Intent::CatalogueNext | Intent::CataloguePrevious | Intent::CatalogueRefresh
-        ) && let Some(previous) = panel.catalogue_query.as_ref()
-            && previous.category == query.category
-            && previous.search == query.search
-        {
-            query.after = if intent == Intent::CatalogueNext {
-                panel.catalogue.as_ref()?.next?
-            } else if intent == Intent::CataloguePrevious {
-                *panel.catalogue_history.last()?
-            } else {
-                previous.after
-            };
+        if intent == Intent::CatalogueNext && same_list(panel, &query) {
+            query.after = panel.catalogue.as_ref()?.next?;
         }
         let Some(payload) = query.encode() else {
             panel.feedback = Some("Search must fit 48 UTF-8 bytes");
@@ -150,18 +130,27 @@ pub fn request(panel: &mut BossEncounterPanel, intent: Intent) -> Option<Feature
     panel.feedback = None;
     Some(command)
 }
+/// Whether `query` asks for the list that is already loaded.
+fn same_list(panel: &BossEncounterPanel, query: &boss_encounter::catalogue::Query) -> bool {
+    panel
+        .catalogue_query
+        .as_ref()
+        .is_some_and(|loaded| loaded.category == query.category && loaded.search == query.search)
+}
+
 pub fn apply_result(panel: &mut BossEncounterPanel, result: &GatedCommandResult) -> bool {
     panel.pending = false;
     if let Some(query) = panel.pending_catalogue.take() {
-        let target = panel.tracker_target.take();
         if !matches!(
             result.status,
             CommandStatus::Accepted | CommandStatus::DuplicateReplay
         ) {
+            panel.tracker_target = None;
             panel.feedback = Some("The server refused the boss catalogue query");
             return false;
         }
-        let Some(page) = boss_encounter::catalogue::Page::decode(&result.payload) else {
+        let Some(mut page) = boss_encounter::catalogue::Page::decode(&result.payload) else {
+            panel.tracker_target = None;
             panel.feedback = Some("Invalid boss catalogue reply");
             return false;
         };
@@ -171,14 +160,9 @@ pub fn apply_result(panel: &mut BossEncounterPanel, result: &GatedCommandResult)
                     || !e.name.to_lowercase().contains(&query.search.to_lowercase())
             })
         {
+            panel.tracker_target = None;
             panel.feedback = Some("Mismatched boss catalogue reply");
             return false;
-        }
-        if !page.entries.iter().any(|e| e.key == panel.fields[0]) {
-            panel.fields[0] = page
-                .entries
-                .first()
-                .map_or_else(String::new, |e| e.key.clone());
         }
         for entry in &page.entries {
             if panel.boss_names.len() >= 1024 && !panel.boss_names.contains_key(&entry.key) {
@@ -188,51 +172,43 @@ pub fn apply_result(panel: &mut BossEncounterPanel, result: &GatedCommandResult)
                 .boss_names
                 .insert(entry.key.clone(), entry.name.clone());
         }
-        if query.after == 0 {
-            panel.catalogue_history.clear();
-        } else if panel.catalogue_history.last() == Some(&query.after) {
-            panel.catalogue_history.pop();
-        } else if let Some(previous) = &panel.catalogue_query
-            && previous.category == query.category
-            && previous.search == query.search
-            && previous.after < query.after
+        // The pages of one list are one list to the player, as in OTClient.
+        if same_list(panel, &query)
+            && let Some(loaded) = panel.catalogue.take()
         {
-            panel.catalogue_history.push(previous.after);
+            let mut entries = loaded.entries;
+            for entry in page.entries {
+                if let Some(known) = entries.iter_mut().find(|known| known.key == entry.key) {
+                    *known = entry;
+                } else {
+                    entries.push(entry);
+                }
+            }
+            page.entries = entries;
         }
-        if panel.catalogue_query.as_ref() != Some(&query) {
-            panel.filtered_selection = None;
-        }
+        let complete = page.next.is_none();
         panel.catalogue = Some(page);
         panel.catalogue_query = Some(query);
-        if !super::catalogue_cards(panel)
-            .iter()
-            .any(|e| e.key == panel.fields[0])
-        {
-            panel.fields[0] = super::catalogue_cards(panel)
-                .first()
-                .map(|e| e.key.clone())
-                .unwrap_or_default();
-        }
         panel.feedback = None;
-        if let Some(key) = target {
-            if let Some(entry) = panel
-                .catalogue
-                .iter()
-                .flat_map(|page| &page.entries)
-                .find(|entry| super::catalogue_view::matches_boss_key(&entry.key, &key))
-            {
-                panel.fields[0].clone_from(&entry.key);
-            } else if panel
-                .catalogue
-                .as_ref()
-                .is_some_and(|page| page.next.is_some())
-            {
-                panel.fields[0].clear();
-                panel.tracker_target = Some(key);
-            } else {
-                panel.fields[0].clear();
+        if panel.find_target() {
+            return true;
+        }
+        if panel.tracker_target.is_some() {
+            panel.fields[0].clear();
+            if complete {
+                panel.tracker_target = None;
                 panel.feedback = Some("Tracked boss is absent from the catalogue");
             }
+            return true;
+        }
+        let cards = super::catalogue_cards(panel);
+        if !cards.iter().any(|entry| entry.key == panel.fields[0])
+            && (panel.fields[0].is_empty() || complete)
+        {
+            panel.fields[0] = cards
+                .first()
+                .map(|entry| entry.key.clone())
+                .unwrap_or_default();
         }
         return true;
     }

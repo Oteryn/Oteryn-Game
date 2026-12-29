@@ -51,9 +51,7 @@ pub(in crate::bevy_shell::game_ui) fn picture(
         Picture::Creature(key) => portraits::Portrait::of_creature(key),
         Picture::Look(look) => Some(portraits::Portrait::new(false, *look)),
         Picture::Object(look) => Some(portraits::Portrait::new(true, *look)),
-        Picture::Shadow { object, look } => {
-            Some(portraits::Portrait::new(*object, *look).shadow())
-        }
+        Picture::Shadow { object, look } => Some(portraits::Portrait::new(*object, *look).shadow()),
         _ => None,
     };
     let entity = match picture {
