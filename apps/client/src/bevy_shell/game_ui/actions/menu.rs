@@ -1,23 +1,72 @@
+use super::editor::Page;
 use super::*;
+use crate::bevy_shell::game_ui::hud_panes::context_menu;
+use crate::play::BarAction;
 
-/// The slot popup: the slot's assignments, then the bar's lock and visibility, which moved
-/// here from the removed configuration row. Assignments are refused on a locked bar.
-pub(super) fn menu_items(locked: bool) -> Vec<(popup::Item, Option<MenuChoice>)> {
-    vec![
-        (
-            popup::Item::entry("Assign Spell"),
-            Some(MenuChoice::AssignSpell),
-        ),
-        (
-            popup::Item::entry("Assign Object"),
-            Some(MenuChoice::AssignObject),
-        ),
-        (popup::Item::entry("Set Text"), Some(MenuChoice::SetText)),
-        (
-            popup::Item::entry("Edit Hotkey"),
-            Some(MenuChoice::EditHotkey),
-        ),
-        (popup::Item::entry("Clear"), Some(MenuChoice::Clear)),
+/// What a slot holds, which names its entries "Edit ..." and offers "Clear Action".
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct Filled {
+    pub(super) action: Option<MenuChoice>,
+    pub(super) hotkey: bool,
+}
+impl Filled {
+    fn of(owner: &HostOwner, slot: usize) -> Self {
+        let Some(play) = &owner.play else {
+            return Self::default();
+        };
+        let prefs = &owner.settings.preferences;
+        let chat = play.link.preference_chat_open();
+        Self {
+            action: play
+                .link
+                .slot_snapshot(slot)
+                .and_then(|snapshot| match snapshot.action {
+                    Some(BarAction::Spell { .. }) => Some(MenuChoice::AssignSpell),
+                    Some(
+                        BarAction::Use { .. }
+                        | BarAction::Equip { .. }
+                        | BarAction::ToggleContainer { .. },
+                    ) => Some(MenuChoice::AssignObject),
+                    Some(BarAction::Text { .. }) => Some(MenuChoice::SetText),
+                    Some(BarAction::Passive { .. }) => Some(MenuChoice::AssignPassive),
+                    Some(BarAction::Special { .. }) => Some(MenuChoice::AssignAction),
+                    Some(BarAction::Multi { .. }) => Some(MenuChoice::AssignMulti),
+                    None => snapshot.cast_index.map(|_| MenuChoice::AssignSpell),
+                }),
+            hotkey: editor::slot_binding(slot).is_some_and(|binding| {
+                !editor::slot_chord(prefs, &binding, slot, chat)
+                    .trim()
+                    .is_empty()
+            }),
+        }
+    }
+}
+
+/// The slot popup in OTClient's order (`ActionButtonLogic.lua`), then the bar's lock and
+/// visibility, which moved here from the removed configuration row.
+pub(super) fn menu_items(locked: bool, filled: Filled) -> Vec<(popup::Item, Option<MenuChoice>)> {
+    let mut rows = Vec::new();
+    for (choice, name) in [
+        (MenuChoice::AssignSpell, "Spell"),
+        (MenuChoice::AssignObject, "Object"),
+        (MenuChoice::SetText, "Text"),
+        (MenuChoice::AssignPassive, "Passive Ability"),
+        (MenuChoice::AssignAction, "Action"),
+        (MenuChoice::EditHotkey, "Hotkey"),
+        (MenuChoice::AssignMulti, "Multi-Action"),
+    ] {
+        let edit =
+            filled.action == Some(choice) || (choice == MenuChoice::EditHotkey && filled.hotkey);
+        let verb = if edit { "Edit" } else { "Assign" };
+        rows.push((popup::Item::entry(format!("{verb} {name}")), Some(choice)));
+    }
+    if filled.action.is_some() {
+        rows.extend([
+            (popup::Item::Separator, None),
+            (popup::Item::entry("Clear Action"), Some(MenuChoice::Clear)),
+        ]);
+    }
+    rows.extend([
         (popup::Item::Separator, None),
         (
             popup::Item::check("Lock Action Bar", locked),
@@ -32,7 +81,8 @@ pub(super) fn menu_items(locked: bool) -> Vec<(popup::Item, Option<MenuChoice>)>
             popup::Item::entry("Reset Zoom"),
             Some(MenuChoice::ResetZoom),
         ),
-    ]
+    ]);
+    rows
 }
 
 // The menu owns its own widgets and the shared editor; the queries do not alias.
@@ -70,76 +120,62 @@ pub(super) fn edit_click(
     if !row.enabled {
         return;
     }
-    if let Some(old) = menu.0.take() {
-        commands.entity(old).despawn();
-    }
-    let rows = menu_items(row.locked);
-    let items: Vec<_> = rows.iter().map(|(item, _)| item.clone()).collect();
-    let look = popup::Look {
-        font: skins.font.clone(),
-        frame: skins.frame.clone(),
-        checked: Some(skins.checked.clone()),
-        unchecked: Some(skins.unchecked.clone()),
-    };
-    let (opened, layer) = super::super::hud_panes::context_menu::spawn(
+    // Assignments are refused on a locked bar.
+    let rows = menu_items(row.locked, Filled::of(&owner, *slot))
+        .into_iter()
+        .map(|(item, choice)| {
+            let entry = choice
+                .filter(|choice| {
+                    !row.locked
+                        || matches!(
+                            choice,
+                            MenuChoice::Lock | MenuChoice::Hide | MenuChoice::ResetZoom
+                        )
+                })
+                .map(|choice| MenuEntry {
+                    slot: *slot,
+                    generation: owner.generation(),
+                    choice,
+                });
+            (item, entry)
+        })
+        .collect();
+    let opened = context_menu::open(
         &mut commands,
-        &look,
-        event.pointer.location().position,
-        scale.as_deref(),
-        &items,
+        &skins,
+        (event.pointer.location().position, scale.as_deref()),
+        rows,
     );
-    commands.entity(opened.scrim).observe(dismiss_menu);
-    for (entity, choice) in opened
-        .entries
-        .iter()
-        .zip(rows.iter().filter_map(|(_, choice)| *choice))
-    {
-        commands
-            .entity(*entity)
-            .try_insert(MenuEntry {
-                slot: *slot,
-                generation: owner.generation(),
-                choice,
-            })
-            .observe(menu_action);
-        if row.locked
-            && !matches!(
-                choice,
-                MenuChoice::Lock | MenuChoice::Hide | MenuChoice::ResetZoom
-            )
-        {
-            commands
-                .entity(*entity)
-                .try_insert(bevy::ui::InteractionDisabled);
-        }
+    for entry in &opened.entries {
+        commands.entity(*entry).observe(menu_action);
     }
-    menu.0 = Some(layer);
+    menu.0 = Some(opened.layer);
 }
 
-fn dismiss_menu(_event: On<PointerClick>, mut menu: ResMut<SlotMenu>, mut commands: Commands) {
-    if let Some(layer) = menu.0.take() {
-        commands.entity(layer).despawn();
-    }
-}
-
-/// Escape closes the slot menu; a new session generation drops it.
+/// Escape closes the slot menu; a new session generation drops it. A menu that the shared popup
+/// closed gives its claim on the bar back.
 pub(super) fn close_menu(
     keys: Option<Res<ButtonInput<KeyCode>>>,
     owner: NonSend<HostOwner>,
     entries: Query<&MenuEntry>,
+    layers: Query<(), With<context_menu::CursorAnchor>>,
     mut menu: ResMut<SlotMenu>,
     mut commands: Commands,
 ) {
     let Some(layer) = menu.0 else {
         return;
     };
+    if !layers.contains(layer) {
+        menu.0 = None;
+        return;
+    }
     let escape = keys.is_some_and(|keys| keys.just_pressed(KeyCode::Escape));
     let stale = owner.play.is_none()
         || entries
             .iter()
             .any(|entry| entry.generation != owner.generation());
     if escape || stale {
-        commands.entity(layer).despawn();
+        commands.entity(layer).try_despawn();
         menu.0 = None;
     }
 }
@@ -160,7 +196,7 @@ fn menu_action(
         return;
     };
     if let Some(layer) = menu.0.take() {
-        commands.entity(layer).despawn();
+        commands.entity(layer).try_despawn();
     }
     let Some(play) = &owner.play else {
         return;
@@ -168,6 +204,7 @@ fn menu_action(
     if entry.generation != owner.generation() || play.view.gameplay_input_blocked(&play.link) {
         return;
     }
+    let generation = entry.generation;
     let bar = entry.slot / ROW_SLOTS;
     let Some(row) = play.link.bar_layout().rows.get(bar).cloned() else {
         return;
@@ -181,11 +218,22 @@ fn menu_action(
             }
         }
         _ if !row.enabled || row.locked => {}
-        // The shared editor holds the spell catalogue, object, text and hotkey fields.
-        MenuChoice::AssignSpell | MenuChoice::AssignObject | MenuChoice::SetText => {
-            editor.open(entry.slot, owner.generation())
+        MenuChoice::AssignSpell => editor.open_page(entry.slot, generation, Page::Spell),
+        // An empty slot takes the item that the next click points at.
+        MenuChoice::AssignObject
+            if Filled::of(&owner, entry.slot).action != Some(MenuChoice::AssignObject) =>
+        {
+            pick::start(&mut commands, entry.slot, generation);
         }
-        MenuChoice::EditHotkey => editor.open_hotkey(entry.slot, owner.generation()),
+        MenuChoice::AssignObject => editor.open_page(entry.slot, generation, Page::Object),
+        MenuChoice::SetText => editor.open_page(entry.slot, generation, Page::Text),
+        MenuChoice::AssignPassive => editor.open_page(entry.slot, generation, Page::Passive),
+        MenuChoice::AssignAction => editor.open_page(entry.slot, generation, Page::Action),
+        MenuChoice::EditHotkey => editor.open_hotkey(entry.slot, generation),
+        MenuChoice::AssignMulti => {
+            let saved = owner.settings.preferences.bar_actions.0.get(&entry.slot);
+            editor.open_multi(&play.link, entry.slot, generation, saved);
+        }
         MenuChoice::Clear => {
             play.link.clear_bar_action(entry.slot);
             play.link.assign_spell_slot(entry.slot, None);

@@ -540,7 +540,9 @@ fn refresh_house_auction(owner: NonSend<HostOwner>) {
 const DIALOG_LAYER: i32 = 160;
 
 pub(super) fn install(app: &mut App) {
-    app.add_systems(Startup, setup)
+    app.add_message::<bevy::window::WindowResized>()
+        .add_systems(Startup, setup)
+        .add_systems(PostUpdate, close_context_on_resize)
         .add_systems(Update, (escape.after(super::input::route), project).chain())
         .add_systems(
             PostUpdate,
@@ -586,6 +588,22 @@ fn setup(
         },
         BackgroundColor(Color::srgba(0., 0., 0., 0.45)),
     ));
+}
+/// OTClient closes an open popup menu when the window is resized.
+fn close_context_on_resize(
+    mut resized: MessageReader<bevy::window::WindowResized>,
+    mut owner: NonSendMut<HostOwner>,
+) {
+    if resized.read().count() > 0
+        && owner
+            .dialogs
+            .pending
+            .as_ref()
+            .is_some_and(|request| matches!(request.content, Content::Context { .. }))
+    {
+        owner.dialogs.clear();
+        owner.pointer_context_closed();
+    }
 }
 fn escape(
     mut keys: MessageReader<bevy::input::keyboard::KeyboardInput>,

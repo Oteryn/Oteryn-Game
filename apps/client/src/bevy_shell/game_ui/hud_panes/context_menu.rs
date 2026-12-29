@@ -1,9 +1,62 @@
 //! Cursor-anchored HUD menus use the scaled dimensions of their UI target.
-use crate::bevy_shell::gameplay_dialogs::popup;
-use bevy::prelude::*;
+//!
+//! As OTClient's `UIPopupMenu`: one menu at a time; a choice, a press outside, Escape, a window
+//! resize and the end of the session close it.
+use crate::bevy_shell::{gameplay_dialogs::popup, owner::HostOwner, ui::Skins};
+use bevy::{
+    picking::events::PointerPress, prelude::*, ui_widgets::Activate, window::WindowResized,
+};
 
+/// The full-window layer of an open menu and the pointer it opened at.
 #[derive(Component)]
-pub(super) struct CursorAnchor(Vec2);
+pub(in crate::bevy_shell::game_ui) struct CursorAnchor(Vec2);
+
+/// A menu opened with [`open`]: its layer and the entries that run something, in order.
+pub(in crate::bevy_shell::game_ui) struct Opened {
+    pub(in crate::bevy_shell::game_ui) layer: Entity,
+    pub(in crate::bevy_shell::game_ui) entries: Vec<Entity>,
+}
+
+pub(in crate::bevy_shell::game_ui) fn look(skins: &Skins) -> popup::Look {
+    popup::Look {
+        font: skins.font.clone(),
+        frame: skins.frame.clone(),
+        checked: Some(skins.checked.clone()),
+        unchecked: Some(skins.unchecked.clone()),
+    }
+}
+
+/// Opens a menu at the pointer. Each entry carries the control of its row, on which the caller
+/// observes the choice; an entry without one is disabled. A choice closes the menu.
+pub(in crate::bevy_shell::game_ui) fn open<B: Bundle>(
+    commands: &mut Commands,
+    skins: &Skins,
+    (pointer, scale): (Vec2, Option<&UiScale>),
+    rows: Vec<(popup::Item, Option<B>)>,
+) -> Opened {
+    let items: Vec<_> = rows.iter().map(|(item, _)| item.clone()).collect();
+    let (menu, layer) = spawn(commands, &look(skins), pointer, scale, &items);
+    let controls = rows
+        .into_iter()
+        .filter(|(item, _)| !matches!(item, popup::Item::Separator))
+        .map(|(_, control)| control);
+    let mut entries = Vec::new();
+    for (entity, control) in menu.entries.into_iter().zip(controls) {
+        let Some(control) = control else {
+            commands
+                .entity(entity)
+                .try_insert(bevy::ui::InteractionDisabled);
+            continue;
+        };
+        commands.entity(entity).try_insert(control).observe(
+            move |_: On<Activate>, mut commands: Commands| {
+                commands.entity(layer).try_despawn();
+            },
+        );
+        entries.push(entity);
+    }
+    Opened { layer, entries }
+}
 
 // Reserve the menu's intrinsic size first. The preceding track can then grow
 // up to the cursor coordinate using only the space left on this axis.
@@ -24,6 +77,13 @@ pub(in crate::bevy_shell::game_ui) fn spawn(
     scale: Option<&UiScale>,
     items: &[popup::Item],
 ) -> (popup::Popup, Entity) {
+    commands.queue(|world: &mut World| {
+        let mut open = world.query_filtered::<Entity, With<CursorAnchor>>();
+        let open: Vec<_> = open.iter(world).collect();
+        for menu in open {
+            world.despawn(menu);
+        }
+    });
     let anchor = pointer / scale.map_or(1., |scale| scale.0);
     let menu = popup::spawn(commands, look, Vec2::ZERO, items);
     commands
@@ -54,7 +114,34 @@ pub(in crate::bevy_shell::game_ui) fn spawn(
         ))
         .add_children(&[menu.scrim, menu.root])
         .id();
+    commands
+        .entity(menu.scrim)
+        .observe(move |_: On<PointerPress>, mut commands: Commands| {
+            commands.entity(layer).try_despawn();
+        });
     (menu, layer)
+}
+
+/// Runs after the frame's own Escape handlers, which the open menu still fences.
+pub(super) fn close(
+    keys: Option<Res<ButtonInput<KeyCode>>>,
+    mut resized: MessageReader<WindowResized>,
+    owner: Option<NonSend<HostOwner>>,
+    menus: Query<Entity, With<CursorAnchor>>,
+    mut session: Local<Option<u64>>,
+    mut commands: Commands,
+) {
+    let current = owner
+        .filter(|owner| owner.play.is_some())
+        .map(|owner| owner.generation());
+    let ended = session.is_some() && *session != current;
+    *session = current;
+    let escape = keys.is_some_and(|keys| keys.just_pressed(KeyCode::Escape));
+    if resized.read().count() > 0 || escape || ended {
+        for menu in &menus {
+            commands.entity(menu).try_despawn();
+        }
+    }
 }
 
 pub(super) fn layout(scale: Option<Res<UiScale>>, mut menus: Query<(&CursorAnchor, &mut Node)>) {

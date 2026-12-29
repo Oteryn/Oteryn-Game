@@ -26,8 +26,31 @@ mod gift_of_life_tests;
 #[cfg(test)]
 mod tests;
 
+/// The assignment windows of the slot menu. Each shows its own part of the editor.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Page {
+    Spell,
+    Object,
+    Text,
+    Passive,
+    Action,
+    Hotkey,
+    Multi,
+}
+const SPELL_PAGES: &[Page] = &[Page::Spell, Page::Multi];
+const OBJECT_PAGES: &[Page] = &[Page::Object, Page::Multi];
+const TEXT_PAGES: &[Page] = &[Page::Text];
+const HOTKEY_PAGES: &[Page] = &[Page::Hotkey];
+/// The pages that show this part; a part without one is on every page.
+#[derive(Component)]
+pub(super) struct OnPages(&'static [Page]);
+
 #[derive(Resource, Default)]
 pub(super) struct EditorState {
+    /// The open page, or `None` for the whole editor.
+    shown: Option<Page>,
+    /// The object an item pick chose, shown in place of the saved one.
+    picked: Option<(std::num::NonZeroU32, u32)>,
     selected: Option<(usize, u64)>,
     rendered: Option<(usize, u64)>,
     capture_key: bool,
@@ -40,7 +63,7 @@ pub(super) struct EditorState {
 }
 impl EditorState {
     pub(super) fn open_hotkey(&mut self, slot: usize, generation: u64) {
-        self.open(slot, generation);
+        self.open_page(slot, generation, Page::Hotkey);
         self.capture_key = true;
         self.rendered = None;
         self.message = if super::cooldown::polish() {
@@ -49,6 +72,16 @@ impl EditorState {
             "Press a shortcut, then choose Bind key to save."
         }
         .into();
+    }
+
+    /// The field that takes the typing when the window opens.
+    fn first_field(&self) -> Option<usize> {
+        match self.shown {
+            _ if self.capture_key => None,
+            None | Some(Page::Spell | Page::Multi) => Some(0),
+            Some(Page::Text) => Some(2),
+            Some(Page::Object | Page::Passive | Page::Action | Page::Hotkey) => None,
+        }
     }
 
     pub(super) fn active(&self) -> bool {
@@ -62,6 +95,34 @@ impl EditorState {
         self.page = 0;
         self.catalog_key = None;
         self.multi = None;
+        self.shown = None;
+        self.picked = None;
+        self.rendered = None;
+    }
+    pub(super) fn open_page(&mut self, slot: usize, generation: u64, page: Page) {
+        self.open(slot, generation);
+        self.shown = Some(page);
+    }
+    /// The object window with the item the player pointed at.
+    pub(super) fn open_object(
+        &mut self,
+        slot: usize,
+        generation: u64,
+        object: (std::num::NonZeroU32, u32),
+    ) {
+        self.open_page(slot, generation, Page::Object);
+        self.picked = Some(object);
+    }
+    /// The multi-action window starts with the saved actions as its draft.
+    pub(super) fn open_multi(
+        &mut self,
+        link: &crate::play::PlayLink,
+        slot: usize,
+        generation: u64,
+        saved: Option<&BarAction>,
+    ) {
+        self.open_page(slot, generation, Page::Multi);
+        self.message = toggle_multi(link, slot, saved, &mut self.multi);
     }
 }
 #[derive(Component)]
@@ -98,6 +159,34 @@ enum Edit {
     Key,
     Clear,
     Close,
+}
+impl Edit {
+    /// The pages with this button, or `None` for a button of every page.
+    fn pages(self) -> Option<&'static [Page]> {
+        Some(match self {
+            // The aim belongs to the spell of the slot or to the last one of the draft.
+            Self::PreviousSpells
+            | Self::NextSpells
+            | Self::AimTarget
+            | Self::AimFacing
+            | Self::AimCursor
+            | Self::AimSelfOrigin => SPELL_PAGES,
+            Self::Text | Self::InsertText => TEXT_PAGES,
+            Self::Equip
+            | Self::Use
+            | Self::CursorPosition
+            | Self::SelfActor
+            | Self::Target
+            | Self::Cursor => OBJECT_PAGES,
+            // A multi-action cannot hold it.
+            Self::ToggleContainer => &[Page::Object],
+            Self::Special(_) => &[Page::Action],
+            Self::Instinct | Self::Harmony | Self::Serene | Self::GiftOfLife => &[Page::Passive],
+            Self::Multi => &[Page::Multi],
+            Self::Key => HOTKEY_PAGES,
+            Self::Clear | Self::Close => return None,
+        })
+    }
 }
 
 struct Pending {
@@ -161,21 +250,27 @@ pub(super) fn setup(mut commands: Commands, skins: Res<Skins>) {
         .try_insert(TextLayout::default())
         .id();
     commands.entity(panel).add_child(description);
-    for (index, caption) in [
-        "Search spells by name or words",
-        "Objects carried (choose one, then an object action)",
-        "Text",
-        "Keyboard chord",
-        "Item subtype (blank: any)",
-        "Equip upgrade tier (0–10 on tiered worlds, otherwise blank)",
+    for (index, (caption, pages)) in [
+        ("Search spells by name or words", SPELL_PAGES),
+        (
+            "Objects carried (choose one, then an object action)",
+            OBJECT_PAGES,
+        ),
+        ("Text", TEXT_PAGES),
+        ("Keyboard chord", HOTKEY_PAGES),
+        ("Item subtype (blank: any)", OBJECT_PAGES),
+        (
+            "Equip upgrade tier (0–10 on tiered worlds, otherwise blank)",
+            OBJECT_PAGES,
+        ),
     ]
     .into_iter()
     .enumerate()
     {
         let label = commands
-            .spawn(source::text(
-                caption,
-                source::font(skins.font.clone(), false),
+            .spawn((
+                OnPages(pages),
+                source::text(caption, source::font(skins.font.clone(), false)),
             ))
             .id();
         let frame = commands
@@ -216,12 +311,17 @@ pub(super) fn setup(mut commands: Commands, skins: Res<Skins>) {
             ))
             .id();
         commands.entity(frame).add_child(field);
+        // The object field stays hidden: the picker below fills it.
+        if index != 1 {
+            commands.entity(frame).try_insert(OnPages(pages));
+        }
         commands.entity(panel).add_children(&[label, frame]);
         if index == 0 {
             catalog::spawn_parameter_field(&mut commands, panel, &skins);
             let choices = commands
                 .spawn((
                     catalog::CatalogRoot,
+                    OnPages(pages),
                     Node {
                         width: percent(100.),
                         height: px(92.),
@@ -241,6 +341,7 @@ pub(super) fn setup(mut commands: Commands, skins: Res<Skins>) {
             let objects = commands
                 .spawn((
                     objects::ObjectsRoot,
+                    OnPages(pages),
                     Node {
                         width: percent(100.),
                         max_height: px(62.),
@@ -315,6 +416,9 @@ pub(super) fn setup(mut commands: Commands, skins: Res<Skins>) {
             .spawn((source::button(skins.buttons.clone(), 90.), action))
             .observe(activate)
             .id();
+        if let Some(pages) = action.pages() {
+            commands.entity(button).try_insert(OnPages(pages));
+        }
         let caption = commands
             .spawn(source::button_caption(caption, skins.font.clone()))
             .id();
@@ -331,7 +435,24 @@ pub(super) fn setup(mut commands: Commands, skins: Res<Skins>) {
     commands.entity(panel).add_children(&[actions, feedback]);
 }
 
-fn slot_binding(slot: usize) -> Option<crate::play::PreferenceBinding> {
+/// Shows the parts of the open page.
+fn show_page(state: Res<EditorState>, mut parts: Query<(&OnPages, &mut Node)>) {
+    if !state.is_changed() {
+        return;
+    }
+    for (pages, mut node) in &mut parts {
+        let display = if state.shown.is_none_or(|page| pages.0.contains(&page)) {
+            Display::Flex
+        } else {
+            Display::None
+        };
+        if node.display != display {
+            node.display = display;
+        }
+    }
+}
+
+pub(super) fn slot_binding(slot: usize) -> Option<crate::play::PreferenceBinding> {
     let id = format!("local-spell-action-bar-spell-{}", slot + 1);
     crate::play::preference_bindings()
         .ok()?
@@ -402,6 +523,11 @@ fn activate(
             let saved = owner.settings.preferences.bar_actions.0.get(&slot);
             let message = toggle_multi(&play.link, slot, saved, &mut state.multi);
             state.message = message;
+            // Its own window closes once the actions are saved, as OTClient's does.
+            if state.shown == Some(Page::Multi) && state.multi.is_none() {
+                state.selected = None;
+                focus.clear();
+            }
             return;
         }
         _ => {}
@@ -455,7 +581,7 @@ pub(super) fn project(
         focus.clear();
     }
     for (entity, mut node) in &mut root {
-        if state.active() && state.capture_key && state.rendered != state.selected {
+        if state.active() && state.first_field().is_none() && state.rendered != state.selected {
             // Keep printable chords out of the spell search and text editors.
             focus.set(entity, FocusCause::Navigated);
         }
@@ -506,11 +632,16 @@ pub(super) fn project(
                 }
                 _ => {}
             }
+            if let Some((definition, sub_type)) = state.picked {
+                values[1] = definition.to_string();
+                values[4] = sub_type.to_string();
+            }
+            let first = state.first_field();
             for (entity, field, mut text) in &mut fields {
                 text.pending_edits.clear();
                 text.pending_paste = None;
                 text.editor_mut().set_text(&values[field.0]);
-                if field.0 == 0 && !state.capture_key {
+                if Some(field.0) == first {
                     focus.set(entity, FocusCause::Navigated);
                 }
             }
@@ -611,6 +742,7 @@ fn finish(
 pub(super) fn install(app: &mut App) {
     app.add_systems(Update, (keyboard, capture::capture).chain().before(project));
     app.add_systems(PostUpdate, finish.after(bevy::text::EditableTextSystems));
+    app.add_systems(Update, show_page.after(project));
     app.add_systems(Update, catalog::project.after(project));
     app.add_systems(Update, objects::project.after(project));
 }

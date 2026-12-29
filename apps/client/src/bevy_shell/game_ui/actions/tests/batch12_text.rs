@@ -88,7 +88,7 @@ fn a_text_assigned_to_a_slot_is_said_by_a_click_and_by_the_slot_key() -> TestRes
             live.client
                 .player_right_click("slot 2", |app| slot(app, 1).ok())?;
             live.client
-                .click("Set Text", |app| button_captioned(app, "Set Text"))?;
+                .click("Assign Text", |app| button_captioned(app, "Assign Text"))?;
             live.client.option_type("the text", text_field, WORDS)?;
             live.client
                 .option_press("Send text", |app| button_captioned(app, "Send text"))?;

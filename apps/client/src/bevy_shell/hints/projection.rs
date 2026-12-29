@@ -35,6 +35,7 @@ pub(super) struct Sources<'w, 's> {
     >,
     parents: Query<'w, 's, &'static ChildOf>,
     time: Res<'w, Time<Real>>,
+    aiming: Query<'w, 's, (), With<Aiming>>,
 }
 // The read-only modal tree and the mutable tooltip nodes run in separate systems.
 pub(super) fn resolve(sources: Sources, mut state: ResMut<HintState>) {
@@ -119,12 +120,14 @@ pub(super) fn resolve(sources: Sources, mut state: ResMut<HintState>) {
     // OTClient sets the system's text cursor over a field at any time; its own text cursor gives
     // way to the crosshair (`uitextedit.cpp`, `onHoverChange`).
     let text_cursor = over_text && sources.owner.settings.preferences.system_cursor;
-    if !text_cursor
-        && sources
-            .owner
-            .play
-            .as_ref()
-            .is_some_and(|play| play.link.use_with_armed())
+    let aiming = !sources.aiming.is_empty();
+    if aiming
+        || !text_cursor
+            && sources
+                .owner
+                .play
+                .as_ref()
+                .is_some_and(|play| play.link.use_with_armed())
     {
         state.cursor = SystemCursorIcon::Crosshair;
     }

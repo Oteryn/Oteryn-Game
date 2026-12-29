@@ -14,6 +14,7 @@ mod batch19_lock;
 mod batch20_slot_labels;
 mod layout;
 mod player_assignment;
+mod slot_menu;
 mod tooltips;
 
 #[path = "tests/focus.rs"]
@@ -508,12 +509,15 @@ fn unlocking_and_selecting_slot_opens_shared_editor_without_casting() -> TestRes
             assign = Some(entity);
         }
     }
-    assert_eq!(labels.len(), 8);
+    assert_eq!(labels.len(), 11);
     for choice in [
         MenuChoice::AssignSpell,
         MenuChoice::AssignObject,
         MenuChoice::SetText,
+        MenuChoice::AssignPassive,
+        MenuChoice::AssignAction,
         MenuChoice::EditHotkey,
+        MenuChoice::AssignMulti,
         MenuChoice::Clear,
         MenuChoice::Lock,
         MenuChoice::Hide,
@@ -801,40 +805,6 @@ fn side_bars_project_their_dock_and_vertical_capacity() -> TestResult {
         }
     }
     Ok(())
-}
-
-#[test]
-fn slot_menu_lists_tibia_entries_and_the_bar_lock_state() {
-    let labels = |locked| {
-        menu_items(locked)
-            .into_iter()
-            .map(|(item, _)| match item {
-                popup::Item::Entry { label, checked, .. } => {
-                    format!(
-                        "{label}{}",
-                        checked.map_or("", |on| if on { " [x]" } else { " [ ]" })
-                    )
-                }
-                popup::Item::Separator => "-".to_owned(),
-            })
-            .collect::<Vec<_>>()
-    };
-    assert_eq!(
-        labels(true),
-        [
-            "Assign Spell",
-            "Assign Object",
-            "Set Text",
-            "Edit Hotkey",
-            "Clear",
-            "-",
-            "Lock Action Bar [x]",
-            "Hide Action Bar",
-            "-",
-            "Reset Zoom",
-        ]
-    );
-    assert_eq!(labels(false)[6], "Lock Action Bar [ ]");
 }
 
 #[test]

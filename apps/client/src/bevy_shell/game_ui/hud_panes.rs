@@ -319,6 +319,8 @@ pub(super) fn install(app: &mut App) {
     app.add_message::<bevy::input::keyboard::KeyboardInput>()
         .init_resource::<SidebarWidgets>()
         .init_resource::<dock::Persistence>()
+        .add_message::<bevy::window::WindowResized>()
+        .add_systems(PostUpdate, context_menu::close)
         .add_systems(Last, dock::persist)
         .add_systems(
             Update,

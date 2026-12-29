@@ -232,9 +232,9 @@ pub(super) fn project(
     focus.set(cancel, FocusCause::Navigated);
 }
 
-/// A click outside the popup closes it without choosing.
+/// A press outside the popup closes it without choosing.
 fn dismiss(
-    event: On<bevy::picking::events::PointerClick>,
+    event: On<bevy::picking::events::PointerPress>,
     replies: Query<&Reply>,
     mut owner: NonSendMut<HostOwner>,
     modal: super::super::game_ui::modal::ModalGuard,

@@ -26,6 +26,9 @@ impl LensHudTarget {
     }
 }
 
+/// While one exists the next click names a target, so the cursor is the crosshair.
+#[derive(Component)]
+pub(super) struct Aiming;
 #[derive(Component)]
 struct HintText;
 #[derive(Resource)]

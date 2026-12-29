@@ -19,7 +19,7 @@ use oteryn_session::{
 };
 
 /// The carried item the player drags; another item lies before it.
-const POTION: u64 = 8;
+pub(super) const POTION: u64 = 8;
 const BACKPACK: u64 = 50;
 
 pub(super) fn show_bar(owner: &HostOwner) -> TestResult<&PlayLink> {
@@ -31,6 +31,41 @@ pub(super) fn show_bar(owner: &HostOwner) -> TestResult<&PlayLink> {
         locked: false,
     }));
     Ok(link)
+}
+
+/// The open backpack with two items, the potion second.
+pub(super) fn carry(outbox: &Outbox) -> TestResult {
+    let item = |handle: u64, definition: u32| -> TestResult<ItemEntry> {
+        Ok(ItemEntry {
+            appearance_id: 0,
+            handle: handle.try_into()?,
+            item_definition_ref: definition.try_into()?,
+            count: 1.try_into()?,
+            sub_type: 0,
+        })
+    };
+    PlayLink::bevy_items_fixture(
+        outbox,
+        Some(CharacterInventory {
+            // The open container is this backpack, so its items are carried.
+            main_backpack: Some(item(BACKPACK, 44)?),
+            entries: Vec::new(),
+            equipment: Vec::new(),
+        }),
+        Some(ContainerViews {
+            views: vec![ContainerView {
+                view_id: 0,
+                container_handle: BACKPACK.try_into()?,
+                parent_handle: None,
+                capacity: 8,
+                entries: vec![item(7, 42)?, item(POTION, 43)?],
+                browse: None,
+            }],
+        }),
+        false,
+        true,
+    );
+    Ok(())
 }
 
 pub(super) fn spells(outbox: &Outbox) -> TestResult {
@@ -107,37 +142,7 @@ fn item_dragged_to_a_slot_stays_carried_and_is_used_by_the_slot_key() -> TestRes
                 .preferences
                 .visible_panels
                 .retain(|panel| panel != "battle");
-            let item = |handle: u64, definition: u32| -> TestResult<ItemEntry> {
-                Ok(ItemEntry {
-                    appearance_id: 0,
-                    handle: handle.try_into()?,
-                    item_definition_ref: definition.try_into()?,
-                    count: 1.try_into()?,
-                    sub_type: 0,
-                })
-            };
-            PlayLink::bevy_items_fixture(
-                outbox,
-                Some(CharacterInventory {
-                    // The open container is this backpack, so its items are carried.
-                    main_backpack: Some(item(BACKPACK, 44)?),
-                    entries: Vec::new(),
-                    equipment: Vec::new(),
-                }),
-                Some(ContainerViews {
-                    views: vec![ContainerView {
-                        view_id: 0,
-                        container_handle: BACKPACK.try_into()?,
-                        parent_handle: None,
-                        capacity: 8,
-                        entries: vec![item(7, 42)?, item(POTION, 43)?],
-                        browse: None,
-                    }],
-                }),
-                false,
-                true,
-            );
-            Ok(())
+            carry(outbox)
         })?;
         client.drain();
         client.drag(

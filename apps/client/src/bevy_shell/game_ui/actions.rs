@@ -45,8 +45,9 @@ mod item_drag_tests;
 mod menu;
 mod skin;
 #[cfg(test)]
-use menu::menu_items;
+use menu::{Filled, menu_items};
 use menu::{close_menu, edit_click};
+mod pick;
 mod projection;
 #[cfg(test)]
 pub(super) mod tests;
@@ -69,7 +70,10 @@ enum MenuChoice {
     AssignSpell,
     AssignObject,
     SetText,
+    AssignPassive,
+    AssignAction,
     EditHotkey,
+    AssignMulti,
     Clear,
     Lock,
     Hide,
@@ -109,7 +113,8 @@ struct CooldownLine;
 pub(super) fn install(app: &mut App) {
     editor::install(app);
     skin::install(app);
-    app.init_resource::<editor::EditorState>()
+    app.add_message::<bevy::window::WindowResized>()
+        .init_resource::<editor::EditorState>()
         .init_resource::<SlotMenu>()
         .init_resource::<BarCapacities>()
         .add_systems(Startup, (setup, editor::setup).after(super::setup))
@@ -117,6 +122,7 @@ pub(super) fn install(app: &mut App) {
             Update,
             (
                 close_menu,
+                pick::cancel,
                 projection::project.before(super::projection::prepare_item_appearances),
                 editor::project,
                 cooldown::project,

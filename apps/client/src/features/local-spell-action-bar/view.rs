@@ -38,8 +38,8 @@ pub(in crate::play) use assignments::{activate as activate_extra, clear_extra};
 #[cfg(bevy_shell)]
 #[derive(PartialEq, Eq)]
 pub(crate) struct SlotSnapshot {
-    action: Option<BarAction>,
-    cast_index: Option<std::num::NonZeroU32>,
+    pub(crate) action: Option<BarAction>,
+    pub(crate) cast_index: Option<std::num::NonZeroU32>,
 }
 
 /// Whether an action-bar assignment, alone or in a multiaction, already casts `cast_index`.
@@ -113,16 +113,19 @@ impl PlayView {
         )
     }
 
-    pub(crate) fn compact_hud_status(&self, vitals: Option<&oteryn_session::ActorVitals>) -> String {
+    pub(crate) fn compact_hud_status(
+        &self,
+        vitals: Option<&oteryn_session::ActorVitals>,
+    ) -> String {
         let mut status = oteryn_client_ui::spell_action_bar::vitals_text(vitals);
         for feedback in [
             self.target_walk_feedback(),
             self.world_context_feedback.as_deref(),
             self.movement.action,
         ]
-            .into_iter()
-            .flatten()
-            .filter(|text| !text.is_empty())
+        .into_iter()
+        .flatten()
+        .filter(|text| !text.is_empty())
         {
             status.push_str("   ");
             status.push_str(feedback);
@@ -179,7 +182,10 @@ fn spoken_slot<'a>(
 pub(super) fn spoken_spell<'a>(
     text: &'a str,
     entries: &'a [oteryn_session::spell_catalog::SpellCatalogEntry],
-) -> Option<(&'a oteryn_session::spell_catalog::SpellCatalogEntry, Option<&'a str>)> {
+) -> Option<(
+    &'a oteryn_session::spell_catalog::SpellCatalogEntry,
+    Option<&'a str>,
+)> {
     let text = text.trim_matches(' ');
     let spell = entries
         .iter()
@@ -212,7 +218,9 @@ pub(super) fn spoken_spell<'a>(
 
 fn accepts_parameter(words: &str) -> bool {
     const PARAMETER_WORDS: &[&str] = include!(concat!(env!("OUT_DIR"), "/spell_parameters.rs"));
-    PARAMETER_WORDS.iter().any(|known| known.eq_ignore_ascii_case(words))
+    PARAMETER_WORDS
+        .iter()
+        .any(|known| known.eq_ignore_ascii_case(words))
 }
 
 impl crate::play::PlayLink {
@@ -226,7 +234,9 @@ impl crate::play::PlayLink {
 
     #[cfg(bevy_shell)]
     pub(crate) fn spell_parameters_selected(&self) -> bool {
-        crate::play::mailbox::lock(&self.mailbox).bar_actions.parameters_selected
+        crate::play::mailbox::lock(&self.mailbox)
+            .bar_actions
+            .parameters_selected
     }
 
     #[cfg(bevy_shell)]
@@ -339,10 +349,13 @@ impl crate::play::PlayLink {
             .iter()
             .filter_map(|(&slot, action)| {
                 let (definition, subtype) = match action {
-                    BarAction::Use { definition, sub_type, .. } => (*definition, *sub_type),
-                    BarAction::Equip { definition, .. } | BarAction::ToggleContainer { definition } => {
-                        (*definition, None)
-                    }
+                    BarAction::Use {
+                        definition,
+                        sub_type,
+                        ..
+                    } => (*definition, *sub_type),
+                    BarAction::Equip { definition, .. }
+                    | BarAction::ToggleContainer { definition } => (*definition, None),
                     _ => return None,
                 };
                 let items = items.get_or_insert_with(|| carried_items(&mailbox));
@@ -379,7 +392,11 @@ impl crate::play::PlayLink {
                     None => {
                         let index = std::num::NonZeroU32::new(u32::try_from(index).ok()?)?;
                         let cast_index = mailbox.spell_bar.bar.spell(index)?.get();
-                        catalogue_icon_cell(entries.iter().find(|entry| entry.cast_index == cast_index)?)
+                        catalogue_icon_cell(
+                            entries
+                                .iter()
+                                .find(|entry| entry.cast_index == cast_index)?,
+                        )
                     }
                 }?;
                 Some((slot, cell))

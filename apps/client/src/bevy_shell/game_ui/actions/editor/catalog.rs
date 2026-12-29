@@ -93,7 +93,7 @@ pub(super) fn project(
         return;
     };
     let parameters_selected = play.link.spell_parameters_selected();
-    let display = if parameters_selected {
+    let display = if parameters_selected && matches!(state.shown, None | Some(Page::Spell)) {
         Display::Flex
     } else {
         Display::None

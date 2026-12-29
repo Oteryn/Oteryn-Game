@@ -8,10 +8,10 @@ const GIFT: &str = r#"{"kind":"Passive","ability":"GiftOfLife"}"#;
 #[test]
 fn gift_of_life_native_editor_menu_routes_and_tile() -> TestResult {
     for (choice, occupied, selected) in [
-        (MenuChoice::AssignSpell, false, true),
-        (MenuChoice::AssignObject, false, false),
-        (MenuChoice::SetText, true, true),
-        (MenuChoice::EditHotkey, true, false),
+        (MenuChoice::AssignPassive, false, true),
+        (MenuChoice::AssignPassive, false, false),
+        (MenuChoice::AssignPassive, true, true),
+        (MenuChoice::AssignPassive, true, false),
     ] {
         let (mut app, _) = fixture()?;
         let (link, mut commands, outbox) = play_channel();
