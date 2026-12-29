@@ -29,13 +29,6 @@
           "minimum": 55,
           "maximum": 55,
           "set": 56
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/field_course",
-          "minimum": 0,
-          "maximum": 19,
-          "set": 0,
-          "preserve": true
         }
       ],
       "take": [],
@@ -58,6 +51,13 @@
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/angus.lua:120-647",
         "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler#The_Astral_Portals"
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/field_course",
+          "minimum": 0,
+          "maximum": 19
+        }
       ]
     },
     {
@@ -88,13 +88,6 @@
           "minimum": 55,
           "maximum": 55,
           "set": 56
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/field_course",
-          "minimum": 20,
-          "maximum": 20,
-          "set": 20,
-          "preserve": true
         }
       ],
       "take": [],
@@ -112,6 +105,13 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/angus.lua:120-647",
         "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler#The_Astral_Portals",
         "content/quests/authored-bindings/the-explorer-society.json#/quests/0/stages/20"
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/field_course",
+          "minimum": 20,
+          "maximum": 20
+        }
       ]
     },
     {
@@ -2049,13 +2049,6 @@
           "minimum": 55,
           "maximum": 55,
           "set": 56
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/field_course",
-          "minimum": 0,
-          "maximum": 19,
-          "set": 0,
-          "preserve": true
         }
       ],
       "take": [],
@@ -2078,6 +2071,13 @@
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mortimer.lua:120-647",
         "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler#The_Astral_Portals"
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/field_course",
+          "minimum": 0,
+          "maximum": 19
+        }
       ]
     },
     {
@@ -2108,13 +2108,6 @@
           "minimum": 55,
           "maximum": 55,
           "set": 56
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/field_course",
-          "minimum": 20,
-          "maximum": 20,
-          "set": 20,
-          "preserve": true
         }
       ],
       "take": [],
@@ -2132,6 +2125,13 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mortimer.lua:120-647",
         "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler#The_Astral_Portals",
         "content/quests/authored-bindings/the-explorer-society.json#/quests/0/stages/20"
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/field_course",
+          "minimum": 20,
+          "maximum": 20
+        }
       ]
     },
     {
