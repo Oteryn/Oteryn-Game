@@ -1,0 +1,335 @@
+//! Prepare a combat level and the approach below the western ramp. No quest state is seeded.
+use super::blood_herb_quest_journey_fixtures::cell;
+use super::desert_earned_route_fixtures::{step, walk_to_adjacent};
+use super::explorer_brooch_journey_fixtures::{assert_at, chest, rewards, use_expect};
+use super::fixture::{Harness, debug};
+use super::reward_journey_fixtures::{admit, assert_hidden_journal, reconnect};
+use super::{AdmittedSession, ComposedFreshAdmission, Dependencies, TestResult};
+use crate::foundation::{ChannelContentPin, MovementLocalPosition};
+use crate::gameplay_transport::capabilities::SelectedCapabilities;
+use crate::gameplay_transport::quest_log::QuestLogLines;
+use crate::map::overlay::TilePos;
+use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt as _;
+use oteryn_gameplay_quests::quest::{
+    loader::load_embedded_quest_state, log::loader::load_embedded_quest_log,
+};
+use oteryn_protocol_oteryn::world_object::UseDisposition::{Committed, NothingToUse, TooFar};
+use oteryn_protocol_oteryn::world_spatial::{
+    CAPABILITY_DIAGONAL_MOVEMENT_V1, CAPABILITY_PACED_MOVEMENT_V1, StepDirection::West,
+};
+use std::sync::Arc;
+
+const CLAIM: &str = "oteryn:reward-claim.kv.bloodherb";
+
+#[test]
+fn western_ramp_spider_and_dead_tree() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run_async(async move |admin| {
+        let h = Harness::create_with_admission_seed(admin, "blood_herb", false, false).await?;
+        super::kill_reward_e2e_fixtures::scenario_thread::with_fixture(h, async |h| play(h).await)
+            .await?;
+        println!("POSTGRES_CASE_COMPLETED western_ramp_spider_and_dead_tree");
+        Ok(())
+    })
+}
+
+fn local(at: TilePos) -> MovementLocalPosition {
+    MovementLocalPosition {
+        x: i32::from(at.x),
+        y: i32::from(at.y),
+        floor: -i16::from(at.floor),
+    }
+}
+
+async fn play(h: &Harness) -> TestResult {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../content");
+    let read = |path: &str| -> TestResult<serde_json::Value> {
+        Ok(serde_json::from_slice(&std::fs::read(root.join(path))?)?)
+    };
+    let state = read("quests/missions/quest-state.json")?;
+    let row = state["quests"]
+        .as_array()
+        .ok_or("quests")?
+        .iter()
+        .find(|q| q["transitions"][0]["source"]["claim"] == CLAIM)
+        .ok_or("standalone claim")?;
+    let quest = row["quest"].as_str().ok_or("quest")?;
+    let track = row["tracks"][0]["key"].as_str().ok_or("track")?;
+    let source_claims = read("interactions/reward_claims/reward-claims-00000-00099.json")?;
+    let definition = source_claims["records"]
+        .as_array()
+        .ok_or("shipped reward records")?
+        .iter()
+        .find(|record| record["definition"]["identity"]["key"] == CLAIM)
+        .ok_or("shipped reward definition")?;
+    let placements = definition["definition"]["placements"]
+        .as_array()
+        .ok_or("reward placements")?;
+    assert_eq!(placements.len(), 1);
+    let source = &placements[0]["source_binding"]["project_position"];
+    let tree = cell(
+        u16::try_from(source["x"].as_u64().ok_or("reward x")?)?,
+        u16::try_from(source["y"].as_u64().ok_or("reward y")?)?,
+        -i8::try_from(source["z"].as_u64().ok_or("reward z")?)?,
+    );
+
+    assert_eq!(placements[0]["appearance_tibia_id"], 3634);
+    assert_eq!(
+        placements[0]["quest_transition"],
+        row["transitions"][0]["key"]
+    );
+    // Approach and landing from the source B3 ramp, as in blood_herb_quest_journey.
+    let start = cell(32765, 31972, -8);
+    let landing = cell(32763, 31972, -7);
+    let loaded = load_embedded_quest_state("content-1").map_err(debug)?;
+    assert!(loaded.catalogue().track(track).is_some());
+    let log = load_embedded_quest_log(&loaded)?.content;
+    let index = log.active().quests().iter().position(|q| q.key == quest);
+    assert!(index.is_none_or(|i| !log.active().quests()[i].shown_in_quest_log));
+    let world_id = super::fence(1)?.runtime_scope.world_id();
+    let (controller, activation) =
+        super::death_ml_loss_composed_fixtures::production_generation_with_pin(
+            world_id,
+            "content-1",
+        )?;
+    let generation = controller.active().ok_or("active generation")?;
+    let native = generation.native_gameplay().ok_or("native gameplay")?;
+
+    let world = super::source_world_crop::compiled_regions(
+        cell(landing.x, tree.y, start.floor),
+        cell(tree.x, start.y, tree.floor),
+        start,
+        native,
+    )?;
+    let cells = world
+        .movement_cells(activation.qualified_room().movement_cells())
+        .map_err(debug)?;
+    let start = local(start);
+    let pin = ChannelContentPin::from_activation(
+        world_id,
+        1,
+        generation.identity().server_artifact_digest(),
+        generation.identity().client_artifact_digest(),
+        activation.frame_binding().digest(),
+        world.map_revision_digest(),
+        (start.x, start.y, start.floor),
+    );
+    let mut deps = Dependencies::with_content_and_capacity(
+        pin,
+        activation.qualified_room().clone(),
+        native.spell_book().clone(),
+        8,
+    )?;
+
+    let spider_position = {
+        let runtime = deps.runtime.get_mut();
+        native.install_companion_policies(runtime).map_err(debug)?;
+        let mut sources = world
+            .activation_spawns(|key| {
+                let policy = runtime.companion_policy(key).ok()?;
+                Some((
+                    u64::try_from(policy.maximum_health).ok()?,
+                    policy.blocked_by_nearby_players,
+                ))
+            })
+            .ok_or("source creature policies")?;
+
+        for (points, _) in &mut sources {
+            points.retain(|p| {
+                p.creature == "oteryn:creature.giant_spider"
+                    && p.position.2 == start.floor - 1
+                    && (start.x..=i32::from(tree.x)).contains(&p.position.0)
+                    && p.position.1.abs_diff(start.y) <= 3
+            });
+        }
+        sources.retain(|(points, _)| !points.is_empty());
+        let [(points, _)] = sources.as_slice() else {
+            return Err("island spider spawn".into());
+        };
+        let [point] = points.as_slice() else {
+            return Err("single spider".into());
+        };
+        let (x, y, floor) = point.position;
+        assert_eq!(
+            runtime
+                .begin_activation_spawn_sources(sources)
+                .map_err(debug)?,
+            1
+        );
+        let realized = runtime.realize_activation_spawn_window(0).map_err(debug)?;
+        assert_eq!((realized.realized, realized.remaining), (1, 0));
+
+        MovementLocalPosition { x, y, floor }
+    };
+    let request = super::prepare_current_session(h).await?;
+    let seal = h.recovery.seal_current().map_err(debug)?;
+    let authority = h
+        .root
+        .open_character_authority(&seal)
+        .await
+        .map_err(debug)?;
+    super::tutorial_vitals_fixture::publish_native_activation(h, &activation).await?;
+    let mut owner = deps.owner(h, &authority);
+    owner.active_generation = Some(generation);
+    owner.movement_cells = (&cells).into();
+    owner.quest_catalogue = Some(Arc::new(loaded.catalogue().clone()));
+    owner.quest_log_content = Some(QuestLogLines::new(log).ok_or("quest log bounds")?);
+
+    let mut admitted = deps.admitted;
+    let capabilities = [
+        4,
+        6,
+        oteryn_protocol_oteryn::world_interaction::CAPABILITY_WORLD_INTERACTION_V1,
+        CAPABILITY_PACED_MOVEMENT_V1,
+        15,
+        16,
+        oteryn_protocol_oteryn::attack::CAPABILITY_ATTACK_V1,
+        18,
+        CAPABILITY_DIAGONAL_MOVEMENT_V1,
+    ];
+    let selected = SelectedCapabilities::select(owner.offered_capabilities(), &capabilities)
+        .ok_or("journey capabilities")?;
+    assert_eq!(selected.as_slice(), capabilities);
+
+    admitted.continuity.selected_capabilities = selected;
+    admit(&owner, &mut admitted, &request).await?;
+    super::annihilator_route_fixtures::level(&owner, admitted, 200, 83).await?;
+    let target = chest(&owner, CLAIM)?;
+    let check =
+        async |player: &AdmittedSession, done| assert_progress(h, player, quest, track, done).await;
+    check(&admitted, false).await?;
+    step(&mut owner, &mut admitted, West).await?;
+    assert_at(&owner, &admitted, landing).await?;
+    use_expect(&mut owner, &mut admitted, &target, TooFar).await?;
+    check(&admitted, false).await?;
+    assert!(rewards(h, &admitted).await?.is_empty());
+    walk_to_adjacent(&mut owner, &mut admitted, spider_position).await?;
+    kill_spider(&mut owner, &mut admitted).await?;
+    check(&admitted, false).await?;
+    assert!(
+        !walk_to_adjacent(&mut owner, &mut admitted, local(tree))
+            .await?
+            .is_empty()
+    );
+    assert_hidden_journal(&owner, &mut admitted, index).await?;
+    check(&admitted, false).await?;
+    use_expect(&mut owner, &mut admitted, &target, Committed).await?;
+    check(&admitted, true).await?;
+    let minted = rewards(h, &admitted).await?;
+    let [(claim, item, count, key, _)] = minted.as_slice() else {
+        return Err("one Blood Herb mint".into());
+    };
+    // Crystal 201189f8 data-global/startup/tables/chest.lua:1431-1438.
+    assert_eq!(
+        (claim.as_str(), item.as_str(), *count, *key),
+        (CLAIM, "oteryn:item.tibia.i3734", 1, None)
+    );
+    assert_hidden_journal(&owner, &mut admitted, index).await?;
+    reconnect(&owner, &mut admitted, h).await?;
+    check(&admitted, true).await?;
+    assert_hidden_journal(&owner, &mut admitted, index).await?;
+    assert_eq!(rewards(h, &admitted).await?, minted);
+    use_expect(&mut owner, &mut admitted, &target, NothingToUse).await?;
+    check(&admitted, true).await?;
+    assert_eq!(rewards(h, &admitted).await?, minted);
+    Ok(())
+}
+async fn kill_spider(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    player: &mut AdmittedSession,
+) -> TestResult {
+    use crate::gameplay_transport::kill_reward::DrainOutcome;
+    use oteryn_protocol_oteryn::attack::{
+        COMMAND_TYPE_ATTACK_TARGET_INTENT, encode_attack_target_intent,
+    };
+    use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
+    let spider = {
+        let runtime = owner.runtime.lock().await;
+        runtime
+            .visible_entities()
+            .creatures
+            .into_iter()
+            .find(|row| {
+                runtime.matches_live_creature_identity(row.actor, b"oteryn:creature.giant_spider")
+            })
+            .ok_or("live island spider")?
+    };
+    let target = EntityRef {
+        identity: spider.actor.placement_identity(),
+        generation: spider.generation,
+    };
+    super::annihilator_combat::command(
+        owner,
+        player,
+        COMMAND_TYPE_ATTACK_TARGET_INTENT,
+        encode_attack_target_intent(Some(&target)).map_err(debug)?,
+    )
+    .await?;
+    let session = player.game_session_id;
+    let actor = player.runtime_actor.ok_or("fighting actor")?;
+    for _ in 0..64 {
+        owner.clock_origin -= std::time::Duration::from_secs(3);
+        owner.refresh_attack_weapon(actor, session).await;
+        owner.drain_auto_attacks().await;
+        if owner
+            .states
+            .attack
+            .lock()
+            .await
+            .kills()
+            .has_session(session)
+        {
+            break;
+        }
+    }
+    assert!(
+        owner
+            .states
+            .attack
+            .lock()
+            .await
+            .kills()
+            .has_session(session),
+        "source spider must die to normal player swings"
+    );
+    tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        loop {
+            owner.root.await_ready().await?;
+            if owner.drain_kill_rewards(session).await == DrainOutcome::Drained {
+                return Ok::<_, Box<dyn std::error::Error>>(());
+            }
+            tokio::task::yield_now().await;
+        }
+    })
+    .await??;
+    Ok(())
+}
+
+async fn assert_progress(
+    h: &Harness,
+    admitted: &AdmittedSession,
+    quest: &str,
+    track: &str,
+    completed: bool,
+) -> TestResult {
+    let character = admitted.item_fence.ok_or("item fence")?.character_id;
+    let (track, states, completions, claims, mints): (i64, i64, i64, i64, i64) = sqlx::query_as(
+        "SELECT
+           coalesce((SELECT value FROM game_character_quest_tracks WHERE character_id=$1::uuid AND track_key=$2),0),
+           (SELECT count(*) FROM game_character_quest_states WHERE character_id=$1::uuid AND quest_key=$3 AND completed_character_revision IS NOT NULL),
+           (SELECT count(*) FROM game_character_quest_receipts WHERE character_id=$1::uuid AND quest_key=$3 AND completes),
+           (SELECT count(*) FROM game_reward_claims WHERE character_id=$1::uuid AND claim_production_key=$4),
+           (SELECT count(*) FROM game_reward_claim_mint_receipts)",
+    )
+    .bind(crate::gameplay_transport::canonical_uuid(character.as_bytes()))
+    .bind(track)
+    .bind(quest)
+    .bind(CLAIM)
+    .fetch_one(&h.pool)
+    .await?;
+    let expected = i64::from(completed);
+    assert_eq!([track, states, completions, claims, mints], [expected; 5]);
+    Ok(())
+}
