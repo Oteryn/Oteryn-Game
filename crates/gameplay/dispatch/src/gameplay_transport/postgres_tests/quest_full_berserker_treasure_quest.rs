@@ -250,7 +250,7 @@ async fn play(h: &Harness) -> TestResult {
     );
     // The shared cave lever removes the stone on floor 8. Follow the southern
     // crossing and eastern pit in the retained x129-y124 map region.
-    walk_to(&mut owner, &mut admitted, tile(33173, 31900, -8)).await?;
+    walk_to(&mut owner, &mut admitted, tile(33174, 31900, -8)).await?;
     open_edron_orc_cave(&mut owner, &mut admitted).await?;
     for landing in [
         tile(33164, 31932, -9),
