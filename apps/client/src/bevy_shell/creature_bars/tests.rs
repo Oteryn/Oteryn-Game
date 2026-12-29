@@ -6,6 +6,8 @@ use oteryn_session::{
     ActorPosition, EntityDetail, EntityKind, EntityRef, StepDirection, WorldSpatialEntity,
 };
 
+#[path = "tests/batch8_own_mana.rs"]
+mod batch8_own_mana;
 #[path = "tests/health_steps.rs"]
 mod health_steps;
 

@@ -13,6 +13,9 @@ use wire::{
     },
 };
 
+#[path = "batch8.rs"]
+mod batch8;
+
 #[path = "batch9_minimap_walk.rs"]
 mod batch9_minimap_walk;
 
