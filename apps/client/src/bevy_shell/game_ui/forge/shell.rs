@@ -625,9 +625,8 @@ pub(super) fn hover(slot: &Slot) -> String {
 /// The tier at the top right of an item's picture.
 pub(super) fn tier(commands: &mut Commands, skins: &Skins, parent: Entity, tier: u8) {
     if tier > 0 {
-        commands.spawn((
+        let mut label = commands.spawn((
             source::text(format!("T{tier}"), source::font(skins.font.clone(), false)),
-            TextColor(Color::srgb_u8(255, 215, 120)),
             Node {
                 position_type: PositionType::Absolute,
                 right: px(2.),
@@ -635,9 +634,9 @@ pub(super) fn tier(commands: &mut Commands, skins: &Skins, parent: Entity, tier:
                 ..default()
             },
             ZIndex(3),
-            Pickable::IGNORE,
             ChildOf(parent),
         ));
+        label.try_insert(TextColor(Color::srgb_u8(255, 215, 120)));
     }
 }
 

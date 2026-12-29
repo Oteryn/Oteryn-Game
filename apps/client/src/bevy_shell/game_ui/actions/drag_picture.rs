@@ -140,9 +140,9 @@ pub(super) fn project(
     }
     if let Some((_, text)) = captions.iter().find(|(caption, _)| caption.0 == slot) {
         let copy = commands
-            .spawn((
-                source::text(&text.0, source::font(skins.font.clone(), true)),
-                Pickable::IGNORE,
+            .spawn(source::text(
+                &text.0,
+                source::font(skins.font.clone(), true),
             ))
             .id();
         commands.entity(picture).add_child(copy);

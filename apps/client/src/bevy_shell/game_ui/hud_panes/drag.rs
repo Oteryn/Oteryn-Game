@@ -35,10 +35,10 @@ pub(super) fn move_end(
     event: On<PointerDragEnd>,
     mut commands: Commands,
     mut bars: Query<&mut TitleBar>,
-    guard: ModalGuard,
+    // The guard reads the nodes that the drop writes.
+    mut nodes: ParamSet<(ModalGuard, Query<&mut Node, With<WidgetFrame>>)>,
     layout: carry::Layout,
     carried: Query<(Entity, &carry::Carried)>,
-    mut nodes: Query<&mut Node, With<WidgetFrame>>,
     mut state: ResMut<SidebarWidgets>,
     mut layouts: Option<ResMut<WindowLayouts>>,
 ) {
@@ -55,8 +55,10 @@ pub(super) fn move_end(
         .iter()
         .find(|(_, carried)| carried.widget == bar.widget)
         .map(|(entity, carried)| (entity, carried.grab));
-    carry::put_down(&mut commands, held.map(|(entity, _)| entity), &mut nodes);
-    if !guard.allows(event.entity) {
+    let allowed = nodes.p0().allows(event.entity);
+    let held_entity = held.map(|(entity, _)| entity);
+    carry::put_down(&mut commands, held_entity, &mut nodes.p1());
+    if !allowed {
         return;
     }
     if let Some((_, dock, before)) = place {

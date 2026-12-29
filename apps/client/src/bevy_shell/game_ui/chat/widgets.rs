@@ -347,7 +347,6 @@ pub(super) fn setup(
     let feedback = commands
         .spawn((
             ComposerFeedback,
-            Pickable::IGNORE,
             source::text("", source::font(skins.font.clone(), false)),
             chat_font(11.),
             Node {

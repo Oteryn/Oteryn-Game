@@ -381,7 +381,6 @@ fn drop_tile(commands: &mut Commands, skins: &Skins, slots: Entity, item: &LootI
             ..default()
         },
         ZIndex(3),
-        Pickable::IGNORE,
         ChildOf(tile),
     ));
     if let Some(definition) = item.definition {
