@@ -105,6 +105,139 @@
           }
         },
         {
+          "key": "s1-soul-seeing",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/authored-pirate-torch/soul-seeing",
+              "quest": "oteryn:quest.authored.a_pirate_s_death_to_me",
+              "npc": "oteryn:npc.smaralda",
+              "keywords": [
+                "soul seeing"
+              ],
+              "topic": 0,
+              "next_topic": 2,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/a_pirate_s_death_to_me/s1",
+                  "minimum": 0,
+                  "maximum": 1,
+                  "set": 0,
+                  "preserve": true
+                }
+              ],
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "Even if I reveal to you the spirit mark that I see on you, there will be another task before you can join the captain's crew. ...",
+                "Do you wish to know what kind of spirit is attached to your soul for this cycle?"
+              ],
+              "sources": [
+                "https://tibia.fandom.com/wiki/Smaralda/Transcripts",
+                "https://tibia.fandom.com/index.php?curid=50864&oldid=1050342",
+                "content/quests/definitions/quests-00200-00299.json: chosen Torch mark"
+              ]
+            },
+            "alternatives": [
+              {
+                "key": "oteryn:quest-reward/authored-pirate-torch/confirm-seeing",
+                "quest": "oteryn:quest.authored.a_pirate_s_death_to_me",
+                "npc": "oteryn:npc.smaralda",
+                "keywords": [
+                  "yes"
+                ],
+                "topic": 2,
+                "next_topic": 3,
+                "storage": [
+                  {
+                    "track": "oteryn:quest-progress/authored/a_pirate_s_death_to_me/s1",
+                    "minimum": 0,
+                    "maximum": 1,
+                    "set": 0,
+                    "preserve": true
+                  }
+                ],
+                "take": [],
+                "give": null,
+                "outfit": null,
+                "achievement": null,
+                "reply": [
+                  "So let me have a look into your soul my young friend. Are you sure you are prepared for your fate?"
+                ],
+                "sources": [
+                  "https://tibia.fandom.com/wiki/Smaralda/Transcripts",
+                  "https://tibia.fandom.com/index.php?curid=50864&oldid=1050342",
+                  "content/quests/definitions/quests-00200-00299.json: chosen Torch mark"
+                ]
+              },
+              {
+                "key": "oteryn:quest-reward/authored-pirate-torch/reveal-torch",
+                "quest": "oteryn:quest.authored.a_pirate_s_death_to_me",
+                "npc": "oteryn:npc.smaralda",
+                "keywords": [
+                  "yes"
+                ],
+                "topic": 3,
+                "next_topic": 0,
+                "storage": [
+                  {
+                    "track": "oteryn:quest-progress/authored/a_pirate_s_death_to_me/s1",
+                    "minimum": 0,
+                    "maximum": 0,
+                    "set": 1
+                  }
+                ],
+                "take": [],
+                "give": null,
+                "outfit": null,
+                "achievement": null,
+                "reply": [
+                  "Your soul mark is Torch. Ask to join the crew and I will give you a Scum Bag."
+                ],
+                "sources": [
+                  "https://tibia.fandom.com/wiki/Smaralda/Transcripts",
+                  "https://tibia.fandom.com/index.php?curid=50864&oldid=1050342",
+                  "content/quests/definitions/quests-00200-00299.json: chosen Torch mark"
+                ]
+              },
+              {
+                "key": "oteryn:quest-reward/authored-pirate-torch/recall-torch",
+                "quest": "oteryn:quest.authored.a_pirate_s_death_to_me",
+                "npc": "oteryn:npc.smaralda",
+                "keywords": [
+                  "yes"
+                ],
+                "topic": 3,
+                "next_topic": 0,
+                "storage": [
+                  {
+                    "track": "oteryn:quest-progress/authored/a_pirate_s_death_to_me/s1",
+                    "minimum": 1,
+                    "maximum": 1,
+                    "set": 1,
+                    "preserve": true
+                  }
+                ],
+                "take": [],
+                "give": null,
+                "outfit": null,
+                "achievement": null,
+                "reply": [
+                  "Your soul mark is Torch."
+                ],
+                "sources": [
+                  "https://tibia.fandom.com/wiki/Smaralda/Transcripts",
+                  "https://tibia.fandom.com/index.php?curid=50864&oldid=1050342",
+                  "content/quests/definitions/quests-00200-00299.json: chosen Torch mark"
+                ]
+              }
+            ]
+          }
+        },
+        {
           "key": "s2-bag",
           "completes": false,
           "trigger": {
@@ -126,9 +259,10 @@
                 "count": 1
               },
               "reply": [
-                "Take this bag and catch five Spectral Scum."
+                "Take this Scum Bag. Walk north from the crystal ball and catch five Spectral Scum. Then ask to join again. If you lose the bag, ask me for a trade to buy another for 500 gold."
               ],
               "sources": [
+                "https://tibia.fandom.com/wiki/Smaralda/Transcripts",
                 "https://www.tibiawiki.com.br/index.php?curid=2578&oldid=443762",
                 "https://tibia.fandom.com/index.php?curid=50864&oldid=1050342",
                 "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data/items/items.xml#L29849-L29852",
@@ -165,9 +299,11 @@
                 "take": [],
                 "give": null,
                 "reply": [
-                  "To join the crew you must catch five Spectral Scum. Do you agree?"
+                  "To join the crew of the captain on a journey you will have to prove you are worthy. ...",
+                  "You will have to catch some of the spectral scum for me. Are you willing to do that?"
                 ],
                 "sources": [
+                  "https://tibia.fandom.com/wiki/Smaralda/Transcripts",
                   "https://www.tibiawiki.com.br/index.php?curid=2578&oldid=443762",
                   "https://tibia.fandom.com/index.php?curid=50864&oldid=1050342",
                   "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data/items/items.xml#L29849-L29852",
@@ -1699,7 +1835,7 @@
               "topic": 0,
               "next_topic": 0,
               "outfit": null,
-              "achievement": null,
+              "achievement": "oteryn:achievement/ghost_sailor",
               "take": [],
               "give": {
                 "item": "oteryn:item.tibia.i5927",
@@ -1722,7 +1858,8 @@
                 "https://www.tibiawiki.com.br/index.php?curid=2578&oldid=443762",
                 "https://tibia.fandom.com/index.php?curid=50864&oldid=1050342",
                 "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data/items/items.xml#L29849-L29852",
-                "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/monster/event_creatures/spectral_scum.lua#L16-L20"
+                "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/monster/event_creatures/spectral_scum.lua#L16-L20",
+                "https://tibia.fandom.com/wiki/A_Pirate%27s_Death_to_Me/Spoiler#Rewards"
               ],
               "storage": [
                 {
