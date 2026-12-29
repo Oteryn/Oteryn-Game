@@ -489,6 +489,10 @@ fn modal_fence_context_menu_blocks_background_and_keeps_its_own_open_command() -
 
 #[path = "tests/amount.rs"]
 mod amount;
+#[path = "tests/batch11_stacks.rs"]
+mod batch11_stacks;
+#[path = "tests/batch11_windows.rs"]
+mod batch11_windows;
 #[path = "tests/extras.rs"]
 mod extras;
 #[path = "tests/item_commands.rs"]

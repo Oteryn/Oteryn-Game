@@ -631,6 +631,8 @@ use projection::project;
 use state_entries::StateEntries;
 
 #[cfg(test)]
+mod batch11_furniture;
+#[cfg(test)]
 mod furniture_tests;
 
 #[cfg(test)]
