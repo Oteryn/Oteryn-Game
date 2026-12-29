@@ -819,6 +819,9 @@ fn magical_archive_subject_opens_the_spellbook_and_returns_to_character() -> Tes
     Ok(())
 }
 
+#[path = "batch24_tabs.rs"]
+mod batch24_tabs;
+
 #[path = "layout_scroll_cases.rs"]
 mod layout_scroll_cases;
 
