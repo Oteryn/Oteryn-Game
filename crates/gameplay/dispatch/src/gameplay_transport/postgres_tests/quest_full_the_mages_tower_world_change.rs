@@ -4,7 +4,7 @@
 use super::creature_death_fixtures::death;
 use super::engworldchg_journals_fixtures::step;
 use super::fixture::{Harness, debug, id};
-use super::quest_world_callbacks_fixtures::{local, world_cells};
+use super::quest_world_callbacks_fixtures::local;
 use super::{
     AdmittedSession, ComposedFreshAdmission, Dependencies, TestResult, prepare_current_session,
 };
@@ -14,7 +14,7 @@ use crate::gameplay_transport::connection::FirstEntryOutcome;
 use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 use oteryn_gameplay_quests::quest::world_callbacks::{self, Callback, Position};
 use oteryn_gameplay_world_change::counter::CounterKind;
-use oteryn_protocol_oteryn::world_spatial::StepDirection::West;
+use oteryn_protocol_oteryn::world_spatial::StepDirection::North;
 
 #[test]
 
@@ -39,8 +39,8 @@ fn at(c: &Callback) -> TestResult<Position> {
         .position
         .ok_or_else(|| "callback position".into())
 }
-fn east(p: Position) -> Position {
-    Position { x: p.x + 1, ..p }
+fn south(p: Position) -> Position {
+    Position { y: p.y + 1, ..p }
 }
 fn landing(c: &Callback) -> TestResult<Position> {
     c.teleport.ok_or_else(|| "landing".into())
@@ -69,18 +69,8 @@ async fn play(h: &Harness) -> TestResult {
     let entry = find("mages-tower-entry")?;
     let exit = find("mages-tower-exit")?;
     assert_eq!(entry.quest, exit.quest);
-    let start = east(at(entry)?);
-    // callback-routes.json assigns ordinal 2 to the exit. Secondary markers use 1.
-    let world = world_cells(
-        exit,
-        at(exit)?,
-        exit.selector.appearance.ok_or("exit")?,
-        2,
-        &[(at(entry)?, entry.selector.appearance.ok_or("entry")?)],
-        &[],
-        None,
-        &[start, east(start), landing(entry)?],
-    )?;
+    let start = south(at(entry)?);
+    let world = super::tower_access::world(native, entry, exit)?;
     let origin = local(start);
     let epoch = 1;
     let cells = world
@@ -260,8 +250,8 @@ async fn visit(
     p: &mut AdmittedSession,
     c: &Callback,
 ) -> TestResult {
-    seat(o, p, east(at(c)?)).await?;
-    step(o, p, p.continuity.next_command_id, West).await
+    seat(o, p, south(at(c)?)).await?;
+    step(o, p, p.continuity.next_command_id, North).await
 }
 async fn earned(h: &Harness, key: &str) -> TestResult<i64> {
     Ok(sqlx::query_scalar(
@@ -306,6 +296,11 @@ async fn tower(
     let kind = CounterKind::MagesTower;
     let energized = "oteryn:creature.energized_raging_mage";
     let raging = "oteryn:creature.raging_mage";
+
+    visit(o, p, a).await?;
+    position(o, p, south(at(a)?)).await?;
+    super::tower_access::earn(h, o, p).await?;
+    seat(o, p, south(at(a)?)).await?;
 
     // Before the world goal an energized defeat cannot start the final fight.
     assert_eq!(earned(h, MAGESLAYER).await?, 0);

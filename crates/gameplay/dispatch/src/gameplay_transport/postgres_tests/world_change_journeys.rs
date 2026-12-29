@@ -93,16 +93,16 @@ async fn play(h: &Harness, name: &str, first: &str, last: &str) -> TestResult {
     };
     let (world, start) = if name == mummy::KEY {
         tomb(native)?
+    } else if name == "mages_tower" {
+        let entry = find(first)?;
+        (
+            super::tower_access::world(native, entry, find(last)?)?,
+            landing(find(last)?)?,
+        )
     } else {
         let (a, b) = (find(first)?, find(last)?);
         let start = east(at(a)?);
-        // callback-routes.json:58-59 and quest_callbacks.rs:1047-1052 bind
-        // the exit to ordinal 2. world_cells gives secondary markers ordinal 1.
-        let (a, b, ordinal) = if name == "mages_tower" {
-            (b, a, 2)
-        } else {
-            (a, b, 1)
-        };
+        let ordinal = 1;
         let (p, q) = (at(a)?, at(b)?);
         let mut extra = vec![east(q), east(east(q))];
         extra.extend(b.teleport);
@@ -379,6 +379,17 @@ async fn visit(
     p: &mut AdmittedSession,
     c: &Callback,
 ) -> TestResult {
+    if c.quest == "oteryn:quest.the_mages_tower_world_change" {
+        let at = at(c)?;
+        seat(o, p, Position { y: at.y + 1, ..at }).await?;
+        return step(
+            o,
+            p,
+            p.continuity.next_command_id,
+            oteryn_protocol_oteryn::world_spatial::StepDirection::North,
+        )
+        .await;
+    }
     seat(o, p, east(at(c)?)).await?;
     step(o, p, p.continuity.next_command_id, West).await
 }
@@ -790,6 +801,9 @@ async fn tower(
     let kind = CounterKind::MagesTower;
     let energized = "oteryn:creature.energized_raging_mage";
     let raging = "oteryn:creature.raging_mage";
+    visit(o, p, a).await?;
+    position(o, p, landing(b)?).await?;
+    super::tower_access::earn(h, o, p).await?;
     // Both directions are available before conversion. The exit remains
     // ungated afterwards (world_callbacks_tests.rs:1974-2031).
     visit(o, p, a).await?;
