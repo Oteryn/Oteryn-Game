@@ -475,7 +475,7 @@ async fn exercise(
     verify!(1, 3469 => 1, 102 => 0);
     let flower = site("cut-flower")?;
     move_to!(Position {
-        x: flower.position.x - 1,
+        x: flower.position.x + 1,
         ..flower.position
     });
     use_selected(
@@ -486,6 +486,8 @@ async fn exercise(
         UseDisposition::Committed,
     )
     .await?;
+    verify!(1, 3469 => 0, 102 => 1);
+    stock!(3469, 1);
     verify!(1, 3469 => 1, 102 => 1);
     move_to!(START);
     say!(bozo, "mission", "yes");

@@ -26,7 +26,7 @@ use std::sync::Arc;
 
 const QUEST: &str = "oteryn:quest.what_a_foolish_quest";
 const PHASE: &str = "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline";
-const FLOWER: Position = at(32344, 32359, -7);
+const FLOWER: Position = at(32349, 32361, -7);
 const BOZO: Position = at(32313, 32183, -7);
 const START: Position = at(32312, 32183, -7);
 const MIRABELL: Position = at(33172, 31801, -6);
@@ -202,7 +202,8 @@ async fn journey(h: &Harness) -> TestResult {
     let mut owner = deps.owner(h, &authority);
     owner.premium_coordinator = Some(&premium);
     owner.active_generation = Some(generation);
-    owner.rooms = crate::gameplay_transport::composed_test_owner::test_rooms(Some(&room), Some(&room));
+    owner.rooms =
+        crate::gameplay_transport::composed_test_owner::test_rooms(Some(&room), Some(&room));
     owner.movement_cells = (&cells).into();
     let quests = oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
         .map_err(debug)?;
@@ -357,8 +358,18 @@ async fn exercise(
     verify!(0, 3469 => 1, 102 => 0);
     say!(bozo, "join", "yes");
     verify!(1, 3469 => 1, 102 => 0);
-    move_to!(at(FLOWER.x - 1, FLOWER.y, FLOWER.floor));
-    use_selected(owner, a, 3469, Some((FLOWER, 1)), UseDisposition::Committed).await?;
+    move_to!(at(FLOWER.x + 1, FLOWER.y, FLOWER.floor));
+    use_selected(owner, a, 3469, Some((FLOWER, 2)), UseDisposition::Committed).await?;
+    verify!(1, 3469 => 0, 102 => 1);
+    stock!(3469, 1);
+    use_selected(
+        owner,
+        a,
+        3469,
+        Some((FLOWER, 2)),
+        UseDisposition::RequirementNotMet,
+    )
+    .await?;
     verify!(1, 3469 => 1, 102 => 1);
     move_to!(START);
     say!(bozo, "mission", "yes");
