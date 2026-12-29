@@ -65,6 +65,7 @@ fn placement(npc: &str) -> TestResult<Position> {
 
 struct Sites {
     contacts: [Position; 2],
+    landing: TilePos,
     moss: TilePos,
     parchment: TilePos,
     rows: Vec<&'static Callback>,
@@ -72,6 +73,19 @@ struct Sites {
 
 impl Sites {
     fn load() -> TestResult<Self> {
+        // The Prophet stands on the opposite side of a region boundary from his landing.
+        let rules: serde_json::Value = serde_json::from_str(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../../content/dialogues/quest-rules-supplemental/ape-city.json"
+        )))?;
+        let landing = rules["rules"]
+            .as_array()
+            .ok_or("Ape City rules")?
+            .iter()
+            .filter(|rule| rule["npc"] == PROPHET)
+            .flat_map(|rule| rule["effects"].as_array().into_iter().flatten())
+            .find(|effect| effect["kind"] == "teleport")
+            .ok_or("Forbidden Lands landing")?;
         let chests = super::quest_catalogue_chests_fixtures::cases()?;
         let chest = |suffix: &str| -> TestResult<TilePos> {
             let (x, y, floor) = chests
@@ -83,6 +97,7 @@ impl Sites {
         };
         Ok(Self {
             contacts: [placement(NPC)?, placement(PROPHET)?],
+            landing: tile(serde_json::from_value(landing["position"].clone())?),
             moss: chest(".whisper_moss")?,
             parchment: chest(".old_parchment")?,
             rows: world_callbacks::embedded_callbacks()?
@@ -126,7 +141,7 @@ fn world(
         .filter_map(|r| r.selector.position)
         .map(tile)
         .chain(sites.contacts.map(tile))
-        .chain([sites.moss, sites.parchment])
+        .chain([sites.moss, sites.parchment, sites.landing])
         .map(|p| (p.x / 256, p.y / 256))
         .collect::<std::collections::BTreeSet<_>>()
         .into_iter()
@@ -216,7 +231,7 @@ async fn scenario(admin: String) -> TestResult {
         1,
         1,
         "runtime-scope-assignment:1",
-        2,
+        3, // One player, Hairycles and the Blind Prophet.
         pin,
     )
     .map_err(debug)?;
@@ -499,6 +514,7 @@ impl Journey<'_, '_, '_, '_> {
     async fn mission(&mut self, sites: &Sites, stage: i64, words: &[&str]) -> TestResult {
         self.relocate(sites.start()).await?;
         let answer = self.conversation(self.npc, words).await?;
+        eprintln!("Ape City stage {stage} {answer:?}");
         assert_eq!(
             self.track("questline").await?,
             stage,
@@ -635,7 +651,19 @@ impl Journey<'_, '_, '_, '_> {
         // A sentence reaches the source MsgContains rule. Bare "mission" opens the banana route.
         self.mission(s, 1, &["hi", "a mission", "yes", "yes"])
             .await?;
-        self.mission(s, 1, accept).await?;
+        self.conversation(self.npc, report).await?;
+        self.command += 1;
+        let refusal = super::classic_quests_fixtures::talk_expecting(
+            self.owner,
+            self.admitted,
+            self.npc,
+            self.command,
+            "yes",
+            oteryn_protocol_oteryn::npc_service::NpcIntentDisposition::Rejected,
+        )
+        .await?;
+        assert!(refusal.iter().any(|line| line.contains("whisper moss")));
+        assert_eq!(self.track("questline").await?, 1);
         self.door("dworc_door", s.moss).await?;
         self.chest(s.moss, 4827).await?;
         self.mission(s, 2, accept).await?;
@@ -692,6 +720,16 @@ impl Journey<'_, '_, '_, '_> {
                 .fetch_one(&self.h.pool)
                 .await?;
         assert_eq!(passages, 1);
+        assert_eq!(
+            self.owner
+                .runtime
+                .lock()
+                .await
+                .read_actor_position(self.admitted.runtime_actor.ok_or("actor")?)
+                .map_err(debug)?
+                .position(),
+            local(s.landing)
+        );
         self.use_object(target(s.row("holy-hair")?)?, Committed)
             .await?;
         self.count(4832, 1).await?;
