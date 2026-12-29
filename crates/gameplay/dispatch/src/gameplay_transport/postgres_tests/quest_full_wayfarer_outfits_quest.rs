@@ -1,20 +1,18 @@
-//! Start after Wrath's Payback report. Prepare the earlier Spirit quest,
+//! Start after Wrath's Payback report. Prepare three discovered wills,
 //! level 80, Premium and the two external quest items. NPC travel is shortened.
 use super::{
     TestResult,
     classic_quests_fixtures::install,
     fixture::debug,
     full_world_support::journey_quest_line,
-    qengine_outfit_stories_fixtures::{
-        commit_fixture, earn_level, quantity, select_outfit_capabilities,
-    },
+    qengine_outfit_stories_fixtures::{earn_level, quantity, select_outfit_capabilities},
     qengine_rewards_fixtures::{counts, wire_conversation, wire_reward},
     qengine_voucher_stories_fixtures::mask,
     source_map_walk_fixtures::{Place, Walk, tile, walk_premium},
 };
 use crate::gameplay_transport::quest_log::QuestLogLines;
 use oteryn_gameplay_quests::quest::{
-    QuestComparison, QuestEffect, QuestEffectKind, QuestTransition,
+    QuestStateCatalogue,
     loader::load_embedded_quest_state,
     log::loader::load_embedded_quest_log,
     reward_callbacks::{self, RewardCallback},
@@ -62,38 +60,45 @@ fn wayfarer_outfits_full_journey() -> TestResult {
     result
 }
 
-// Only the two independent parent quests have fixture transitions. Neither
-// transition writes the wardrobe, addon or achievement tracks.
-async fn prior(w: &mut Walk<'_, '_, '_, '_>, row: &RewardCallback, ordinal: u64) -> TestResult {
-    let key = format!("oteryn:quest-transition/wayfarer-prior-{ordinal}");
-    let catalogue = w.owner.quest_catalogue.as_ref().ok_or("catalogue")?;
-    let mut effects = Vec::new();
-    for s in &row.storage {
-        let initial = catalogue.track(&s.track).ok_or("parent track")?.initial;
-        effects.push(QuestEffect {
-            track: s.track.clone(),
-            from: QuestComparison::Eq(initial),
-            effect: QuestEffectKind::Set(s.set),
-        });
+// As in the Order of the Stag journey, start the earlier quests at their
+// hand-ins. Keep every Wayfarer track at its production initial value.
+fn hand_ins(
+    catalogue: &QuestStateCatalogue,
+    izsh: &RewardCallback,
+    spirit: &RewardCallback,
+    cape: &RewardCallback,
+) -> TestResult<QuestStateCatalogue> {
+    let report = reward("chosen/wrath/payback-report")?;
+    let mut tracks = catalogue
+        .declared_tracks()
+        .filter(|t| t.quest == izsh.quest || t.quest == spirit.quest || t.quest == cape.quest)
+        .cloned()
+        .collect::<Vec<_>>();
+    for track in &mut tracks {
+        if let Some(s) = report.storage.iter().find(|s| s.track == track.key) {
+            track.initial = s.set;
+        }
+        if let Some(s) = spirit.storage.iter().find(|s| s.track == track.key) {
+            track.initial = s.minimum;
+        }
     }
-    w.owner.quest_catalogue = Some(
-        catalogue
-            .with_fixture_transition(QuestTransition {
-                key: key.clone(),
-                quest: row.quest.clone(),
-                effects,
-                completes: row.completes,
-                experience: None,
-                world_change: None,
-            })
-            .map_err(debug)?
-            .into(),
-    );
-    commit_fixture(w.owner, w.admitted, &key, ordinal).await?;
-    w.owner
-        .refresh_quest_session(w.admitted.game_session_id, false)
-        .await;
-    Ok(())
+    let mut transitions = Vec::new();
+    for key in [
+        &reward("wrath-city/izsh-offer")?.key,
+        &izsh.key,
+        &wardrobe()?.key,
+        &spirit.key,
+        &cape.key,
+        &reward("l1-wayfarer-cape-complete")?.key,
+        &reward("l1-wayfarer-hat")?.key,
+        &reward("l1-wayfarer-hat-complete")?.key,
+    ] {
+        transitions.push(catalogue.transition(key).ok_or(key.as_str())?.clone());
+    }
+    Ok(
+        QuestStateCatalogue::new(catalogue.content_revision(), tracks, transitions)
+            .map_err(debug)?,
+    )
 }
 
 async fn verify(w: &Walk<'_, '_, '_, '_>, cape: &RewardCallback, addons: u8) -> TestResult {
@@ -107,6 +112,7 @@ async fn verify(w: &Walk<'_, '_, '_, '_>, cape: &RewardCallback, addons: u8) -> 
         assert_eq!(mission.name, name);
         assert!(mission.done);
     }
+    eprintln!("Wayfarer journal verified for addon mask {addons}");
     let achievements: Vec<String> = sqlx::query_scalar(
         "SELECT achievement_key FROM game_account_achievements ORDER BY achievement_key LIMIT 2",
     )
@@ -136,7 +142,12 @@ async fn play(w: &mut Walk<'_, '_, '_, '_>) -> TestResult {
     w.owner.quest_log_content = Some(QuestLogLines::new(log).ok_or("journal bounds")?);
     select_outfit_capabilities(w.owner, w.admitted)?;
     earn_level(w.owner, w.admitted, w.owner.character, 80).await?;
-    prior(w, reward("chosen/wrath/payback-report")?, 9800).await?;
+    let spirit = reward("l6-spirit-confession")?;
+    w.owner.quest_catalogue = Some(hand_ins(state.catalogue(), izsh, spirit, cape)?.into());
+    w.owner
+        .refresh_quest_session(w.admitted.game_session_id, false)
+        .await;
+    eprintln!("Wayfarer: Premium, level 80, prior quests prepared");
     let before = counts(w.h).await?;
     assert_eq!(w.use_object(at, ordinal).await?, UseDisposition::Rejected);
     assert_eq!(counts(w.h).await?, before);
@@ -155,7 +166,7 @@ async fn play(w: &mut Walk<'_, '_, '_, '_>) -> TestResult {
         .0,
         Granted
     );
-    assert_eq!(w.track(&wardrobe.storage[0].track).await?, Some(0));
+    assert_eq!(w.track(&izsh.storage[0].track).await?, Some(34));
     assert!(
         journey_quest_line(w.owner, w.admitted, &cape.quest)
             .await?
@@ -167,7 +178,21 @@ async fn play(w: &mut Walk<'_, '_, '_, '_>) -> TestResult {
         assert_eq!(w.track(&s.track).await?, Some(s.set));
     }
     verify(w, cape, 0).await?;
-    prior(w, reward("l6-spirit-confession")?, 9801).await?;
+    let will = spirit.present.first().ok_or("faded wills")?;
+    for _ in 0..will.count {
+        w.give(&will.item, here).await?;
+    }
+    assert_eq!(
+        wire_reward(w.owner, w.admitted, crone, spirit, false)
+            .await?
+            .0,
+        Granted
+    );
+    assert_eq!(
+        w.track(&spirit.storage[0].track).await?,
+        Some(spirit.storage[0].set)
+    );
+    assert_eq!(quantity(w.h, &will.item).await?, i64::from(will.count));
     for (row, item, addons) in [
         (cape, "oteryn:item.tibia.i11701", 1),
         (hat, "oteryn:item.tibia.i11700", 3),
