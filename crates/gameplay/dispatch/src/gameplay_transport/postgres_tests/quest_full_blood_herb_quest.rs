@@ -7,6 +7,7 @@ use super::reward_journey_fixtures::{admit, assert_hidden_journal, reconnect};
 use super::{AdmittedSession, ComposedFreshAdmission, Dependencies, TestResult};
 use crate::foundation::{ChannelContentPin, MovementLocalPosition};
 use crate::gameplay_transport::capabilities::SelectedCapabilities;
+use crate::gameplay_transport::connection::FreshAdmissionAuthority;
 use crate::gameplay_transport::quest_log::QuestLogLines;
 use crate::map::overlay::TilePos;
 use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt as _;
@@ -26,7 +27,10 @@ fn western_ramp_spider_and_dead_tree() -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
-    super::kill_reward_e2e_fixtures::scenario_thread::run_async(async move |admin| {
+    use super::kill_reward_e2e_fixtures::scenario_thread::{
+        LARGE_STACK_BYTES, run_async_with_stack,
+    };
+    run_async_with_stack(LARGE_STACK_BYTES, async move |admin| {
         let h = Harness::create_with_admission_seed(admin, "blood_herb", false, false).await?;
         super::kill_reward_e2e_fixtures::scenario_thread::with_fixture(h, async |h| play(h).await)
             .await?;
@@ -81,7 +85,7 @@ async fn play(h: &Harness) -> TestResult {
         row["transitions"][0]["key"]
     );
     // Approach and landing from the source B3 ramp, as in blood_herb_quest_journey.
-    let start = cell(32765, 31972, -8);
+    let approach = cell(32765, 31972, -8);
     let landing = cell(32763, 31972, -7);
     let loaded = load_embedded_quest_state("content-1").map_err(debug)?;
     assert!(loaded.catalogue().track(track).is_some());
@@ -98,15 +102,15 @@ async fn play(h: &Harness) -> TestResult {
     let native = generation.native_gameplay().ok_or("native gameplay")?;
 
     let world = super::source_world_crop::compiled_regions(
-        cell(landing.x, tree.y, start.floor),
-        cell(tree.x, start.y, tree.floor),
-        start,
+        cell(landing.x, tree.y, approach.floor),
+        cell(tree.x, approach.y, tree.floor),
+        approach,
         native,
     )?;
     let cells = world
         .movement_cells(activation.qualified_room().movement_cells())
         .map_err(debug)?;
-    let start = local(start);
+    let start = local(approach);
     let pin = ChannelContentPin::from_activation(
         world_id,
         1,
@@ -195,16 +199,19 @@ async fn play(h: &Harness) -> TestResult {
 
     admitted.continuity.selected_capabilities = selected;
     admit(&owner, &mut admitted, &request).await?;
-    super::annihilator_route_fixtures::level(&owner, admitted, 200, 83).await?;
+    super::questpc6_fibula_route_fixtures::level(&owner, &mut admitted, 250).await?;
     let target = chest(&owner, CLAIM)?;
     let check =
         async |player: &AdmittedSession, done| assert_progress(h, player, quest, track, done).await;
     check(&admitted, false).await?;
-    step(&mut owner, &mut admitted, West).await?;
-    assert_at(&owner, &admitted, landing).await?;
+    // A different floor prevents the wire's automatic walk from completing the use.
+    assert_at(&owner, &admitted, approach).await?;
     use_expect(&mut owner, &mut admitted, &target, TooFar).await?;
     check(&admitted, false).await?;
     assert!(rewards(h, &admitted).await?.is_empty());
+    step(&mut owner, &mut admitted, West).await?;
+    assert_at(&owner, &admitted, landing).await?;
+    check(&admitted, false).await?;
     walk_to_adjacent(&mut owner, &mut admitted, spider_position).await?;
     kill_spider(&mut owner, &mut admitted).await?;
     check(&admitted, false).await?;
@@ -236,6 +243,7 @@ async fn play(h: &Harness) -> TestResult {
     assert_eq!(rewards(h, &admitted).await?, minted);
     Ok(())
 }
+
 async fn kill_spider(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     player: &mut AdmittedSession,
