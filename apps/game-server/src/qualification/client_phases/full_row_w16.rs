@@ -358,7 +358,7 @@ async fn summer_bosses(clients: &SeamClients<'_>) -> TestResult {
     };
     character_prep::declare_seeded(
         "W16.full",
-        "level 650 knight, two completed earlier quests, Make Believe story 3, each boss stage and its initial entry flag where present, a start beside the entry",
+        "level 650 knight, two completed earlier quests, Make Believe story 3, Thalassara 6/8/10, Broken Moon story 12/17, entry flags at 0 where present, a start beside the entry",
         "the boss entries are under test, not the quests that lead to them",
     );
     character_prep::prepare_build(clients, 1, 650, "p04-task-board").await?;
@@ -401,6 +401,10 @@ async fn enter_boss(
         }
     }
     character_prep::seed_quest_track(clients, 1, boss.quest, boss.track, boss.value).await?;
+    evidence(&format!(
+        "W16_SEED boss={:?} track={} value={} entry_reset={:?}",
+        boss.name, boss.track, boss.value, boss.entry_track
+    ));
     let start = match boss.entry {
         Entry::Lever(_, _, pad) => pad,
         Entry::Tile(from, _) => from,
@@ -436,6 +440,10 @@ async fn fight(
             loop {
                 let used = client.session_mut().use_object(&key, 0).await?;
                 if used.disposition == UseDisposition::Committed {
+                    evidence(&format!(
+                        "W16_USE boss={:?} command={} Committed resends={repeats}",
+                        boss.name, used.command_id
+                    ));
                     break;
                 }
                 let detail = client.session_mut().last_refusal_detail();
@@ -469,6 +477,13 @@ async fn fight(
                 StepDirection::South
             };
             let stepped = client.step_retrying(direction).await?.disposition;
+            // A refused callback can return the player to the start even after Moved.
+            evidence(&format!(
+                "W16_STEP boss={:?} from={from:?} target={target:?} result={stepped:?} landed={:?} expected={:?}",
+                boss.name,
+                tile(client.world_spatial().actor_position)?,
+                boss.arrival
+            ));
             if stepped != StepDisposition::Moved {
                 return Err(format!("entry STEP answered {stepped:?}").into());
             }
@@ -494,8 +509,12 @@ async fn fight(
             let visible = seen.is_some();
             let mut feedback = Vec::new();
             for event in client.take_events() {
-                if let SessionEvent::NpcConversation(delta) = event {
-                    feedback.extend(delta.value.lines);
+                match event {
+                    SessionEvent::NpcConversation(delta) => feedback.extend(delta.value.lines),
+                    SessionEvent::ServerMessage(delta) => {
+                        feedback.push(format!("{:?}", delta.value))
+                    }
+                    _ => {}
                 }
             }
             return Err(format!(
