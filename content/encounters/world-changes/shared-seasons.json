@@ -17,7 +17,6 @@
       "oteryn:creature.irahsae",
       "oteryn:creature.phrodomo",
       "oteryn:creature.teneshpar",
-      "oteryn:creature.bloom_of_doom",
       "oteryn:creature.devovorga"
     ],
     "phases": [
@@ -89,6 +88,15 @@
     ],
     "sites": [
       {
+        "boss": "oteryn:creature.anmothra",
+        "home": [
+          32636,
+          32332,
+          7
+        ],
+        "base": "oteryn:creature.wolf"
+      },
+      {
         "boss": "oteryn:creature.chikhaton",
         "home": [
           33319,
@@ -96,6 +104,69 @@
           7
         ],
         "base": "oteryn:creature.deer"
+      },
+      {
+        "boss": "oteryn:creature.irahsae",
+        "home": [
+          32976,
+          32426,
+          7
+        ],
+        "base": "oteryn:creature.sandcrawler"
+      },
+      {
+        "boss": "oteryn:creature.phrodomo",
+        "home": [
+          32174,
+          31827,
+          7
+        ],
+        "base": "oteryn:creature.poison_spider"
+      },
+      {
+        "boss": "oteryn:creature.teneshpar",
+        "home": [
+          31961,
+          31585,
+          7
+        ],
+        "base": "oteryn:creature.deer"
+      },
+      {
+        "boss": "oteryn:creature.bloom_of_doom",
+        "home": [
+          32935,
+          31464,
+          10
+        ],
+        "base": "oteryn:creature.mutated_bat"
+      },
+      {
+        "boss": "oteryn:creature.spawn_of_devovorga",
+        "home": [
+          32951,
+          31476,
+          10
+        ],
+        "base": "oteryn:creature.mutated_bat"
+      },
+      {
+        "boss": "oteryn:creature.vulnerable_cocoon",
+        "home": [
+          32954,
+          31479,
+          10
+        ],
+        "base": "oteryn:creature.vampire_bride"
+      },
+      {
+        "boss": "oteryn:creature.devovorga",
+        "home": [
+          32938,
+          31461,
+          10
+        ],
+        "base": "oteryn:creature.vampire_bride"
       }
     ]
   }
