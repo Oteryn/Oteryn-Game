@@ -761,7 +761,7 @@ async fn paladin_energy_ring(
     };
     // The core session would miss liveness while the ring runs out.
     if client.session_mut().is_usable() {
-        harness_support::asserted_logout(client, clients.url).await?;
+        full_row_p05::logout_after_combat(client).await?;
     }
     let result: TestResult<()> = async {
         let mut wearer = connect_world(&paladin, 0x7b).await?;

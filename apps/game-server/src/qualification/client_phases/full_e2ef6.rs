@@ -2411,7 +2411,24 @@ async fn observed_death_carrying(
         y: i32::from(home.y),
         floor: basis.floor(home.floor),
     };
-    approach_spawn(client, slot, world, spawns, LETHAL).await?;
+    // A caller that already stands beside the monster read the ground there, so it stays.
+    let name = creature_sweep::display_name(LETHAL)?;
+    let here = client.world_spatial().actor_position;
+    let beside = client.world_entities().is_some_and(|entities| {
+        entities.others().any(|entry| {
+            creature_sweep::creature_named(entry, name)
+                && entry.position.floor == here.floor
+                && entry
+                    .position
+                    .x
+                    .abs_diff(here.x)
+                    .max(entry.position.y.abs_diff(here.y))
+                    <= 3
+        })
+    });
+    if !beside {
+        approach_spawn(client, slot, world, spawns, LETHAL).await?;
+    }
     let encounter = client.world_spatial().actor_position;
     if encounter == temple {
         return Err("lethal encounter coincides with temple".into());

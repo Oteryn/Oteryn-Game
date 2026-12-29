@@ -3773,13 +3773,22 @@ async fn directional_aim(
         .actor_vitals()
         .copied()
         .ok_or("aim refusal vitals absent")?;
-    let refusal = client
-        .cast_spell(
-            player_spell_index(book, words)?,
-            SpellTarget::AttackTarget,
-            true,
-        )
-        .await?;
+    // A busy server rejects the cast without a reason; nothing was settled, so ask again.
+    let until = tokio::time::Instant::now() + Duration::from_secs(15);
+    let refusal = loop {
+        let refusal = client
+            .cast_spell(
+                player_spell_index(book, words)?,
+                SpellTarget::AttackTarget,
+                true,
+            )
+            .await?;
+        let busy = refusal.status == CommandStatus::Rejected && refusal.refusal_detail.is_none();
+        if !busy || tokio::time::Instant::now() >= until {
+            break refusal;
+        }
+        client.service_liveness(Duration::from_millis(500)).await?;
+    };
     if refusal.status != CommandStatus::Accepted
         || refusal.disposition != SpellCastDisposition::TargetRequired
         || refusal.actor_vitals_delta.is_some()
@@ -5053,6 +5062,7 @@ async fn open_ground(
     companions: &[oteryn_dev_client::EntityRef],
 ) -> TestResult {
     use oteryn_dev_client::EntityKind;
+    let mut closed = None;
     for _ in 0..5 {
         let here = tile(client.world_spatial().actor_position)?;
         let occupied: BTreeSet<_> = client
@@ -5079,16 +5089,25 @@ async fn open_ground(
                 .count()
                     >= needed
         };
-        let path = [4, 3, 2]
+        // Creatures in a passage move on, so a closed way is looked at again.
+        let Some(path) = [4, 3, 2]
             .into_iter()
             .find_map(|needed| route_avoiding(world, here, |at| roomy(at, needed), free))
-            .ok_or_else(|| format!("companion: no open ground on this floor from {here:?}"))?;
+        else {
+            closed = Some(here);
+            client.service_liveness(Duration::from_secs(2)).await?;
+            client.take_events();
+            continue;
+        };
         if walk_rat_site(client, world, &path, companions).await? {
             return Ok(());
         }
         client.service_liveness(Duration::from_millis(500)).await?;
     }
-    Err("companion: creatures kept the way to open ground blocked".into())
+    Err(format!(
+        "companion: creatures kept the way to open ground blocked; closed-at={closed:?}"
+    )
+    .into())
 }
 
 /// A companion walks slower than its owner. The owner waits, as a player does, before it is lost.

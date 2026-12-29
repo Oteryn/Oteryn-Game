@@ -1474,6 +1474,44 @@ fn equipped_quiver(
         .map(|entry| entry.item.handle)
 }
 
+/// Only a Paladin may wear a quiver, so the dedicated Paladin plays this part while the core
+/// character rests.
+async fn paladin_quiver(
+    client: &mut Option<DevClientSession>,
+    clients: &SeamClients<'_>,
+    hunt: &Hunt<'_>,
+    npcs: &oteryn_world_bundle::npc::Table,
+    town: TilePos,
+) -> TestResult {
+    let (accounts, characters) =
+        character_prep::dedicated_slots(clients, &[(1, "NODE_BOOT_I17_ACCOUNT")]).await?;
+    let paladin = SeamClients {
+        accounts: &accounts,
+        characters: &characters,
+        ..*clients
+    };
+    character_prep::declare_seeded(
+        I07,
+        "500 gold in platinum coins",
+        "the rat hunts of this row belong to the core character; the Paladin only shops",
+    );
+    if let Some(mut core) = client.take() {
+        full_row_p05::logout_after_combat(&mut core).await?;
+    }
+    let result: TestResult = async {
+        let wearer = character_prep::connect_world_with_items(&paladin, 0xc7, &[(3035, 5)]).await?;
+        let mut wearer = Some(wearer);
+        quiver(&mut wearer, &paladin, hunt, npcs, town).await?;
+        if let Some(mut wearer) = wearer {
+            full_row_p05::logout_after_combat(&mut wearer).await?;
+        }
+        Ok(())
+    }
+    .await;
+    *client = Some(connect_world(clients, 0xc9).await?);
+    result
+}
+
 async fn quiver(
     client: &mut Option<DevClientSession>,
     clients: &SeamClients<'_>,
@@ -1727,7 +1765,7 @@ pub(super) async fn run(
         });
     }
     if observed.is_ok() {
-        observed = quiver(&mut client, clients, &hunt, &metadata.npcs, town)
+        observed = paladin_quiver(&mut client, clients, &hunt, &metadata.npcs, town)
             .await
             .map_err(|error| {
                 (
