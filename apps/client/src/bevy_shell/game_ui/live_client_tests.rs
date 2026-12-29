@@ -23,6 +23,8 @@ use tokio::{
     sync::Mutex,
 };
 
+pub(in crate::bevy_shell) mod batch23_answers;
+
 /// The server probes an idle link at this pace (FND04B-LIVENESS-IDLE-PROBE-MS). The client
 /// ends a session whose server is silent for 20 seconds.
 const PROBE: Duration = Duration::from_secs(5);
