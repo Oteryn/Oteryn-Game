@@ -12,7 +12,6 @@ use crate::durability::world_event::changes::counters::{
 };
 use crate::foundation::ChannelRuntimeV1;
 use crate::gameplay_transport::{connection::FirstEntryOutcome, quest_callbacks::tile};
-use crate::map::view::MapFacts;
 use oteryn_gameplay_quests::quest::world_callbacks::{Callback, Position};
 use oteryn_gameplay_quests::quest::{
     fire_feathered_native::{
@@ -200,7 +199,7 @@ async fn play(h: &Harness) -> TestResult {
             occurrence.extend_from_slice(deps.admitted.channel_id.as_bytes());
             occurrence.extend_from_slice(&fence.scope_ownership_generation.get().to_be_bytes());
             occurrence.extend_from_slice(&n.to_be_bytes());
-            occurrence.extend_from_slice(&1u32.to_be_bytes());
+            occurrence.extend_from_slice(&1u64.to_be_bytes());
             let event = CreditEvent {
                 source_kind: 1,
                 occurrence,
@@ -332,6 +331,15 @@ async fn play(h: &Harness) -> TestResult {
         talk(&mut owner, &admitted, actor, 105, topic).await?,
         [instructions]
     );
+    let completions: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM game_character_quest_receipts
+         WHERE character_id=encode($1,'hex')::uuid AND quest_key=$2 AND completes",
+    )
+    .bind(fence.character_id.as_bytes().as_slice())
+    .bind(QUEST)
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!(completions, 1);
     assert_eq!(state().await?, after);
     assert_eq!(carried(h).await?, inventory);
     hunt(awake + 1..awake + reset, 3, 1).await?;
