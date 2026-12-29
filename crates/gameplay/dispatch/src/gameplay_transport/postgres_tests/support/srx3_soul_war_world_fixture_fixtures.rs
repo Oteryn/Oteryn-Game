@@ -50,30 +50,29 @@ pub(super) fn source_world_with_bundle(
     let native = active
         .native_gameplay()
         .ok_or("actual native definitions")?;
-    let index = native.item_index().ok_or("actual item index")?;
+    native.item_index().ok_or("actual item index")?;
     let missing = std::cell::RefCell::new(std::collections::BTreeSet::new());
     let projected = std::cell::RefCell::new(std::collections::BTreeMap::new());
-    let boot=checked.boot(world,channel,|key|{
-        use crate::content::{ReferenceItemField as F,ReferenceItemType};
-        if let Some(cached)=projected.borrow().get(key).copied(){return Some(cached);}
-        let (Some(revision), Some(reference)) = (index.revision(key), index.revision(key).and_then(|revision|index.definition_ref("Item",key,revision))) else {
-            let mut seen=missing.borrow_mut();
-            if seen.len()<16 && seen.insert(key.to_owned()) { eprintln!("SRX3_WHOLE_WORLD_MISSING_ITEM_REFERENCE key={key}"); }
-            return None;
-        };
-        let profile=native.item_policy(key,revision).map(|p|p.record());
-        let definition=crate::map::facts::ItemDefinition {
-            reference,
-            solid:profile.and_then(|p|p.attributes.blocks_movement),
-            blocks_projectile:profile.and_then(|p|p.attributes.blocks_projectile).unwrap_or(true),
-            pickupable:profile.is_some_and(|p|matches!(&p.semantics.physical,F::Known(v) if v.pickupable==F::Known(true))),
-            door:profile.is_some_and(|p|matches!(&p.semantics.classification,F::Known(v) if v.item_type==F::Known(ReferenceItemType::Door))),
-        };
-        // Only keys independently present in this immutable native index enter
-        // the cache; it cannot grow beyond the admitted Item key universe.
-        projected.borrow_mut().insert(key.to_owned(),definition);
-        Some(definition)
-    }).map_err(debug)?;
+    let boot = checked
+        .boot(world, channel, |key| {
+            if let Some(cached) = projected.borrow().get(key).copied() {
+                return Some(cached);
+            }
+            // Fog portals use the same Crystal collision fallback as the live map.
+            let Some(definition) = crate::map::boot::native_item_definition(Some(native), key)
+            else {
+                let mut seen = missing.borrow_mut();
+                if seen.len() < 16 && seen.insert(key.to_owned()) {
+                    eprintln!("SRX3_WHOLE_WORLD_MISSING_ITEM_REFERENCE key={key}");
+                }
+                return None;
+            };
+            // Only keys independently present in this immutable native index enter
+            // the cache; it cannot grow beyond the admitted Item key universe.
+            projected.borrow_mut().insert(key.to_owned(), definition);
+            Some(definition)
+        })
+        .map_err(debug)?;
     let cells = boot
         .movement_cells(baseline.qualified_room().movement_cells())
         .map_err(debug)?;
