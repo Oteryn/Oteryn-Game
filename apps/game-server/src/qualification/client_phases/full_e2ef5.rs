@@ -4823,6 +4823,7 @@ async fn walk_away_from_companion(
         }
         client.service_liveness(Duration::from_secs(1)).await?;
         client.take_events();
+    }
     Err(last.unwrap_or_else(|| "no ordinary companion follow route".into()))
 }
 
