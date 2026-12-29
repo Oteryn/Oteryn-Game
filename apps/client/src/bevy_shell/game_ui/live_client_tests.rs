@@ -29,6 +29,7 @@ use tokio::{
 pub(in crate::bevy_shell) mod batch23_answers;
 
 mod batch16_requests;
+mod batch27_crash_report;
 
 /// The server probes an idle link at this pace (FND04B-LIVENESS-IDLE-PROBE-MS). The client
 /// ends a session whose server is silent for 20 seconds.
