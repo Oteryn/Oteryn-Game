@@ -5,6 +5,17 @@ use crate::durability::spell_item_transaction::{
 use serde_json::{Value, json};
 use sqlx::{Postgres, Row, Transaction};
 
+/// Whether a floor transform made this Item and holds its deadline.
+pub(in crate::durability) async fn has_deadline(
+    tx: &mut Transaction<'_, Postgres>,
+    item: [u8; 16],
+    key: &str,
+    revision: &str,
+) -> Result<bool> {
+    Ok(sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_floor_transform_deadlines d JOIN game_floor_transform_receipts r ON r.transaction_id=d.source_transaction_id JOIN game_floor_transform_recipes p ON p.recipe=r.recipe WHERE d.item_instance_id=encode($1,'hex')::uuid AND p.output_key=$2 AND $3='definition-r1')")
+        .bind(item.as_slice()).bind(key).bind(revision).fetch_one(&mut **tx).await?)
+}
+
 pub(in crate::durability) async fn drain_due(
     tx: &mut Transaction<'_, Postgres>,
     authority: &SpellItemScopeAuthority,

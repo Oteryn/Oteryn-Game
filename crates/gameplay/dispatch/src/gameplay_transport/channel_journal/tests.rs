@@ -3878,7 +3878,7 @@ async fn a_potion_that_is_looked_at_alone_keeps_its_healing() {
 async fn a_slow_group_with_one_item_is_halved() {
     let journal = journal();
     load(&journal, A);
-    record(&journal, 1, A, &[50]);
+    act(&journal, 1, A, &[50]).expect("potion");
     for actor in 2..=9 {
         journal
             .record_position(session(actor), position(1, i32::from(actor)))
