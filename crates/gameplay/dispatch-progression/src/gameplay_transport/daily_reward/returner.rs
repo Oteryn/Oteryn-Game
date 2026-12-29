@@ -40,13 +40,13 @@ impl<H: ProgressionHost> ProgressionOwner<'_, '_, '_, '_, H> {
             return fail(7);
         }
         let fence = command.item_fence?;
-        let command = CommandRef::new(
+        let command_ref = CommandRef::new(
             command.game_session_id,
             CommandId::new(command.command_id).ok()?,
         );
         match self
             .root
-            .daily_returner_reward(self.character, self.holder, fence, command, claim)
+            .daily_returner_reward(self.character, self.holder, fence, command_ref, claim)
             .await
         {
             Ok(ReturnerOutcome::Announcement(reply)) => reply.encode().ok(),
@@ -63,7 +63,7 @@ impl<H: ProgressionHost> ProgressionOwner<'_, '_, '_, '_, H> {
                                 self.character,
                                 self.holder,
                                 fence,
-                                command,
+                                command_ref,
                                 offer,
                             )
                             .await,
