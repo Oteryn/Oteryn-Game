@@ -378,8 +378,8 @@ fn pending_search_is_cancelled_when_its_original_editor_is_removed() -> TestResu
     Ok(())
 }
 
-mod batch23_details;
 mod batch16_clicks;
+mod batch23_details;
 mod coins;
 mod lifecycle;
 
