@@ -1,38 +1,7 @@
 //! Small navigation marks use fixed UI pixels even when the font lacks triangle glyphs.
 use super::*;
+use crate::bevy_shell::game_ui::parts::mark;
 
-fn mark(commands: &mut Commands, parent: Entity, node: Node, color: Color) {
-    commands.spawn((
-        node,
-        BackgroundColor(color),
-        Pickable::IGNORE,
-        ChildOf(parent),
-    ));
-}
-pub(super) fn arrow(commands: &mut Commands, parent: Entity, right: bool) {
-    for i in 0..4 {
-        let d = i as f32;
-        let size = 7. - 2. * d;
-        let (w, h, x, y) = if right {
-            (1., size, 7. - d, 6. + d)
-        } else {
-            (size, 1., 4. + d, 8. + d)
-        };
-        mark(
-            commands,
-            parent,
-            Node {
-                position_type: PositionType::Absolute,
-                right: px(x),
-                top: px(y),
-                width: px(w),
-                height: px(h),
-                ..default()
-            },
-            Color::srgb_u8(210, 205, 193),
-        );
-    }
-}
 pub(super) fn icon(commands: &mut Commands, parent: Entity, page: Page) {
     let (bits, color) = match page {
         Page::Controls | Page::Basic => ([28, 42, 42, 62, 34, 34, 28], 0xdec399),

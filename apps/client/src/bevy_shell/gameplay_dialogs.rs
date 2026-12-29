@@ -606,13 +606,15 @@ fn setup(
     mut images: ResMut<Assets<Image>>,
     assets: Res<AssetServer>,
     fallback: Option<Res<crate::bevy_shell::BuiltInFont>>,
+    mut local: Option<ResMut<super::local_art::LocalArt>>,
 ) {
+    let base = super::local_art::skin::base(local.as_deref_mut(), &mut images, &assets);
     commands.insert_resource(Skin {
-        buttons: crate::bevy_shell::ui::classic_buttons(&mut images),
-        frame: assets.load("images/skin/classic/dialog-frame-borderimage.png"),
+        buttons: base.buttons,
+        frame: base.frame,
         font: crate::bevy_shell::ui_font(&assets, fallback.is_some()),
-        checked: assets.load("images/skin/classic/checkbox-checked.png"),
-        unchecked: assets.load("images/skin/classic/checkbox-unchecked.png"),
+        checked: base.checked,
+        unchecked: base.unchecked,
     });
     commands.spawn((
         Overlay,

@@ -111,8 +111,6 @@ mod mailbox;
 mod refusal_details;
 mod resource_hud;
 pub use hud_layout::{HudAction, HudDock, HudLayout, HudPane, HudPanel};
-#[cfg(bevy_shell)]
-pub(crate) use resource_hud::{CombatLine, GROUPS as SKILLS_GROUPS};
 mod ordered_step;
 mod session_initialize;
 mod session_loop;
@@ -134,10 +132,6 @@ pub use preferences::*;
 
 pub use feature_0004_item_view_move::state::GroundItem;
 pub use feature_0017_attack::view::GuildFilter;
-#[cfg(bevy_shell)]
-pub(crate) use feature_0017_attack::view::health as battle_row_health;
-#[cfg(bevy_shell)]
-pub(crate) use feature_local_minimap::input::MinimapSaves;
 pub use feature_local_minimap::view::{
     MinimapBinding, MinimapMark, MinimapMemory, MinimapNavigation,
 };
@@ -145,20 +139,25 @@ pub use feature_local_minimap::view::{
 pub use feature_0023_presentation::state::*;
 
 pub use end::{PlayEnd, public_class};
-#[cfg(bevy_shell)]
-pub(crate) use feature_0013_paced_movement::protocol::StepReceipt;
 use feature_0013_paced_movement::protocol::step_direction;
 pub use feature_0021_logout::protocol::logout_refusal_text;
 pub use feature_0031_tutorial_notices::protocol::run_session;
 pub use feature_0092_zones_nologout::state::ServerMessageInbox;
 pub use feature_0115_mail::view::form::{FeatureForm, FormView};
 #[cfg(bevy_shell)]
-pub(crate) use feature_0148_wheel_allocation::input::gem_presentation::Action as GemControl;
-#[cfg(bevy_shell)]
 pub use feature_0148_wheel_allocation::input::shared::WheelControl;
 pub use feature_0450_server_modal::protocol::ServerModalPanel;
 pub use mailbox::{Outbox, PlayEvent, PlayLink, Pushed, play_channel};
 pub use session_loop::{Stepper, SubmissionStamp};
+#[cfg(bevy_shell)]
+pub(crate) use {
+    feature_0011_world_interaction::input::PointerAction,
+    feature_0013_paced_movement::protocol::StepReceipt,
+    feature_0017_attack::view::health as battle_row_health,
+    feature_0148_wheel_allocation::input::gem_presentation::Action as GemControl,
+    feature_local_minimap::input::MinimapSaves,
+    resource_hud::{CombatLine, GROUPS as SKILLS_GROUPS},
+};
 
 #[cfg(test)]
 mod audit_c10_tests;

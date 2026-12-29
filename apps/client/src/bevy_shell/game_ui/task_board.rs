@@ -16,6 +16,7 @@ use super::{
     super::{owner::HostOwner, ui::Skins},
     GameModal,
     modal::ModalGuard,
+    parts::{LocalPicture, Picture, picture},
     window_focus::{DefaultButton, KeepFocus},
 };
 use bevy::{prelude::*, ui_widgets::Activate};
@@ -326,7 +327,13 @@ fn project(
         ("Preferred / unwanted", Tab::Preferences),
         ("Soulseals", Tab::Soulseals),
     ] {
-        widget(
+        let file = match tab {
+            Tab::Bounty => Some("images/taskboard/icon-bountytasks.png"),
+            Tab::Weekly => Some("images/taskboard/icon-weeklytasks.png"),
+            Tab::Shop => Some("images/taskboard/icon-huntingtaskshop.png"),
+            Tab::Talisman | Tab::Preferences | Tab::Soulseals => None,
+        };
+        let entity = widget(
             &mut commands,
             &skins,
             frame,
@@ -334,6 +341,11 @@ fn project(
             name,
             Some(Kind::Tab(tab)),
         );
+        if let Some(file) = file {
+            let icon = Picture::Local(LocalPicture::whole(file, 32, 32), Box::default());
+            let icon = picture(&mut commands, &skins, entity, &icon, 32.);
+            commands.entity(entity).insert_children(0, &[icon]);
+        }
     }
     if let Some(extra) = &state.extra {
         widget(

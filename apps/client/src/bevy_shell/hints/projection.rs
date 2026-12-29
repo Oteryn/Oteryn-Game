@@ -48,6 +48,7 @@ pub(super) struct Sources<'w, 's> {
     >,
     parents: Query<'w, 's, &'static ChildOf>,
     time: Res<'w, Time<Real>>,
+    keys: Option<Res<'w, ButtonInput<KeyCode>>>,
 }
 /// A window part under the pointer, as a target of the shared hover timing.
 fn part_target(part: Entity, label: &str) -> crate::play::TooltipTarget {
@@ -77,6 +78,7 @@ pub(super) fn resolve(sources: Sources, mut state: ResMut<HintState>) {
     state.crosshair = None;
     state.highlight = None;
     state.cursor = SystemCursorIcon::Default;
+    state.action = None;
     let mut target = None;
     let mut over_text = false;
     if let Ok((_, window)) = sources.windows.single()
@@ -157,6 +159,27 @@ pub(super) fn resolve(sources: Sources, mut state: ResMut<HintState>) {
                 } else {
                     SystemCursorIcon::Default
                 };
+                // A held modifier gives the click another meaning.
+                let plain = !sources.keys.as_ref().is_some_and(|keys| {
+                    keys.any_pressed([
+                        KeyCode::ShiftLeft,
+                        KeyCode::ShiftRight,
+                        KeyCode::ControlLeft,
+                        KeyCode::ControlRight,
+                        KeyCode::AltLeft,
+                        KeyCode::AltRight,
+                        KeyCode::SuperLeft,
+                        KeyCode::SuperRight,
+                    ])
+                });
+                state.action = play
+                    .view
+                    .click_tile(point.x.into(), point.y.into())
+                    .filter(|_| plain && state.cursor == SystemCursorIcon::Default)
+                    .and_then(|tile| {
+                        let scheme = sources.owner.settings.preferences.controls.scheme;
+                        play.view.pointer_action(tile, &play.link, scheme)
+                    });
                 if sources.owner.settings.preferences.tooltips_enabled {
                     target = play.view.tooltip_target([point.x, point.y]);
                 }

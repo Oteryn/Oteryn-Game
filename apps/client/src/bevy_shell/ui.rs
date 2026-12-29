@@ -67,7 +67,6 @@ fn optional_ui_catalog_resolves_only_installed_png_files() -> std::io::Result<()
 #[derive(Component)]
 pub(super) struct FallbackOnly;
 
-const SKIN: &str = "images/skin/classic/";
 const FILES: [&str; 4] = [
     "images/skin/classic/checkbox-checked.png",
     "images/skin/classic/checkbox-unchecked.png",
@@ -360,6 +359,7 @@ pub(super) fn setup(
     mut images: ResMut<Assets<Image>>,
     assets: Res<AssetServer>,
     fallback: Option<Res<BuiltInFont>>,
+    mut local: Option<ResMut<super::local_art::LocalArt>>,
 ) {
     if let Some(table) = super::game_ui::otui::BUTTON_CAPTIONS {
         commands.insert_resource(oteryn_client_ui_bevy::OtuiCaptions(table));
@@ -375,12 +375,13 @@ pub(super) fn setup(
         },
         IsDefaultUiCamera,
     ));
+    let base = super::local_art::skin::base(local.as_deref_mut(), &mut images, &assets);
     let skins = Skins {
-        buttons: crate::bevy_shell::ui::classic_buttons(&mut images),
-        checked: assets.load(format!("{SKIN}checkbox-checked.png")),
-        unchecked: assets.load(format!("{SKIN}checkbox-unchecked.png")),
-        frame: assets.load(format!("{SKIN}dialog-frame-borderimage.png")),
-        inset: assets.load("images/1pixel-down-frame.png"),
+        buttons: base.buttons,
+        checked: base.checked,
+        unchecked: base.unchecked,
+        frame: base.frame,
+        inset: base.inset,
         font: ui_font(&assets, fallback.is_some()),
     };
     let shell = commands

@@ -1,0 +1,200 @@
+//! A picture from the player's own folder over a built-in one.
+use super::*;
+use crate::bevy_shell::local_art::{Art, LocalArt};
+
+/// A picture of `OTERYN_LOCAL_ART`, or one cell of a strip.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(in crate::bevy_shell::game_ui) struct LocalPicture {
+    pub art: Art,
+    /// `[x, y, width, height]` within the picture.
+    pub cell: Option<[u32; 4]>,
+}
+impl LocalPicture {
+    pub(in crate::bevy_shell::game_ui) const fn whole(
+        file: &'static str,
+        width: u32,
+        height: u32,
+    ) -> Self {
+        Self {
+            art: Art::new(file, width, height),
+            cell: None,
+        }
+    }
+}
+
+/// Waits for the folder's answer; `built_in` is drawn until then and stays when it has nothing.
+#[derive(Component)]
+pub(super) struct Wanted {
+    picture: LocalPicture,
+    built_in: Entity,
+    size: f32,
+}
+
+pub(super) fn spawn(
+    commands: &mut Commands,
+    skins: &Skins,
+    parent: Entity,
+    wanted: LocalPicture,
+    built_in: &Picture,
+    size: f32,
+) -> Entity {
+    let entity = commands
+        .spawn((
+            Pickable::IGNORE,
+            Node {
+                width: px(size),
+                height: px(size),
+                flex_shrink: 0.,
+                justify_content: JustifyContent::Center,
+                align_items: AlignItems::Center,
+                // Without a built-in picture an absent file takes no room.
+                display: if *built_in == Picture::None {
+                    Display::None
+                } else {
+                    Display::Flex
+                },
+                ..default()
+            },
+            ChildOf(parent),
+        ))
+        .id();
+    let built_in = picture(commands, skins, entity, built_in, size);
+    commands.entity(entity).try_insert(Wanted {
+        picture: wanted,
+        built_in,
+        size,
+    });
+    entity
+}
+
+pub(super) fn resolve(
+    mut commands: Commands,
+    local: Option<ResMut<LocalArt>>,
+    images: Option<ResMut<Assets<Image>>>,
+    wanted: Query<(Entity, &Wanted), Added<Wanted>>,
+    mut nodes: Query<&mut Node>,
+) {
+    let (Some(mut local), Some(mut images)) = (local, images) else {
+        return;
+    };
+    for (entity, wanted) in &wanted {
+        let art = wanted.picture.art;
+        let [x, y, width, height] = wanted.picture.cell.unwrap_or([0, 0, art.width, art.height]);
+        if width == 0 || height == 0 || x + width > art.width || y + height > art.height {
+            continue;
+        }
+        let Some(image) = local.get(&mut images, art) else {
+            continue;
+        };
+        for (node, display) in [(entity, Display::Flex), (wanted.built_in, Display::None)] {
+            if let Ok(mut node) = nodes.get_mut(node) {
+                node.display = display;
+            }
+        }
+        // Drawn at its own size, only ever smaller, so that its pixels stay square.
+        let scale = (wanted.size / width.max(height) as f32).min(1.);
+        let min = UVec2::new(x, y).as_vec2();
+        let drawn = UVec2::new(width, height).as_vec2();
+        commands.spawn((
+            Pickable::IGNORE,
+            ImageNode {
+                rect: Some(Rect::from_corners(min, min + drawn)),
+                image_mode: bevy::ui::widget::NodeImageMode::Stretch,
+                ..ImageNode::new(image)
+            },
+            Node {
+                width: px(drawn.x * scale),
+                height: px(drawn.y * scale),
+                flex_shrink: 0.,
+                ..default()
+            },
+            ChildOf(entity),
+        ));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::bevy_shell::local_art::tests::{TestResult, write};
+
+    const STRIP: LocalPicture = LocalPicture {
+        cell: Some([32, 0, 32, 32]),
+        ..LocalPicture::whole("images/strip.png", 96, 32)
+    };
+    const ICON: LocalPicture = LocalPicture::whole("images/icon.png", 12, 12);
+    const ABSENT: LocalPicture = LocalPicture::whole("images/absent.png", 12, 12);
+    const OUTSIDE: LocalPicture = LocalPicture {
+        cell: Some([90, 0, 32, 32]),
+        ..STRIP
+    };
+
+    /// The drawn cell and its size, and whether the built-in picture shows.
+    fn drawn(world: &World, entity: Entity) -> (Option<(Option<Rect>, Val)>, bool) {
+        let shows = |entity| {
+            world
+                .get::<Node>(entity)
+                .is_some_and(|node| node.display != Display::None)
+        };
+        let local = world.get::<Children>(entity).and_then(|children| {
+            children.iter().find_map(|child| {
+                let image = world.get::<ImageNode>(child)?;
+                Some((image.rect, world.get::<Node>(child)?.width))
+            })
+        });
+        let built_in = world
+            .get::<Wanted>(entity)
+            .is_some_and(|wanted| shows(wanted.built_in) && shows(entity));
+        (local, built_in)
+    }
+
+    #[test]
+    fn a_local_picture_covers_the_built_in_one_only_when_present() -> TestResult {
+        let folder = tempfile::tempdir()?;
+        write(folder.path(), STRIP.art)?;
+        write(folder.path(), ICON.art)?;
+        let mut app = App::new();
+        app.insert_resource(LocalArt::at(folder.path()))
+            .insert_resource(Assets::<Image>::default())
+            .add_systems(PostUpdate, resolve);
+        let parent = app.world_mut().spawn(Node::default()).id();
+        let skins = Skins {
+            buttons: source::ButtonImages {
+                up: default(),
+                down: default(),
+            },
+            checked: default(),
+            unchecked: default(),
+            frame: default(),
+            inset: default(),
+            font: default(),
+        };
+        let mut commands = app.world_mut().commands();
+        let mut show = |wanted, built_in: Picture, size| {
+            picture(
+                &mut commands,
+                &skins,
+                parent,
+                &Picture::Local(wanted, Box::new(built_in)),
+                size,
+            )
+        };
+        let strip = show(STRIP, Picture::Unknown, 16.);
+        let icon = show(ICON, Picture::None, 32.);
+        let absent = show(ABSENT, Picture::Unknown, 32.);
+        let nothing = show(ABSENT, Picture::None, 32.);
+        let outside = show(OUTSIDE, Picture::Unknown, 32.);
+        app.world_mut().flush();
+        app.update();
+        let world = app.world();
+        let cell = Rect::new(32., 0., 64., 32.);
+        assert_eq!(drawn(world, strip), (Some((Some(cell), px(16.))), false));
+        // A small picture is not stretched.
+        let whole = Rect::new(0., 0., 12., 12.);
+        assert_eq!(drawn(world, icon), (Some((Some(whole), px(12.))), false));
+        assert_eq!(drawn(world, absent), (None, true));
+        assert_eq!(drawn(world, nothing), (None, false));
+        assert_eq!(drawn(world, outside), (None, true));
+        Ok(())
+    }
+}

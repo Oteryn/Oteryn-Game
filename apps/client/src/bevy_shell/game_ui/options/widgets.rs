@@ -275,7 +275,7 @@ pub(super) fn category(
             (!expanded && pages.len() > 1).then_some("▼")
         };
         if let Some(arrow) = arrow {
-            symbols::arrow(commands, entity, page == current);
+            crate::bevy_shell::game_ui::parts::arrow(commands, entity, page == current);
             let mark = commands
                 .spawn((
                     Name::new("options.navigation.arrow"),

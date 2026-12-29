@@ -70,6 +70,8 @@ Try 100%, 122%, 150% and 200% UI scale. In Skills, check the gap between XP Gain
 
 ## Checking action bar controls
 
+OTERYN_LOCAL_ART may name a folder of the player's own interface pictures (PNG files at their original relative names and sizes). Skins, icons and cursors found there replace the built-in ones for this run; a missing file or another size keeps the built-in look. The cursors need the system cursor option off. Do not copy these pictures into the repository.
+
 The local game/actionbar folder under OTERYN_UI_ICON_ROOT is optional. The arrow-left, arrow-right, arrow-up and arrow-down PNG files and their double-arrow counterparts are one set. Each 17 by 51 sheet contains three stacked frames for normal, pressed and disabled states. If any direction is missing, the preview keeps the text arrows for all orientations. The 8 by 12 locked.png and unlocked.png files are a separate pair.
 
 Start at the first slot and check that the previous and first controls are disabled. Move one slot, jump to the end and return to the start. Check the same sequence on a vertical bar. Toggle the lock twice to preserve the original state. Empty slots are expected without assigned actions. The numbers are key bindings and do not supply item or spell artwork.

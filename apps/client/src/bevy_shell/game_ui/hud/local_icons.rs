@@ -1,4 +1,5 @@
 //! Local, opt-in skin source. Files stay in the user's installation.
+use crate::bevy_shell::local_art::LocalArt;
 use bevy::{
     asset::RenderAssetUsages,
     image::{CompressedImageFormats, ImageFormat, ImageSampler, ImageType},
@@ -19,6 +20,9 @@ impl Icons {
     }
     pub(in crate::bevy_shell) fn get(&self, key: &str) -> Option<&(Handle<Image>, u8)> {
         self.0.get(key)
+    }
+    pub(super) fn set(&mut self, key: &str, image: Handle<Image>, mode: u8) {
+        self.0.insert(key.to_owned(), (image, mode));
     }
 }
 const ARROWS: &[(&str, &str)] = &[
@@ -146,15 +150,31 @@ fn read_bounded(root: &Path, path: &str, limit: u32) -> Option<Image> {
     )
     .ok()
 }
-pub(super) fn setup(mut commands: Commands, mut images: Option<ResMut<Assets<Image>>>) {
+pub(super) fn setup(
+    mut commands: Commands,
+    mut images: Option<ResMut<Assets<Image>>>,
+    local: Option<ResMut<LocalArt>>,
+) {
     let Some(images) = images.as_deref_mut() else {
         return;
     };
-    let Some(root) =
-        std::env::var_os("OTERYN_UI_ICON_ROOT").and_then(|v| Path::new(&v).canonicalize().ok())
-    else {
-        return;
-    };
+    let (mut icons, mut strips) = std::env::var_os("OTERYN_UI_ICON_ROOT")
+        .and_then(|v| Path::new(&v).canonicalize().ok())
+        .map(|root| installed(&root, images))
+        .unwrap_or_default();
+    // The player's own pictures come before those of the icon root.
+    if let Some(mut local) = local {
+        super::own_icons::fill(&mut local, images, &mut icons, &mut strips);
+    }
+    if !icons.0.is_empty() {
+        info!("Local HUD icons: {}", icons.0.len());
+        commands.insert_resource(icons);
+    }
+    if strips.time.is_some() || strips.floors.is_some() {
+        commands.insert_resource(strips);
+    }
+}
+fn installed(root: &Path, images: &mut Assets<Image>) -> (Icons, MapStrips) {
     let mut map = Icons::default();
     for (keys, prefix, path, mode) in [
         (ARROWS, "bar-", "game/actionbar/", 7),
@@ -171,7 +191,7 @@ pub(super) fn setup(mut commands: Commands, mut images: Option<ResMut<Assets<Ima
         let group: Option<Vec<_>> = keys
             .iter()
             .map(|(key, name)| {
-                let image = read(&root, &format!("{path}{name}.png"))?;
+                let image = read(root, &format!("{path}{name}.png"))?;
                 let dim = image.size();
                 if !match mode {
                     1 => dim == UVec2::new(40, 20),
@@ -198,16 +218,16 @@ pub(super) fn setup(mut commands: Commands, mut images: Option<ResMut<Assets<Ima
         }
     }
     let mut strip = |path: &str, size| {
-        let image = read_bounded(&root, path, 224)?;
+        let image = read_bounded(root, path, 224)?;
         (image.size() == size).then(|| images.add(image))
     };
-    commands.insert_resource(MapStrips {
+    let strips = MapStrips {
         time: strip("automap/timedisplay_scroll.png", UVec2::new(124, 31)),
         floors: strip(
             "automap/automap_indicator_maplayers.png",
             UVec2::new(224, 67),
         ),
-    });
+    };
     for (key, w, h) in [
         ("console_buttons", 48, 111),
         ("console_flash_left", 54, 18),
@@ -220,8 +240,7 @@ pub(super) fn setup(mut commands: Commands, mut images: Option<ResMut<Assets<Ima
             map.0.insert(key.to_owned(), (handle, 0));
         }
     }
-    info!("Local HUD icons: {}", map.0.len());
-    commands.insert_resource(map);
+    (map, strips)
 }
 pub(super) fn clip(mode: u8, down: bool) -> Option<Rect> {
     let offset = if down { 20. } else { 0. };
@@ -231,6 +250,14 @@ pub(super) fn clip(mode: u8, down: bool) -> Option<Rect> {
         6 => {
             let x = if down { 12. } else { 0. };
             Some(Rect::new(x, 0., x + 12., 12.))
+        }
+        9 => {
+            let x = if down { 34. } else { 0. };
+            Some(Rect::new(x, 0., x + 34., 12.))
+        }
+        10 => {
+            let x = if down { 9. } else { 0. };
+            Some(Rect::new(x, 0., x + 9., 27.))
         }
         _ => None,
     }

@@ -1,5 +1,6 @@
 use super::super::otui;
 use super::{Handle, HostOwner, ModalGuard, Widget};
+use crate::bevy_shell::local_art::skin::Dress;
 use bevy::{
     picking::{events::PointerPress, hover::Hovered, pointer::PointerButton},
     prelude::*,
@@ -88,6 +89,11 @@ pub(in crate::bevy_shell::game_ui) fn spawn(
                     target,
                     direction,
                     next: None,
+                },
+                if up {
+                    Dress::ScrollUp
+                } else {
+                    Dress::ScrollDown
                 },
                 Name::new(if up { "Scroll up" } else { "Scroll down" }),
                 Button,

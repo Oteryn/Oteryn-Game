@@ -14,10 +14,12 @@ mod batch19_pointer;
 mod batch20_cursor;
 #[path = "tests/batch31_lens.rs"]
 mod batch31_lens;
+#[path = "tests/local_cursors.rs"]
+mod local_cursors;
 #[path = "tests/use_with.rs"]
 mod use_with;
 
-type TestResult = Result<(), Box<dyn std::error::Error>>;
+type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 fn fixture(delay: u16) -> Result<App, Box<dyn std::error::Error>> {
     let tile = oteryn_renderer::TileCoord::new(100, 100);
     let mut view =

@@ -4,7 +4,57 @@ use bevy::{
     render::render_resource::{Extent3d, TextureDimension, TextureFormat},
 };
 
+use crate::{
+    bevy_shell::local_art::{Art, LocalArt},
+    play::PointerAction,
+};
 use bevy::window::SystemCursorIcon as Icon;
+
+/// A cursor from the player's own folder: square frames beside each other and the pixel that
+/// points.
+#[derive(Clone, Copy)]
+struct Own {
+    art: Art,
+    hotspot: f32,
+}
+impl Own {
+    const fn strip(file: &'static str, frames: u32) -> Self {
+        Self {
+            art: Art::new(file, frames * 32, 32),
+            hotspot: 0.,
+        }
+    }
+    const fn single(file: &'static str, hotspot: f32) -> Self {
+        Self {
+            art: Art::new(file, 23, 23),
+            hotspot,
+        }
+    }
+    fn of_action(action: PointerAction) -> Self {
+        match action {
+            PointerAction::Attack => Self::strip("cursors/cursor-attack.png", 8),
+            PointerAction::Talk => Self::strip("cursors/cursor-talk.png", 8),
+            PointerAction::Look => Self::strip("cursors/cursor-look.png", 8),
+            PointerAction::Use => Self::strip("cursors/cursor-use.png", 8),
+            PointerAction::Open => Self::strip("cursors/cursor-open.png", 8),
+            PointerAction::Walk => Self::strip("cursors/cursor-walk.png", 8),
+            PointerAction::QuickLoot => Self::strip("cursors/cursor-quick-loot.png", 15),
+        }
+    }
+    fn of_icon(icon: Icon) -> Option<Self> {
+        Some(match icon {
+            Icon::Default => Self::single("cursors/cursor-default.png", 0.),
+            Icon::Pointer => Self::single("cursors/cursor-pointinghand.png", 1.),
+            Icon::Help => Self::single("cursors/cursor-lenshelp.png", 0.),
+            Icon::Crosshair => Self::single("cursors/cursor-crosshair.png", 9.),
+            Icon::NsResize => Self::single("cursors/cursor-resize-vertical.png", 11.),
+            Icon::EwResize => Self::single("cursors/cursor-resize-horizontal.png", 11.),
+            Icon::NwseResize => Self::single("cursors/cursor-resize-diagonal-tlbr.png", 11.),
+            Icon::NeswResize => Self::single("cursors/cursor-resize-diagonal-bltr.png", 11.),
+            _ => return None,
+        })
+    }
+}
 
 #[derive(Resource)]
 pub(super) struct CursorImages(std::collections::HashMap<Icon, [[Handle<Image>; 2]; 2]>);
@@ -133,7 +183,12 @@ pub(super) fn present(
     owner: NonSend<super::HostOwner>,
     state: Res<super::HintState>,
     images: Res<CursorImages>,
-    (time, scale): (Res<Time<Real>>, Res<UiScale>),
+    (time, scale, mut local, mut pictures): (
+        Res<Time<Real>>,
+        Res<UiScale>,
+        Option<ResMut<LocalArt>>,
+        Option<ResMut<Assets<Image>>>,
+    ),
     mut windows: Query<
         (&Window, &mut bevy::window::CursorOptions),
         With<bevy::window::PrimaryWindow>,
@@ -158,11 +213,50 @@ pub(super) fn present(
         if node.display != Display::Flex {
             node.display = Display::Flex;
         }
-        let size = if prefs.large_cursor { 32. } else { 16. };
-        let offset = if state.cursor == Icon::Default {
-            0.
+        let own = state
+            .action
+            .filter(|_| state.cursor == Icon::Default)
+            .map(Own::of_action)
+            .into_iter()
+            .chain(Own::of_icon(state.cursor))
+            .find_map(|own| {
+                let picture = local.as_mut()?.get(pictures.as_mut()?, own.art)?;
+                Some((own, picture))
+            });
+        let elapsed = time.elapsed().as_millis();
+        let (next, rect, size, offset) = if let Some((own, picture)) = own {
+            let side = own.art.height as f32;
+            let frames = u128::from(own.art.width / own.art.height);
+            let frame = if prefs.animated_cursor {
+                (elapsed / 100 % frames) as f32
+            } else {
+                0.
+            };
+            let zoom = if prefs.large_cursor { 2. } else { 1. };
+            (
+                picture,
+                Some(Rect::new(frame * side, 0., (frame + 1.) * side, side)),
+                side * zoom,
+                own.hotspot * zoom,
+            )
         } else {
-            size * 7. / 16.
+            let frames = images
+                .0
+                .get(&state.cursor)
+                .unwrap_or(&images.0[&Icon::Default]);
+            let animated = prefs.animated_cursor && (elapsed / 250) % 2 == 1;
+            let size = if prefs.large_cursor { 32. } else { 16. };
+            let offset = if state.cursor == Icon::Default {
+                0.
+            } else {
+                size * 7. / 16.
+            };
+            (
+                frames[usize::from(prefs.large_cursor)][usize::from(animated)].clone(),
+                None,
+                size,
+                offset,
+            )
         };
         let left = px((point.x - offset) / factor);
         if node.left != left {
@@ -180,14 +274,11 @@ pub(super) fn present(
         if node.height != height {
             node.height = height;
         }
-        let frames = images
-            .0
-            .get(&state.cursor)
-            .unwrap_or(&images.0[&Icon::Default]);
-        let animated = prefs.animated_cursor && (time.elapsed().as_millis() / 250) % 2 == 1;
-        let next = &frames[usize::from(prefs.large_cursor)][usize::from(animated)];
-        if image.image != *next {
-            image.image = next.clone();
+        if image.image != next {
+            image.image = next;
+        }
+        if image.rect != rect {
+            image.rect = rect;
         }
     } else {
         if node.display != Display::None {

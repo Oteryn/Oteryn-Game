@@ -6,6 +6,7 @@ pub(in crate::bevy_shell) fn setup(
     skins: Res<Skins>,
     assets: Option<Res<AssetServer>>,
     catalog: Option<Res<crate::bevy_shell::ui::OptionalArt>>,
+    local: Option<Res<crate::bevy_shell::local_art::LocalArt>>,
 ) {
     let root = commands
         .spawn((
@@ -241,7 +242,7 @@ pub(in crate::bevy_shell) fn setup(
     commands.entity(left).add_child(left_widgets);
     let frame = assets
         .as_deref()
-        .and_then(|assets| viewport::sidebar_texture(assets, catalog.as_deref()))
+        .and_then(|assets| viewport::panel_texture(assets, catalog.as_deref(), local.as_deref()))
         .unwrap_or_else(|| skins.frame.clone());
     commands.insert_resource(super::analyser::ReportFrame(frame.clone()));
     commands.entity(extra).add_child(extra_widgets);

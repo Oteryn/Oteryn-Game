@@ -2,7 +2,9 @@ use super::{
     super::{owner::HostOwner, ui::Skins},
     GameModal,
     modal::ModalGuard,
+    parts::{LocalPicture, Picture, picture},
 };
+use crate::bevy_shell::local_art::skin::ButtonColor;
 use bevy::{
     prelude::*,
     text::EditableText,
@@ -181,6 +183,17 @@ fn bonus_name(bonus: u8) -> &'static str {
     .copied()
     .unwrap_or(local("Unknown", "Nieznana"))
 }
+/// The small sign of a bonus beside its text.
+fn bonus_picture(bonus: u8) -> Picture {
+    let file = match bonus {
+        1 => "images/prey-bonus-damage-boost-small.png",
+        2 => "images/prey-bonus-damage-reduction-small.png",
+        3 => "images/prey-bonus-improved-xp-small.png",
+        4 => "images/prey-bonus-improved-loot-small.png",
+        _ => "images/prey-bonus-none-small.png",
+    };
+    Picture::Local(LocalPicture::whole(file, 15, 15), Box::default())
+}
 fn slot_title(state: u8) -> &'static str {
     match state {
         0 => local("Locked", "Zablokowane"),
@@ -219,8 +232,8 @@ fn resolve(kind: Kind, confirmation: &mut Option<u8>) -> Option<Intent> {
     }
 }
 // These fixed Wildcard costs are the admitted Prey rules; gold quotes are not on the wire.
-fn affordable(panel: &PreyPanel, kind: &Kind) -> bool {
-    let cost = match kind {
+fn wildcards(kind: &Kind) -> u8 {
+    match kind {
         Kind::Send(Intent::BonusReroll { .. } | Intent::SetOption { option: 1, .. })
         | Kind::ConfirmAny(Intent::BonusReroll { .. } | Intent::SetOption { option: 1, .. }) => 1,
         Kind::ChooseAny(_)
@@ -229,7 +242,10 @@ fn affordable(panel: &PreyPanel, kind: &Kind) -> bool {
         | Kind::Send(Intent::SetOption { option: 2, .. })
         | Kind::ConfirmAny(Intent::SetOption { option: 2, .. }) => 5,
         _ => 0,
-    };
+    }
+}
+fn affordable(panel: &PreyPanel, kind: &Kind) -> bool {
+    let cost = wildcards(kind);
     cost == 0
         || panel
             .confirmed
@@ -443,6 +459,11 @@ fn button(
         _ => 195.,
     };
     let portrait = matches!(kind, Kind::Select(..));
+    let color = match &kind {
+        Kind::Store => Some(ButtonColor::Blue),
+        kind if wildcards(kind) > 0 => Some(ButtonColor::Gold),
+        _ => None,
+    };
     let child = commands
         .spawn((
             source::button(skin.buttons.clone(), 195.),
@@ -469,6 +490,12 @@ fn button(
         .id();
     if disabled {
         commands.entity(child).try_insert(InteractionDisabled);
+    }
+    if let Some(color) = color {
+        commands.entity(child).try_insert(color);
+        let card = LocalPicture::whole("images/prey-wildcards-icon.png", 12, 12);
+        let card = Picture::Local(card, Box::default());
+        picture(commands, skin, child, &card, 12.);
     }
     let caption = label(commands, skin, child, text);
     commands.entity(caption).try_insert((

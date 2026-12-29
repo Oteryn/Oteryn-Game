@@ -1,6 +1,6 @@
 //! Local hover/cursor projection over the existing confirmed play presentation.
 use super::{owner::HostOwner, ui::Skins};
-use crate::play::HoverTooltip;
+use crate::play::{HoverTooltip, PointerAction};
 use bevy::prelude::*;
 use bevy::window::SystemCursorIcon;
 use oteryn_client_ui_bevy as source;
@@ -53,6 +53,8 @@ struct HintState {
     label: Option<String>,
     fresh: bool,
     cursor: SystemCursorIcon,
+    /// What a click does here, shown while no other cursor applies.
+    action: Option<PointerAction>,
 }
 impl Default for HintState {
     fn default() -> Self {
@@ -65,6 +67,7 @@ impl Default for HintState {
             label: None,
             fresh: false,
             cursor: SystemCursorIcon::Default,
+            action: None,
         }
     }
 }

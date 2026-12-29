@@ -1,5 +1,11 @@
 //! One physical map rectangle shared by rendering, picking and viewport-dependent zoom.
-use super::{super::owner::HostOwner, WorldRegion};
+use super::{
+    super::{
+        local_art::{LocalArt, skin},
+        owner::HostOwner,
+    },
+    WorldRegion,
+};
 use bevy::{
     camera::{ClearColorConfig, Viewport, visibility::RenderLayers},
     prelude::*,
@@ -56,14 +62,26 @@ pub(super) fn sidebar_texture(
         .filter(|art| art.contains(PATH))
         .map(|_| assets.load(PATH))
 }
+/// The skin of the columns and dialogs. The player's own window frame, which has the same title
+/// and bevel, comes before the installed sidebar art.
+pub(super) fn panel_texture(
+    assets: &AssetServer,
+    catalog: Option<&crate::bevy_shell::ui::OptionalArt>,
+    local: Option<&LocalArt>,
+) -> Option<Handle<Image>> {
+    local
+        .and_then(|local| local.known(skin::FRAME).cloned())
+        .or_else(|| sidebar_texture(assets, catalog))
+}
 pub(in crate::bevy_shell) fn setup(
     mut commands: Commands,
     assets: Res<AssetServer>,
     catalog: Option<Res<crate::bevy_shell::ui::OptionalArt>>,
+    local: Option<Res<LocalArt>>,
     columns: Query<Entity, With<super::hud_panes::Column>>,
 ) {
     // Reuse only the interior of the supplied sidebar skin, excluding the title and bevel.
-    let texture = sidebar_texture(&assets, catalog.as_deref());
+    let texture = panel_texture(&assets, catalog.as_deref(), local.as_deref());
     let tile = Some(Rect::new(4., 19., 100., 111.));
     if let Some(texture) = &texture {
         for entity in &columns {

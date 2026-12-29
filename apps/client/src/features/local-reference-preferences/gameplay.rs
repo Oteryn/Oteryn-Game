@@ -85,36 +85,20 @@ impl PlayView {
         shortcut: Option<oteryn_input_actions::Modifier>,
         scheme: crate::play::MouseScheme,
     ) -> bool {
-        use crate::play::MouseScheme;
-        use oteryn_input_actions::Modifier;
-        let classic = scheme == MouseScheme::Classic;
-        let mode = match self.preferences().gameplay.loot_click {
-            // Classic controls loot with the right button until the player chooses another way.
-            0 if classic => RIGHT_CLICK_LOOT,
-            mode => mode,
-        };
+        #[cfg(bevy_shell)]
+        let classic = scheme == crate::play::MouseScheme::Classic;
+        #[cfg(bevy_shell)]
+        let mode = self.loot_mode(scheme);
         // There Shift+right opens what a plain right click loots.
         #[cfg(bevy_shell)]
-        if classic && mode == RIGHT_CLICK_LOOT && secondary && shortcut == Some(Modifier::Shift) {
+        if classic
+            && mode == RIGHT_CLICK_LOOT
+            && secondary
+            && shortcut == Some(oteryn_input_actions::Modifier::Shift)
+        {
             return !self.gameplay_input_blocked(link) && self.item_click(tile, link, scheme);
         }
-        if !matches!(
-            (mode, secondary, shortcut),
-            (RIGHT_CLICK_LOOT, true, None)
-                | (SHIFT_CLICK_LOOT, true, Some(Modifier::Shift))
-                | (LEFT_CLICK_LOOT, false, None)
-        ) && (scheme, secondary, shortcut) != (MouseScheme::LeftSmart, false, None)
-        {
-            return false;
-        }
-        if !self.quick_loot_available(link) {
-            return false;
-        }
-        // A plain click on a creature, player or NPC keeps its attack or greeting; only the
-        // Shift chord loots the corpse under it.
-        if shortcut.is_none()
-            && (self.attack_target(tile, link).is_some() || self.npc_at(tile).is_some())
-        {
+        if !self.click_may_loot(link, tile, secondary, shortcut, scheme) {
             return false;
         }
         let Some(corpse) = self.corpse_on(tile) else {
@@ -128,6 +112,42 @@ impl PlayView {
         };
         self.loot_corpse(link, corpse);
         true
+    }
+
+    /// How the player loots with a click.
+    #[cfg(any(test, bevy_shell))]
+    fn loot_mode(&self, scheme: crate::play::MouseScheme) -> u8 {
+        match self.preferences().gameplay.loot_click {
+            // Classic controls loot with the right button until the player chooses another way.
+            0 if scheme == crate::play::MouseScheme::Classic => RIGHT_CLICK_LOOT,
+            mode => mode,
+        }
+    }
+
+    /// Whether this click loots the corpse on `tile`, if there is one.
+    #[cfg(any(test, bevy_shell))]
+    fn click_may_loot(
+        &self,
+        link: &PlayLink,
+        tile: oteryn_renderer::TileCoord,
+        secondary: bool,
+        shortcut: Option<oteryn_input_actions::Modifier>,
+        scheme: crate::play::MouseScheme,
+    ) -> bool {
+        use crate::play::MouseScheme;
+        use oteryn_input_actions::Modifier;
+        let looting = matches!(
+            (self.loot_mode(scheme), secondary, shortcut),
+            (RIGHT_CLICK_LOOT, true, None)
+                | (SHIFT_CLICK_LOOT, true, Some(Modifier::Shift))
+                | (LEFT_CLICK_LOOT, false, None)
+        ) || (scheme, secondary, shortcut) == (MouseScheme::LeftSmart, false, None);
+        // A plain click on a creature, player or NPC keeps its attack or greeting; only the
+        // Shift chord loots the corpse under it.
+        looting
+            && self.quick_loot_available(link)
+            && (shortcut.is_some()
+                || self.attack_target(tile, link).is_none() && self.npc_at(tile).is_none())
     }
 
     /// The topmost corpse, also with a creature standing on it.
@@ -175,6 +195,20 @@ impl PlayView {
             _ => Action::Corpse(entity.entity.identity),
         };
         link.quick_loot_action(action)
+    }
+    /// The corpse that this click loots.
+    #[cfg(bevy_shell)]
+    pub(in crate::play) fn loot_target(
+        &self,
+        link: &PlayLink,
+        tile: oteryn_renderer::TileCoord,
+        secondary: bool,
+        shortcut: Option<oteryn_input_actions::Modifier>,
+        scheme: crate::play::MouseScheme,
+    ) -> Option<oteryn_session::EntityRef> {
+        self.click_may_loot(link, tile, secondary, shortcut, scheme)
+            .then(|| self.corpse_on(tile))
+            .flatten()
     }
     #[cfg(bevy_shell)]
     pub(crate) fn secondary_click_reserved_for_loot(&self) -> bool {

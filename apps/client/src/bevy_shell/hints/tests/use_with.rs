@@ -8,7 +8,7 @@ use oteryn_input_actions::{
 };
 
 /// A right click on the player's own tile, where the fixture's creature stands.
-fn right_click(app: &mut App) -> TestResult {
+pub(super) fn right_click(app: &mut App) -> TestResult {
     let mut owner = app.world_mut().non_send_mut::<HostOwner>();
     let view = owner.play.as_ref().ok_or("play")?.view.scene().view();
     let [x, y] = view.tile_to_screen(oteryn_renderer::TileCoord::new(100, 100));
@@ -30,10 +30,11 @@ fn right_click(app: &mut App) -> TestResult {
     Ok(())
 }
 
-#[test]
-fn a_right_click_drops_the_use_with_crosshair_without_a_context_menu() -> TestResult {
-    let mut app = fixture(0)?;
-    let (link, mut commands, outbox) = play_channel();
+/// Lets "Use with" wait for its target, and returns the commands of the new session.
+pub(super) fn aim(
+    app: &mut App,
+) -> TestResult<tokio::sync::mpsc::UnboundedReceiver<crate::combat_input::PlayCommand>> {
+    let (link, commands, outbox) = play_channel();
     let item = oteryn_session::ItemEntry {
         appearance_id: 3160,
         handle: 12.try_into()?,
@@ -62,6 +63,13 @@ fn a_right_click_drops_the_use_with_crosshair_without_a_context_menu() -> TestRe
         );
     }
     app.update();
+    Ok(commands)
+}
+
+#[test]
+fn a_right_click_drops_the_use_with_crosshair_without_a_context_menu() -> TestResult {
+    let mut app = fixture(0)?;
+    let mut commands = aim(&mut app)?;
     assert_eq!(cursor(&mut app)?, SystemCursorIcon::Crosshair);
 
     right_click(&mut app)?;

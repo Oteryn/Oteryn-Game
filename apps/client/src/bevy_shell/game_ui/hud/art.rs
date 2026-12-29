@@ -14,6 +14,8 @@ pub(in crate::bevy_shell) fn skill_icon(icons: &LocalIcons, family: u8) -> Optio
     let name = oteryn_client_ui::skill_progress::SKILL_LABELS.get(usize::from(family))?;
     icons.get(name).map(|(handle, _)| handle)
 }
+#[path = "own_icons.rs"]
+mod own_icons;
 #[path = "pixel_controls.rs"]
 pub(super) mod pixel_controls;
 #[path = "sidebar_glyphs.rs"]
@@ -190,8 +192,16 @@ fn project(
     mut captions: Query<&mut Node, With<ArtFallback>>,
 ) {
     for (mut slot, mut image, children, pressed, checked) in &mut slots {
-        if let Some((handle, mode)) = local.as_ref().and_then(|icons| icons.get(&slot.key)) {
-            let rect = local_icons::clip(*mode, pressed || checked);
+        let picture = local.as_ref().and_then(|icons| {
+            if let Some(cell) = condition_art::strip_cell(&slot.key)
+                && let Some((strip, _)) = icons.get(own_icons::STATES)
+            {
+                return Some((strip, Some(cell)));
+            }
+            let (handle, mode) = icons.get(&slot.key)?;
+            Some((handle, local_icons::clip(*mode, pressed || checked)))
+        });
+        if let Some((handle, rect)) = picture {
             if image.image != *handle {
                 image.image = handle.clone();
                 image.image_mode = bevy::ui::widget::NodeImageMode::Stretch;

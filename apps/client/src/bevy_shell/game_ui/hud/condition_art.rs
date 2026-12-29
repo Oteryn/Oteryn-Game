@@ -143,6 +143,11 @@ fn cell(key: &str) -> Option<u8> {
     (cell < CELLS).then_some(cell)
 }
 
+/// The place of the slot's picture in the strip.
+pub(super) fn strip_cell(key: &str) -> Option<Rect> {
+    cell(key).map(cell_rect)
+}
+
 pub(super) fn owns(key: &str) -> bool {
     cell(key).is_some() || key.starts_with("condition-")
 }
