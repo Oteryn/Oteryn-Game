@@ -480,6 +480,9 @@ def _requested_inputs(root, extra_keys=(), railway=True, *, native_profile_admis
     )
     # Crystal actions_old_desk.lua grants the old silver key used by the lantern.
     authored_keys.add("oteryn:item.tibia.i23733")
+    # Quest parchment: the Explorer Society Bonelord Secret mission takes its own Item
+    # (4846), so no callback requests this source-qualified profile any more.
+    authored_keys.add("oteryn:item.tibia.i173")
     # Crystal 201189f: quest_system2.lua and Lazaran both grant the same skull.
     authored_keys.add("oteryn:item.tibia.i10159")
     authored_keys.add(MOLTEN_GOLD)
