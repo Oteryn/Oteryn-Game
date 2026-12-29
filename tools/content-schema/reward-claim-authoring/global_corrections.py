@@ -38,10 +38,6 @@ CORRECTIONS = {
            [[3098, 1], [3085, 200], [3028, 7]]),
     6117: ('canary:reward-claim/kv/captain_iglues', {'x': 32039, 'y': 32121, 'z': 13},
            [[3579, 1]], [[3579, 2]]),
-    # https://tibia.fandom.com/wiki/Isle_of_the_Mists_Quest?oldid=896855
-    # and /Spoiler give two small emeralds. Crystal 201189f8 chest.lua:1704-1711 gives one.
-    6145: ('canary:reward-claim/kv/isleofthemists', {'x': 32852, 'y': 32332, 'z': 7},
-           [[3032, 1]], [[3032, 2]]),
     # Crystal chest.lua:1755-1761 and Canary chest.lua:1470-1476
     # agree on the selector and wrong item ID. Item 3050 equips as 3087.
     6151: ('canary:reward-claim/kv/powerring1', {'x': 32599, 'y': 31776, 'z': 9},
