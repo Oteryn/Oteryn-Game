@@ -1,4 +1,5 @@
 //! Supply stash over the retained panel and its existing command owner.
+mod amount;
 mod supply_filter;
 #[cfg(test)]
 mod tests;
@@ -92,6 +93,7 @@ struct State {
     contents: Option<oteryn_client_runtime::stash::ItemHandle>,
 }
 pub(super) fn install(app: &mut App) {
+    amount::install(app);
     app.init_resource::<State>()
         .add_message::<bevy::input::keyboard::KeyboardInput>()
         .add_systems(Update, (keyboard, project, prices::hover).chain())
@@ -199,7 +201,8 @@ fn perform(owner: &HostOwner, state: &mut State, kind: Kind) {
             {
                 state.amount = Some(Amount {
                     target: AmountTarget::Withdraw(row),
-                    value: 1,
+                    // The window starts at everything, as the reference client's.
+                    value: item.withdraw_maximum(),
                     max: item.withdraw_maximum(),
                 });
                 state.dirty = true;
@@ -288,7 +291,7 @@ fn perform(owner: &HostOwner, state: &mut State, kind: Kind) {
                 Kind::StowAmount if !container => {
                     state.amount = Some(Amount {
                         target: AmountTarget::Stow(handle),
-                        value: 1,
+                        value: item.count.get().min(100),
                         max: item.count.get().min(100),
                     });
                 }

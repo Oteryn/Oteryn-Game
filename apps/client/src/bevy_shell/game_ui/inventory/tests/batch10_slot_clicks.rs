@@ -307,9 +307,10 @@ fn both_buttons_of_classic_look_at_an_item_once() -> TestResult {
             client.hold_left_past_right("the item", |app| holding(app, INNER), right_first)?;
             client.release_left()?;
             assert_eq!(context(&mut client)?, Action::Look);
-            // The next plain right click uses the item again.
+            assert_eq!(client.link()?.queued_actions(), 0, "only one look");
+            // The next plain right click uses the item again, after the answer to the look.
             client.player_right_click("the item", |app| holding(app, INNER))?;
-            assert_eq!(context(&mut client)?, Action::Use);
+            assert_eq!(client.link()?.queued_actions(), 1);
         }
         Ok(())
     })

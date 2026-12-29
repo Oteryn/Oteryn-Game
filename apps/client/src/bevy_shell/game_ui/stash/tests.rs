@@ -329,8 +329,9 @@ fn stash_amount_dialog_keys() -> TestResult {
     while commands.try_recv().is_ok() {}
     click(&mut app, Kind::Row(0))?;
     for (key, expected) in [
-        (KeyCode::ArrowUp, 11),
-        (KeyCode::ArrowUp, 21),
+        (KeyCode::ArrowDown, 22),
+        (KeyCode::ArrowDown, 12),
+        (KeyCode::ArrowUp, 22),
         (KeyCode::PageUp, 32),
         (KeyCode::ArrowUp, 32),
         (KeyCode::ArrowDown, 22),
@@ -360,7 +361,45 @@ fn stash_amount_dialog_keys() -> TestResult {
         command.intent.action,
         stash::StashAction::Withdraw {
             row: [7; 16],
-            amount: 1
+            amount: 32
+        }
+    );
+    Ok(())
+}
+
+#[test]
+fn the_slider_of_the_amount_window_chooses_the_amount() -> TestResult {
+    let (mut app, mut commands, outbox) = fixture()?;
+    while commands.try_recv().is_ok() {}
+    click(&mut app, Kind::Row(0))?;
+    let slider = app
+        .world_mut()
+        .query::<(Entity, &Name)>()
+        .iter(app.world())
+        .find_map(|(entity, name)| (name.as_str() == "stash.amount-slider").then_some(entity))
+        .ok_or("slider")?;
+    app.world_mut().trigger(bevy::ui_widgets::ValueChange {
+        source: slider,
+        value: 8.6_f32,
+        is_final: false,
+    });
+    press(&mut app, KeyCode::ArrowLeft);
+    app.update();
+    assert_eq!(
+        app.world()
+            .get::<bevy::ui_widgets::SliderValue>(slider)
+            .map(|value| value.0),
+        Some(8.)
+    );
+    press(&mut app, KeyCode::Enter);
+    let Some(command) = outbox.stash_fixture_request(commands.try_recv()?) else {
+        return Err("withdraw missing".into());
+    };
+    assert_eq!(
+        command.intent.action,
+        stash::StashAction::Withdraw {
+            row: [7; 16],
+            amount: 8
         }
     );
     Ok(())
@@ -503,7 +542,7 @@ fn stash_amount_keys_in_one_frame_confirm_accumulated_amount() -> TestResult {
     let (mut app, mut commands, outbox) = fixture()?;
     while commands.try_recv().is_ok() {}
     click(&mut app, Kind::Row(0))?;
-    for key_code in [KeyCode::ArrowUp, KeyCode::ArrowUp, KeyCode::Enter] {
+    for key_code in [KeyCode::ArrowDown, KeyCode::ArrowDown, KeyCode::Enter] {
         app.world_mut()
             .write_message(bevy::input::keyboard::KeyboardInput {
                 key_code,
@@ -524,7 +563,7 @@ fn stash_amount_keys_in_one_frame_confirm_accumulated_amount() -> TestResult {
         command.intent.action,
         stash::StashAction::Withdraw {
             row: [7; 16],
-            amount: 21
+            amount: 12
         }
     );
     Ok(())
@@ -543,12 +582,12 @@ fn stash_numeric_correction_preserves_editor_configuration() -> TestResult {
         text.max_characters = Some(7);
         text.visible_lines = Some(3.);
     }
-    press(&mut app, KeyCode::ArrowUp);
+    press(&mut app, KeyCode::ArrowDown);
     let text = app
         .world_mut()
         .query_filtered::<&EditableText, With<Quantity>>()
         .single(app.world())?;
-    assert_eq!(text.value().to_string(), "11");
+    assert_eq!(text.value().to_string(), "22");
     assert_eq!(text.cursor_width, 0.7);
     assert_eq!(text.max_characters, Some(7));
     assert_eq!(text.visible_lines, Some(3.));
@@ -598,6 +637,9 @@ fn stash_left_right_adjust_and_confirm_through_keyboard() -> TestResult {
     while commands.try_recv().is_ok() {}
     click(&mut app, Kind::Row(0))?;
     for (key, expected) in [
+        (KeyCode::ArrowRight, 32),
+        (KeyCode::ArrowLeft, 31),
+        (KeyCode::PageDown, 1),
         (KeyCode::ArrowLeft, 1),
         (KeyCode::ArrowRight, 2),
         (KeyCode::ArrowRight, 3),

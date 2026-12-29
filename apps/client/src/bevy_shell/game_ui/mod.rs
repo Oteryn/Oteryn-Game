@@ -3,6 +3,7 @@ pub(in crate::bevy_shell) mod otui {
     include!(concat!(env!("OUT_DIR"), "/sidebar.rs"));
 }
 mod actions;
+mod amount_slider;
 mod analyser;
 mod bestiary;
 mod bosstiary;

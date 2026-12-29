@@ -9,7 +9,7 @@ fn stash_carried_controls_send_quantity_matching_and_contents() -> TestResult {
             false,
             stash::StashAction::StowQuantity {
                 handle: source,
-                amount: 2,
+                amount: 4,
             },
         ),
         (
@@ -32,7 +32,7 @@ fn stash_carried_controls_send_quantity_matching_and_contents() -> TestResult {
         assert!(commands.try_recv().is_err());
         click_label(&mut app, button)?;
         if !backpack && button == "Stow quantity" {
-            press(&mut app, KeyCode::ArrowRight);
+            press(&mut app, KeyCode::ArrowLeft);
             click(&mut app, Kind::Confirm)?;
         }
         if backpack {
@@ -147,6 +147,7 @@ fn an_unrelated_stash_update_keeps_the_amount_dialog_and_row_menu() -> TestResul
     let (mut app, mut commands, outbox) = fixture()?;
     while commands.try_recv().is_ok() {}
     click(&mut app, Kind::Row(0))?;
+    press(&mut app, KeyCode::PageDown);
     press(&mut app, KeyCode::ArrowUp);
     outbox.bevy_stash_carried(std::num::NonZeroU64::MIN, false);
     app.update();

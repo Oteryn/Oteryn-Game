@@ -1,7 +1,7 @@
 use super::extras::ItemExtras;
 use super::*;
 use crate::bevy_shell::game_ui::modal::ModalGuard;
-use bevy::picking::events::{PointerClick, PointerDragDrop, PointerDragStart};
+use bevy::picking::events::{PointerDragDrop, PointerDragStart};
 pub(super) fn escape(
     guard: ModalGuard,
     overlays: Query<Entity, (With<super::super::GameModal>, With<super::view::Projection>)>,
@@ -24,6 +24,7 @@ pub(super) fn escape(
             }
             play.link.item_drag_abort();
         }
+        ui.stow = None;
         ui.dragged = None;
     }
     if ui.looked_with_both && !buttons.any_pressed([MouseButton::Left, MouseButton::Right]) {
@@ -201,6 +202,22 @@ pub(super) fn choose(control: Control, owner: &HostOwner, ui: &mut InventoryUi) 
             {
                 use oteryn_client_ui::stash::Intent;
                 match control {
+                    // OTClient's `stashItem` stows one piece at once and asks for a part of more.
+                    Control::Stow(_)
+                        if offered.stow
+                            && item.count.get() > 1
+                            && play.link.stash_panel().actions_selected =>
+                    {
+                        ui.stow = Some(Prompt {
+                            generation: owner.generation(),
+                            item: DragItem {
+                                equipped: matches!(slot.location, Location::Equipment(_)),
+                                handle: item.handle,
+                                count: item.count.get(),
+                            },
+                            destination: ItemMoveDestination::MainBackpack,
+                        });
+                    }
                     Control::Stow(_) if offered.stow => {
                         play.link.stash_request(Intent::Stow(item.handle));
                     }
@@ -337,7 +354,9 @@ pub(super) fn choose(control: Control, owner: &HostOwner, ui: &mut InventoryUi) 
         Control::Confirm(prompt) => super::amount::confirm(owner, ui, prompt),
         Control::Cancel { generation, prompt } if generation == owner.generation() => {
             if let Some(prompt) = prompt {
-                if prompt_current(prompt, owner, ui)
+                if ui.stow == Some(prompt) {
+                    ui.stow = None;
+                } else if prompt_current(prompt, owner, ui)
                     && let Some(play) = &owner.play
                 {
                     play.link.item_move_confirm(None);
@@ -354,7 +373,8 @@ pub(super) fn prompt_current(prompt: Prompt, owner: &HostOwner, ui: &InventoryUi
         && ui.prompt == Some(prompt)
         && !owner.modal_active()
         && owner.play.as_ref().is_some_and(|play| {
-            play.link.item_movement().prompt == Some((prompt.item, prompt.destination))
+            ui.stow == Some(prompt)
+                || play.link.item_movement().prompt == Some((prompt.item, prompt.destination))
         })
 }
 pub(super) fn select_slot(slot: Slot, owner: &HostOwner, ui: &mut InventoryUi) {
@@ -467,14 +487,15 @@ fn inventory_right_click_places_popup_at_scaled_cursor() -> Result<(), Box<dyn s
         .ok_or("occupied slot")?;
     let mut pointer = super::tests::pointer();
     pointer.position = Vec2::new(400., 200.);
-    app.world_mut().trigger(PointerClick {
-        entity,
-        pointer,
-        button: PointerButton::Secondary,
-        hit: HitData::new(Entity::PLACEHOLDER, 0., None, None),
-        duration: std::time::Duration::ZERO,
-        count: 1,
-    });
+    app.world_mut()
+        .trigger(bevy::picking::events::PointerClick {
+            entity,
+            pointer,
+            button: PointerButton::Secondary,
+            hit: HitData::new(Entity::PLACEHOLDER, 0., None, None),
+            duration: std::time::Duration::ZERO,
+            count: 1,
+        });
     app.update();
     let node = app
         .world_mut()
@@ -578,14 +599,15 @@ fn activate_carried_rotate(
         .iter(app.world())
         .find_map(|(entity, slot)| (slot.item == Some(item)).then_some(entity))
         .ok_or("occupied container slot")?;
-    app.world_mut().trigger(PointerClick {
-        entity,
-        pointer: super::tests::pointer(),
-        button: PointerButton::Secondary,
-        hit: HitData::new(Entity::PLACEHOLDER, 0., None, None),
-        duration: std::time::Duration::ZERO,
-        count: 1,
-    });
+    app.world_mut()
+        .trigger(bevy::picking::events::PointerClick {
+            entity,
+            pointer: super::tests::pointer(),
+            button: PointerButton::Secondary,
+            hit: HitData::new(Entity::PLACEHOLDER, 0., None, None),
+            duration: std::time::Duration::ZERO,
+            count: 1,
+        });
     app.update();
     let rotate = app
         .world_mut()

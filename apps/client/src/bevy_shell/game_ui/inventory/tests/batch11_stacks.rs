@@ -126,3 +126,57 @@ fn ctrl_or_the_option_moves_the_whole_stack_and_both_ask_for_the_amount() -> Tes
         Ok(())
     })
 }
+
+/// The slider of the amount window.
+fn slider(app: &mut App) -> Option<Entity> {
+    let world = app.world_mut();
+    world
+        .query::<(Entity, &Name)>()
+        .iter(world)
+        .find_map(|(entity, name)| (name.as_str() == "inventory.amount-slider").then_some(entity))
+}
+
+fn typed(app: &mut App) -> Option<String> {
+    let world = app.world_mut();
+    world
+        .query_filtered::<&bevy::text::EditableText, With<Field>>()
+        .iter(world)
+        .next()
+        .map(|text| text.value().to_string())
+}
+
+/// `handleItemInteraction` in `gameinterface.lua`: the window starts at the whole stack, the
+/// arrows change it by one, the page keys by ten, and the slider by the pointer.
+#[test]
+fn the_amount_window_answers_the_arrows_the_page_keys_and_the_slider() -> TestResult {
+    scenario(|| {
+        let mut client = client()?;
+        drag(&mut client, false)?;
+        client.wait("the amount window", asks_for_an_amount)?;
+        assert_eq!(typed(&mut client.app).as_deref(), Some("9"));
+        for (code, key, amount) in [
+            (KeyCode::ArrowDown, Key::ArrowDown, "8"),
+            (KeyCode::ArrowLeft, Key::ArrowLeft, "7"),
+            (KeyCode::ArrowUp, Key::ArrowUp, "8"),
+            (KeyCode::ArrowRight, Key::ArrowRight, "9"),
+            (KeyCode::PageDown, Key::PageDown, "1"),
+            (KeyCode::PageUp, Key::PageUp, "9"),
+        ] {
+            client.key(code, key.clone(), ButtonState::Pressed)?;
+            client.key(code, key, ButtonState::Released)?;
+            client.app.update();
+            assert_eq!(typed(&mut client.app).as_deref(), Some(amount), "{code:?}");
+        }
+        // A click in the middle of the bar takes the middle of the range.
+        client.click("the slider", slider)?;
+        client.app.update();
+        let chosen: u32 = typed(&mut client.app).ok_or("no amount")?.parse()?;
+        assert!((4..=6).contains(&chosen), "{chosen}");
+        // The field has the focus again, so Enter sends the chosen amount.
+        client.key(KeyCode::Enter, Key::Enter, ButtonState::Pressed)?;
+        let outbox = client.outbox.clone();
+        let request = client.command("item move", |command| outbox.fixture_item_move(&command))?;
+        assert_eq!(request.count, Some(chosen));
+        Ok(())
+    })
+}

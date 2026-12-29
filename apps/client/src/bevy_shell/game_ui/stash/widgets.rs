@@ -142,6 +142,7 @@ pub(super) fn build(
             ))
             .id();
         commands.entity(root).add_child(field);
+        super::amount::build(commands, skins, root, amount);
         focus.set(field, bevy::input_focus::FocusCause::Navigated);
         label(
             commands,

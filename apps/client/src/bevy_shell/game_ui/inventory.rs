@@ -189,6 +189,8 @@ struct InventoryUi {
     dragged: Option<Slot>,
     prompt: Option<Prompt>,
     ground_source: Option<world_drag::GroundSource>,
+    /// The amount window asks how much of this item to stow.
+    stow: Option<Prompt>,
     /// Both buttons looked at an item and one of them is still down.
     looked_with_both: bool,
 }

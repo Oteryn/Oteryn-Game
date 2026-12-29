@@ -42,6 +42,7 @@ pub(in crate::bevy_shell) fn install(app: &mut App) {
     install_scroll_memory(app);
     bosstiary::install(app);
     actions::install(app);
+    amount_slider::install(app);
     bestiary::install(app);
     bug_report::install(app);
     chat::install(app);

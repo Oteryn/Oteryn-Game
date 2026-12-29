@@ -63,15 +63,15 @@ pub(super) fn keyboard(
     mut keys: MessageReader<KeyboardInput>,
     guard: ModalGuard,
     focus: Res<InputFocus>,
-    fields: Query<&Field>,
+    mut fields: Query<(&Field, &mut EditableText)>,
     owner: NonSend<HostOwner>,
     mut ui: ResMut<InventoryUi>,
 ) {
     let field = focus
         .get()
         .and_then(|entity| guard.allows(entity).then_some(entity))
-        .and_then(|entity| fields.get(entity).ok());
-    let Some(field) = field else {
+        .and_then(|entity| fields.get_mut(entity).ok());
+    let Some((field, mut editor)) = field else {
         keys.clear();
         return;
     };
@@ -85,7 +85,30 @@ pub(super) fn keyboard(
         return;
     }
     for key in keys.read() {
-        if key.state != bevy::input::ButtonState::Pressed || key.repeat {
+        if key.state != bevy::input::ButtonState::Pressed {
+            continue;
+        }
+        // `handleItemInteraction` in OTClient's `gameinterface.lua`; a held key repeats.
+        let step = match key.key_code {
+            KeyCode::ArrowUp | KeyCode::ArrowRight => 1,
+            KeyCode::ArrowDown | KeyCode::ArrowLeft => -1,
+            KeyCode::PageUp => 10,
+            KeyCode::PageDown => -10,
+            _ => 0,
+        };
+        if step != 0 {
+            let typed = editor.value().to_string();
+            if typed != value(&ui) {
+                set_draft(&owner, &mut ui, field.0, typed);
+            }
+            change_count(&owner, &mut ui, field.0, Some(step));
+            // The key also moved the caret, and `edited` must not bring the old amount back.
+            let raw = value(&ui);
+            set_editor(&mut editor, &raw);
+            editor.pending_edits.clear();
+            continue;
+        }
+        if key.repeat {
             continue;
         }
         match key.key_code {

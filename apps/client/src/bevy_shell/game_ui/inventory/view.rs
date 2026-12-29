@@ -144,6 +144,15 @@ pub(super) fn project(
         item,
         destination,
     });
+    // A stow asks for its amount in the same window; a move and a lost item end it.
+    if ui.stow.is_some_and(|stow| {
+        prompt.is_some()
+            || stow.generation != owner.generation()
+            || super::amount::source_entry(&owner, stow).is_none()
+    }) {
+        ui.stow = None;
+    }
+    let prompt = prompt.or(ui.stow);
     if ui.prompt != prompt {
         ui.prompt = prompt;
         ui.split_count = prompt.map_or(0, |prompt| prompt.item.count.min(100));
