@@ -188,8 +188,10 @@ def halloween_variant(record: dict, facts: dict) -> None:
         del schedule["interval_ms"]
         reasons = []
     else:
-        schedule.update(interval_ms=None, repeat=False)
-        reasons = ["calendar_firing_anchor_unbound:server_open"]
+        # Wiki 20158:1135815 starts at World opening. SaveInterval opens
+        # its first slot on the first scheduler poll after the save.
+        schedule.update(kind="save_interval", interval_ms=interval)
+        reasons = []
     record.update(
         schedule=schedule,
         end={"kind": "until_reset", "despawn_after_ms": None},
@@ -507,6 +509,13 @@ def build_records(
             record["end_source"] = (
                 "crystalserver:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/lib/quests/grimvale.lua:46-48"
             )
+        if key == "raid:edron.madmage":
+            # Their Master's Voice owns the servant waves and the final mage.
+            # Keep the XML as evidence without a second independent firing.
+            record["wiki_sources"].append(
+                "https://tibia.fandom.com/index.php?curid=55047&oldid=1110638"
+            )
+            record["inactive_reasons"].append("world_change_owned:their_masters_voice")
         if key == "raid:furyfate.furyosa":
             # Accepted EVENTS-WORLD-1 W6/W10:343permille entry availability also gates this raid.
             record["requires_world_change"] = {"key": "fury_gates", "variant": None}

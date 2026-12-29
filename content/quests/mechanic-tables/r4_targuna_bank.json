@@ -1,0 +1,77 @@
+{
+  "schema": 1,
+  "rows": [
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/targuna/adrian-deposit",
+      "on": {
+        "banked": {
+          "npc": "oteryn:npc.adrian",
+          "balance": "raised"
+        }
+      },
+      "require": [
+        {
+          "check": {
+            "track": {
+              "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/secondary_tasks/deposit_gold",
+              "minimum": 1,
+              "maximum": 1
+            }
+          }
+        }
+      ],
+      "then": [
+        {
+          "only_if": [],
+          "do": [
+            {
+              "credit": {
+                "callback": "oteryn:quest-callback/targuna/adrian-deposit"
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/adrian.lua:65-88"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/targuna/adrian-withdraw",
+      "on": {
+        "banked": {
+          "npc": "oteryn:npc.adrian",
+          "balance": "lowered"
+        }
+      },
+      "require": [
+        {
+          "check": {
+            "track": {
+              "track": "oteryn:quest-progress/crystalserver/quest/u15_24/targuna/secondary_tasks/withdraw_gold",
+              "minimum": 1,
+              "maximum": 1
+            }
+          }
+        }
+      ],
+      "then": [
+        {
+          "only_if": [],
+          "do": [
+            {
+              "credit": {
+                "callback": "oteryn:quest-callback/targuna/adrian-withdraw"
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/adrian.lua:65-88"
+      ]
+    }
+  ]
+}

@@ -1,5 +1,5 @@
-//! Halloween entry slice. The server-open anchor is unbound, so the player
-//! cannot encounter the boss. Never inject a firing, kill, corpse or progress.
+//! Verify Halloween selection and refusal of the duplicate Mad Mage raid.
+//! Never inject a firing, kill, corpse or progress.
 use super::fixture::{Harness, debug, fence, id, run};
 use super::{Dependencies, TestResult, prepare_current_session};
 use crate::content::ProductionKey;
@@ -50,13 +50,20 @@ async fn exercise(h: &Harness) -> TestResult {
     let catalogue = RaidCatalogue::embedded()?;
     let key = ProductionKey::new("oteryn:raid.northern_darama_raids.the_mutated_pumpkin")?;
     let raid = catalogue.get(&key).ok_or("Halloween raid")?;
-    assert_eq!(
-        raid.inactive_reasons,
-        ["calendar_firing_anchor_unbound:server_open"]
-    );
-    assert!(!catalogue.active().any(|entry| entry.key == raid.key));
+    assert!(raid.inactive_reasons.is_empty());
+    assert!(catalogue.active().any(|entry| entry.key == raid.key));
     let firing = id(91);
     let seed = [7; 32];
+    raid.select(seed, firing)?;
+
+    // Their Master's Voice owns this boss, so the XML raid must stay blocked.
+    let key = ProductionKey::new("raid:edron.madmage")?;
+    let raid = catalogue.get(&key).ok_or("Mad Mage raid")?;
+    assert_eq!(
+        raid.inactive_reasons,
+        ["world_change_owned:their_masters_voice"]
+    );
+    assert!(!catalogue.active().any(|entry| entry.key == raid.key));
     assert!(matches!(
         raid.select(seed, firing),
         Err(RaidError::InvalidDefinition)
@@ -107,7 +114,7 @@ async fn exercise(h: &Harness) -> TestResult {
     Ok(())
 }
 
-// Check the generated personal stacks independently of the disabled raid.
+// Check the generated personal stacks independently of the raid schedule.
 // Boss settlement still scales the chance by the participant's contribution.
 #[test]
 fn mutated_pumpkin_personal_loot_has_fixed_stack_sizes() -> TestResult {

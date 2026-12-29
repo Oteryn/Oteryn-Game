@@ -1,0 +1,831 @@
+{
+  "schema": 1,
+  "rows": [
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/markwin/guards",
+      "on": {
+        "reward": "oteryn:quest-reward/markwin/guards"
+      },
+      "then": [
+        {
+          "only_if": [
+            {
+              "check": {
+                "roll": {
+                  "from": 1,
+                  "to": 1,
+                  "of": 3,
+                  "die": 0
+                }
+              }
+            }
+          ],
+          "do": [
+            {
+              "spawn": {
+                "creature": "oteryn:creature.minotaur_guard",
+                "positions": [
+                  {
+                    "x": 32417,
+                    "y": 32146,
+                    "floor": -15
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "only_if": [
+            {
+              "check": {
+                "roll": {
+                  "from": 2,
+                  "to": 2,
+                  "of": 3,
+                  "die": 0
+                }
+              }
+            }
+          ],
+          "do": [
+            {
+              "spawn": {
+                "creature": "oteryn:creature.minotaur_archer",
+                "positions": [
+                  {
+                    "x": 32417,
+                    "y": 32146,
+                    "floor": -15
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "only_if": [
+            {
+              "check": {
+                "roll": {
+                  "from": 3,
+                  "to": 3,
+                  "of": 3,
+                  "die": 0
+                }
+              }
+            }
+          ],
+          "do": [
+            {
+              "spawn": {
+                "creature": "oteryn:creature.minotaur_mage",
+                "positions": [
+                  {
+                    "x": 32417,
+                    "y": 32146,
+                    "floor": -15
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "only_if": [
+            {
+              "check": {
+                "roll": {
+                  "from": 1,
+                  "to": 1,
+                  "of": 3,
+                  "die": 1
+                }
+              }
+            }
+          ],
+          "do": [
+            {
+              "spawn": {
+                "creature": "oteryn:creature.minotaur_guard",
+                "positions": [
+                  {
+                    "x": 32417,
+                    "y": 32147,
+                    "floor": -15
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "only_if": [
+            {
+              "check": {
+                "roll": {
+                  "from": 2,
+                  "to": 2,
+                  "of": 3,
+                  "die": 1
+                }
+              }
+            }
+          ],
+          "do": [
+            {
+              "spawn": {
+                "creature": "oteryn:creature.minotaur_archer",
+                "positions": [
+                  {
+                    "x": 32417,
+                    "y": 32147,
+                    "floor": -15
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "only_if": [
+            {
+              "check": {
+                "roll": {
+                  "from": 3,
+                  "to": 3,
+                  "of": 3,
+                  "die": 1
+                }
+              }
+            }
+          ],
+          "do": [
+            {
+              "spawn": {
+                "creature": "oteryn:creature.minotaur_mage",
+                "positions": [
+                  {
+                    "x": 32417,
+                    "y": 32147,
+                    "floor": -15
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "only_if": [
+            {
+              "check": {
+                "roll": {
+                  "from": 1,
+                  "to": 1,
+                  "of": 3,
+                  "die": 2
+                }
+              }
+            }
+          ],
+          "do": [
+            {
+              "spawn": {
+                "creature": "oteryn:creature.minotaur_guard",
+                "positions": [
+                  {
+                    "x": 32417,
+                    "y": 32148,
+                    "floor": -15
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "only_if": [
+            {
+              "check": {
+                "roll": {
+                  "from": 2,
+                  "to": 2,
+                  "of": 3,
+                  "die": 2
+                }
+              }
+            }
+          ],
+          "do": [
+            {
+              "spawn": {
+                "creature": "oteryn:creature.minotaur_archer",
+                "positions": [
+                  {
+                    "x": 32417,
+                    "y": 32148,
+                    "floor": -15
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "only_if": [
+            {
+              "check": {
+                "roll": {
+                  "from": 3,
+                  "to": 3,
+                  "of": 3,
+                  "die": 2
+                }
+              }
+            }
+          ],
+          "do": [
+            {
+              "spawn": {
+                "creature": "oteryn:creature.minotaur_mage",
+                "positions": [
+                  {
+                    "x": 32417,
+                    "y": 32148,
+                    "floor": -15
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "only_if": [
+            {
+              "check": {
+                "roll": {
+                  "from": 1,
+                  "to": 1,
+                  "of": 3,
+                  "die": 3
+                }
+              }
+            }
+          ],
+          "do": [
+            {
+              "spawn": {
+                "creature": "oteryn:creature.minotaur_guard",
+                "positions": [
+                  {
+                    "x": 32418,
+                    "y": 32146,
+                    "floor": -15
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "only_if": [
+            {
+              "check": {
+                "roll": {
+                  "from": 2,
+                  "to": 2,
+                  "of": 3,
+                  "die": 3
+                }
+              }
+            }
+          ],
+          "do": [
+            {
+              "spawn": {
+                "creature": "oteryn:creature.minotaur_archer",
+                "positions": [
+                  {
+                    "x": 32418,
+                    "y": 32146,
+                    "floor": -15
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "only_if": [
+            {
+              "check": {
+                "roll": {
+                  "from": 3,
+                  "to": 3,
+                  "of": 3,
+                  "die": 3
+                }
+              }
+            }
+          ],
+          "do": [
+            {
+              "spawn": {
+                "creature": "oteryn:creature.minotaur_mage",
+                "positions": [
+                  {
+                    "x": 32418,
+                    "y": 32146,
+                    "floor": -15
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "only_if": [
+            {
+              "check": {
+                "roll": {
+                  "from": 1,
+                  "to": 1,
+                  "of": 3,
+                  "die": 4
+                }
+              }
+            }
+          ],
+          "do": [
+            {
+              "spawn": {
+                "creature": "oteryn:creature.minotaur_guard",
+                "positions": [
+                  {
+                    "x": 32418,
+                    "y": 32147,
+                    "floor": -15
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "only_if": [
+            {
+              "check": {
+                "roll": {
+                  "from": 2,
+                  "to": 2,
+                  "of": 3,
+                  "die": 4
+                }
+              }
+            }
+          ],
+          "do": [
+            {
+              "spawn": {
+                "creature": "oteryn:creature.minotaur_archer",
+                "positions": [
+                  {
+                    "x": 32418,
+                    "y": 32147,
+                    "floor": -15
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "only_if": [
+            {
+              "check": {
+                "roll": {
+                  "from": 3,
+                  "to": 3,
+                  "of": 3,
+                  "die": 4
+                }
+              }
+            }
+          ],
+          "do": [
+            {
+              "spawn": {
+                "creature": "oteryn:creature.minotaur_mage",
+                "positions": [
+                  {
+                    "x": 32418,
+                    "y": 32147,
+                    "floor": -15
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "only_if": [
+            {
+              "check": {
+                "roll": {
+                  "from": 1,
+                  "to": 1,
+                  "of": 3,
+                  "die": 5
+                }
+              }
+            }
+          ],
+          "do": [
+            {
+              "spawn": {
+                "creature": "oteryn:creature.minotaur_guard",
+                "positions": [
+                  {
+                    "x": 32418,
+                    "y": 32148,
+                    "floor": -15
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "only_if": [
+            {
+              "check": {
+                "roll": {
+                  "from": 2,
+                  "to": 2,
+                  "of": 3,
+                  "die": 5
+                }
+              }
+            }
+          ],
+          "do": [
+            {
+              "spawn": {
+                "creature": "oteryn:creature.minotaur_archer",
+                "positions": [
+                  {
+                    "x": 32418,
+                    "y": 32148,
+                    "floor": -15
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "only_if": [
+            {
+              "check": {
+                "roll": {
+                  "from": 3,
+                  "to": 3,
+                  "of": 3,
+                  "die": 5
+                }
+              }
+            }
+          ],
+          "do": [
+            {
+              "spawn": {
+                "creature": "oteryn:creature.minotaur_mage",
+                "positions": [
+                  {
+                    "x": 32418,
+                    "y": 32148,
+                    "floor": -15
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "only_if": [
+            {
+              "check": {
+                "roll": {
+                  "from": 1,
+                  "to": 1,
+                  "of": 3,
+                  "die": 6
+                }
+              }
+            }
+          ],
+          "do": [
+            {
+              "spawn": {
+                "creature": "oteryn:creature.minotaur_guard",
+                "positions": [
+                  {
+                    "x": 32419,
+                    "y": 32146,
+                    "floor": -15
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "only_if": [
+            {
+              "check": {
+                "roll": {
+                  "from": 2,
+                  "to": 2,
+                  "of": 3,
+                  "die": 6
+                }
+              }
+            }
+          ],
+          "do": [
+            {
+              "spawn": {
+                "creature": "oteryn:creature.minotaur_archer",
+                "positions": [
+                  {
+                    "x": 32419,
+                    "y": 32146,
+                    "floor": -15
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "only_if": [
+            {
+              "check": {
+                "roll": {
+                  "from": 3,
+                  "to": 3,
+                  "of": 3,
+                  "die": 6
+                }
+              }
+            }
+          ],
+          "do": [
+            {
+              "spawn": {
+                "creature": "oteryn:creature.minotaur_mage",
+                "positions": [
+                  {
+                    "x": 32419,
+                    "y": 32146,
+                    "floor": -15
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "only_if": [
+            {
+              "check": {
+                "roll": {
+                  "from": 1,
+                  "to": 1,
+                  "of": 3,
+                  "die": 7
+                }
+              }
+            }
+          ],
+          "do": [
+            {
+              "spawn": {
+                "creature": "oteryn:creature.minotaur_guard",
+                "positions": [
+                  {
+                    "x": 32419,
+                    "y": 32147,
+                    "floor": -15
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "only_if": [
+            {
+              "check": {
+                "roll": {
+                  "from": 2,
+                  "to": 2,
+                  "of": 3,
+                  "die": 7
+                }
+              }
+            }
+          ],
+          "do": [
+            {
+              "spawn": {
+                "creature": "oteryn:creature.minotaur_archer",
+                "positions": [
+                  {
+                    "x": 32419,
+                    "y": 32147,
+                    "floor": -15
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "only_if": [
+            {
+              "check": {
+                "roll": {
+                  "from": 3,
+                  "to": 3,
+                  "of": 3,
+                  "die": 7
+                }
+              }
+            }
+          ],
+          "do": [
+            {
+              "spawn": {
+                "creature": "oteryn:creature.minotaur_mage",
+                "positions": [
+                  {
+                    "x": 32419,
+                    "y": 32147,
+                    "floor": -15
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "only_if": [
+            {
+              "check": {
+                "roll": {
+                  "from": 1,
+                  "to": 1,
+                  "of": 3,
+                  "die": 8
+                }
+              }
+            }
+          ],
+          "do": [
+            {
+              "spawn": {
+                "creature": "oteryn:creature.minotaur_guard",
+                "positions": [
+                  {
+                    "x": 32419,
+                    "y": 32148,
+                    "floor": -15
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "only_if": [
+            {
+              "check": {
+                "roll": {
+                  "from": 2,
+                  "to": 2,
+                  "of": 3,
+                  "die": 8
+                }
+              }
+            }
+          ],
+          "do": [
+            {
+              "spawn": {
+                "creature": "oteryn:creature.minotaur_archer",
+                "positions": [
+                  {
+                    "x": 32419,
+                    "y": 32148,
+                    "floor": -15
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "only_if": [
+            {
+              "check": {
+                "roll": {
+                  "from": 3,
+                  "to": 3,
+                  "of": 3,
+                  "die": 8
+                }
+              }
+            }
+          ],
+          "do": [
+            {
+              "spawn": {
+                "creature": "oteryn:creature.minotaur_mage",
+                "positions": [
+                  {
+                    "x": 32419,
+                    "y": 32148,
+                    "floor": -15
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "do": [
+            {
+              "effect": {
+                "positions": [
+                  {
+                    "x": 32417,
+                    "y": 32146,
+                    "floor": -15
+                  },
+                  {
+                    "x": 32417,
+                    "y": 32147,
+                    "floor": -15
+                  },
+                  {
+                    "x": 32417,
+                    "y": 32148,
+                    "floor": -15
+                  },
+                  {
+                    "x": 32418,
+                    "y": 32146,
+                    "floor": -15
+                  },
+                  {
+                    "x": 32418,
+                    "y": 32147,
+                    "floor": -15
+                  },
+                  {
+                    "x": 32418,
+                    "y": 32148,
+                    "floor": -15
+                  },
+                  {
+                    "x": 32419,
+                    "y": 32146,
+                    "floor": -15
+                  },
+                  {
+                    "x": 32419,
+                    "y": 32147,
+                    "floor": -15
+                  },
+                  {
+                    "x": 32419,
+                    "y": 32148,
+                    "floor": -15
+                  }
+                ],
+                "effect": 11
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/markwin.lua:53-77",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:83",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66"
+      ]
+    }
+  ]
+}
