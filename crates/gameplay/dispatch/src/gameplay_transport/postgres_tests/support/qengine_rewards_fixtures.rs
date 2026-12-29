@@ -1746,7 +1746,7 @@ pub(super) async fn exercise(
             sqlx::query("SET LOCAL session_replication_role = replica")
                 .execute(&mut *tx)
                 .await?;
-            sqlx::query("UPDATE game_character_progression_state SET level=GREATEST(level,$1) WHERE character_id=encode($2,'hex')::uuid")
+            sqlx::query("UPDATE game_character_progression_state SET total_experience=GREATEST(total_experience,(50*$1::bigint*$1*$1-300*$1*$1+850*$1-600)/3),level=GREATEST(level,$1) WHERE character_id=encode($2,'hex')::uuid")
                 .bind(i64::from(minimum))
                 .bind(super::fixture::id(41).as_slice())
                 .execute(&mut *tx)

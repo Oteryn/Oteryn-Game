@@ -160,6 +160,9 @@ async fn play(
             id += 1;
             death(owner, admitted, creature, id).await?;
             assert_eq!(track(h, kills).await?, Some(n));
+            if n == goal {
+                super::creature_death_fixtures::clear_hunting_ground(&h.pool).await?;
+            }
             assert_eq!(track(h, route).await?, Some(start + i64::from(n == goal)));
         }
         // Hunt credit alone never pays the shop's price.

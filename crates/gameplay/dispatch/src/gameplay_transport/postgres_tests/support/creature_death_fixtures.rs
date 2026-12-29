@@ -13,6 +13,21 @@ pub(super) async fn death(
     drain_deaths(owner, admitted, &[target]).await
 }
 
+/// Clears the ground of the corpses of a long hunt: every kill lands on one tile, which holds
+/// 64 items.
+#[allow(dead_code)] // The unit-test archive mounts this file without the two long hunts.
+pub(super) async fn clear_hunting_ground(pool: &sqlx::PgPool) -> TestResult {
+    let mut tx = pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("DELETE FROM game_item_ground_locations")
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(())
+}
+
 pub(super) async fn death_actor(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: &AdmittedSession,

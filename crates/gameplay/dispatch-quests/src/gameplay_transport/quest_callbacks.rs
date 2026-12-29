@@ -1964,6 +1964,21 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 continue;
             }
             if !at_origin {
+                if matches!(pending.cause, QuestCause::Step(_))
+                    && !self.callback_needs_end_path_settlement(&pending)
+                {
+                    // The player left the tile, for example by death or a staff move. What the
+                    // step saved stands; the rest of it cannot follow the player, and keeping
+                    // it would refuse every later login.
+                    drop(runtime);
+                    let Ok(mut records) = self.states.quest_callbacks.records.lock() else {
+                        return Err("records_lock");
+                    };
+                    records.remove(&pending.session);
+                    drop(records);
+                    self.schedule_quest_refresh(pending.session);
+                    continue;
+                }
                 return Err("actor_moved");
             }
             drop(runtime);

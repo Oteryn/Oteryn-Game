@@ -179,6 +179,9 @@ fn scenario() -> TestResult {
             .fetch_one(&h.pool)
             .await?;
             assert_eq!(credit, kill);
+            if kill % 32 == 0 {
+                super::creature_death_fixtures::clear_hunting_ground(&h.pool).await?;
+            }
             assert_eq!(
                 progress().await?,
                 Some(if kill == counter.maximum { 2 } else { 1 })
