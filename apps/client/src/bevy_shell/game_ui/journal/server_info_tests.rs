@@ -88,7 +88,6 @@ fn server_info_spell_reply_reaches_bevy_detail_and_cooldown_bar() -> Result {
         &Default::default(),
         &panel,
         Some(7),
-        0,
     )
     .detail;
     assert!(detail.contains("Heals the caster."));
@@ -102,7 +101,6 @@ fn server_info_spell_reply_reaches_bevy_detail_and_cooldown_bar() -> Result {
             &Default::default(),
             &panel,
             Some(7),
-            0,
         )
         .detail;
         assert!(detail.contains("Heals the caster."));
