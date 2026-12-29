@@ -63,15 +63,15 @@ pub(super) fn keyboard(
     mut keys: MessageReader<KeyboardInput>,
     guard: ModalGuard,
     focus: Res<InputFocus>,
-    fields: Query<&Field>,
+    mut fields: Query<(&Field, &mut EditableText)>,
     owner: NonSend<HostOwner>,
     mut ui: ResMut<InventoryUi>,
 ) {
     let field = focus
         .get()
         .and_then(|entity| guard.allows(entity).then_some(entity))
-        .and_then(|entity| fields.get(entity).ok());
-    let Some(field) = field else {
+        .and_then(|entity| fields.get_mut(entity).ok());
+    let Some((field, mut editor)) = field else {
         keys.clear();
         return;
     };
@@ -85,7 +85,23 @@ pub(super) fn keyboard(
         return;
     }
     for key in keys.read() {
-        if key.state != bevy::input::ButtonState::Pressed || key.repeat {
+        if key.state != bevy::input::ButtonState::Pressed {
+            continue;
+        }
+        let delta = match key.key_code {
+            KeyCode::ArrowUp | KeyCode::ArrowRight => Some(1),
+            KeyCode::ArrowDown | KeyCode::ArrowLeft => Some(-1),
+            KeyCode::PageUp => Some(10),
+            KeyCode::PageDown => Some(-10),
+            _ => None,
+        };
+        if delta.is_some() {
+            change_count(&owner, &mut ui, field.0, delta);
+            // Here and not later: the field also moves its cursor for the key.
+            set_editor(&mut editor, &value(&ui));
+            continue;
+        }
+        if key.repeat {
             continue;
         }
         match key.key_code {

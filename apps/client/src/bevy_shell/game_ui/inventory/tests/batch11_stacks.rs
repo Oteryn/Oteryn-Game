@@ -126,3 +126,41 @@ fn ctrl_or_the_option_moves_the_whole_stack_and_both_ask_for_the_amount() -> Tes
         Ok(())
     })
 }
+
+/// `gameinterface.lua`, `handleItemInteraction`: the keys that change the amount.
+#[test]
+fn the_arrow_and_page_keys_change_the_amount_to_move() -> TestResult {
+    scenario(|| {
+        let mut client = client()?;
+        drag(&mut client, false)?;
+        client.wait("the amount window", asks_for_an_amount)?;
+        for (code, key, amount) in [
+            (KeyCode::ArrowUp, Key::ArrowUp, "9"),
+            (KeyCode::ArrowDown, Key::ArrowDown, "8"),
+            (KeyCode::ArrowLeft, Key::ArrowLeft, "7"),
+            (KeyCode::ArrowRight, Key::ArrowRight, "8"),
+            (KeyCode::PageDown, Key::PageDown, "1"),
+            (KeyCode::ArrowUp, Key::ArrowUp, "2"),
+            (KeyCode::PageUp, Key::PageUp, "9"),
+            (KeyCode::PageDown, Key::PageDown, "1"),
+            (KeyCode::ArrowRight, Key::ArrowRight, "2"),
+        ] {
+            client.key(code, key.clone(), ButtonState::Pressed)?;
+            client.key(code, key, ButtonState::Released)?;
+            client.app.update();
+            let world = client.app.world_mut();
+            let shown = world
+                .query_filtered::<&bevy::text::EditableText, With<Field>>()
+                .iter(world)
+                .next()
+                .map(|editor| editor.value().to_string())
+                .ok_or("the amount window closed")?;
+            assert_eq!(shown, amount, "{code:?}");
+        }
+        client.key(KeyCode::Enter, Key::Enter, ButtonState::Pressed)?;
+        let outbox = client.outbox.clone();
+        let request = client.command("item move", |command| outbox.fixture_item_move(&command))?;
+        assert_eq!(request.count, Some(2));
+        Ok(())
+    })
+}
