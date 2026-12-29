@@ -7,6 +7,7 @@ use crate::bevy_shell::{
 use bevy::prelude::*;
 
 mod account_friends;
+mod batch29_cast;
 mod batch29_hireling;
 mod boss_rewards;
 mod every_form;

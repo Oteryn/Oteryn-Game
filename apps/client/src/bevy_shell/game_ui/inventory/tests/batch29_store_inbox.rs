@@ -13,10 +13,11 @@ use oteryn_client_runtime::{
     cui3::store::{self as wire, StoreClaimCode, StoreInboxEntry, StoreInboxPage},
     world_interaction::world_object,
 };
+use oteryn_session::test_support::wire::{DomainSnapshot, item_view};
 use std::num::NonZeroU32;
 
-/// Item interaction, item use and the Store.
-const CAPABILITIES: [u32; 3] = [4, 15, 154];
+/// Item view, the content window it requires, item use and the Store.
+const CAPABILITIES: [u32; 4] = [4, 6, 15, 154];
 const INBOX: u32 = 186;
 const USE: u32 = 2;
 const LAMP: u32 = 33;
@@ -90,13 +91,28 @@ fn listed(texts: &[String], caption: &str) -> bool {
 fn the_second_delivery_is_claimed_a_refused_one_stays_and_the_lamp_is_placed() -> TestResult {
     scenario(|| {
         for size in SIZES {
+            let inventory =
+                item_view::encode_character_inventory(&item_view::CharacterInventory::default())
+                    .map_err(fault)?;
+            let container = item_view::encode_open_container(&item_view::OpenContainer::default())
+                .map_err(fault)?;
+            let domains = [
+                (item_view::STATE_DOMAIN_CHARACTER_INVENTORY, &inventory),
+                (item_view::STATE_DOMAIN_OPEN_CONTAINER, &container),
+            ]
+            .map(|(domain_id, payload)| DomainSnapshot {
+                domain_id,
+                revision: 1,
+                snapshot_type: 1,
+                payload,
+            });
             let mut waiting = vec![AXE, ROD];
             let script = move |kind: u32, payload: &[u8]| match kind {
                 INBOX => answer(payload, &mut waiting),
                 USE => Ok(Answer::accept(Vec::new())),
                 _ => Err("no command of this window".to_owned()),
             };
-            let mut played = Played::new(size, &CAPABILITIES, &[], script)?;
+            let mut played = Played::new(size, &CAPABILITIES, &domains, script)?;
             played.client.wait("the Store of the session", |app| {
                 Live::play(app).is_some_and(|play| play.link.store_panel().selected)
             })?;

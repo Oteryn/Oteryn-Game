@@ -70,7 +70,14 @@ fn the_inbox_button_opens_the_received_mail_and_a_refusal_keeps_the_depot_open()
             let backpack = window(4, BACKPACK, single(&[11])?)?;
             let mut live = join(
                 size,
-                &[CAPABILITY_DEPOT_V1, CAPABILITY_INBOX_CONTAINER_V1],
+                // The received mail stands on the depot, the stash, mail and inscriptions.
+                &[
+                    CAPABILITY_DEPOT_V1,
+                    62,
+                    115,
+                    511,
+                    CAPABILITY_INBOX_CONTAINER_V1,
+                ],
                 vec![backpack.clone()],
             )?;
             at_the_locker(&mut live)?;

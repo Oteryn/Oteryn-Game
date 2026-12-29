@@ -10,11 +10,13 @@ use crate::bevy_shell::{
 };
 use oteryn_protocol_oteryn::{
     hireling::management::{Entry, Refusal, Reply, Request},
+    npc_service::{self, NpcConversation, NpcTradeWindow},
     store::{self, StoreCataloguePage, StoreOffer, StorePurchaseCode, StorePurchaseResult},
 };
+use oteryn_session::test_support::wire::DomainSnapshot;
 
-/// Store, hireling and hireling management.
-const CAPABILITIES: [u32; 3] = [154, 165, 250];
+/// Store, hireling and hireling management, with the NPC service and staff they require.
+const CAPABILITIES: [u32; 5] = [3, 51, 154, 165, 250];
 const MANAGEMENT: u32 = 470;
 const CATALOGUE: u32 = 183;
 const PURCHASE: u32 = 185;
@@ -88,12 +90,30 @@ fn sell(kind: u32, payload: &[u8]) -> Result<Answer, String> {
 
 /// The window, opened with its keys, with the second hireling chosen by its number.
 fn opened(size: [u32; 2]) -> TestResult<Played> {
+    let conversation =
+        npc_service::encode_npc_conversation(&NpcConversation::default()).map_err(fault)?;
+    let trade = npc_service::encode_npc_trade_window(&NpcTradeWindow::default()).map_err(fault)?;
+    let domains = [
+        (npc_service::STATE_DOMAIN_NPC_CONVERSATION, &conversation),
+        (npc_service::STATE_DOMAIN_NPC_TRADE_WINDOW, &trade),
+    ]
+    .map(|(domain_id, payload)| DomainSnapshot {
+        domain_id,
+        revision: 0,
+        snapshot_type: 1,
+        payload,
+    });
     let mut full = true;
-    let mut played = Played::new(size, &CAPABILITIES, &[], move |kind, payload| match kind {
-        MANAGEMENT => manage(payload, &mut full),
-        CATALOGUE | PURCHASE => sell(kind, payload),
-        _ => Err("no command of this window".into()),
-    })?;
+    let mut played = Played::new(
+        size,
+        &CAPABILITIES,
+        &domains,
+        move |kind, payload| match kind {
+            MANAGEMENT => manage(payload, &mut full),
+            CATALOGUE | PURCHASE => sell(kind, payload),
+            _ => Err("no command of this window".into()),
+        },
+    )?;
     let client = &mut played.client;
     client.wait("hireling management of the session", |app| {
         Live::play(app).is_some_and(|play| play.link.hireling_management_panel().selected)
