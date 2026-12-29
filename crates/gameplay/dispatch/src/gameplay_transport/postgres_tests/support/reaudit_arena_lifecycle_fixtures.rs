@@ -18,6 +18,9 @@ pub(super) enum Physical {
     Grace,
     Source,
     RotationRestart,
+    RotationDuringBattle(bool),
+    InitialWaveLimit,
+    FailedJoin,
     DelayedObservation,
     PendingCorpseEffects,
     ThreeWaveCommandCatchup,
@@ -135,6 +138,7 @@ pub(super) fn physical_context(
         let native = active.native_gameplay().ok_or("native")?;
         let join = match case {
             Physical::Join(distance) => Some(distance),
+            Physical::FailedJoin => Some(3),
             _ => None,
         };
         let public_native = matches!(
@@ -430,7 +434,13 @@ pub(super) fn physical_context(
             None
         };
         if let Some(distance) = join {
-            return assert_join_distance(&owner, &mut admitted, distance).await;
+            return assert_join_distance(
+                &owner,
+                &mut admitted,
+                distance,
+                matches!(case, Physical::FailedJoin).then_some(&harness),
+            )
+            .await;
         }
         let entered = drome_exchange(
             &owner,
@@ -474,6 +484,47 @@ pub(super) fn physical_context(
                 .fetch_one(&harness.pool)
                 .await?;
             assert_eq!(after_fees, fees, "refused entry cannot charge an arena fee");
+            return Ok(());
+        }
+        if matches!(case, Physical::InitialWaveLimit) {
+            use crate::durability::tibiadrome::MAX_WAVE;
+            assert_eq!((entered.phase, entered.wave), (1, MAX_WAVE - 1));
+            assert!(deps.runtime.lock().await.is_tibiadrome(deps.actor));
+            // Observe clears in a lower shared wave with a personal start near the cap.
+            for (clears, background) in [(10, false), (11, true)] {
+                {
+                    let live = owner
+                        .states
+                        .tibiadrome
+                        .live
+                        .lock()
+                        .map_err(|_| "live battle")?;
+                    let mut battle = live
+                        .get(&session)
+                        .ok_or("active participant")?
+                        .battle
+                        .lock()
+                        .map_err(|_| "active battle")?;
+                    battle.wave = clears;
+                    battle.completed = clears - 1;
+                    battle.clears = clears;
+                }
+                if background {
+                    assert!(owner.drome_sync(session, false).await);
+                } else {
+                    drome_exchange(
+                        &owner,
+                        &mut admitted,
+                        oteryn_protocol_oteryn::arena::DromeAction::Status,
+                    )
+                    .await?;
+                }
+                let settled = persisted_drome_record(&harness).await?;
+                assert_eq!(
+                    (settled.completed, settled.progress.start),
+                    (clears, MAX_WAVE)
+                );
+            }
             return Ok(());
         }
         assert_eq!(
@@ -600,6 +651,56 @@ pub(super) fn physical_context(
                 .collect()
         };
         assert_eq!(targets.len(), 4);
+        if let Physical::RotationDuringBattle(background) = case {
+            let before = persisted_drome_record(&harness).await?;
+            use crate::durability::tibiadrome::ROTATION_SECONDS;
+            harness.root.set_test_quest_clock(i64::from(
+                (before.progress.rotation + 1) * ROTATION_SECONDS,
+            ))?;
+            if background {
+                {
+                    let live = owner
+                        .states
+                        .tibiadrome
+                        .live
+                        .lock()
+                        .map_err(|_| "live battle")?;
+                    let mut battle = live
+                        .get(&session)
+                        .ok_or("active participant")?
+                        .battle
+                        .lock()
+                        .map_err(|_| "active battle")?;
+                    battle.clears = 1;
+                    battle.completed = battle.wave;
+                }
+                let reserved = owner.states.spell_states.lock().await;
+                assert!(!owner.drome_sync(session, false).await);
+                assert!(targets.iter().all(|target| {
+                    deps.runtime
+                        .try_lock()
+                        .is_ok_and(|runtime| runtime.read_actor_position(*target).is_err())
+                }));
+                drop(reserved);
+            }
+            let status = drome_exchange(
+                &owner,
+                &mut admitted,
+                oteryn_protocol_oteryn::arena::DromeAction::Status,
+            )
+            .await?;
+            assert_eq!((status.phase, status.cooldown), (0, 3600));
+            let after = persisted_drome_record(&harness).await?;
+            assert_eq!(after.progress.start, starting_wave - 10);
+            let runtime = deps.runtime.lock().await;
+            assert!(!runtime.is_tibiadrome(deps.actor));
+            assert!(
+                targets
+                    .iter()
+                    .all(|target| runtime.read_actor_position(*target).is_err())
+            );
+            return Ok(());
+        }
         if matches!(case, Physical::NativeWave) {
             let runtime = deps.runtime.lock().await;
             return native_wave::assert_wave(&runtime, &targets, starting_wave);
@@ -1453,8 +1554,10 @@ async fn assert_join_distance(
     owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut crate::gameplay_transport::connection::AdmittedSession,
     distance: i32,
+    failed_join: Option<&Harness>,
 ) -> TestResult {
     use crate::durability::tibiadrome::ROTATION_SECONDS;
+    use crate::gameplay_transport::connection::FreshAdmissionAuthority;
     use oteryn_protocol_oteryn::arena as wire;
     let status = drome_exchange(owner, admitted, wire::DromeAction::Status).await?;
     assert_eq!((status.disposition, status.phase), (1, 0));
@@ -1485,6 +1588,38 @@ async fn assert_join_distance(
             .states
             .tibiadrome
             .test_seed_preparing_battle(first_session, first, center, rotation)?;
+    }
+    if let Some(harness) = failed_join {
+        let shared = owner
+            .states
+            .tibiadrome
+            .live
+            .lock()
+            .map_err(|_| "live battles")?
+            .get(&first_session)
+            .ok_or("first participant")?
+            .battle
+            .clone();
+        {
+            let mut battle = shared.lock().map_err(|_| "shared battle")?;
+            battle.wave = 10;
+            battle.completed = 9;
+        }
+        sqlx::query("ALTER TABLE game_character_tibiadrome ADD CHECK ((body->>'active')::boolean IS NOT TRUE)")
+            .execute(&harness.pool).await?;
+        let payload =
+            wire::encode_match_request(wire::ArenaAction::Drome(wire::DromeAction::Enter))
+                .map_err(debug)?;
+        assert!(
+            owner
+                .arena_match_command(*admitted, admitted.continuity.next_command_id, &payload)
+                .await
+                .is_none()
+        );
+        let battle = shared.lock().map_err(|_| "shared battle")?;
+        assert_eq!((battle.wave, battle.completed), (10, 9));
+        assert!(!owner.states.tibiadrome.test_is_live(session));
+        return Ok(());
     }
     let entered = drome_exchange(owner, admitted, wire::DromeAction::Enter).await?;
     let runtime = owner.runtime.lock().await;
