@@ -1654,6 +1654,9 @@ mod tests {
                         } else if callback
                             .key
                             .starts_with("oteryn:quest-callback/authored-q115-face-")
+                            || callback
+                                .key
+                                .starts_with("oteryn:quest-callback/authored-q115-spring-water")
                         {
                             assert_eq!(callback.quest, "oteryn:quest.roshamuul_quest");
                             "oteryn:quest-progress/roshamuul/dream-warden/"
@@ -1816,8 +1819,17 @@ mod tests {
             ),
             (4, 5, true)
         );
-        // MISSING: the Annihilator lever (Crystal `annihilator.lua`, uid 30015).
-        assert!(callbacks.iter().all(|c| c.selector.unique != Some(30015)));
+        // uid 30015 is the third switch of the Queen of the Banshees (Crystal `lever.lua`),
+        // and nothing else uses it.
+        let third_switch: Vec<_> = callbacks
+            .iter()
+            .filter(|c| c.selector.unique == Some(30015))
+            .map(|c| c.key.as_str())
+            .collect();
+        assert_eq!(
+            third_switch,
+            ["oteryn:quest-callback/banshees-third-switch-30015"]
+        );
         Ok(())
     }
     #[test]

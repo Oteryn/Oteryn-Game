@@ -817,7 +817,7 @@ fn storage_owner_preserves_order_and_rejects_unowned_effects() -> Result<(), Npc
 
 // The accepted source cohorts from both parents retain these exact predecessors.
 // Draconia has no historical definition; Stag and schema2 have separate owners.
-const EXPECTED_LEGACY_QUESTS: [&str; 36] = [
+const EXPECTED_LEGACY_QUESTS: [&str; 37] = [
     "oteryn:quest.a_father_s_burden_quest",
     "oteryn:quest.a_pirates_tail",
     "oteryn:quest.adventurers_guild",
@@ -837,6 +837,7 @@ const EXPECTED_LEGACY_QUESTS: [&str; 36] = [
     "oteryn:quest.oramond_quest",
     "oteryn:quest.outfit_and_addon_quests",
     "oteryn:quest.sea_of_light_quest",
+    "oteryn:quest.shadows_of_yalahar_quest",
     "oteryn:quest.spike_task",
     "oteryn:quest.the_ape_city_quest",
     "oteryn:quest.the_beginning_quest",
@@ -1098,7 +1099,8 @@ fn npc_activation_keeps_exact_legacy_hashes_defaults_and_rejects_incompatible_ro
             .iter()
             .all(|rule| rule.npc.starts_with("oteryn:npc.corym_"))
     );
-    // The historical frozen catalogue has no Draconia definition to alias.
+    // The historical frozen catalogue has no Draconia definition to alias, and the Pits of
+    // Inferno programme uses only the tracks of its own definition.
     let expected_legacy = expected_programmes
         .iter()
         .copied()
@@ -1107,6 +1109,7 @@ fn npc_activation_keeps_exact_legacy_hashes_defaults_and_rejects_incompatible_ro
                 *quest,
                 "oteryn:quest.draconia_quest"
                     | "oteryn:quest.the_order_of_the_stag_quest"
+                    | "oteryn:quest.the_pits_of_inferno_quest"
                     | crate::quest::sea_serpent::QUEST
             )
         })
@@ -1831,6 +1834,17 @@ fn durable_outfit_exchange_uses_owned_snapshot_and_keeps_unknown_effects_closed(
     Ok(())
 }
 
+fn grants_outfit(plan: Option<NpcRulePlan>) -> bool {
+    plan.is_some_and(|plan| {
+        plan.effects.iter().any(|effect| {
+            matches!(
+                effect,
+                NpcRuleEffect::Outfit { .. } | NpcRuleEffect::OutfitAddon { .. }
+            )
+        })
+    })
+}
+
 #[test]
 fn native_yalahar_outfit_branch_has_a_durable_source_plan() -> Result<(), NpcRuleError> {
     let mut facts = Facts::empty();
@@ -1838,8 +1852,13 @@ fn native_yalahar_outfit_branch_has_a_durable_source_plan() -> Result<(), NpcRul
         "oteryn:quest-progress/quest/u8_4/in_service_of_yalahar/questline".into(),
         52,
     );
-    let plan = NpcRuleCatalog::runtime()?
-        .plan_outfit_exchange(&facts.input("oteryn:npc.palimuth", "mission", 0))?
+    let runtime = NpcRuleCatalog::runtime()?;
+    // The outfit needs a current Premium account.
+    let mut input = facts.input("oteryn:npc.palimuth", "mission", 0);
+    assert!(!grants_outfit(runtime.plan_outfit_exchange(&input)?));
+    input.premium_current = true;
+    let plan = runtime
+        .plan_outfit_exchange(&input)?
         .ok_or_else(|| NpcRuleError::Invalid("missing native outfit branch".into()))?;
     assert_eq!(
         plan.selected_rule_keys,
@@ -1861,6 +1880,7 @@ fn native_yalahar_addon_branch_takes_the_crest_and_grants_the_side_achievement()
 -> Result<(), NpcRuleError> {
     const TRACKS: &str = "oteryn:quest-progress/quest/u8_4/in_service_of_yalahar";
     const CREST: &str = "oteryn:item.tibia.i9041";
+    const BLOOD_BROTHERS: &str = "oteryn:quest-progress/quest/u8_4/blood_brothers/mission10";
     for (side, title) in [(1, "Yalahari of Wisdom"), (2, "Yalahari of Power")] {
         let mut facts = Facts::empty();
         facts.tracks.insert(format!("{TRACKS}/questline"), 54);
@@ -1872,8 +1892,17 @@ fn native_yalahar_addon_branch_takes_the_crest_and_grants_the_side_achievement()
             },
             1,
         );
-        let plan = NpcRuleCatalog::runtime()?
-            .plan_outfit_exchange(&facts.input("oteryn:npc.palimuth", "yes", 6))?
+        let runtime = NpcRuleCatalog::runtime()?;
+        // The addon needs a current Premium account and the tenth Blood Brothers mission.
+        let mut input = facts.input("oteryn:npc.palimuth", "yes", 6);
+        input.premium_current = true;
+        assert!(!grants_outfit(runtime.plan_outfit_exchange(&input)?));
+        facts.tracks.insert(BLOOD_BROTHERS.into(), 2);
+        let mut input = facts.input("oteryn:npc.palimuth", "yes", 6);
+        assert!(!grants_outfit(runtime.plan_outfit_exchange(&input)?));
+        input.premium_current = true;
+        let plan = runtime
+            .plan_outfit_exchange(&input)?
             .ok_or_else(|| NpcRuleError::Invalid("missing native addon branch".into()))?;
         assert_eq!(
             plan.effects

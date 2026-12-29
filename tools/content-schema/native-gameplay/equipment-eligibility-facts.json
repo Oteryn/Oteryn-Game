@@ -37,6 +37,8 @@
     {"key": "oteryn:item.tibia.i2914", "pattern_id": 1, "slot": "EXTRA", "item_line": 6283, "level": 0, "vocations": []},
     {"key": "oteryn:item.tibia.i2917", "pattern_id": 1, "slot": "EXTRA", "item_line": 6296, "level": 0, "vocations": []},
     {"key": "oteryn:item.tibia.i2920", "pattern_id": 1, "slot": "EXTRA", "item_line": 6312, "level": 0, "vocations": []},
+    {"key": "oteryn:item.tibia.i2922", "pattern_id": 1, "slot": "EXTRA", "item_line": 6323, "level": 0, "vocations": []},
+    {"key": "oteryn:item.tibia.i2924", "pattern_id": 1, "slot": "EXTRA", "item_line": 6334, "level": 0, "vocations": []},
     {"key": "oteryn:item.tibia.i3004", "pattern_id": 1, "slot": "RING", "item_line": 6654, "level": 0, "vocations": []},
     {"key": "oteryn:item.tibia.i3006", "pattern_id": 1, "slot": "RING", "item_line": 6665, "level": 0, "vocations": []},
     {"key": "oteryn:item.tibia.i3007", "pattern_id": 1, "slot": "RING", "item_line": 6671, "level": 0, "vocations": []},
