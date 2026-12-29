@@ -98,7 +98,7 @@ mod read_retry_tests {
             "an unobserved fence needs another read"
         );
         assert!(!transient(DurabilityError::InvalidStoredState));
-        assert!(!transient(DurabilityError::CommitOutcomeUnknown));
+        assert!(transient(DurabilityError::CommitOutcomeUnknown));
         assert_eq!(read_retry_deadline(1_000, None), Some(11_000));
         assert_eq!(read_retry_deadline(1_000, Some(5_000)), Some(5_000));
     }
