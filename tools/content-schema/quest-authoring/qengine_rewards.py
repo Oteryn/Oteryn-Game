@@ -591,6 +591,70 @@ def apply_corrections(generated):
     return generated
 
 
+def reward_bag_profiles(inputs):
+    path = "data-global/scripts/actions/valuables/random_items.lua"
+    parser = load_module(
+        "qengine_literal_item_tables", "tools/content-migration/event_item_actions.py"
+    )
+    raw = inputs[path]
+    config, _ = parser.table(raw.decode(), "config")
+    digest = sha(raw)
+    bags = []
+    for item, lines in (
+        (15698, "49-80"),
+        (21333, "106-114"),
+        (21334, "115-123"),
+        (22763, "124-146"),
+        (23509, "147-174"),
+        (26186, "175-181"),
+        (27654, "182-191"),
+    ):
+        chances = config[item]["chances"]
+        if item == 15698 and list(chances) != list(range(1, 26)):
+            raise ValueError("GNOMISH_SOURCE_OUTCOME_COUNT")
+        rewards = []
+        last = 0
+        for row in chances.values():
+            # onUse (202-219) rolls 1..10001 and breaks on the first match.
+            # Zero never rolls and the first range covering 6668 owns it.
+            if row["from"] > last + 1 or row["to"] <= last:
+                raise ValueError("REWARD_BAG_SOURCE_RANGE")
+            if item == 15698 and row["from"] != last + 1:
+                raise ValueError("GNOMISH_SOURCE_RANGE_GAP")
+            count = row.get("count", 1)
+            rewards.append(
+                {
+                    "item": f"oteryn:item.tibia.i{row['itemId']}",
+                    "name": "",
+                    "weight": row["to"] - last,
+                    "minimum": count,
+                    "maximum": count,
+                }
+            )
+            last = row["to"]
+        if last != 10001:
+            raise ValueError("REWARD_BAG_SOURCE_ROLL_BOUND")
+        bags.append(
+            {
+                "constant": "QENGINE_GNOMISH_SUPPLY" if item == 15698 else f"RANDOM_{item}",
+                "bag": f"oteryn:item.tibia.i{item}",
+                "playable": True,
+                "selection": "weighted",
+                "picks": 1,
+                "roll_max": last,
+                "donor": f"crystal:{PIN}:{path}:{lines}:sha256:{digest}",
+                "rewards": rewards,
+            }
+        )
+    return encoded(
+        {
+            "schema": "OTERYN_QENGINE_REWARD_BAG_PROFILES/v1",
+            "sources": [{"path": path, "revision": PIN, "sha256": digest}],
+            "bags": bags,
+        }
+    )
+
+
 def build():
     rottin = ROOT / "content/quests/npc-callbacks/rottin-wood.json"
     validate_callbacks(json.loads(rottin.read_bytes()))
@@ -5953,58 +6017,8 @@ def build():
             "callbacks": cookbook_sources(ROOT),
         }
     )
-    # Preserve the source's complete contiguous 1..10001 supply-package table.
-    random_path = "data-global/scripts/actions/valuables/random_items.lua"
-    parser = load_module(
-        "qengine_literal_item_tables", "tools/content-migration/event_item_actions.py"
-    )
-    config, _ = parser.table(inputs[random_path].decode(), "config")
-    chances = config[15698]["chances"]
-    rewards = []
-    last = 0
-    if list(chances) != list(range(1, 26)):
-        raise ValueError("GNOMISH_SOURCE_OUTCOME_COUNT")
-    for row in chances.values():
-        if row["from"] != last + 1 or row["to"] < row["from"]:
-            raise ValueError("GNOMISH_SOURCE_RANGE_GAP")
-        count = row.get("count", 1)
-        rewards.append(
-            {
-                "item": f"oteryn:item.tibia.i{row['itemId']}",
-                "name": "",
-                "weight": row["to"] - row["from"] + 1,
-                "minimum": count,
-                "maximum": count,
-            }
-        )
-        last = row["to"]
-    if last != 10001:
-        raise ValueError("GNOMISH_SOURCE_ROLL_BOUND")
-    generated[
-        "tools/content-schema/native-gameplay/qengine-reward-bag-profiles.json"
-    ] = encoded(
-        {
-            "schema": "OTERYN_QENGINE_REWARD_BAG_PROFILES/v1",
-            "sources": [
-                {
-                    "path": random_path,
-                    "revision": PIN,
-                    "sha256": sha(inputs[random_path]),
-                }
-            ],
-            "bags": [
-                {
-                    "constant": "QENGINE_GNOMISH_SUPPLY",
-                    "bag": "oteryn:item.tibia.i15698",
-                    "playable": True,
-                    "selection": "weighted",
-                    "picks": 1,
-                    "roll_max": 10001,
-                    "donor": f"crystal:{PIN}:{random_path}:49-80:sha256:{sha(inputs[random_path])}",
-                    "rewards": rewards,
-                }
-            ],
-        }
+    generated["tools/content-schema/native-gameplay/qengine-reward-bag-profiles.json"] = (
+        reward_bag_profiles(inputs)
     )
     generated.update(nomads_land())
     generated.update(elane_gloves(inputs))
