@@ -2,6 +2,116 @@
   "schema": 1,
   "callbacks": [
     {
+      "key": "oteryn:quest-callback/kilmaresh/bark-peeler",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33897,
+          "y": 31477,
+          "floor": -7
+        },
+        "native": {
+          "position": {
+            "x": 33897,
+            "y": 31477,
+            "floor": -7
+          },
+          "appearance": 2469,
+          "ordinal": 1
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/set/ritual",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 3
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "https://tibia.fandom.com/wiki/Kilmaresh_Quest/Spoiler#The_Ingredients",
+        "https://tibia.fandom.com/wiki/Bark_Peeler",
+        "https://www.tibiawiki.com.br/wiki/Kilmaresh_Quest",
+        "docs/reference/content-prep/wiki-br-positions-1/positions.txt:206",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:5015",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:58418",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/kilmaresh/actions_peeler.lua:3-16"
+      ],
+      "requires_world_admission": true,
+      "item_reward": {
+        "item": "oteryn:item.tibia.i31328",
+        "count": 1,
+        "contents": []
+      },
+      "success_message": "You have found a bark peeler.",
+      "track_initials": {
+        "oteryn:quest-progress/crystalserver/kilmaresh/set/ritual": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/kilmaresh/box-with-balm",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33878,
+          "y": 31439,
+          "floor": -7
+        },
+        "native": {
+          "position": {
+            "x": 33878,
+            "y": 31439,
+            "floor": -7
+          },
+          "appearance": 21818,
+          "ordinal": 3
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/kilmaresh/shark",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/kilmaresh/box-with-balm",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "https://tibia.fandom.com/wiki/Kilmaresh_Quest/Spoiler#A_Shark_in_Need",
+        "https://tibia.fandom.com/wiki/Box_with_Balm",
+        "https://www.tibiawiki.com.br/wiki/Kilmaresh_Quest",
+        "docs/reference/content-prep/wiki-br-positions-1/positions.txt:183",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:43185",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:59925"
+      ],
+      "requires_world_admission": true,
+      "item_reward": {
+        "item": "oteryn:item.tibia.i31726",
+        "count": 1,
+        "contents": []
+      },
+      "success_message": "You have found a box with balm.",
+      "track_initials": {
+        "oteryn:quest-progress/kilmaresh/box-with-balm": 0
+      }
+    },
+    {
       "key": "oteryn:quest-callback/kilmaresh/eye-frame",
       "quest": "oteryn:quest.kilmaresh_quest",
       "trigger": "use",
