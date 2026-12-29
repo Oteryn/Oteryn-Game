@@ -4,7 +4,9 @@ use super::{Dependencies, TestResult, prepare_current_session};
 use crate::content::channel_content_pin::ChannelContentPin;
 use crate::durability::item_mint::TypedDefinitionRef;
 use crate::foundation::{ChannelRuntimeV1, MovementLocalPosition};
-use crate::gameplay_transport::connection::{FirstEntryOutcome, FreshAdmissionAuthority, UseCommand};
+use crate::gameplay_transport::connection::{
+    FirstEntryOutcome, FreshAdmissionAuthority, UseCommand,
+};
 use crate::gameplay_transport::item_ref_admission::NativeItemWeights;
 use oteryn_protocol_oteryn::world_object::{UseDisposition, WorldObjectTarget};
 
@@ -17,7 +19,14 @@ pub(super) fn retained_world(
         chest,
         native,
         &[
-            (-1, 0), (0, 1), (1, 0), (0, -1), (-1, 1), (1, 1), (-1, -1), (1, -1),
+            (-1, 0),
+            (0, 1),
+            (1, 0),
+            (0, -1),
+            (-1, 1),
+            (1, 1),
+            (-1, -1),
+            (1, -1),
         ],
     )
 }
@@ -263,7 +272,9 @@ pub(super) fn claim_case(
         // for the replay so no Foundation command-result cache can satisfy it.
         let catalogue = std::sync::Arc::new(
             oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
-                .map_err(debug)?.catalogue().clone(),
+                .map_err(debug)?
+                .catalogue()
+                .clone(),
         );
         let mut journey_owner = if outfox {
             let mut owner = deps.owner(&harness, &authority);
@@ -275,6 +286,16 @@ pub(super) fn claim_case(
             deps.initialize(&owner).await;
             enter_mining_helmet_room(&mut owner, &mut admitted).await?;
             Some(owner)
+        } else {
+            None
+        };
+        let premium = if matches!(
+            claim,
+            "oteryn:reward-claim.kv.doublehero1"
+                | "oteryn:reward-claim.kv.doublehero2"
+                | "oteryn:reward-claim.quest.u7_5.elephant_tusk"
+        ) {
+            Some(super::qengine_endgame_stories_fixtures::current_premium(&harness).await?)
         } else {
             None
         };
@@ -290,6 +311,10 @@ pub(super) fn claim_case(
                 owner
             } else {
                 let mut owner = deps.owner(&harness, &authority);
+                if let Some(premium) = &premium {
+                    owner.premium_coordinator = Some(premium);
+                    owner.admit_premium(id(40), admitted.game_session_id);
+                }
                 owner.active_generation = Some(generation);
                 owner.quest_catalogue = Some(std::sync::Arc::clone(&catalogue));
                 owner.movement_cells = (&cells).into();
@@ -312,7 +337,12 @@ pub(super) fn claim_case(
                     command_id: first,
                     item_fence: Some(fence.item_fence()),
                 };
-                vec![owner.use_object(actor, command, target.clone()).await.disposition]
+                vec![
+                    owner
+                        .use_object(actor, command, target.clone())
+                        .await
+                        .disposition,
+                ]
             } else {
                 super::quest_callbacks::wire_uses(&owner, admitted, commands, &target)
                     .await
@@ -352,14 +382,20 @@ pub(super) fn claim_case(
                 "oteryn:reward-claim.kv.barbarianaxe1" => Some("oteryn:quest.barbarian_axe_quest"),
                 "oteryn:reward-claim.kv.battleaxe" => Some("oteryn:quest.battle_axe_quest"),
                 "oteryn:reward-claim.kv.bloodherb" => Some("oteryn:quest.blood_herb_quest"),
-                "oteryn:reward-claim.kv.captain_iglues" => Some("oteryn:quest.captain_iglues_treasure_quest"),
+                "oteryn:reward-claim.kv.captain_iglues" => {
+                    Some("oteryn:quest.captain_iglues_treasure_quest")
+                }
                 _ => None,
             };
             if let Some(quest) = quest {
                 let completed: (i64, i64) = sqlx::query_as(
                     "SELECT (SELECT count(*) FROM game_character_quest_states WHERE character_id=encode($1,'hex')::uuid AND quest_key=$2 AND completed_character_revision IS NOT NULL), (SELECT count(*) FROM game_character_quest_receipts WHERE character_id=encode($1,'hex')::uuid AND quest_key=$2 AND completes)",
                 ).bind(fence.character_id.as_bytes().as_slice()).bind(quest).fetch_one(&harness.pool).await?;
-                assert_eq!(completed, (1, 1), "{quest}: native source claim must record completion exactly once");
+                assert_eq!(
+                    completed,
+                    (1, 1),
+                    "{quest}: native source claim must record completion exactly once"
+                );
             }
         }
         let claims: (i64, i64) = sqlx::query_as("SELECT (SELECT count(*) FROM game_reward_claims WHERE character_id=encode($1,'hex')::uuid AND claim_production_key=$2), (SELECT count(*) FROM game_reward_claim_mint_receipts)")
@@ -398,8 +434,9 @@ async fn enter_mining_helmet_room(
         expected_revision: 0,
     };
     let first = admitted.continuity.next_command_id;
-    let locked = super::quest_callbacks::wire_use_targets_retained(owner, admitted, &[(first, &target)])
-        .await?;
+    let locked =
+        super::quest_callbacks::wire_use_targets_retained(owner, admitted, &[(first, &target)])
+            .await?;
     assert_eq!(locked[0].1, UseDisposition::Locked);
 
     let [budrik] = super::classic_quests_fixtures::install_with_offsets(
@@ -417,8 +454,9 @@ async fn enter_mining_helmet_room(
         );
     }
     let next = admitted.continuity.next_command_id;
-    let opened = super::quest_callbacks::wire_use_targets_retained(owner, admitted, &[(next, &target)])
-        .await?;
+    let opened =
+        super::quest_callbacks::wire_use_targets_retained(owner, admitted, &[(next, &target)])
+            .await?;
     assert_eq!(opened[0].1, UseDisposition::Committed);
     // The door is the tile beside the chest, which itself lets no player stand on it.
     let actor = admitted.runtime_actor.ok_or("Mining Helmet actor")?;
@@ -1030,9 +1068,21 @@ fn time_ring_shadowthorn_source_boxes_mint_exact_rewards_once() -> TestResult {
     }
     super::kill_reward_e2e_fixtures::scenario_thread::run("time-ring-source-boxes", || {
         for (claim, x, reward) in [
-            ("oteryn:reward-claim.kv.timering1", 33038, "oteryn:item.tibia.i3076"),
-            ("oteryn:reward-claim.kv.timering2", 33039, "oteryn:item.tibia.i3053"),
-            ("oteryn:reward-claim.kv.timering3", 33040, "oteryn:item.tibia.i3082"),
+            (
+                "oteryn:reward-claim.kv.timering1",
+                33038,
+                "oteryn:item.tibia.i3076",
+            ),
+            (
+                "oteryn:reward-claim.kv.timering2",
+                33039,
+                "oteryn:item.tibia.i3053",
+            ),
+            (
+                "oteryn:reward-claim.kv.timering3",
+                33040,
+                "oteryn:item.tibia.i3082",
+            ),
         ] {
             claim_case(claim, (x, 32171, -9), &[], 2472, reward, 1)?;
         }

@@ -8,7 +8,7 @@ use oteryn_gameplay_quests::quest::{
 
 use std::collections::BTreeMap;
 
-pub(in super::super) async fn install(
+pub(super) async fn install(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &AdmittedSession,
     h: &Harness,
@@ -24,18 +24,9 @@ pub(in super::super) async fn install(
             owner,
             admitted,
             &[
-                (
-                    "oteryn:quest-progress/quest/u8_54/an_uneasy_alliance/questline".into(),
-                    4,
-                ),
-                (
-                    "oteryn:quest-progress/quest/u8_54/children_of_the_revolution/questline".into(),
-                    17,
-                ),
-                (
-                    "oteryn:quest-progress/quest/u8_54/children_of_the_revolution/mission04".into(),
-                    5,
-                ),
+                ("oteryn:quest-progress/quest/u8_54/an_uneasy_alliance/questline".into(), 4),
+                ("oteryn:quest-progress/quest/u8_54/children_of_the_revolution/questline".into(), 17),
+                ("oteryn:quest-progress/quest/u8_54/children_of_the_revolution/mission04".into(), 5),
             ],
             106,
         )
@@ -84,23 +75,11 @@ pub(in super::super) async fn install(
         // The native Curos and Zalamon routes own these tracks. Start this Tome
         // fixture at their reward stages and drive each reward through its owner.
         for (key, value) in [
-            (
-                "oteryn:quest-progress/quest/u8_54/an_uneasy_alliance/questline",
-                4,
-            ),
-            (
-                "oteryn:quest-progress/quest/u8_54/children_of_the_revolution/questline",
-                17,
-            ),
-            (
-                "oteryn:quest-progress/quest/u8_54/children_of_the_revolution/mission04",
-                5,
-            ),
+            ("oteryn:quest-progress/quest/u8_54/an_uneasy_alliance/questline", 4),
+            ("oteryn:quest-progress/quest/u8_54/children_of_the_revolution/questline", 17),
+            ("oteryn:quest-progress/quest/u8_54/children_of_the_revolution/mission04", 5),
         ] {
-            let mut track = canonical
-                .track(key)
-                .cloned()
-                .ok_or("foreign prerequisite")?;
+            let mut track = canonical.track(key).cloned().ok_or("foreign prerequisite")?;
             track.initial = value;
             tracks.insert(key.into(), track);
         }
@@ -143,26 +122,19 @@ pub(in super::super) async fn install(
     Ok(())
 }
 
-pub(in super::super) async fn frontier_ready(
+pub(super) async fn frontier_ready(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: &AdmittedSession,
     h: &Harness,
     horizons: bool,
 ) -> TestResult {
     if horizons {
-        return seed(
-            h,
-            owner,
-            admitted,
-            &[(format!("{FRONTIER}mission08"), 2)],
-            107,
-        )
-        .await;
+        return seed(h, owner, admitted, &[(format!("{FRONTIER}mission08"), 2)], 107).await;
     }
     apply(owner, admitted, "frontier-ready", 18_000).await
 }
 
-pub(in super::super) async fn frontier_finished(
+pub(super) async fn frontier_finished(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: &AdmittedSession,
     h: &Harness,

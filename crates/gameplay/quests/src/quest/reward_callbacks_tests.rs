@@ -1787,7 +1787,7 @@ mod tests {
                 // adds the journey steps (ecc550cc stays an accepted predecessor), the
                 // Chakoya ambush of the ice cracks follows (07e89fcb stays accepted), then
                 // the quest repair batch (c7f13987 stays accepted).
-                "728800eb9a328d527fa91ae9d615ba2978a6d987ae30d0abf3ce5f70c4c19da7",
+                "87ecb787b2d86f1c68376df2886365c1681924dc208df0b430a93fbefaa951f0",
             ),
             (
                 "oteryn:quest.the_spirit_will_get_you_quest",

@@ -151,11 +151,12 @@ async fn mountain(w: &mut Walk<'_, '_, '_, '_>, quest: &str) -> TestResult {
     assert!(w.is_at(landing(deep)?).await?, "vortex");
     equip(w, 4, "oteryn:item.tibia.i3079", 113).await?;
     let mut approach = trigger(run)?;
-    approach.y += 1;
+    // The stairs are east of the run-up. There is no tile south of it.
+    approach.x += 1;
     w.stand(approach).await?;
     let timer = &run.operations().next().ok_or("jump timer")?.track;
     assert!(w.track(timer).await?.is_none());
-    w.step(North).await?;
+    w.step(West).await?;
     assert!(w.is_at(trigger(run)?).await?);
     assert!(w.track(timer).await?.is_some_and(|v| v > 0));
     for _ in trigger(leap)?.y..trigger(run)?.y {

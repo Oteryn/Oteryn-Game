@@ -479,7 +479,14 @@ def generated(root):
     raids = json.loads(outputs[raid_catalogue.CATALOGUE])["records"]
     active = sum(row["active"] for row in raids)
     hare = raid_catalogue.HALLOWEEN_HARE
-    held = raid_catalogue.GLOBAL_RAID_HOLDS.keys() | (raid_catalogue.HALLOWEEN.keys() - {hare})
+    # The Mutated Pumpkin opens at the World opening through its save_interval calendar.
+    pumpkin = "oteryn:raid.northern_darama_raids.the_mutated_pumpkin"
+    # Their Master's Voice owns the Mad Mage firing, so its XML raid stays inactive.
+    held = (
+        raid_catalogue.GLOBAL_RAID_HOLDS.keys()
+        | (raid_catalogue.HALLOWEEN.keys() - {hare, pumpkin})
+        | {"raid:edron.madmage"}
+    )
     active_keys = {row["key"] for row in raids if row["active"]}
     inactive = {row["key"] for row in raids if not row["active"]}
     crystal_admissions = (
@@ -499,7 +506,7 @@ def generated(root):
         or "raid:darashia.thepalecount" not in active_keys
         or len(crystal_admissions) != 19
         or not crystal_admissions <= active_keys
-        or hare not in active_keys
+        or not {hare, pumpkin} <= active_keys
         or not raid_catalogue.seasonal_raids.DAILY_KEYS.keys() <= active_keys
         or not held <= inactive
         or len(backpack_raid) != 1

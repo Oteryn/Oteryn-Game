@@ -444,7 +444,7 @@ const TIBIA_TALES_AFTER_QUEST_AUDIT: DefinitionHash =
 // The quest repair batch changes the Tibia Tales routes. Measured without the hidden-threats
 // and fountain additions (tibia_tales_before_fountain).
 const TIBIA_TALES_AFTER_QUEST_REPAIR: DefinitionHash =
-    hash(b"1ea58d5dbc5bd3439472f384028a1ae745436e5dad34b23cbf5d82ebfbcf7416");
+    hash(b"614137e7fbf6c3ab8e7f61566e593492146a7227bb097f5109981cc71516e722");
 fn is_content_train_successor(
     quest: &str,
     current: DefinitionHash,
@@ -941,7 +941,7 @@ mod tests {
     // Hero of Rathleton after the quest repair batch, measured with
     // load_embedded_quest_state.
     const HERO_OF_RATHLETON_AFTER_QUEST_REPAIR: DefinitionHash =
-        hash(b"ed52b1feedfac1a73c33db7be8b28f18d3026055afa1dd592e90ebfc2ceee40e");
+        hash(b"c3cb2301c79d853059618e316afca5d72baf7ead76090cd1fb0c1e25b4c70c61");
     const OUTFITS_BEFORE_SHAMAN_ADDONS: DefinitionHash =
         hash(b"a9f70bb9fb2d498c4b82ff905d5b51dc774eb99e51d4701d651971dc15fb5831");
     // q115 Druid Griffinclaw (16fbd31e55) adds one world transition to the Dream Warden
