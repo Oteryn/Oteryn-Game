@@ -237,12 +237,40 @@ fn content_train_accepts_every_changed_staging_save() -> Result<(), String> {
             hash(b"07e89fcbb426a26149dd68434bca64c22b255abccf3f409c7e15f5ae72e36f3b"),
         ),
         (
+            "oteryn:quest.a_father_s_burden_quest",
+            hash(b"4e980e05871cf67a5e2ddd1e86c11df8851ed8217f42d2b554ae585798c2dd5a"),
+        ),
+        (
             "oteryn:quest.a_pirates_tail",
             hash(b"2dfe3bad83f83aacb8d261e64c33b4fb0caef04a8ff63e412f5b82adeb14ea95"),
         ),
         (
+            "oteryn:quest.adventurers_guild",
+            hash(b"82f0aaa1ebcfc63d45a0cba4668e0c6926311ae5bf04ecb0cecf2ced13d30a5a"),
+        ),
+        (
+            "oteryn:quest.alawar_s_vault_quest",
+            hash(b"b1fe959cd8d3119fb3d71b99e6cc321eba56e31c64fbf53df3ddfce27cc0f940"),
+        ),
+        (
+            "oteryn:quest.an_interest_in_botany_quest",
+            hash(b"52556daa86c8cf71ac969d265c21314067baa591f85a2cf8bafa09ca0c3c62e5"),
+        ),
+        (
             "oteryn:quest.ancient_aucar_outfits_quest",
             hash(b"4221aebf42da88e86fd6cc7d22a06d7f36c8fb1a1483bd0215207dd23aacd556"),
+        ),
+        (
+            "oteryn:quest.authored.20_years_a_cook_quest",
+            hash(b"a5cce1401fc0a9cd44e5ad8921d8d24279f44b445ce8be149d6dfdeff9528d4f"),
+        ),
+        (
+            "oteryn:quest.authored.a_pirate_s_death_to_me",
+            hash(b"0943594678456b031f78996f727a44cf17c096c5c1ac511bc68d6bb6e8c71e6d"),
+        ),
+        (
+            "oteryn:quest.authored.annual_autumn_vintage",
+            hash(b"91826ce0374825fc2fa0a210e31fe342ba7bc7489edd745b528518e15228f2fb"),
         ),
         (
             "oteryn:quest.authored.cartography_101_quest",
@@ -251,6 +279,10 @@ fn content_train_accepts_every_changed_staging_save() -> Result<(), String> {
         (
             "oteryn:quest.authored.chakoya_iceberg_mini_world_change",
             hash(b"0b382eea9acbf0a157d4ad82d6c5e55ac5bcbc5f1252fb401367c6bfb38a23c7"),
+        ),
+        (
+            "oteryn:quest.authored.drift_watch",
+            hash(b"0c25b89440374f39c1be9f546423547f3265e61e8ae52928f6326d82dfce2e22"),
         ),
         (
             "oteryn:quest.authored.kazordoon_ore_wagons",
@@ -269,12 +301,20 @@ fn content_train_accepts_every_changed_staging_save() -> Result<(), String> {
             hash(b"119795bf4bcf595e39530d52f9327623abe99cd9a21c9d316114e63d23c4cda9"),
         ),
         (
+            "oteryn:quest.authored.last_creep_standing",
+            hash(b"340ff031414348a3145472c6e8ccd0143a7b3d3fd283ee7e04af161b0fd8c31f"),
+        ),
+        (
             "oteryn:quest.authored.mastermind_potion_quest",
             hash(b"9de149d1bcedb6d2c7c7b06c20a7924e1f76646a913e680cce3962fbb8d7daa3"),
         ),
         (
             "oteryn:quest.authored.nomads_mini_world_change",
             hash(b"f6bfe8ab1b8544286544e7151d250780b00ec25eee0ca7591522f0dc48027814"),
+        ),
+        (
+            "oteryn:quest.authored.noodles_is_gone_mini_world_change",
+            hash(b"915d210193e8706cd892f88cbb4cee2a7646c3f2eeb079bd3cf49556aad78720"),
         ),
         (
             "oteryn:quest.authored.podzilla_quest",
@@ -285,12 +325,24 @@ fn content_train_accepts_every_changed_staging_save() -> Result<(), String> {
             hash(b"3af83a7b4a945e77b9b9e80bc332410c7269f6c164815a9010e6dab46188ea44"),
         ),
         (
+            "oteryn:quest.authored.shards_of_a_broken_moon_quest",
+            hash(b"aa8ad9380878e4289377109a567f5f4216fbd937feffe77189217724f09772b7"),
+        ),
+        (
             "oteryn:quest.authored.the_colours_of_magic",
             hash(b"68f4378e09cc74cf1f75a6c9ddcd8b5e1c79a8d864f22fb65dd55540d88ffcc9"),
         ),
         (
             "oteryn:quest.authored.the_lightbearer",
             hash(b"56826aa088559a6db43749cb6818d76c6c35180b8c6d3acee0cdd58fd64c76a2"),
+        ),
+        (
+            "oteryn:quest.authored.the_repenters_quest",
+            hash(b"4780be9eea399213dee2c8b994ccc5b3d70b8871a3cc3c29ae90302e5506efac"),
+        ),
+        (
+            "oteryn:quest.authored.top_of_the_city_quest",
+            hash(b"80864521acc6b726d94b590e7ec98532ce5c94213605ce77e321ce1def422862"),
         ),
         (
             "oteryn:quest.between_the_lines_quest",
@@ -315,6 +367,10 @@ fn content_train_accepts_every_changed_staging_save() -> Result<(), String> {
         (
             "oteryn:quest.cradle_of_monsters",
             hash(b"7837f846dc04483c028372f72da7826581e3e9863a1956393ef67a3e23f14715"),
+        ),
+        (
+            "oteryn:quest.crystal_wand_quest",
+            hash(b"7af01996e4d0e1f743eb400165ee38c5727f372939bae2caba82452cb28d044a"),
         ),
         (
             "oteryn:quest.cults_of_tibia_quest",
@@ -345,6 +401,10 @@ fn content_train_accepts_every_changed_staging_save() -> Result<(), String> {
             hash(b"3028487441e87eab2dac1511ae8b7f4dbd2090bd16aad91e57ba2e764a3a5e0e"),
         ),
         (
+            "oteryn:quest.edron_goblin_quest",
+            hash(b"ca1227b5ed4166862f71e200057c0532919d13e9c7598430d550ef6498fcd1da"),
+        ),
+        (
             "oteryn:quest.elemental_spheres_quest",
             hash(b"db0c73ac1da220dffa3a272bc914275c1cac7b56a6e8a887c9532da07e1162a3"),
         ),
@@ -359,6 +419,10 @@ fn content_train_accepts_every_changed_staging_save() -> Result<(), String> {
         (
             "oteryn:quest.feral_trappers_quest",
             hash(b"ca878dec272a30a10a4fa448281d9b47f98faf69ecfa2f123fcd7dc5727871a0"),
+        ),
+        (
+            "oteryn:quest.ferumbras_ascension_quest",
+            hash(b"ea43589a7e4f40c773a630173d639c013e7ef1c751f19273dcdb33c50f05df5c"),
         ),
         (
             "oteryn:quest.festive_outfits_quest",
@@ -401,6 +465,10 @@ fn content_train_accepts_every_changed_staging_save() -> Result<(), String> {
             hash(b"0ba7b36bde5611b04e7c98ddacb31c03b6968c4978c715a540e20485d695fa20"),
         ),
         (
+            "oteryn:quest.hot_cuisine_quest",
+            hash(b"dd018f81fad8d5b44cf1731e9fb30e9d352e91f54fc9a1c73537e3e86963dc0d"),
+        ),
+        (
             "oteryn:quest.hunting_for_tokens",
             hash(b"8dc1362c42fd61b07819e00936f2d43e87fc64c44b7a7f379c2557d7612832d5"),
         ),
@@ -429,12 +497,32 @@ fn content_train_accepts_every_changed_staging_save() -> Result<(), String> {
             hash(b"928732ade19d7137546fa47c32c1e4e4b673f44d5b6471d5754b7308e5ba458b"),
         ),
         (
+            "oteryn:quest.marlin_trophy_quest",
+            hash(b"44664d46c693534b9d46a022783af45546673051f343fb48a21f35356e316744"),
+        ),
+        (
             "oteryn:quest.nightmare_isles_mini_world_change",
             hash(b"100a589f26ce74bedb17370641470b98cd975152346fc95b3039cdf2f1dfb872"),
         ),
         (
             "oteryn:quest.nightmare_outfits_quest",
             hash(b"908b0b91d555489fafeab52dda2bb65a3d39be08634cd743037511aecd429e0b"),
+        ),
+        (
+            "oteryn:quest.nobleman_outfits_quest",
+            hash(b"2d94fb837846d4f3a4568d286ab6b32cce9516dd183cf258685ecf845c2432fa"),
+        ),
+        (
+            "oteryn:quest.oramond_quest",
+            hash(b"3fdb62374567f6b50504d0c4a8efcc5c9c00000f6c2a5101dcbc7f69e8730c87"),
+        ),
+        (
+            "oteryn:quest.outfit_and_addon_quests",
+            hash(b"f0b4cbc2acec82d985f26f7ce7da2cca5bd2cb2f28d6417fafef368a7b3d175d"),
+        ),
+        (
+            "oteryn:quest.pilgrimage_of_ashes",
+            hash(b"c4741651e400c7b96252a6361f54b5e1aa0a2f1fd727aa6cb129753a39c94304"),
         ),
         (
             "oteryn:quest.primal_ordeal_quest",
@@ -447,6 +535,14 @@ fn content_train_accepts_every_changed_staging_save() -> Result<(), String> {
         (
             "oteryn:quest.rottin_wood_and_the_married_men_quest",
             hash(b"089502703528e986801472ceae0276f6d66ed6a185a324e31ac50cb6be87b83f"),
+        ),
+        (
+            "oteryn:quest.secret_service_quest",
+            hash(b"575a570512fd4edb2a746ff70c8571ad3edc2eb733e911684c4867244ccf5712"),
+        ),
+        (
+            "oteryn:quest.serpentine_tower_quest",
+            hash(b"7a452c90c540ed8c90d5becc56d4054dad8204f1f3aca20b6b57f09beec7c09a"),
         ),
         (
             "oteryn:quest.shadows_of_yalahar_quest",
@@ -465,6 +561,10 @@ fn content_train_accepts_every_changed_staging_save() -> Result<(), String> {
             hash(b"043a21afc8436d2a4a6e555ce1751baadc23c1b858fbefa4265d9c844f869bfd"),
         ),
         (
+            "oteryn:quest.studded_legs_quest",
+            hash(b"44a8964c6c0f0ece97ffb26bcd637b1c680b78c7f5f976dcdced3138c90df900"),
+        ),
+        (
             "oteryn:quest.swamp_fever_world_change",
             hash(b"584b3df0c404bbbd8535e97620db2f7506197a265484a6183bfa41c999d840b2"),
         ),
@@ -481,12 +581,24 @@ fn content_train_accepts_every_changed_staging_save() -> Result<(), String> {
             hash(b"95ade34a646d5a3724b7aba9cb0a682aa3c9dee695d1bb48b861252b2756d6aa"),
         ),
         (
+            "oteryn:quest.the_ape_city_quest",
+            hash(b"36a42b73db21b6e58303c3f613656d1c9d78f8bf741152d68dc14f9d71ecaa31"),
+        ),
+        (
             "oteryn:quest.the_beginning_quest",
             hash(b"5de83e7ef35fe29557872c8972d3f2111f9fce06c9bbde794d9eab1753d577c0"),
         ),
         (
+            "oteryn:quest.the_djinn_war_efreet_faction",
+            hash(b"c6f737cbaed95780016ff58741e3c52a5eee6a74eb3e14474292dbc8f9450bd7"),
+        ),
+        (
             "oteryn:quest.the_dream_courts_quest",
             hash(b"25381e77ed369b94362465b2e87ffc38367c3192afb05c4a018e7eb6d4055734"),
+        ),
+        (
+            "oteryn:quest.the_explorer_society_quest",
+            hash(b"8f1ce13eddc54f2daf4784a11892b7647d4367e4ce60a93a0a6897a514314aa9"),
         ),
         (
             "oteryn:quest.the_first_dragon_quest",
@@ -495,6 +607,10 @@ fn content_train_accepts_every_changed_staging_save() -> Result<(), String> {
         (
             "oteryn:quest.the_gravedigger_of_drefia_quest",
             hash(b"83489973789a7dfed7bc744c83e9c3d3c841d75d6b54a16238b386ace5d551c4"),
+        ),
+        (
+            "oteryn:quest.the_hidden_city_of_beregar_quest",
+            hash(b"43e7089bee32425dd0822d7cce1de659b2304ede17bd20354d0cadcb602d1ceb"),
         ),
         (
             "oteryn:quest.the_ice_islands_quest",
@@ -507,6 +623,14 @@ fn content_train_accepts_every_changed_staging_save() -> Result<(), String> {
         (
             "oteryn:quest.the_isle_of_evil_quest",
             hash(b"d8fff1fc1dc3ccdbc0e91e301f5cfc0fe1845bb9b312d32e9683811ce62e7ba2"),
+        ),
+        (
+            "oteryn:quest.the_new_frontier_quest",
+            hash(b"f2d9f78c1c005d126a11179c497869ffbf23ed1a221e6f6b7870fd5241545391"),
+        ),
+        (
+            "oteryn:quest.the_order_of_the_lion_quest",
+            hash(b"40d8f913bdc7aed6f6827e882cf441b288e7a9f2b252d5fe8d2a9b541aa1b7c6"),
         ),
         (
             "oteryn:quest.the_order_of_the_stag_quest",
@@ -537,8 +661,32 @@ fn content_train_accepts_every_changed_staging_save() -> Result<(), String> {
             hash(b"c4c74a7363b38c496add8a8fd3f81a39729f225efde2debb4857d660017b702c"),
         ),
         (
+            "oteryn:quest.the_secret_library_quest",
+            hash(b"5aed568e44407cc49f6c33d12062c9fb1f96a292967c8c8ffa09eae975d22686"),
+        ),
+        (
+            "oteryn:quest.the_shattered_isles_quest",
+            hash(b"89dee2219f8ccca8b30b7944cf0e4f6fddb0a16cdd2b7cf05e33a3e7c8dbb6a6"),
+        ),
+        (
+            "oteryn:quest.the_thieves_guild_quest",
+            hash(b"632f9b025884357dcf04ca7b00eea6107ba26b5d2a3f30bafab004e346a9ed47"),
+        ),
+        (
+            "oteryn:quest.the_travelling_trader_quest",
+            hash(b"b28f4899812529bf25b91ea2a4328732e5a831b4845686dbbf476a128e525250"),
+        ),
+        (
             "oteryn:quest.tibia_tales",
             hash(b"ac66364f1bd45c23b495fcb751eafafed446b36a48cf10ac16af92c4170849b6"),
+        ),
+        (
+            "oteryn:quest.tinder_box_quest_chyllfroest",
+            hash(b"559afe4184b3b5d98fdf71ad4ea2f346003c1ed6de3e5b15528c3449afb70a6d"),
+        ),
+        (
+            "oteryn:quest.to_blind_the_enemy_quest",
+            hash(b"b4d068af8c2d09a67d56d11bc411f35e65ef6f4a1cb0b4e76b7508e4919c677a"),
         ),
         (
             "oteryn:quest.too_hot_to_handle_quest",
@@ -549,8 +697,16 @@ fn content_train_accepts_every_changed_staging_save() -> Result<(), String> {
             hash(b"906fd65c84d163f00c38beb63d13e49d28b4d789b066378fb13695babebe823e"),
         ),
         (
+            "oteryn:quest.treasure_island_quest",
+            hash(b"9689efb4dceab531b551b3f799aaa8ee255ebde44b4e134d8e8956db21ff334b"),
+        ),
+        (
             "oteryn:quest.troll_sabotage_quest",
             hash(b"65f7eb49763f25213fa73b3b7ae82981a70ceceb7b1394058dcb2f2cb499baef"),
+        ),
+        (
+            "oteryn:quest.what_a_foolish_quest",
+            hash(b"dccf0c79eb2f72d3c4b275f5e73b23b3bad8a94c25b86c668a2d03d0ea9ceb6f"),
         ),
         (
             "oteryn:quest.within_the_tides_quest",
