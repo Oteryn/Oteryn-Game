@@ -11367,6 +11367,7 @@
       "requirements": null,
       "success_message": null,
       "sources": [
+        "tibiawiki-fandom:Ferumbras' Ascension Quest/Spoiler:2026-08-29:Important Notes",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_rat_lever.lua:1-23",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/creaturescripts_bosses_kill.lua:1-150",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:526",
@@ -11469,7 +11470,7 @@
               },
               "limit_ms": 1200000,
               "after_kill_ms": 60000,
-              "cooldown_s": 172800,
+              "cooldown_s": 158400,
               "fight": {
                 "boss_key": "oteryn:boss.the_lord_of_the_lice",
                 "boss": "oteryn:creature.the_lord_of_the_lice",
@@ -12130,6 +12131,7 @@
       "requirements": null,
       "success_message": null,
       "sources": [
+        "tibiawiki-fandom:Ferumbras' Ascension Quest/Spoiler:2026-08-29:Important Notes",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_the_shatterer_lever.lua:1-23",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_the_shatterer_levers.lua:1-129",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/creaturescripts_the_shatterer_kill.lua:82-105",
@@ -12233,7 +12235,7 @@
               },
               "limit_ms": 1200000,
               "after_kill_ms": 120000,
-              "cooldown_s": 172800,
+              "cooldown_s": 158400,
               "fight": {
                 "boss_key": "oteryn:boss.the_shatterer",
                 "boss": "oteryn:creature.the_shatterer",
@@ -17615,6 +17617,7 @@
       "requirements": null,
       "success_message": null,
       "sources": [
+        "tibiawiki-fandom:Ferumbras' Ascension Quest/Spoiler:2026-08-29:Important Notes",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_ferumbras_lever.lua:1-63",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/creaturescripts_rift_invader_death.lua:1-71",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/creaturescripts_ferumbras_soul_splinter.lua:1-19",
@@ -17868,7 +17871,7 @@
               },
               "limit_ms": 1200000,
               "after_kill_ms": 60000,
-              "cooldown_s": 1728000,
+              "cooldown_s": 1195200,
               "fight": {
                 "boss_key": "oteryn:boss.ascending_ferumbras",
                 "boss": "oteryn:creature.ascending_ferumbras",

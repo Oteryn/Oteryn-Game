@@ -91,6 +91,21 @@ async fn play(
     .ok_or("Mazarius")?;
     let mut pos: Position = serde_json::from_value(placement["cell"].clone())?;
     pos.floor = -pos.floor;
+    let portal = gate.selector.position.ok_or("gate tile")?;
+    let dungeon = gate.teleport.ok_or("dungeon")?;
+    let back = callback("authored-ferumbras-return")?;
+    let exit = back.selector.position.ok_or("return tile")?;
+    let world = super::quest_world_callbacks_fixtures::world_with_cells(
+        &gate,
+        start,
+        &[portal, dungeon, exit, pos],
+    )?;
+    owner.movement_cells = std::sync::Arc::new(
+        world
+            .movement_cells(owner.movement_cells())
+            .map_err(debug)?,
+    )
+    .into();
     let [npc] = install_positions(owner, a, [&trade.npc], [pos]).await?;
     select_outfit_capabilities(owner, a)?;
     assert!(!talk(owner, a, npc, 601, "hi").await?.is_empty());
@@ -149,7 +164,6 @@ async fn play(
     );
     assert_eq!(quantity(h, &rod.item).await?, 1);
     assert_eq!(progress().await?, Some(1));
-    let portal = gate.selector.position.ok_or("gate tile")?;
     assert_eq!(start.x, portal.x);
     for id in 0..start.y.checked_sub(portal.y).ok_or("north gate")? {
         step(owner, a, 609 + u64::from(id), StepDirection::North).await?;
@@ -161,6 +175,25 @@ async fn play(
         .read_actor_position(a.runtime_actor.ok_or("actor")?)
         .map_err(debug)?
         .position();
-    assert_eq!(actual, local(gate.teleport.ok_or("dungeon")?));
+    assert_eq!(actual, local(dungeon));
+    // With no pieces the return portal must send us back to the original room.
+    let mut command = 620;
+    for _ in exit.x..dungeon.x {
+        step(owner, a, command, StepDirection::West).await?;
+        command += 1;
+    }
+    for _ in exit.y..dungeon.y {
+        step(owner, a, command, StepDirection::North).await?;
+        command += 1;
+    }
+    let returned = owner
+        .runtime
+        .lock()
+        .await
+        .read_actor_position(a.runtime_actor.ok_or("actor")?)
+        .map_err(debug)?
+        .position();
+    assert_eq!(returned, local(start));
+    assert_ne!(Some(start), back.teleport);
     Ok(())
 }
