@@ -247,6 +247,7 @@ async fn play(
             let mut next = a.continuity.next_command_id;
             say(owner, a, willard, &mut next, &["package for rashid"]).await?;
             assert_eq!(value(owner, a, track).await?, 2);
+            assert_eq!(value(owner, a, mission).await?, 2);
             teleport(owner, a, outside).await?;
             assert_ne!(
                 use_object(owner, a, &door).await?,
