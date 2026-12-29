@@ -141,7 +141,7 @@ pub struct StepPublication<'a> {
 }
 
 impl StepPublication<'_> {
-    /// The detached read ended before any movement or gameplay write.
+    /// Requalify an unpublished step at the same origin. A snow write reuses its departure event.
     pub fn recollect_from_origin(&mut self) {
         *self.recollect_from = self
             .origin
@@ -861,9 +861,15 @@ impl<H: MovementHost> MovementOwner<'_, '_, '_, '_, H> {
                 None
             };
             let snow = self.host.bundle_map().is_some_and(|map| {
-                runtime
-                    .read_actor_position(actor)
-                    .is_ok_and(|origin| snow_at(map, origin.position()))
+                runtime.read_actor_position(actor).is_ok_and(|origin| {
+                    snow_at(
+                        map,
+                        origin.position(),
+                        runtime
+                            .actor_staff_visibility(actor)
+                            .is_ok_and(|(ghost, _, _)| ghost),
+                    )
+                })
             });
             // Decided for this step before a connection is taken: only a step that may meet a
             // blood listener, a cloak-blood cell or a player field reads the ground.
@@ -1285,11 +1291,17 @@ impl<H: MovementHost> MovementOwner<'_, '_, '_, '_, H> {
                 })()
             }
         } else if ordinary_step {
+            let ghost = turn.as_ref().is_some_and(|current| {
+                current
+                    .runtime
+                    .actor_staff_visibility(actor)
+                    .is_ok_and(|(ghost, _, _)| ghost)
+            });
             let snow = self
                 .host
                 .bundle_map()
                 .zip(origin)
-                .is_some_and(|(map, origin)| snow_at(map, origin.position()));
+                .is_some_and(|(map, origin)| snow_at(map, origin.position(), ghost));
             let mut pass = Some(field_pass);
             if !snow && pass.as_ref().is_some_and(Result::is_ok) {
                 let Some(previous) = turn.take() else {

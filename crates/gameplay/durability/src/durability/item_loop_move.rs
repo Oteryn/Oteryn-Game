@@ -2521,6 +2521,11 @@ pub fn plan_map_item_loop_mint(
     Ok(())
 }
 
+#[cfg(feature = "test-support")]
+tokio::task_local! {
+    pub static LOSE_GROUND_RELOCATION_ACK: std::cell::Cell<bool>;
+}
+
 impl DurabilityRoot {
     /// MAP-PICKUP-1: read-only destination/weight admission before reserving a MINT.
     /// Reuses the live loop's planner; the move rechecks everything under its own fence.
@@ -3088,6 +3093,12 @@ impl DurabilityRoot {
                                 return Ok(Err(LoopMoveRefusal::Stale));
                             }
                             match super::db::commit_semantic_transaction(tx, deadline).await {
+                                #[cfg(feature = "test-support")]
+                                Ok(()) if current.is_some()
+                                    && LOSE_GROUND_RELOCATION_ACK.try_with(|armed| armed.replace(false)) == Ok(true) =>
+                                {
+                                    Err(DurabilityError::CommitOutcomeUnknown)
+                                }
                                 Ok(()) => Ok(Ok(receipt)),
                                 // A replay can already be durable when this transaction rolls back.
                                 Err(DurabilityError::CommitRejected | DurabilityError::CommitTransactionTimeout)

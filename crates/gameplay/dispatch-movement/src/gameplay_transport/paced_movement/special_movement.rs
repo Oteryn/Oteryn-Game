@@ -340,15 +340,19 @@ impl<H: crate::gameplay_transport::host::MovementHost>
         pin: [u8; 32],
         departures: &[SnowDeparture],
         publish: impl FnOnce() + Send,
-    ) {
+    ) -> Result<(), crate::durability::DurabilityError> {
         use crate::durability::{DurabilityError, spell_item_transaction as item_tx};
         use crate::foundation::{CommandId, CommandRef};
 
-        let mut context = (self, permit, departures, Some(publish));
+        let (last, prior) = departures
+            .split_last()
+            .ok_or(DurabilityError::Unavailable)?;
+        let event = last.event();
+        let mut context = (self, permit, prior, None, Some(publish));
         let result = pass
             .run_with_context(&mut context, move |holder, deadline, ctx| {
                 Box::pin(async move {
-                    let (owner, permit, departures, publish) = ctx;
+                    let (owner, permit, prior, attempted_fence, publish) = ctx;
                     let mut tx = item_tx::begin_spell_owner_transaction(holder, deadline).await?;
                     let current = FreshAdmissionStore::from_root(owner.root.clone())
                         .current_session_in_transaction(&mut tx, session)
@@ -376,10 +380,7 @@ impl<H: crate::gameplay_transport::host::MovementHost>
                     )
                     .await
                     .map_err(spell_item_durability_error)?;
-                    let (last, prior) = departures
-                        .split_last()
-                        .ok_or(DurabilityError::Unavailable)?;
-                    for departure in prior {
+                    for departure in *prior {
                         crate::durability::account_achievement::add_snowbunny_progress(
                             &mut tx,
                             fence.character_id,
@@ -387,10 +388,11 @@ impl<H: crate::gameplay_transport::host::MovementHost>
                         )
                         .await?;
                     }
+                    *attempted_fence = Some(fence);
                     crate::durability::account_achievement::commit_snowbunny_progress(
                         tx,
                         fence.character_id,
-                        &last.event(),
+                        &event,
                         deadline,
                     )
                     .await?;
@@ -401,12 +403,43 @@ impl<H: crate::gameplay_transport::host::MovementHost>
                 })
             })
             .await;
-        if let Err(error) = result {
+        let result = if matches!(result, Err(DurabilityError::CommitOutcomeUnknown))
+            && let Some(fence) = context.3
+        {
+            let events: Vec<_> = departures.iter().map(SnowDeparture::event).collect();
+            let observed = async {
+                let pass = self.root.issue_ready_semantic_pass().await?;
+                pass.run_with_context(&mut context.4, move |holder, deadline, publish| {
+                    Box::pin(async move {
+                        let committed =
+                            crate::durability::account_achievement::snowbunny_departure_committed(
+                                holder, deadline, fence, &events,
+                            )
+                            .await?;
+                        if committed && let Some(publish) = publish.take() {
+                            publish();
+                        }
+                        Ok(committed)
+                    })
+                })
+                .await
+            }
+            .await;
+            match observed {
+                Ok(true) => Ok(()),
+                Ok(false) => Err(DurabilityError::Unavailable),
+                Err(_) => Err(DurabilityError::CommitOutcomeUnknown),
+            }
+        } else {
+            result
+        };
+        if let Err(error) = &result {
             operator_event(match error {
                 DurabilityError::CommitOutcomeUnknown => "snowbunny_departure_commit_unknown",
                 _ => "snowbunny_departure_write_refused",
             });
         }
+        result
     }
 }
 

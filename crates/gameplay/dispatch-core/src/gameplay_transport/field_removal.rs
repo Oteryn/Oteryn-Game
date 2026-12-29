@@ -13,6 +13,7 @@ pub struct PendingFieldRemoval {
     pub tool: Option<[u8; 16]>,
     pub command: Option<u64>,
     pub binding: Option<[u8; 32]>,
+    pub snow_events: Vec<[u8; 16]>,
 }
 
 #[cfg(any(test, feature = "test-support"))]

@@ -315,7 +315,7 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
             let item=item.item_instance_id;
             let write = read.authorize_write(&mut tx, permit, owner.root).await.map_err(|_| crate::durability::DurabilityError::Unavailable)?;
             crate::durability::field_removal::remove_field_in_transaction(&mut tx,owner.root,&write,item,Some(tool),Some(command.command_id),Some(binding)).await.map_err(|_|crate::durability::DurabilityError::Unavailable)?;
-            let pending=PendingFieldRemoval{actor,fence,content:native.source_digest(),target:address,item,tool:Some(tool),command:Some(command.command_id),binding:Some(binding)};
+            let pending=PendingFieldRemoval{actor,fence,content:native.source_digest(),target:address,item,tool:Some(tool),command:Some(command.command_id),binding:Some(binding),snow_events:Vec::new()};
             let mut window=permit.open_commit_window(pending,park);
             *committing=true;
             crate::durability::pvp_live::commit_live_pvp_transaction(tx,deadline,&mut window).await?;
@@ -469,6 +469,11 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
                 )
                 .await
                 .map_err(|_| crate::durability::DurabilityError::Unavailable)?;
+                for event in &pending.snow_events {
+                    crate::durability::account_achievement::add_snowbunny_progress(
+                        &mut tx, pending.fence.character_id, event,
+                    ).await?;
+                }
             }
             // A USE attempt retains a separate receipt owner which publishes Rejected
             // when its removal receipt is absent; do not recreate that rejected write.

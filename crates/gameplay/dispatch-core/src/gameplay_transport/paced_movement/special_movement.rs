@@ -392,7 +392,10 @@ pub fn command_movement_policy<T>(policy: Result<Option<T>, HolderBusy>) -> Opti
     }
 }
 
-pub fn snow_at(map: &BundleMap, position: MovementLocalPosition) -> bool {
+pub fn snow_at(map: &BundleMap, position: MovementLocalPosition, ghost: bool) -> bool {
+    if ghost {
+        return false;
+    }
     tile_entries(map, position).is_some_and(|tile| {
         tile.entries
             .iter()
@@ -453,6 +456,7 @@ pub fn snow_departures(
     session: GameSessionId,
     origin: crate::foundation::MovementPositionSnapshot,
     now: u64,
+    ghost: bool,
 ) -> Result<Vec<SnowDeparture>, crate::movement::MovementError> {
     let Some(tile) = tile_entries(map, origin.position()) else {
         return Ok(Vec::new());
@@ -460,7 +464,7 @@ pub fn snow_departures(
     tile.entries
         .into_iter()
         .filter_map(|(key, before)| {
-            let after = snow_transform(before.appearance_id, true, false)?;
+            let after = snow_transform(before.appearance_id, true, ghost)?;
             map.facts.movement_item_facts(after)?;
             let revision = map.facts.object_revision(key);
             if now.checked_add(SPECIAL_TILES.snow_decay_us).is_none()
