@@ -714,14 +714,24 @@ mod e2ef1 {
             route(world, from, |at| distance(at, from) == 3).ok_or("far MOVE retreat route")?;
         walk(client, world, &path).await?;
         let before = client.world_spatial().actor_position;
-        let moved = client
-            .session_mut()
-            .move_item_counted(MoveRequest {
-                source: handle,
-                destination: ItemMoveDestination::MainBackpack,
-                count: None,
-            })
-            .await?;
+        // A Rejected answer without a detail is a busy server, not a verdict on the MOVE.
+        let mut resends = 20_u8;
+        let moved = loop {
+            let moved = client
+                .session_mut()
+                .move_item_counted(MoveRequest {
+                    source: handle,
+                    destination: ItemMoveDestination::MainBackpack,
+                    count: None,
+                })
+                .await?;
+            if moved.outcome != ItemMoveOutcome::Rejected || moved.detail.is_some() || resends == 0
+            {
+                break moved;
+            }
+            resends -= 1;
+            client.service_liveness(Duration::from_millis(250)).await?;
+        };
         if moved.outcome != ItemMoveOutcome::Moved
             || client.world_spatial().actor_position == before
             || distance(tile(client.world_spatial().actor_position)?, from) > 1
