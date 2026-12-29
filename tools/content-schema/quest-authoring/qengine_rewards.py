@@ -6125,6 +6125,45 @@ def build():
         }
     )
     quest_shops.append(sea_serpent.shop())
+    quest_shops.append(
+        {
+            "npc": "oteryn:npc.smaralda",
+            "service": "oteryn:service.quest_shop.smaralda",
+            "offers": [
+                {
+                    "item": {
+                        "family": "Item",
+                        "key": "oteryn:item.tibia.i12237",
+                        "revision": "definition-r1",
+                    },
+                    "direction": "SellToPlayer",
+                    "unit_price": 500,
+                    "count": 1,
+                    "sub_type": None,
+                    "requirements": [
+                        {
+                            "quest": "oteryn:quest.authored.a_pirate_s_death_to_me",
+                            "track": "oteryn:quest-progress/authored/a_pirate_s_death_to_me/bag",
+                            "initial": 0,
+                            "minimum": 1,
+                            "maximum": 1,
+                        },
+                        {
+                            "quest": "oteryn:quest.authored.a_pirate_s_death_to_me",
+                            "track": "oteryn:quest-progress/authored/a_pirate_s_death_to_me/captures",
+                            "initial": 0,
+                            "minimum": 0,
+                            "maximum": 4,
+                        },
+                    ],
+                }
+            ],
+            "sources": [
+                "https://tibia.fandom.com/index.php?curid=50864&oldid=1050342",
+                "content/quests/authored-bindings/m01a-a-pirates-death-to-me.json#s2-bag",
+            ],
+        }
+    )
     quest_shops.sort(key=lambda shop: shop["npc"])
     if len({shop["npc"] for shop in quest_shops}) != len(quest_shops):
         raise ValueError("DUPLICATE_NPC_QUEST_SHOP")
