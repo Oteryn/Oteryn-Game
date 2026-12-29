@@ -333,7 +333,11 @@ where
                             .monster_melee
                             .creature_ai
                             .state(*actor)
-                            .and_then(|ai| ai.target()),
+                            .and_then(|ai| ai.target())
+                            .filter(|target| {
+                                !states.is_dead(*target)
+                                    && census.iter().any(|(actor, _, _)| actor == target)
+                            }),
                     )
                 })
                 .collect(),
