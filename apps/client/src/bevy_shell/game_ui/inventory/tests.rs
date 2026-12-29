@@ -505,6 +505,8 @@ mod batch12_purse;
 mod batch13_letter;
 #[path = "tests/batch14_soul_cap.rs"]
 mod batch14_soul_cap;
+#[path = "tests/batch19_minimised.rs"]
+mod batch19_minimised;
 #[path = "tests/extras.rs"]
 mod extras;
 #[path = "tests/item_commands.rs"]
