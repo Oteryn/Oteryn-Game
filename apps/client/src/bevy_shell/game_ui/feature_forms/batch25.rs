@@ -9,6 +9,7 @@ use bevy::prelude::*;
 mod account_friends;
 mod boss_rewards;
 mod every_form;
+mod friend_settings;
 mod guild;
 mod guild_bank;
 mod guild_founding;
