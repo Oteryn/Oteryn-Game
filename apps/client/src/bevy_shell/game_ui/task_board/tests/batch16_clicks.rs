@@ -11,6 +11,8 @@ use oteryn_client_ui::task_board::task_board::{
     soulpit,
 };
 
+mod batch32_elite;
+
 /// The query of the whole board: action, selection and an empty race.
 const REFRESH: [u8; 6] = [8, 4, 16, 0, 26, 0];
 

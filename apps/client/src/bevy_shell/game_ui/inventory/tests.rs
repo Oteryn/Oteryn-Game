@@ -515,6 +515,8 @@ mod batch25_parcel;
 mod batch27_house;
 #[path = "tests/batch31_manual_sort.rs"]
 mod batch31_manual_sort;
+#[path = "tests/batch32_letters.rs"]
+mod batch32_letters;
 #[path = "tests/extras.rs"]
 mod extras;
 #[path = "tests/item_commands.rs"]
