@@ -9,6 +9,7 @@ use crate::gameplay_transport::connection::UseCommand;
 use crate::gameplay_transport::session_ingress::{CommandAction, SessionCommandStream};
 use crate::map::view::MapFacts;
 use oteryn_protocol_oteryn::world_object::{WorldObjectTarget, encode_use_intent};
+use std::sync::atomic::Ordering;
 
 #[test]
 fn museum_lever_recovery_runs_the_original_script_once() -> TestResult {
@@ -69,12 +70,13 @@ fn museum_lever_recovery_runs_the_original_script_once() -> TestResult {
                     item_fence: Some(current_fence(owner, session).await?.item_fence()),
                 };
                 let actor = admitted.runtime_actor.ok_or("museum actor")?;
-                let (_, lost) = crate::durability::with_single_stalled_commit_response(
-                    2,
-                    owner.use_quest_callback(actor, command, map, &target),
-                )
-                .await;
-                assert!(lost, "the callback reached COMMIT");
+                let interrupt = &owner.states.quest_callbacks.interrupt_after_commit;
+                interrupt.store(true, Ordering::Release);
+                let _ = owner.use_quest_callback(actor, command, map, &target).await;
+                assert!(
+                    !interrupt.load(Ordering::Acquire),
+                    "the callback reached COMMIT"
+                );
                 assert_eq!(stage(h, MISSION).await?, Some(13));
                 assert!(owner.has_pending_quest_callback(session));
                 drop(stream);
