@@ -231,8 +231,23 @@ async fn route(
     step(owner, a, 1, 0).await?;
     assert_eq!(stage(h, &entry.storage[1].track).await?, Some(1));
     arrive(owner, a, tile(outside)).await?;
+    owner
+        .states
+        .chat
+        .admit(session, "Palace visitor", owner.owner_now());
     assert_eq!(use_site(owner, a, orchid).await?, Rejected);
-    assert_eq!(owner.states.chat.drain(session).iter().filter(|line|matches!(line,oteryn_protocol_oteryn::chat::ChatLine::Private{text,..} if text=="You see the images of liches, fire and energy elementals, hydras and destroyers over the doorframe. They're dark and faint.")).count(),1);
+    let hint = "You see the images of liches, fire and energy elementals, hydras and destroyers over the doorframe. They're dark and faint.";
+    let messages = owner.states.chat.drain(session);
+    assert_eq!(
+        messages
+            .iter()
+            .filter(|line| matches!(
+                line,
+                oteryn_protocol_oteryn::chat::ChatLine::Private { text, .. } if text == hint
+            ))
+            .count(),
+        1
+    );
     for name in [
         "engenc-asura-native-s2",
         "engenc-asura-native-s3",
