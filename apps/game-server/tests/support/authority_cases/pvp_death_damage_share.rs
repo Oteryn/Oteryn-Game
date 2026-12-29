@@ -33,6 +33,23 @@ impl DeathPremiumOwner for RecentDamage {
 
 #[test]
 fn a_monster_kill_consumes_blessings_by_the_player_damage_share() -> TestResult {
+    share_case(
+        "a_monster_kill_consumes_blessings_by_the_player_damage_share",
+        false,
+    )
+}
+
+/// The World sets the experience formula of every death with a player's damage in it; the 5 %
+/// share decides only the protection.
+#[test]
+fn a_monster_kill_on_retro_hardcore_keeps_the_world_experience_loss() -> TestResult {
+    share_case(
+        "a_monster_kill_on_retro_hardcore_keeps_the_world_experience_loss",
+        true,
+    )
+}
+
+fn share_case(name: &'static str, retro_hardcore: bool) -> TestResult {
     let Some(admin) = configured_admin() else {
         return Ok(());
     };
@@ -43,12 +60,10 @@ fn a_monster_kill_consumes_blessings_by_the_player_damage_share() -> TestResult 
                 .map_err(debug)?
                 .block_on(async {
                     let h = Harness::create(admin, "pvp_death_share", false).await?;
-                    let outcome = settle_shares(&h).await;
+                    let outcome = settle_shares(&h, retro_hardcore).await;
                     h.cleanup().await?;
                     outcome?;
-                    println!(
-                        "POSTGRES_CASE_COMPLETED a_monster_kill_consumes_blessings_by_the_player_damage_share"
-                    );
+                    println!("POSTGRES_CASE_COMPLETED {name}");
                     TestResult::Ok(())
                 })
                 .map_err(|error| error.to_string())
@@ -58,7 +73,40 @@ fn a_monster_kill_consumes_blessings_by_the_player_damage_share() -> TestResult 
     Ok(())
 }
 
-async fn settle_shares(h: &Harness) -> TestResult {
+/// A level 9 Character on a World with the Retro Hardcore rules.
+async fn seed_retro_hardcore(h: &Harness) -> TestResult {
+    let revision = h.readiness_world_policy_revision().await?;
+    sqlx::query(
+        "INSERT INTO game_control_field_policy_grants VALUES(session_user,encode($1,'hex')::uuid,$2)",
+    )
+    .bind(id(WORLD).as_slice())
+    .bind(&revision)
+    .execute(&h.pool)
+    .await?;
+    sqlx::query(
+        "INSERT INTO game_spell_field_world_policies
+         (world_id,world_policy_revision,world_type,protection_level,in_fight_ms,source_pin,control_role,decision_identity)
+         VALUES(encode($1,'hex')::uuid,$2,5,8,60000,'99902524e052f37574194466c2949c576e4ab269',session_user,'share-fixture')",
+    )
+    .bind(id(WORLD).as_slice())
+    .bind(&revision)
+    .execute(&h.pool)
+    .await?;
+    sqlx::query(
+        "INSERT INTO game_character_progression_state VALUES
+         (encode($1,'hex')::uuid,1,9,6500,'profile-1','ruleset-1','content-1',
+          'simulation-1','evidence-1','declaration-1','policy-1','reward-1')",
+    )
+    .bind(id(CHARACTER).as_slice())
+    .execute(&h.pool)
+    .await?;
+    Ok(())
+}
+
+async fn settle_shares(h: &Harness, retro_hardcore: bool) -> TestResult {
+    if retro_hardcore {
+        seed_retro_hardcore(h).await?;
+    }
     let seal = h.recovery.seal_current().map_err(debug)?;
     let owner = h
         .root
@@ -164,6 +212,23 @@ async fn settle_shares(h: &Harness) -> TestResult {
             .await
             .map_err(|error| format!("settle {player_damage} of {total:?}: {error:?}"))?;
         assert_eq!(settled.blessings_before, [REGULAR, TWIST]);
+        let public_pvp: bool = sqlx::query_scalar(
+            "SELECT pvp FROM game_public_death_classifications
+             WHERE death_occurrence_id=encode($1,'hex')::uuid",
+        )
+        .bind(id(tag).as_slice())
+        .fetch_one(&h.pool)
+        .await?;
+        assert_eq!(
+            public_pvp,
+            tag != 90,
+            "{player_damage} of {total:?} damage by the player"
+        );
+        if retro_hardcore {
+            // 160 % of the 2900 experience of level 9, less 6.31 % for the one regular blessing.
+            assert_eq!(settled.experience_lost.get(), 4_347);
+            return Ok(());
+        }
         assert_eq!(
             settled.blessings_after,
             [kept],

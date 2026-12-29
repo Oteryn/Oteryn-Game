@@ -86,7 +86,8 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
                 &self.states.spell_states,
             )
             .await;
-        let mut attack = self.states.attack.lock().await;
+        // Never waits behind an attack owner with both guards held; the fenced path answers then.
+        let mut attack = self.states.attack.try_lock().ok()?;
         let (identity, optional_pvp, unskulled) = {
             let copies = self.states.owner_copies.proven()?;
             let entry = copies.sessions.get(&session)?;

@@ -441,6 +441,17 @@ impl FreshAdmissionAuthority for MoveOwner {
         assert_eq!(corpse, CORPSE);
         assert_eq!(entry, item(3).key);
         assert!(!self.moved.replace(true));
+        if self.park_committed_move {
+            crate::gameplay_transport::record_committed();
+            crate::gameplay_transport::park_command(
+                crate::gameplay_transport::HolderBusy::for_test(),
+            );
+            return Err(CorpsePickupError::Transfer(
+                crate::durability::item_transfer::ItemTransferError::Unavailable(
+                    crate::durability::DurabilityError::Unavailable,
+                ),
+            ));
+        }
         Ok(ItemTransferOutcome::Committed(CommittedItemTransfer {
             transaction_id: [1; 16],
             event_id: [2; 16],
@@ -539,13 +550,6 @@ impl FreshAdmissionAuthority for MoveOwner {
             );
         }
         self.moved.set(true);
-        if self.park_committed_move {
-            crate::gameplay_transport::record_committed();
-            crate::gameplay_transport::park_command(
-                crate::gameplay_transport::HolderBusy::for_test(),
-            );
-            return crate::gameplay_transport::item_move::LoopMoveResult::Unknown;
-        }
         self.refused.set(true);
         crate::gameplay_transport::item_move::LoopMoveResult::Committed
     }

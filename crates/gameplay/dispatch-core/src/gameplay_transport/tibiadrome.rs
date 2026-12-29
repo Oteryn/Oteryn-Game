@@ -28,6 +28,8 @@ pub struct Drome {
     pub mechanics_test_native_pool: std::sync::atomic::AtomicBool,
     pub command: tokio::sync::Mutex<()>,
     pub live: Mutex<HashMap<GameSessionId, Live>>,
+    /// Entries whose durable acceptance or physical installation is not finished yet.
+    pub pending: Mutex<HashMap<GameSessionId, PendingEntry>>,
 }
 
 #[cfg(any(test, feature = "test-support"))]
@@ -101,6 +103,13 @@ pub struct Live {
     pub persisted: u32,
     pub health: u32,
     pub mana: u32,
+}
+
+/// A staged participant, kept until the durable record and the runtime agree.
+pub struct PendingEntry {
+    pub live: Live,
+    pub wave: u32,
+    pub staged: Instant,
 }
 
 pub struct Battle {

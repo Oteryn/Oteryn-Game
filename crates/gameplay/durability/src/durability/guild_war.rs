@@ -186,6 +186,21 @@ impl DurabilityRoot {
                 }
                 let actor = fence.character_id.as_bytes();
                 let world = world.as_bytes();
+                if let GuildWarIntent::Declare { opponent, .. }
+                | GuildWarIntent::DeclareStaked { opponent, .. }
+                | GuildWarIntent::DeclareWithStakes { opponent, .. } = intent
+                {
+                    // Both guilds in one order, as the escrow trigger takes them: two guilds
+                    // that declare on each other wait instead of deadlocking. Refusals are read
+                    // only after the opposing leader's transaction can finish.
+                    sqlx::query("SELECT guild_id FROM game_guilds
+                        WHERE world_id=encode($3,'hex')::uuid
+                          AND (guild_id=encode($2,'hex')::uuid OR guild_id=(
+                            SELECT guild_id FROM game_guild_members WHERE character_id=encode($1,'hex')::uuid))
+                        ORDER BY guild_id FOR NO KEY UPDATE")
+                        .bind(actor.as_slice()).bind(opponent.as_slice()).bind(world.as_slice())
+                        .execute(&mut *tx).await?;
+                }
                 let actor_guild = leader_guild(&mut tx, actor, world).await?;
                 match intent {
                     GuildWarIntent::Declare { opponent, frag_limit, duration_days }
@@ -199,11 +214,6 @@ impl DurabilityRoot {
                                 (i64::from(stakes.declaring), Some(i64::from(stakes.opposing))),
                             _ => (0, None),
                         };
-                        // Read refusals only after the opposing leader's transaction can finish.
-                        sqlx::query("SELECT guild_id FROM game_guilds
-                            WHERE guild_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid
-                            FOR NO KEY UPDATE")
-                            .bind(opponent.as_slice()).bind(world.as_slice()).execute(&mut *tx).await?;
                         let inserted = sqlx::query(
                             "INSERT INTO game_guild_wars(war_id,world_id,declaring_guild,opposing_guild,state,frag_limit,duration_days,declared_at,stake_gold,opposing_stake_gold)
                              SELECT encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,guild_id,1,$5,$6,$7,$8,$9
@@ -436,10 +446,13 @@ pub(crate) async fn attribute_guild_war_frag_in_transaction(
     }
     let contributor_ids: Vec<Vec<u8>> = contributors
         .iter()
+        .filter(|c| c.kind == crate::durability::pvp_death_request::PvpContributorKind::Damage)
         .map(|c| c.character_id.as_bytes().to_vec())
         .collect();
-    let row = sqlx::query(concat!("SELECT w.war_id::text,w.declaring_guild::text,kg.guild_id::text AS killer_guild,vg.guild_id::text AS victim_guild,h.attacker::text AS killer FROM game_character_pvp_harm h JOIN game_guild_members km ON km.character_id=h.attacker JOIN game_guilds kg ON kg.guild_id=km.guild_id AND kg.world_id=encode($2,'hex')::uuid JOIN game_guild_members vm ON vm.character_id=encode($1,'hex')::uuid JOIN game_guilds vg ON vg.guild_id=vm.guild_id AND vg.world_id=kg.world_id JOIN game_guild_wars w ON w.world_id=kg.world_id AND ", active_war_predicate!(), " AND ((w.declaring_guild=kg.guild_id AND w.opposing_guild=vg.guild_id) OR (w.opposing_guild=kg.guild_id AND w.declaring_guild=vg.guild_id)) WHERE h.victim=encode($1,'hex')::uuid AND h.attacker=ANY(SELECT encode(x,'hex')::uuid FROM unnest($3::bytea[]) x) AND h.damage>0 AND h.created_at>=clock_timestamp()-interval '5 minutes' ORDER BY h.created_at DESC LIMIT 1 FOR UPDATE OF w"))
-        .bind(victim.as_bytes().as_slice()).bind(world.as_bytes().as_slice()).bind(contributor_ids).fetch_optional(&mut **tx).await?;
+    // Damage from before the victim's previous death belongs to that death. The receipt of the
+    // current one already exists here.
+    let row = sqlx::query(concat!("SELECT w.war_id::text,w.declaring_guild::text,kg.guild_id::text AS killer_guild,vg.guild_id::text AS victim_guild,h.attacker::text AS killer FROM game_character_pvp_harm h JOIN game_guild_members km ON km.character_id=h.attacker JOIN game_guilds kg ON kg.guild_id=km.guild_id AND kg.world_id=encode($2,'hex')::uuid JOIN game_guild_members vm ON vm.character_id=encode($1,'hex')::uuid JOIN game_guilds vg ON vg.guild_id=vm.guild_id AND vg.world_id=kg.world_id JOIN game_guild_wars w ON w.world_id=kg.world_id AND ", active_war_predicate!(), " AND ((w.declaring_guild=kg.guild_id AND w.opposing_guild=vg.guild_id) OR (w.opposing_guild=kg.guild_id AND w.declaring_guild=vg.guild_id)) WHERE h.victim=encode($1,'hex')::uuid AND h.attacker=ANY(SELECT encode(x,'hex')::uuid FROM unnest($3::bytea[]) x) AND h.damage>0 AND h.created_at>=clock_timestamp()-interval '5 minutes' AND h.created_at>=COALESCE((SELECT timestamptz 'epoch' + d.committed_at * interval '1 millisecond' FROM game_character_death_receipts d WHERE d.character_id=h.victim AND d.death_occurrence_id<>encode($4,'hex')::uuid ORDER BY d.committed_character_revision DESC LIMIT 1), '-infinity'::timestamptz) ORDER BY h.created_at DESC LIMIT 1 FOR UPDATE OF w"))
+        .bind(victim.as_bytes().as_slice()).bind(world.as_bytes().as_slice()).bind(contributor_ids).bind(occurrence.as_slice()).fetch_optional(&mut **tx).await?;
     let Some(row) = row else { return Ok(()) };
     let war: String = row.try_get("war_id")?;
     let declaring: String = row.try_get("declaring_guild")?;

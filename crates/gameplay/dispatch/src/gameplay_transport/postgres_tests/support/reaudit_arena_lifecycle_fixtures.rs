@@ -21,6 +21,8 @@ pub(super) enum Physical {
     RotationDuringBattle(bool),
     InitialWaveLimit,
     FailedJoin,
+    /// The runtime owners stay busy from the durable acceptance until Enter gives up.
+    BusyInstall,
     DelayedObservation,
     PendingCorpseEffects,
     ThreeWaveCommandCatchup,
@@ -252,9 +254,13 @@ pub(super) fn physical_context(
         let mut admitted = deps.admitted;
         admitted.item_fence = crate::gameplay_transport::item_fence_of(current);
         admitted.first_entry = FirstEntryOutcome::Positioned;
-        deps.bind_lease(admitted.item_fence.ok_or("arena session fence")?).await?;
+        deps.bind_lease(admitted.item_fence.ok_or("arena session fence")?)
+            .await?;
         let mut supported = vec![4, 6, 17, 170];
-        if matches!(case, Physical::DeathOccurrence | Physical::DeathOccurrenceAtDeadline) {
+        if matches!(
+            case,
+            Physical::DeathOccurrence | Physical::DeathOccurrenceAtDeadline
+        ) {
             supported.push(oteryn_protocol_oteryn::actor_spell::CAPABILITY_DEATH_OCCURRENCE_V1);
         }
         admitted.continuity.selected_capabilities = SelectedCapabilities::select(
@@ -433,6 +439,9 @@ pub(super) fn physical_context(
         } else {
             None
         };
+        if matches!(case, Physical::BusyInstall) {
+            return assert_busy_install(&owner, &mut admitted).await;
+        }
         if let Some(distance) = join {
             return assert_join_distance(
                 &owner,
@@ -585,10 +594,17 @@ pub(super) fn physical_context(
             let mut runtime = deps.runtime.lock().await;
             crate::gameplay_transport::tibiadrome::tick_at(&owner, &mut runtime, wave_start);
         }
-        if matches!(case, Physical::DeathOccurrence | Physical::DeathOccurrenceAtDeadline) {
+        if matches!(
+            case,
+            Physical::DeathOccurrence | Physical::DeathOccurrenceAtDeadline
+        ) {
             observe_drome_death(
-                &owner, admitted, deps.actor, matches!(case, Physical::DeathOccurrenceAtDeadline).then_some(wave_start),
-            ).await?;
+                &owner,
+                admitted,
+                deps.actor,
+                matches!(case, Physical::DeathOccurrenceAtDeadline).then_some(wave_start),
+            )
+            .await?;
             let receipts: i64 = sqlx::query_scalar(
                 "SELECT count(*) FROM game_character_death_receipts WHERE character_id=encode($1,'hex')::uuid",
             )
@@ -1548,6 +1564,63 @@ async fn assert_public_native_wave(
     Ok(())
 }
 
+/// An accepted entry whose installation found busy owners is finished by the next command.
+async fn assert_busy_install(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut crate::gameplay_transport::connection::AdmittedSession,
+) -> TestResult {
+    use crate::gameplay_transport::connection::FreshAdmissionAuthority;
+    use oteryn_protocol_oteryn::arena as wire;
+    let actor = admitted.runtime_actor.ok_or("participant")?;
+    let session = admitted.game_session_id;
+    let payload = wire::encode_match_request(wire::ArenaAction::Drome(wire::DromeAction::Enter))
+        .map_err(debug)?;
+    let drome = &owner.states.tibiadrome;
+    let (answered, wait_answered) = tokio::sync::oneshot::channel::<()>();
+    let command = *admitted;
+    let enter = async {
+        let answer = owner
+            .arena_match_command(command, command.continuity.next_command_id, &payload)
+            .await;
+        let _ = answered.send(());
+        answer
+    };
+    let busy = async {
+        while drome
+            .pending
+            .lock()
+            .map_err(|_| "pending entries")?
+            .is_empty()
+        {
+            tokio::task::yield_now().await;
+        }
+        let held = owner.states.spell_states.lock().await;
+        wait_answered.await.map_err(|_| "Enter ended")?;
+        drop(held);
+        TestResult::Ok(())
+    };
+    let (answer, held) = tokio::time::timeout(std::time::Duration::from_secs(30), async {
+        tokio::join!(enter, busy)
+    })
+    .await?;
+    held?;
+    assert!(answer.is_none(), "Enter cannot confirm an unfinished entry");
+    assert!(!drome.test_is_live(session));
+    admitted.continuity.next_command_id += 1;
+    let status = drome_exchange(owner, admitted, wire::DromeAction::Status).await?;
+    assert_eq!((status.disposition, status.phase), (1, 1));
+    assert!(drome.test_is_live(session));
+    assert!(owner.runtime.lock().await.is_tibiadrome(actor));
+    assert!(
+        drome
+            .pending
+            .lock()
+            .map_err(|_| "pending entries")?
+            .is_empty()
+    );
+    Ok(())
+}
+
 /// A second participant joins a preparing battle only from its gathering area (3 tiles).
 /// Elsewhere in the hall its Enter is an ordinary refusal; the connection stays served.
 async fn assert_join_distance(
@@ -1584,10 +1657,12 @@ async fn assert_join_distance(
         runtime
             .relocate_arena_player(first, first_session, expected, center)
             .map_err(debug)?;
-        owner
-            .states
-            .tibiadrome
-            .test_seed_preparing_battle(first_session, first, center, rotation)?;
+        owner.states.tibiadrome.test_seed_preparing_battle(
+            first_session,
+            first,
+            center,
+            rotation,
+        )?;
     }
     if let Some(harness) = failed_join {
         let shared = owner
@@ -1658,7 +1733,6 @@ async fn drome_exchange(
     wire::DromeResult::decode(&bytes).map_err(super::fixture::debug)
 }
 
-
 async fn observe_drome_death(
     owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
     admitted: crate::gameplay_transport::connection::AdmittedSession,
@@ -1673,7 +1747,10 @@ async fn observe_drome_death(
     use oteryn_protocol_oteryn::{MessageType, decode_state_delta, decode_wire_envelope};
 
     assert!(
-        admitted.continuity.selected_capabilities.contains(CAPABILITY_DEATH_OCCURRENCE_V1)
+        admitted
+            .continuity
+            .selected_capabilities
+            .contains(CAPABILITY_DEATH_OCCURRENCE_V1)
     );
     let session = admitted.game_session_id;
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
@@ -1693,10 +1770,17 @@ async fn observe_drome_death(
         let runtime_occurrence = {
             let mut runtime = owner.runtime.lock().await;
             let opponents_present = |runtime: &crate::foundation::ChannelRuntimeV1| {
-                runtime.visible_entities().creatures.iter().any(|creature| runtime.is_tibiadrome(creature.actor))
+                runtime
+                    .visible_entities()
+                    .creatures
+                    .iter()
+                    .any(|creature| runtime.is_tibiadrome(creature.actor))
             };
             if wave_start.is_some() {
-                assert!(opponents_present(&runtime), "the wave must be active before defeat");
+                assert!(
+                    opponents_present(&runtime),
+                    "the wave must be active before defeat"
+                );
             }
             let mut states = owner.states.spell_states.lock().await;
             assert!(runtime.is_tibiadrome(actor));
@@ -1719,11 +1803,17 @@ async fn observe_drome_death(
             drop(states);
             if let Some(wave_start) = wave_start {
                 crate::gameplay_transport::tibiadrome::tick_at(
-                    owner, &mut runtime, wave_start + std::time::Duration::from_secs(
-                        u64::from(crate::durability::tibiadrome::WAVE_SECONDS),
-                    ),
+                    owner,
+                    &mut runtime,
+                    wave_start
+                        + std::time::Duration::from_secs(u64::from(
+                            crate::durability::tibiadrome::WAVE_SECONDS,
+                        )),
                 );
-                assert!(!opponents_present(&runtime), "the deadline must retire the uncleared wave");
+                assert!(
+                    !opponents_present(&runtime),
+                    "the deadline must retire the uncleared wave"
+                );
             }
             occurrence
         };
@@ -1744,7 +1834,10 @@ async fn observe_drome_death(
                 assert_eq!(vitals.death_occurrence_id, None);
                 return Ok(());
             }
-            assert_eq!(vitals.health, 0, "Drome defeat must arrive before restored vitals");
+            assert_eq!(
+                vitals.health, 0,
+                "Drome defeat must arrive before restored vitals"
+            );
             let occurrence = vitals
                 .death_occurrence_id
                 .ok_or("negotiated Drome occurrence")?;

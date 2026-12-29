@@ -15,7 +15,7 @@ use crate::foundation::{
 use crate::gameplay_transport::host::{QuestHost, QuestOwner};
 use oteryn_gameplay_dispatch_core::gameplay_transport::connection::AdmittedSession;
 use oteryn_gameplay_dispatch_core::gameplay_transport::item_ref_admission::NativeItemWeights;
-use oteryn_gameplay_dispatch_core::gameplay_transport::tibiadrome::{Battle, Live};
+use oteryn_gameplay_dispatch_core::gameplay_transport::tibiadrome::{Battle, Live, PendingEntry};
 use oteryn_gameplay_entities::runtime_actor_carrier::tibiadrome_modifiers::drome_wave_opponent;
 use oteryn_protocol_oteryn::arena::{self as wire, DromeAction as A};
 use std::sync::{Arc, Mutex};
@@ -198,6 +198,8 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             .read_tibiadrome(self.character, self.holder, fence, command, payload)
             .await
             .ok()?;
+        self.settle_pending_drome_entry(admitted.game_session_id, &read.state)
+            .await?;
         if let Some(reply) = read.replay {
             if !read.state.active {
                 self.mark_drome_finished(
@@ -280,6 +282,8 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             let mut runtime = self.runtime.lock().await;
             tick_locked(self, &mut runtime, Instant::now());
             let live = self.states.tibiadrome.live.lock().ok()?;
+            // An entry that is still settling may own the hall.
+            let hall_pending = !self.states.tibiadrome.pending.lock().ok()?.is_empty();
             if after.active {
                 let current = live
                     .get(&admitted.game_session_id)
@@ -321,7 +325,8 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                         disposition = 3;
                     } else if after.progress.cooldown_until > read.now {
                         disposition = 4;
-                    } else if live.values().filter(|l| !l.ended).count() >= 5
+                    } else if hall_pending
+                        || live.values().filter(|l| !l.ended).count() >= 5
                         || live.values().any(|l| {
                             !l.ended
                                 && l.battle.lock().is_ok_and(|b| {
@@ -453,6 +458,18 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         } else {
             modifiers::hazards::snapshot(self, admitted.game_session_id)
         };
+        let entering = staged_admission.is_some();
+        if let Some(live) = staged_admission {
+            // The commit may succeed while its answer or the runtime is out of reach.
+            self.states.tibiadrome.pending.lock().ok()?.insert(
+                admitted.game_session_id,
+                PendingEntry {
+                    live,
+                    wave: after.wave,
+                    staged: Instant::now(),
+                },
+            );
+        }
         let result = self
             .root
             .commit_tibiadrome(
@@ -480,34 +497,18 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                     .await
                     .ok()?;
                 if reconciled.state != after {
-                    staged_admission = None;
+                    self.drop_pending_drome_entry(admitted.game_session_id)?;
                 }
                 reconciled.replay?
             }
-            Err(_) => return None,
-        };
-        if let Some(current) = staged_admission {
-            let mut runtime = self.runtime.lock().await;
-            let session = admitted.game_session_id;
-            let mut spells = self.states.spell_states.try_lock().ok()?;
-            let state = spells.get_mut(&runtime, actor, session)?;
-            let mut live = self.states.tibiadrome.live.lock().ok()?;
-            {
-                let mut battle = current.battle.lock().ok()?;
-                runtime.set_tibiadrome(actor, true).ok()?;
-                if let Some(modifiers) = &battle.modifiers
-                    && runtime
-                        .bind_tibiadrome_modifiers(actor, current.run, modifiers.selected())
-                        .is_err()
-                {
-                    let _ = runtime.set_tibiadrome(actor, false);
-                    return None;
-                }
-                battle.wave = after.wave;
-                battle.completed = after.wave.saturating_sub(1);
+            Err(_) => {
+                self.drop_pending_drome_entry(admitted.game_session_id)?;
+                return None;
             }
-            state.drome_practice = true;
-            live.insert(session, current);
+        };
+        if entering {
+            self.install_pending_drome_entry(admitted.game_session_id)
+                .await?;
         }
         if !after.active {
             self.mark_drome_finished(admitted.game_session_id, after.run, after.progress.rotation)
@@ -871,6 +872,93 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
 }
 
 impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
+    /// Finishes this session's entry that an earlier command could not, and forgets entries of
+    /// others that ended without one.
+    async fn settle_pending_drome_entry(
+        &self,
+        session: GameSessionId,
+        stored: &Record,
+    ) -> Option<()> {
+        let accepted = {
+            let runtime = self.runtime.lock().await;
+            let mut pending = self.states.tibiadrome.pending.lock().ok()?;
+            let kept = Duration::from_secs(u64::from(rules::PREPARATION_SECONDS));
+            pending.retain(|owner, entry| {
+                *owner == session
+                    || (entry.staged.elapsed() < kept
+                        && runtime
+                            .player_control_facts(entry.live.actor, *owner)
+                            .is_ok())
+            });
+            let Some(entry) = pending.get(&session) else {
+                return Some(());
+            };
+            stored.active && stored.run == entry.live.run
+        };
+        if accepted {
+            self.install_pending_drome_entry(session).await
+        } else {
+            self.drop_pending_drome_entry(session)
+        }
+    }
+
+    fn drop_pending_drome_entry(&self, session: GameSessionId) -> Option<()> {
+        self.states.tibiadrome.pending.lock().ok()?.remove(&session);
+        Some(())
+    }
+
+    /// Installs a durably accepted entry. A busy owner is asked again for a bounded time; after
+    /// that the entry stays pending for the next command of its session.
+    async fn install_pending_drome_entry(&self, session: GameSessionId) -> Option<()> {
+        const ATTEMPTS: u32 = 100;
+        const PAUSE: Duration = Duration::from_millis(20);
+        for _ in 0..ATTEMPTS {
+            if self.try_install_drome_entry(session).await? {
+                return Some(());
+            }
+            tokio::time::sleep(PAUSE).await;
+        }
+        None
+    }
+
+    /// `Some(false)` asks again later; `None` means that the player or the battle is gone.
+    async fn try_install_drome_entry(&self, session: GameSessionId) -> Option<bool> {
+        let mut runtime = self.runtime.lock().await;
+        let Ok(mut spells) = self.states.spell_states.try_lock() else {
+            return Some(false);
+        };
+        let mut pending = self.states.tibiadrome.pending.lock().ok()?;
+        let entry = pending.get(&session)?;
+        let actor = entry.live.actor;
+        let battle_owner = Arc::clone(&entry.live.battle);
+        let mut battle = battle_owner.lock().ok()?;
+        if battle.ended || runtime.player_control_facts(actor, session).is_err() {
+            pending.remove(&session);
+            return None;
+        }
+        let Some(state) = spells.get_mut(&runtime, actor, session) else {
+            return Some(false);
+        };
+        let mut live = self.states.tibiadrome.live.lock().ok()?;
+        if runtime.set_tibiadrome(actor, true).is_err() {
+            return Some(false);
+        }
+        if let Some(modifiers) = &battle.modifiers
+            && runtime
+                .bind_tibiadrome_modifiers(actor, entry.live.run, modifiers.selected())
+                .is_err()
+        {
+            let _ = runtime.set_tibiadrome(actor, false);
+            return Some(false);
+        }
+        battle.wave = entry.wave;
+        battle.completed = entry.wave.saturating_sub(1);
+        drop(battle);
+        state.drome_practice = true;
+        live.insert(session, pending.remove(&session)?.live);
+        Some(true)
+    }
+
     async fn mark_drome_finished(
         &self,
         session: GameSessionId,

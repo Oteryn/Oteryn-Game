@@ -18,6 +18,11 @@ fn vf10_drome_failed_join_preserves_shared_wave() -> TestResult {
 }
 
 #[test]
+fn vf10_drome_accepted_entry_survives_busy_owners() -> TestResult {
+    scenario(0, false, Physical::BusyInstall)
+}
+
+#[test]
 fn vf10_drome_status_finishes_rotated_battle() -> TestResult {
     scenario(20, true, Physical::RotationDuringBattle(false))
 }

@@ -1,9 +1,9 @@
 //! Fenced death commit, including promotion and held-blessing settlement.
-use super::super::pvp_death_consequences::{RetroDeath, apply_pvp_death_in_transaction};
-use super::*;
 use super::super::character_progression::assert_gameplay_fence_with_account;
-use crate::domain::death::DeathExperienceRule;
+use super::super::pvp_death_consequences::{RetroDeath, apply_pvp_death_in_transaction};
 use super::super::spell_field_policy::{FieldWorldType, read_world_field_policy_in_transaction};
+use super::*;
+use crate::domain::death::DeathExperienceRule;
 
 impl DurabilityRoot {
     #[allow(
@@ -239,7 +239,7 @@ impl DurabilityRoot {
                             &request.policy,
                             crate::domain::progression::DeathLossModifiers {
                                 bless_reduction_percent: charm_loss.as_ref().map_or(0, |loss| loss.percent),
-                                death_rule: world.filter(|_| pvp_death).map_or(DeathExperienceRule::Standard, FieldWorldType::death_experience_rule),
+                                death_rule: world.map_or(DeathExperienceRule::Standard, FieldWorldType::death_experience_rule),
                                 opponent_levels,
                             },
                         )
@@ -500,7 +500,7 @@ impl DurabilityRoot {
                     }
                     public_cause::capture(
                         &mut tx, request.occurrence,
-                        !contributors.is_empty(), request.public_cause, public_players,
+                        pvp_death, request.public_cause, public_players,
                     ).await?;
                     super::super::guild_war::attribute_guild_war_frag_in_transaction(
                         &mut tx,
