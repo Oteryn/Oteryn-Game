@@ -1,5 +1,6 @@
 //! Leader shared-XP setting through the existing CHAT command envelope and PARTY-1 writer.
 //! `/sharedxp on` and `/sharedxp off` retain command 13's genuine session/CommandId receipt.
+use crate::durability::spell_owner_commit::SpellLanePermit;
 use crate::durability::{DurabilityError, spell_item_transaction as item_tx, world_party};
 use crate::foundation::{CommandId, CommandRef, ExactActorRef, GameSessionId, PartyAction};
 use crate::gameplay_transport::host::{PvpLockSource, SocialHost, SocialOwner};
@@ -114,97 +115,105 @@ impl<H: SocialHost> SocialOwner<'_, '_, '_, '_, H> {
         let mut bytes = b"oteryn.party.shared-xp.v1".to_vec();
         bytes.push(u8::from(enabled));
         let binding: [u8; 32] = Sha256::digest(bytes).into();
-        let run = |reconcile: bool| {
-            let permit = &permit;
+        let run = async |reconcile: bool, permit: &SpellLanePermit| {
             let item_fence = &item_fence;
-            async move {
-                let mut ctx = (self, permit, item_fence);
-                let pass = if reconcile {
-                    self.root.issue_ready_semantic_pass().await?
-                } else {
-                    (match self.root.checkout_semantic_pass().checkout_outcome() {
-                        crate::durability::CheckoutOutcome::Acquired(pass) => Ok(pass),
-                        crate::durability::CheckoutOutcome::Busy(busy) => {
-                            crate::gameplay_transport::host::flag_busy(busy);
-                            Err(crate::durability::DurabilityError::RootNotReady)
-                        }
-                        crate::durability::CheckoutOutcome::Failed(error) => Err(error),
-                    })?
-                };
-                pass.run_with_context(&mut ctx, move |holder, deadline, ctx| {
-                    Box::pin(async move {
-                        let (owner, permit, fence) = ctx;
-                        let mut tx =
-                            item_tx::begin_spell_owner_transaction(holder, deadline).await?;
-                        let authority = item_tx::assert_spell_item_authority_in_transaction(
-                            &mut tx,
-                            permit,
-                            owner.root,
-                            owner.character,
-                            owner.holder,
-                            fence,
-                            CommandRef::new(session, command),
-                            binding,
+            let mut ctx = (self, permit, item_fence);
+            let pass = if reconcile {
+                self.root.issue_ready_semantic_pass().await?
+            } else {
+                (match self.root.checkout_semantic_pass().checkout_outcome() {
+                    crate::durability::CheckoutOutcome::Acquired(pass) => Ok(pass),
+                    crate::durability::CheckoutOutcome::Busy(busy) => {
+                        crate::gameplay_transport::host::flag_busy(busy);
+                        Err(crate::durability::DurabilityError::RootNotReady)
+                    }
+                    crate::durability::CheckoutOutcome::Failed(error) => Err(error),
+                })?
+            };
+            pass.run_with_context(&mut ctx, move |holder, deadline, ctx| {
+                Box::pin(async move {
+                    let (owner, permit, fence) = ctx;
+                    let mut tx = item_tx::begin_spell_owner_transaction(holder, deadline).await?;
+                    let authority = item_tx::assert_spell_item_authority_in_transaction(
+                        &mut tx,
+                        permit,
+                        owner.root,
+                        owner.character,
+                        owner.holder,
+                        fence,
+                        CommandRef::new(session, command),
+                        binding,
+                    )
+                    .await
+                    .map_err(|_| DurabilityError::Unavailable)?;
+                    let action = PartyAction::SetSharedExperience { enabled };
+                    let receipt = if reconcile {
+                        world_party::read_world_party_command_receipt_in_transaction(
+                            &mut tx, &authority, &action,
                         )
                         .await
+                        .map_err(|_| DurabilityError::Unavailable)?
+                        .ok_or(DurabilityError::Unavailable)?
+                    } else {
+                        world_party::apply_world_party_command_in_transaction(
+                            &mut tx, &authority, action, None,
+                        )
+                        .await
+                        .map_err(|_| DurabilityError::Unavailable)?
+                    };
+                    let source = world_party::read_world_party_in_transaction(&mut tx, &authority)
+                        .await
                         .map_err(|_| DurabilityError::Unavailable)?;
-                        let action = PartyAction::SetSharedExperience { enabled };
-                        let receipt = if reconcile {
-                            world_party::read_world_party_command_receipt_in_transaction(
-                                &mut tx, &authority, &action,
+                    let icon_recipients = if receipt.disposition == "APPLIED"
+                        && !receipt.replayed
+                        && let Some(party) =
+                            source.party_id.filter(|id| receipt.party_id == Some(*id))
+                    {
+                        Some(
+                            world_party::ingress::notify_party_icons_in_transaction(
+                                &mut tx, &authority, party,
                             )
                             .await
-                            .map_err(|_| DurabilityError::CommitOutcomeUnknown)?
-                            .ok_or(DurabilityError::CommitOutcomeUnknown)?
-                        } else {
-                            world_party::apply_world_party_command_in_transaction(
-                                &mut tx, &authority, action, None,
-                            )
-                            .await
-                            .map_err(|_| DurabilityError::Unavailable)?
-                        };
-                        let source =
-                            world_party::read_world_party_in_transaction(&mut tx, &authority)
-                                .await
-                                .map_err(|_| DurabilityError::Unavailable)?;
-                        let icon_recipients = if receipt.disposition == "APPLIED"
-                            && !receipt.replayed
-                            && let Some(party) =
-                                source.party_id.filter(|id| receipt.party_id == Some(*id))
-                        {
-                            Some(
-                                world_party::ingress::notify_party_icons_in_transaction(
-                                    &mut tx, &authority, party,
-                                )
-                                .await
-                                .map_err(|_| DurabilityError::Unavailable)?,
-                            )
-                        } else {
-                            None
-                        };
-                        if reconcile {
-                            tx.rollback().await?;
-                        } else {
-                            crate::durability::party_kill_xp::commit_party_kill_transaction(
-                                tx, deadline,
-                            )
-                            .await?;
-                        }
-                        Ok((receipt.disposition, source, icon_recipients))
-                    })
+                            .map_err(|_| DurabilityError::Unavailable)?,
+                        )
+                    } else {
+                        None
+                    };
+                    if reconcile {
+                        tx.rollback().await?;
+                    } else {
+                        crate::durability::party_kill_xp::commit_party_kill_transaction(
+                            tx, deadline,
+                        )
+                        .await?;
+                    }
+                    Ok((receipt.disposition, source, icon_recipients))
                 })
-                .await
-            }
+            })
+            .await
         };
-        let applied = match run(false).await {
+        let (applied, mut runtime) = match run(false, &permit).await {
             Err(DurabilityError::CommitOutcomeUnknown) => {
-                let recovered = run(true).await;
+                drop(runtime);
+                drop(permit);
+                // Neither the runtime nor the spell lane may be held while the
+                // ambiguous connection is retired and the holder recovers.
+                if self.root.await_ready().await.is_err() {
+                    crate::gameplay_transport::host::record_unresolved();
+                    return Ok(result(ChatDisposition::ChatUnavailable));
+                }
+                let Some(permit) = self.host.optional_spell_lane_permit().await else {
+                    crate::gameplay_transport::host::record_unresolved();
+                    return Ok(result(ChatDisposition::ChatUnavailable));
+                };
+                let runtime = self.runtime.lock().await;
+                let recovered = run(true, &permit).await;
                 if recovered.is_err() {
                     crate::gameplay_transport::host::record_unresolved();
                 }
-                recovered
+                (recovered, runtime)
             }
-            result => result,
+            result => (result, runtime),
         };
         match applied {
             Ok((disposition, source, icon_recipients)) => {
