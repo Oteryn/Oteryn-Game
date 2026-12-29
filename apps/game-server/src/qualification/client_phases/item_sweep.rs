@@ -1007,11 +1007,13 @@ async fn wear(
     }
     if matches!(slot, EquipmentSlot::RightHand | EquipmentSlot::LeftHand) {
         let defence = item.defense + item.extra_defense;
-        values.push((
-            Stat::DefenceEquipment,
-            shown(Stat::DefenceEquipment),
-            defence,
-        ));
+        // A quiver has no defence, so the one of the bare fists stays.
+        let seen = if defence == 0 {
+            added(Stat::DefenceEquipment)
+        } else {
+            shown(Stat::DefenceEquipment)
+        };
+        values.push((Stat::DefenceEquipment, seen, defence));
     }
     for stat in ABSORBS {
         let authored = item.absorb.get(&(stat as u8)).copied().unwrap_or(0);
