@@ -18,6 +18,7 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::item_ref_admission::{
     NativeItemWeights, pinned_index,
 };
 use oteryn_gameplay_dispatch_core::gameplay_transport::item_view::ItemKey;
+use oteryn_gameplay_dispatch_core::gameplay_transport::session_ingress::pending_use::TerrainQuestController;
 use oteryn_gameplay_world::terrain_tools;
 use oteryn_gameplay_world::terrain_tools::SandDig;
 use oteryn_protocol_oteryn::world_map::MapDefinition;
@@ -319,7 +320,7 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
                     if !self.host.after_tool(actor, command).await {
                         self.states.command_ingress.queue_terrain_quest(
                             command_ref,
-                            oteryn_gameplay_dispatch_core::gameplay_transport::session_ingress::pending_use::TerrainQuestController { actor, fence },
+                            TerrainQuestController { actor, fence },
                         );
                     }
                 })
@@ -899,13 +900,11 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
                     self.host
                         .refresh_quest_session(command.game_session_id, false)
                         .await;
-                } else {
-                    if !self.host.after_tool(actor, command).await {
-                        self.states.command_ingress.queue_terrain_quest(
-                            command_ref,
-                            oteryn_gameplay_dispatch_core::gameplay_transport::session_ingress::pending_use::TerrainQuestController { actor, fence },
-                        );
-                    }
+                } else if !self.host.after_tool(actor, command).await {
+                    self.states.command_ingress.queue_terrain_quest(
+                        command_ref,
+                        TerrainQuestController { actor, fence },
+                    );
                 }
             })
             .await;

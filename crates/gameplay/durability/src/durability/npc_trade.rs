@@ -917,6 +917,7 @@ impl DurabilityRoot {
     }
 
     /// Commit a live shop purchase with the active content's carry-weight lookup.
+    #[allow(clippy::too_many_arguments, reason = "shop writes take separate item, placement and Premium proofs")]
     pub async fn commit_npc_shop_buy(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,
