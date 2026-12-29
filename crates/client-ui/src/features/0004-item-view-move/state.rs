@@ -30,9 +30,7 @@ impl Movement {
     ) -> Option<MoveRequest> {
         let item = self.dragged.take()?;
         self.feedback = None;
-        let Some(destination) = destination else {
-            return None;
-        };
+        let destination = destination?;
         if item.count > 1
             && counted
             && !item.equipped
