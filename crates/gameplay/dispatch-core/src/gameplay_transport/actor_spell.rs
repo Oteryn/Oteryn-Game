@@ -215,6 +215,8 @@ pub struct ChannelSpellStates {
     pub monster_summons: crate::monster_summon::NativeSummonOwner,
     pub quest_combat_gates: super::quest_callbacks::personal_encounter::CombatGates,
     pub soul_war_callbacks: super::soul_war_callbacks::SoulWarCallbacks,
+    /// The held time of the players whose state a spell commit kept when the hold ended.
+    held_shifts: Vec<(ExactActorRef, GameSessionId, u64)>,
     pub cloak_blood_steps: Vec<std::sync::Arc<super::soul_war_cloak_blood::step::PendingBloodStep>>,
     /// Routing hint only; SQL re-proves the actual pool and its source at entry.
     pub cloak_blood_cells: std::collections::BTreeSet<(i32,i32,i16)>,
@@ -370,6 +372,48 @@ impl ChannelSpellStates {
         }
     }
 
+    /// The last `by_us` passed in a hold: the timers of every player go on where they stood. A
+    /// state that a pending commit compares is changed when that commit is settled.
+    pub fn shift_held_time(&mut self, by_us: u64, now_us: u64) {
+        self.held_shifts.retain(|(actor, session, _)| {
+            self.actors.iter().any(|a| (a.0, a.1) == (*actor, *session))
+        });
+        for index in 0..self.actors.len() {
+            let Some((actor, session, _)) = self.actors.get(index) else {
+                continue;
+            };
+            let (actor, session) = (*actor, *session);
+            if self.has_pending_spell_commit(actor, session) {
+                self.held_shifts.push((actor, session, by_us));
+            } else if let Some((.., state)) = self.actors.get_mut(index) {
+                state.shift_held_time(by_us, now_us);
+            }
+        }
+    }
+
+    /// What [`Self::shift_held_time`] left. The caller saw that no commit of this player waits.
+    pub fn settle_held_time(&mut self, actor: ExactActorRef, session: GameSessionId, now_us: u64) {
+        if self.held_shifts.is_empty() {
+            return;
+        }
+        let mut by_us = 0_u64;
+        self.held_shifts.retain(|(held, bound, by)| {
+            let this = *held == actor && *bound == session;
+            if this {
+                by_us = by_us.saturating_add(*by);
+            }
+            !this
+        });
+        if by_us != 0
+            && let Some((.., state)) = self
+                .actors
+                .iter_mut()
+                .find(|(held, bound, _)| *held == actor && *bound == session)
+        {
+            state.shift_held_time(by_us, now_us);
+        }
+    }
+
     /// Whether `retained` casts of one kind with an unknown durable outcome leave no place for
     /// a new one. They remain obligations, so a full list refuses the new cast.
     pub fn retained_casts_full(&self, retained: usize) -> bool {
@@ -434,6 +478,7 @@ impl Default for ChannelSpellStates {
             monster_summons: Default::default(),
             quest_combat_gates: Default::default(),
             soul_war_callbacks: Default::default(),
+            held_shifts: Vec::new(),
             cloak_blood_steps: Vec::new(),
             cloak_blood_cells: Default::default(),
             spite_global: Default::default(),

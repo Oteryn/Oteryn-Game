@@ -1027,6 +1027,33 @@ impl<S: Clone> ConditionStore<S> {
         Ok(())
     }
 
+    /// The last `by` microseconds before `now` passed while nobody could play: every running timer
+    /// goes on where it stood. What began in that time stood still only since then.
+    pub fn shift_held_time(&mut self, by: u64, now: u64) {
+        for instance in &mut self.instances {
+            let by = by.min(now.saturating_sub(instance.started_at));
+            instance.started_at = instance.started_at.saturating_add(by);
+            for at in [
+                &mut instance.ends_at,
+                &mut instance.next_tick_at,
+                &mut instance.immediate_due,
+            ]
+            .into_iter()
+            .flatten()
+            {
+                *at = at.saturating_add(by);
+            }
+        }
+        for immunity in &mut self.cleanse_immunities {
+            immunity.until = immunity.until.saturating_add(by);
+        }
+        if let Some(outfit) = &mut self.outfit_overlay {
+            let by = by.min(now.saturating_sub(outfit.starts_at));
+            outfit.starts_at = outfit.starts_at.saturating_add(by);
+            outfit.ends_at = outfit.ends_at.saturating_add(by);
+        }
+    }
+
     fn expire_outfit_overlay(&mut self, now: u64) -> bool {
         if self
             .outfit_overlay

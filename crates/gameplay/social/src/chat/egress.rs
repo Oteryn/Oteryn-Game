@@ -55,6 +55,26 @@ mod private_channel_queue_tests {
     }
 
     #[test]
+    fn a_line_that_was_not_written_is_the_next_one_again() {
+        let mut queue = ChatEgress::default();
+        for epoch in 1..=2 {
+            let (line, destination) = private(epoch);
+            queue.push_private_channel(line, destination);
+        }
+        let first = queue.next_for_write();
+        queue.put_back();
+        // Only once, and with its routing evidence.
+        queue.put_back();
+        assert_eq!(queue.len(), 2);
+        let destination = queue.private_channel_destination().expect("the first line");
+        assert_eq!(destination.epoch, 1);
+        assert_eq!(queue.next_for_write(), first);
+        queue.delivered();
+        queue.put_back();
+        assert_eq!(queue.len(), 1, "a written line does not come back");
+    }
+
+    #[test]
     fn private_channel_lines_share_existing_queue_capacity_and_preserve_epoch() {
         let mut queue = ChatEgress::default();
         for _ in 0..EGRESS_MAX_LINES {
@@ -116,7 +136,7 @@ impl std::fmt::Debug for PrivateChannelChatDestination {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 struct QueuedLine {
     line: ChatLine,
     party: Option<PartyChatDestination>,
@@ -135,6 +155,8 @@ pub struct ChatEgress {
     /// A real line was handed out by [`Self::next_for_write`] and is not yet delivered. It is
     /// being written to the client, so it cannot be retracted: it keeps its slot until then.
     in_flight: bool,
+    /// The line of `in_flight` as it was queued, for [`Self::put_back`].
+    taken: Option<QueuedLine>,
 }
 
 impl ChatEgress {
@@ -254,7 +276,8 @@ impl ChatEgress {
             self.marker_sent = true;
             return Some(ChatLine::Dropped);
         }
-        self.lines.pop_front().map(|queued| queued.line)
+        self.taken = self.lines.pop_front();
+        self.taken.as_ref().map(|queued| queued.line.clone())
     }
 
     /// Hands out the next line to write (the owed marker first). A real line counts against the
@@ -266,9 +289,19 @@ impl ChatEgress {
         Some(line)
     }
 
+    /// The last real line of [`Self::next_for_write`] was never written: it is the next one again.
+    pub fn put_back(&mut self) {
+        if std::mem::take(&mut self.in_flight)
+            && let Some(queued) = self.taken.take()
+        {
+            self.lines.push_front(queued);
+        }
+    }
+
     /// The last real line of [`Self::next_for_write`] was written to the client: its slot is
     /// free and a marker no longer covers later overflow.
     pub fn delivered(&mut self) {
+        self.taken = None;
         if std::mem::take(&mut self.in_flight) {
             self.marker_sent = false;
         }
@@ -277,6 +310,7 @@ impl ChatEgress {
     /// Drops every queued line without a marker (a replacement snapshot drops lines).
     pub fn clear(&mut self) {
         self.in_flight = false;
+        self.taken = None;
         self.lines.clear();
         self.marker_owed = false;
         self.marker_sent = false;

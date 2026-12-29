@@ -297,7 +297,29 @@ fn run_outburst_entry(scenario: Scenario) -> TestResult {
                 4,
                 "literal initial roster belongs to the committed source entry"
             );
+            // The planned stop saves the elapsed Gift of Life cooldown of a player in an Instance.
+            {
+                let mut states = view.states.spell_states.lock().await;
+                let state = states
+                    .get_mut(&runtime, player, admitted.game_session_id)
+                    .ok_or("spell state of the transferred player")?;
+                let mut cooling =
+                    crate::spell::cast::PlayerSpellState::new(state.character_facts(), 0, 0)
+                        .ok_or("cooling player state")?;
+                assert!(cooling.restore_wheel_gift(3_600_000_000, view.owner_now().get()));
+                *state = cooling;
+            }
             drop(runtime);
+            let flush = crate::gameplay_transport::last_position::LastPositionFlush::default();
+            flush.request();
+            Box::pin(flush.serve(&owner)).await;
+            assert!(
+                h.root
+                    .read_character_wheel_gift(&authority, fence.character_id)
+                    .await?
+                    > 0,
+                "the shutdown write includes the Gift of an Instance player"
+            );
             drop(view);
             drop(registered);
             drop(owner);

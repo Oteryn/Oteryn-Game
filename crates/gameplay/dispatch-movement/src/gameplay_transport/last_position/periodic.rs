@@ -73,7 +73,8 @@ impl<'o, 'a, 'f, 's, H: MovementHost> MovementOwner<'o, 'a, 'f, 's, H> {
                     index + 1,
                     self.write_last_position_batch(batches[index]),
                 )
-                .await;
+                .await
+                .0;
         }
         failed
     }
@@ -81,13 +82,20 @@ impl<'o, 'a, 'f, 's, H: MovementHost> MovementOwner<'o, 'a, 'f, 's, H> {
     /// One batch reads the candidate sessions' fences in one root pass and writes in one
     /// transaction (`CHARPOS0-RL-01`). Retained captures use the fence read before capture.
     /// The write transaction reads the retained vitals under that same fence.
-    async fn write_last_position_batch(&self, batch: &[(GameSessionId, Track)]) -> usize {
+    /// Returns the number of failed writes, and whether the store refused the whole batch.
+    pub(super) async fn write_last_position_batch(
+        &self,
+        batch: &[(GameSessionId, Track)],
+    ) -> (usize, bool) {
         self.root
             .with_background_operation(self.write_last_position_batch_inner(batch))
             .await
     }
 
-    async fn write_last_position_batch_inner(&self, batch: &[(GameSessionId, Track)]) -> usize {
+    async fn write_last_position_batch_inner(
+        &self,
+        batch: &[(GameSessionId, Track)],
+    ) -> (usize, bool) {
         let mut changed = Vec::with_capacity(batch.len());
         let mut failed = 0;
         for &(session, track) in batch {
@@ -125,7 +133,7 @@ impl<'o, 'a, 'f, 's, H: MovementHost> MovementOwner<'o, 'a, 'f, 's, H> {
             }
         }
         if changed.is_empty() {
-            return failed;
+            return (failed, false);
         }
         let current = match FreshAdmissionStore::from_root(self.root.clone())
             .current_sessions_at(changed.iter().map(|(session, _, _)| *session).collect())
@@ -134,7 +142,7 @@ impl<'o, 'a, 'f, 's, H: MovementHost> MovementOwner<'o, 'a, 'f, 's, H> {
             Ok(current) => current,
             Err(error) => {
                 operator_event(&format!("last_position_write_failed reason={error}"));
-                return failed + changed.len();
+                return (failed + changed.len(), true);
             }
         };
         // `current` has one entry per changed session, in order; a missing one stays due.
@@ -205,7 +213,7 @@ impl<'o, 'a, 'f, 's, H: MovementHost> MovementOwner<'o, 'a, 'f, 's, H> {
             fenced.push((session, track, capture));
         }
         if writes.is_empty() {
-            return failed;
+            return (failed, false);
         }
         let outcomes = match self
             .root
@@ -218,7 +226,7 @@ impl<'o, 'a, 'f, 's, H: MovementHost> MovementOwner<'o, 'a, 'f, 's, H> {
                 for (session, track, _) in &fenced {
                     self.states.last_positions.unsettled(*session, track.actor);
                 }
-                return failed + fenced.len();
+                return (failed + fenced.len(), true);
             }
         };
         failed += fenced.len().saturating_sub(outcomes.len());
@@ -241,6 +249,6 @@ impl<'o, 'a, 'f, 's, H: MovementHost> MovementOwner<'o, 'a, 'f, 's, H> {
                 }
             }
         }
-        failed
+        (failed, false)
     }
 }

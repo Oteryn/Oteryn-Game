@@ -101,6 +101,7 @@ impl<H: SocialHost> SocialOwner<'_, '_, '_, '_, H> {
                     .discard_guild_line(&admitted, &candidate, sent_at);
                 continue;
             }
+            let mut taken = false;
             let accepted = if let (true, Some(sent_at)) = (guest_capable, sent_at) {
                 self.root
                     .with_guild_guest_custody(
@@ -110,12 +111,14 @@ impl<H: SocialHost> SocialOwner<'_, '_, '_, '_, H> {
                         guild,
                         Some(sent_at),
                         |membership, guest, _| {
-                            self.host.chat().accept_guild_line(
+                            let line = self.host.chat().accept_guild_line(
                                 &admitted,
                                 &candidate,
                                 Some(sent_at),
                                 membership.is_some() || guest,
-                            )
+                            );
+                            taken = line.is_some();
+                            line
                         },
                     )
                     .await
@@ -127,12 +130,14 @@ impl<H: SocialHost> SocialOwner<'_, '_, '_, '_, H> {
                         fence,
                         Some(guild),
                         |membership, _| {
-                            self.host.chat().accept_guild_line(
+                            let line = self.host.chat().accept_guild_line(
                                 &admitted,
                                 &candidate,
                                 sent_at,
                                 membership.is_some(),
-                            )
+                            );
+                            taken = line.is_some();
+                            line
                         },
                     )
                     .await
@@ -140,6 +145,11 @@ impl<H: SocialHost> SocialOwner<'_, '_, '_, '_, H> {
             match accepted {
                 Ok(Some(line)) => return Some(line),
                 Ok(None) => self.host.chat().guild.dropped(),
+                // The pass failed after the line was taken, and nobody has seen it.
+                Err(_) if taken => {
+                    self.host.chat().put_back_line(admitted.game_session_id);
+                    return None;
+                }
                 // The line stays first in the bounded queue. The next cadence asks again.
                 Err(error) if custody_is_transient(&error) => return None,
                 Err(_) => {
@@ -158,6 +168,16 @@ impl<H: SocialHost> SocialOwner<'_, '_, '_, '_, H> {
         admitted: AdmittedSession,
     ) -> Option<(ChatLine, i64)> {
         if !self.host.chat().guild.poll_war_notices(&admitted) {
+            return None;
+        }
+        // A notice that was written already is not read again while its cursor is behind.
+        if let Some(written) = self
+            .host
+            .chat()
+            .guild
+            .unacked_war_notice(admitted.game_session_id)
+            && !self.write_guild_war_cursor(admitted, written).await
+        {
             return None;
         }
         let fence = {
@@ -197,16 +217,34 @@ impl<H: SocialHost> SocialOwner<'_, '_, '_, '_, H> {
     }
 
     pub async fn ack_guild_war_chat_notice(&self, admitted: AdmittedSession, notice: i64) {
+        // If writing the cursor fails, the next poll writes it first. The next connection can
+        // replay the notice.
+        self.host
+            .chat()
+            .guild
+            .set_unacked_war_notice(admitted.game_session_id, Some(notice));
+        self.write_guild_war_cursor(admitted, notice).await;
+    }
+
+    async fn write_guild_war_cursor(&self, admitted: AdmittedSession, notice: i64) -> bool {
         let fence = {
             let runtime = self.runtime.lock().await;
             qualified_fence(&admitted, &runtime)
         };
-        if let Some(fence) = fence {
-            // If writing the cursor fails, the next connection can replay the notice.
-            let _ = self
-                .root
-                .guild_war_notice(self.character, self.holder, fence, Some(notice))
-                .await;
+        let Some(fence) = fence else {
+            return false;
+        };
+        let written = self
+            .root
+            .guild_war_notice(self.character, self.holder, fence, Some(notice))
+            .await
+            .is_ok();
+        if written {
+            self.host
+                .chat()
+                .guild
+                .set_unacked_war_notice(admitted.game_session_id, None);
         }
+        written
     }
 }

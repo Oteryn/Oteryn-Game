@@ -237,13 +237,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return ReleaseAttempt::Retry("release_list_save");
         };
         enter_logout_stage("release_timed_equipment");
-        if !self.stop_timed_actor(actor, session).await {
+        // A retry of the fenced release has already stopped the clock, and its fence
+        // refuses the live lease that the checkpoint needs.
+        if !hold.held && !self.stop_timed_actor(actor, session).await {
             return ReleaseAttempt::Retry("release_timed_equipment");
         }
 
         enter_logout_stage("release_fence_wait");
         match self
-            .fence_transition(actor, hold, matches!(release, TerminalRelease::Logout(_)))
+            .fence_transition(
+                actor,
+                hold,
+                matches!(release, TerminalRelease::Logout(_)),
+                !matches!(
+                    release,
+                    TerminalRelease::UnacceptedJoin(_)
+                        | TerminalRelease::StaffKick(_)
+                        | TerminalRelease::StaffKickLost(_)
+                ),
+            )
             .await
         {
             FenceStep::Fenced => {}

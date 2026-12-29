@@ -23,6 +23,8 @@ pub struct GuildChatBinding {
     pub actor: crate::foundation::ExactActorRef,
     accepts_guests: bool,
     last_war_poll: Option<Instant>,
+    /// A war notice that the client has, while its cursor is not known to be written.
+    unacked_war_notice: Option<i64>,
 }
 
 impl GuildChatRuntime {
@@ -41,12 +43,23 @@ impl GuildChatRuntime {
                     fence,
                     actor,
                     last_war_poll: None,
+                    unacked_war_notice: None,
                     accepts_guests: admitted
                         .continuity
                         .selected_capabilities
                         .contains(CAPABILITY_CHAT_GUILD_GUEST_V1),
                 },
             );
+        }
+    }
+    pub fn unacked_war_notice(&self, session: GameSessionId) -> Option<i64> {
+        self.bindings.lock().ok()?.get(&session)?.unacked_war_notice
+    }
+    pub fn set_unacked_war_notice(&self, session: GameSessionId, notice: Option<i64>) {
+        if let Ok(mut bindings) = self.bindings.lock()
+            && let Some(binding) = bindings.get_mut(&session)
+        {
+            binding.unacked_war_notice = notice;
         }
     }
     pub fn negotiated(&self, session: GameSessionId) -> bool {

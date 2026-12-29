@@ -900,6 +900,112 @@ async fn an_outage_brakes_at_seven_seconds_and_holds_at_ten() {
     .await;
 }
 
+/// A step right after a look is collected five seconds later. Its age counts from the look.
+#[tokio::test(start_paused = true)]
+async fn a_movement_is_as_old_as_the_look_before_it() {
+    let journal = journal();
+    let look = Instant::now();
+    seconds(5).await;
+    journal
+        .record_position_since(session(A), position(1, 100), look)
+        .expect("step");
+    assert_eq!(journal.play(), Play::Normal);
+    seconds(5).await;
+    assert_eq!(journal.play(), Play::Held);
+}
+
+/// What another writer has to save holds play like an entry, until it is saved.
+#[tokio::test(start_paused = true)]
+async fn what_the_list_cannot_carry_holds_play_too() {
+    let journal = journal();
+    journal.unsaved_beside(Some(Instant::now()));
+    seconds(10).await;
+    assert_eq!(journal.play(), Play::Held);
+    journal.unsaved_beside(None);
+    assert_eq!(journal.play(), Play::Held, "the countdown");
+    seconds(4).await;
+    assert_eq!(journal.play(), Play::Normal);
+}
+
+/// What ran before a hold goes on where it stood: the length of the hold is told once, and no body
+/// is older for it, neither in memory nor in the store.
+#[tokio::test(start_paused = true)]
+async fn a_hold_ages_nothing() {
+    let journal = journal();
+    load(&journal, A);
+    journal.unsaved_beside(Some(Instant::now()));
+    seconds(5).await;
+    leave_lying(&journal, (1, A), (CORPSE, &[81]), 0).expect("a kill");
+    seconds(5).await;
+    assert_eq!(journal.play(), Play::Held);
+    seconds(27).await;
+    assert_eq!(journal.age_held_corpses(), AgedCorpses::default());
+    // Made two seconds before the hold, with four to lie.
+    assert!(!journal.stored_corpse_is_over((71_000, 75_000), 100_000));
+    journal.unsaved_beside(None);
+    assert_eq!(journal.play(), Play::Held, "the countdown");
+    seconds(3).await;
+    assert_eq!(journal.play(), Play::Normal);
+    assert!(journal.hold_to_end());
+    assert_eq!(journal.end_hold(), Duration::from_secs(30));
+    assert!(!journal.hold_to_end());
+    assert_eq!(journal.end_hold(), Duration::ZERO, "once");
+    assert!(!journal.stored_corpse_is_over((71_000, 75_000), 103_000));
+    seconds(1).await;
+    assert_eq!(journal.age_held_corpses(), AgedCorpses::default());
+    assert!(!journal.corpse_is_free(id(CORPSE)));
+    seconds(1).await;
+    assert!(journal.stored_corpse_is_over((71_000, 75_000), 105_000));
+    seconds(3).await;
+    assert_eq!(journal.age_held_corpses().changed.len(), 1);
+    assert!(journal.corpse_is_free(id(CORPSE)));
+}
+
+/// A place that no look can take is told once in a hold, and again in the next one.
+#[tokio::test(start_paused = true)]
+async fn a_place_that_holds_play_is_told_once() {
+    let journal = journal();
+    let since = Instant::now();
+    journal.unsaved_beside(Some(since));
+    seconds(5).await;
+    assert!(!journal.tells_left_out(since));
+    seconds(5).await;
+    assert_eq!(journal.play(), Play::Held);
+    assert!(journal.tells_left_out(since));
+    assert!(!journal.tells_left_out(since));
+    journal.unsaved_beside(None);
+    assert_eq!(journal.play(), Play::Held, "the countdown");
+    assert!(journal.tells_left_out(since));
+}
+
+/// The database never lets the owner in. The steps that players make meanwhile are collected, so
+/// that their age holds play.
+#[tokio::test(start_paused = true)]
+async fn steps_before_the_store_opens_hold_play() {
+    let (journal, store) = (journal(), Store::default());
+    store.with(|durable| durable.closed = usize::MAX);
+    let (sequencer, shutdown) = (CharacterRevisionSequencer::new(), CancellationToken::new());
+    tokio::select! {
+        biased;
+        () = seconds(16) => {}
+        end = journal.run(&store, &Stroller, &sequencer, &shutdown) => {
+            unreachable!("the saver ended with {end:?}")
+        }
+    }
+    assert_eq!(journal.play(), Play::Held);
+}
+
+/// As [`Walker`], and a list that takes nothing more is no failure.
+struct Stroller;
+
+impl ChannelOwner for Stroller {
+    async fn collect(&self, journal: &ChannelJournal) {
+        let _ = journal.record_position(session(A), position(1, 100));
+    }
+
+    fn report(&self, _: SaveReport) {}
+}
+
 /// What the loops and the admission ask. The brake keeps new sessions out while everybody plays,
 /// a hold stops all until its countdown is over, and without a list nothing is ever stopped.
 #[tokio::test(start_paused = true)]

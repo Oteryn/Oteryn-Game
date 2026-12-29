@@ -382,6 +382,30 @@ impl ChannelJournal {
         self.push(vec![session], Change::Position(value))
     }
 
+    /// As [`Self::record_position`], for a movement that may have happened at any time after
+    /// `since`: the age that holds play counts from there, not from the collection.
+    pub fn record_position_since(
+        &self,
+        session: SaveSession,
+        value: PositionValue,
+        since: Instant,
+    ) -> Result<(), NotRecorded> {
+        self.lock().ok_or(NotRecorded::Off)?.push_since(
+            vec![session],
+            Change::Position(value),
+            Instant::now(),
+            since,
+        )
+    }
+
+    /// The oldest value that another writer has to save because the list cannot carry it, or
+    /// `None` when all of them are saved. Its age holds play like the age of an entry.
+    pub fn unsaved_beside(&self, since: Option<Instant>) {
+        if let Some(mut list) = self.lock() {
+            list.beside = since;
+        }
+    }
+
     /// The conditions, the logout block and the spell cooldowns.
     pub fn record_conditions(
         &self,
@@ -943,6 +967,35 @@ impl ChannelJournal {
     pub fn play(&self) -> Play {
         self.lock()
             .map_or(Play::Normal, |mut list| list.play(Instant::now()))
+    }
+
+    /// Whether the clocks of play still count a hold, see [`Self::end_hold`].
+    #[must_use]
+    pub fn hold_to_end(&self) -> bool {
+        self.lock().is_some_and(|list| list.hold_to_end())
+    }
+
+    /// Play goes on. Once per hold: how long everybody stood still, for the clocks of play.
+    #[must_use]
+    pub fn end_hold(&self) -> Duration {
+        self.lock()
+            .map_or(Duration::ZERO, |mut list| list.end_hold(Instant::now()))
+    }
+
+    /// Whether the time of a stored corpse, from `materialized_at` to `decay_at` by the clock of
+    /// the store, is over without the time that play stood still.
+    #[must_use]
+    pub fn stored_corpse_is_over(&self, times: (i64, i64), database_now: i64) -> bool {
+        self.lock().map_or(times.1 <= database_now, |list| {
+            list.stored_corpse_is_over(times, database_now, Instant::now())
+        })
+    }
+
+    /// A place that no look can take is unsaved since `since`: whether to tell it now.
+    #[must_use]
+    pub fn tells_left_out(&self, since: Instant) -> bool {
+        self.lock()
+            .is_some_and(|mut list| list.tells_left_out(since, Instant::now()))
     }
 
     #[must_use]

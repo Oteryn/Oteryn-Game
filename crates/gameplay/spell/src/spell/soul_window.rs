@@ -24,6 +24,13 @@ pub struct SoulWindow {
     held: bool,
 }
 
+impl SoulWindow {
+    pub(super) const fn shift(&mut self, by_us: u64) {
+        self.ends_at_us = self.ends_at_us.saturating_add(by_us);
+        self.next_gain_us = self.next_gain_us.saturating_add(by_us);
+    }
+}
+
 /// What a settled kill does to the killer's window (`SoulKillHook` without `NoHook`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SoulWindowChange {

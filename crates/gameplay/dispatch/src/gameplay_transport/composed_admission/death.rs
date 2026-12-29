@@ -50,6 +50,40 @@ impl RespawnRefusal {
             Self::refused(stage, cause)
         }
     }
+
+    /// The pending respawn is only read, so a cancelled statement repeats like a busy holder.
+    fn of_read(
+        error: &crate::durability::character_progression::CharacterProgressionError,
+    ) -> Self {
+        use crate::durability::character_progression::CharacterProgressionError;
+        if matches!(error, CharacterProgressionError::Unavailable(error) if transient_preparation(error))
+        {
+            Self::busy("respawn_read")
+        } else {
+            Self::refused("respawn_read", "unavailable")
+        }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn a_cancelled_respawn_read_is_repeated_and_a_cancelled_write_is_not() {
+    use crate::durability::character_progression::CharacterProgressionError as Error;
+    use crate::durability::{DurabilityError, SqlxFailureClass};
+    let cancelled = || {
+        Error::Unavailable(DurabilityError::Database(
+            SqlxFailureClass::RetryableStatement,
+        ))
+    };
+    assert!(RespawnRefusal::of_read(&cancelled()).busy);
+    assert!(
+        RespawnRefusal::of_read(&Error::Unavailable(
+            DurabilityError::RootPassDeadlineExceeded
+        ))
+        .busy
+    );
+    assert!(!RespawnRefusal::of_read(&Error::InvalidInput).busy);
+    assert!(!RespawnRefusal::of("respawn_items", &cancelled(), "unresolved").busy);
 }
 
 /// What earlier attempts of the same admission already completed for its pending respawn.
@@ -779,7 +813,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             Err(error) => {
                 operator_event(&format!("pending_respawn_read_failed reason={error}"));
-                return Err(RespawnRefusal::of("respawn_read", &error, "unavailable"));
+                return Err(RespawnRefusal::of_read(&error));
             }
         };
         // A reconnect can arrive after the receipt committed but before its item operations.

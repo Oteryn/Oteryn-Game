@@ -1061,6 +1061,9 @@ impl AdmissionOwners<'_, '_, '_> {
                     )
                     .await
                     .map(|state| state.is_some())
+                    // The write stores this whole snapshot, so a cancelled statement is
+                    // repeated with the same values, as a holder that was not ready.
+                    .map_err(super::command_write::repeat_cancelled_read)
             })
             .await;
         // A House session is outside the Channel/Instance session fence: its mute stays

@@ -314,7 +314,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 pause_release(next_backoff(), &mut foreground).await;
                 continue;
             }
-            match self.fence_transition(actor, hold, false).await {
+            match self.fence_transition(actor, hold, false, true).await {
                 FenceStep::Fenced => {}
                 FenceStep::Wait => {
                     pending("release_fence");
@@ -347,6 +347,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 == actor_spell::TrainingSave::Unknown
             {
                 pending("training_save");
+                deferred(DeferReason::SpellSave, expired, attempts);
+                pause_release(next_backoff(), &mut foreground).await;
+                continue;
+            }
+            // A mute whose command retries ended is saved here, as at any other release.
+            if !self.persist_chat_mute(session).await {
+                pending("chat_mute");
                 deferred(DeferReason::SpellSave, expired, attempts);
                 pause_release(next_backoff(), &mut foreground).await;
                 continue;

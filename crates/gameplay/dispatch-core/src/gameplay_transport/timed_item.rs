@@ -205,6 +205,21 @@ pub struct ItemClock {
     pub pending_until_ms: std::sync::Arc<std::sync::atomic::AtomicU64>,
 }
 
+impl ItemClock {
+    /// The last `by_ms` passed in a hold and wear nothing.
+    pub fn shift_held_time(&mut self, by_ms: u64, now_ms: u64) {
+        let by_ms = by_ms.min(now_ms.saturating_sub(self.at_ms));
+        self.started_at_ms = self.started_at_ms.saturating_add(by_ms).min(now_ms);
+        self.at_ms = self.at_ms.saturating_add(by_ms);
+        if let Some(deadline) = &mut self.deadline_ms {
+            *deadline = deadline.saturating_add(by_ms);
+        }
+        if let Some((_, debited_at)) = &mut self.pending {
+            *debited_at = debited_at.saturating_add(by_ms).min(now_ms);
+        }
+    }
+}
+
 impl SessionClock {
     pub fn settle_pending_use(
         &mut self,
