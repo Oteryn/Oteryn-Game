@@ -1112,7 +1112,7 @@
  "Stage {stage} · Cooldown {seconds} s": "Stufe {stage} · Abklingzeit {seconds} s",
  "Stage {stage} · Ready": "Stufe {stage} · Bereit",
  "The requested amount exceeds the stash limit.": "Die angeforderte Menge überschreitet das Vorratslagerlimit.",
- "Unlocked title:": "Titel freigeschaltet:",
+ "Title Gained": "Titel erhalten",
  "Weekly task completed:": "Wochenaufgabe abgeschlossen:",
  "{seconds} s": "{seconds} s",
  "Enter connection settings, then choose Save and sign in. Sign-in opens your browser.": "Geben Sie die Verbindungsinstellungen ein, wählen Sie dann Save und sign in. Sign-in öffnet Ihren Browser.",
@@ -1213,5 +1213,16 @@
   "Destination is out of range.": "Ziel ist außer Reichweite.",
   "Details unavailable": "Keine Details verfügbar",
   "Alas! Brave adventurer, you have met a sad fate.\nBut do not despair, for the gods will bring you back\ninto this world in exchange for a small sacrifice\n\nSimply click on Ok to resume your journeys!": "Ach! Tapferer Abenteurer, dich hat ein trauriges Schicksal ereilt.\nDoch verzweifle nicht, denn die Götter bringen dich\ngegen ein kleines Opfer in diese Welt zurück\n\nKlicke einfach auf Ok, um deine Reise fortzusetzen!",
-  "You are dead.": "Du bist tot."
+  "You are dead.": "Du bist tot.",
+  "Magic Level": "Magiestufe",
+  "Fist Fighting": "Faustkampf",
+  "Club Fighting": "Keulenkampf",
+  "Sword Fighting": "Schwertkampf",
+  "Axe Fighting": "Axtkampf",
+  "Distance Fighting": "Fernkampf",
+  "You gained hit points, mana, and capacity.": "Du hast Lebenspunkte, Mana und Tragkraft gewonnen.",
+  "New Achievement": "Neuer Erfolg",
+  "You have earned '{name}'": "Du hast '{name}' erhalten",
+  "Level {level}!": "Stufe {level}!",
+  "Your skill has advanced to level {level}": "Deine Fertigkeit ist auf Stufe {level} gestiegen"
 }

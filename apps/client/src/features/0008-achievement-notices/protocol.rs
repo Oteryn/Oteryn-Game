@@ -49,9 +49,11 @@ impl Mailbox {
         for notice in notices {
             #[cfg(bevy_shell)]
             if self.achievement_notices.selected {
-                self.achievement_banners.push_back(
-                    oteryn_client_ui::achievement_notices::advancement_text(&notice.name),
-                );
+                self.achievement_banners.push_back(format!(
+                    "{}: {}",
+                    tr!("New Achievement"),
+                    lfmt!("You have earned '{name}'", name = notice.name)
+                ));
             }
             reduce(&mut self.achievement_notices, notice);
         }

@@ -320,5 +320,8 @@
  "{} passed the leadership to {}",
  "{} declined the invitation",
  "{} disbanded the guild",
- "{} (guest)"
+ "{} (guest)",
+ "You have earned '{name}'",
+ "Level {level}!",
+ "Your skill has advanced to level {level}"
 ]

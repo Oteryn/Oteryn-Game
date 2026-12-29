@@ -1112,7 +1112,7 @@
  "Stage {stage} · Cooldown {seconds} s": "Steg {stage} · Återhämtningstid {seconds} s",
  "Stage {stage} · Ready": "Steg {stage} · Redo",
  "The requested amount exceeds the stash limit.": "Den begärda mängden överskrider förrådets gräns.",
- "Unlocked title:": "Titel upplåst:",
+ "Title Gained": "Titel erhållen",
  "Weekly task completed:": "Veckouppdrag slutfört:",
  "{seconds} s": "{seconds} s",
  "Enter connection settings, then choose Save and sign in. Sign-in opens your browser.": "Ange anslutningsinställningar, välj sedan Spara och logga in. Sign-in öppnar webbläsaren.",
@@ -1213,5 +1213,16 @@
   "Destination is out of range.": "Målet är utom räckvidd.",
   "Details unavailable": "Detaljer saknas",
   "Alas! Brave adventurer, you have met a sad fate.\nBut do not despair, for the gods will bring you back\ninto this world in exchange for a small sacrifice\n\nSimply click on Ok to resume your journeys!": "Ack! Modige äventyrare, du har mött ett sorgligt öde.\nMen misströsta inte, för gudarna för dig tillbaka\ntill denna värld i utbyte mot en liten uppoffring\n\nKlicka på Ok för att fortsätta din resa!",
-  "You are dead.": "Du är död."
+  "You are dead.": "Du är död.",
+  "Magic Level": "Magisk nivå",
+  "Fist Fighting": "Knytnävsstrid",
+  "Club Fighting": "Klubbstrid",
+  "Sword Fighting": "Svärdsstrid",
+  "Axe Fighting": "Yxstrid",
+  "Distance Fighting": "Distansstrid",
+  "You gained hit points, mana, and capacity.": "Du fick livspoäng, mana och bärkraft.",
+  "New Achievement": "Ny prestation",
+  "You have earned '{name}'": "Du har förtjänat '{name}'",
+  "Level {level}!": "Nivå {level}!",
+  "Your skill has advanced to level {level}": "Din färdighet har stigit till nivå {level}"
 }

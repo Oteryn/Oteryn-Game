@@ -1112,7 +1112,7 @@
  "Stage {stage} · Cooldown {seconds} s": "Stage {stage} · Cooldown {seconds} s",
  "Stage {stage} · Ready": "Stage {stage} · Ready",
  "The requested amount exceeds the stash limit.": "The requested amount exceeds the stash limit.",
- "Unlocked title:": "Unlocked title:",
+ "Title Gained": "Title Gained",
  "Weekly task completed:": "Weekly task completed:",
  "{seconds} s": "{seconds} s",
  "Enter connection settings, then choose Save and sign in. Sign-in opens your browser.": "Enter connection settings, then choose Save and sign in. Sign-in opens your browser.",
@@ -1213,5 +1213,16 @@
   "Destination is out of range.": "Destination is out of range.",
   "Details unavailable": "Details unavailable",
   "Alas! Brave adventurer, you have met a sad fate.\nBut do not despair, for the gods will bring you back\ninto this world in exchange for a small sacrifice\n\nSimply click on Ok to resume your journeys!": "Alas! Brave adventurer, you have met a sad fate.\nBut do not despair, for the gods will bring you back\ninto this world in exchange for a small sacrifice\n\nSimply click on Ok to resume your journeys!",
-  "You are dead.": "You are dead."
+  "You are dead.": "You are dead.",
+  "Magic Level": "Magic Level",
+  "Fist Fighting": "Fist Fighting",
+  "Club Fighting": "Club Fighting",
+  "Sword Fighting": "Sword Fighting",
+  "Axe Fighting": "Axe Fighting",
+  "Distance Fighting": "Distance Fighting",
+  "You gained hit points, mana, and capacity.": "You gained hit points, mana, and capacity.",
+  "New Achievement": "New Achievement",
+  "You have earned '{name}'": "You have earned '{name}'",
+  "Level {level}!": "Level {level}!",
+  "Your skill has advanced to level {level}": "Your skill has advanced to level {level}"
 }
