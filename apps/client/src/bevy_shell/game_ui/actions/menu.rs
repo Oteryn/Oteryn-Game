@@ -1,7 +1,7 @@
 use super::*;
 
 /// The slot popup: the slot's assignments, then the bar's lock and visibility, which moved
-/// here from the removed configuration row. Assignments are refused on a locked bar.
+/// here from the removed configuration row. A locked bar answers an assignment with a message.
 pub(super) fn menu_items(locked: bool) -> Vec<(popup::Item, Option<MenuChoice>)> {
     vec![
         (
@@ -102,16 +102,6 @@ pub(super) fn edit_click(
                 choice,
             })
             .observe(menu_action);
-        if row.locked
-            && !matches!(
-                choice,
-                MenuChoice::Lock | MenuChoice::Hide | MenuChoice::ResetZoom
-            )
-        {
-            commands
-                .entity(*entity)
-                .try_insert(bevy::ui::InteractionDisabled);
-        }
     }
     menu.0 = Some(layer);
 }
@@ -180,15 +170,15 @@ fn menu_action(
                 scale.set(Module::ActionBars, 1.);
             }
         }
-        _ if !row.enabled || row.locked => {}
-        // The shared editor holds the spell catalogue, object, text and hotkey fields.
-        MenuChoice::AssignSpell | MenuChoice::AssignObject | MenuChoice::SetText => {
-            editor.open(entry.slot, owner.generation())
-        }
-        MenuChoice::EditHotkey => editor.open_hotkey(entry.slot, owner.generation()),
+        _ if !row.enabled => {}
         MenuChoice::Clear => {
             play.link.clear_bar_action(entry.slot);
             play.link.assign_spell_slot(entry.slot, None);
         }
+        _ if row.locked => play.link.action_bar_notice("Action bar is locked"),
+        MenuChoice::AssignSpell => editor.open_spell(entry.slot, owner.generation()),
+        MenuChoice::AssignObject => editor.open_object(entry.slot, owner.generation()),
+        MenuChoice::SetText => editor.open_text(entry.slot, owner.generation()),
+        MenuChoice::EditHotkey => editor.open_hotkey(entry.slot, owner.generation()),
     }
 }

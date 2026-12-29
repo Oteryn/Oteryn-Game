@@ -18,6 +18,15 @@ pub(super) fn control(
         .find_map(|(entity, edit)| wanted(*edit).then_some(entity))
         .ok_or_else(|| "editor action".into())
 }
+/// The text window's "Apply", after the "Send automatically" box is set.
+pub(super) fn save_text(app: &mut App, send: bool) -> Result<Entity, Box<dyn std::error::Error>> {
+    let tick = control(app, |edit| matches!(edit, Edit::SendAutomatically))?;
+    if app.world().resource::<EditorState>().send != send {
+        app.world_mut().trigger(Activate { entity: tick });
+        assert_eq!(app.world().resource::<EditorState>().send, send);
+    }
+    control(app, |edit| matches!(edit, Edit::Apply))
+}
 pub(super) fn set(app: &mut App, index: usize, value: &str) {
     for (field, mut text) in app
         .world_mut()
@@ -51,7 +60,7 @@ fn assignment_buttons_reach_real_local_owner_and_reserved_key_validation() -> Te
     let generation = app.world().non_send::<HostOwner>().generation();
     app.world_mut()
         .resource_mut::<EditorState>()
-        .open(0, generation);
+        .open_text(0, generation);
     app.update();
     assert!(
         app.world_mut()
@@ -60,7 +69,7 @@ fn assignment_buttons_reach_real_local_owner_and_reserved_key_validation() -> Te
             .any(|(field, text)| field.0 == 3 && text.value() == "CTRL+F1")
     );
     set(&mut app, 2, "A real saved greeting");
-    let save = control(&mut app, |edit| matches!(edit, Edit::Text))?;
+    let save = save_text(&mut app, true)?;
     app.world_mut().trigger(Activate { entity: save });
     assert_eq!(
         app.world().resource::<EditorState>().message,
@@ -80,6 +89,10 @@ fn assignment_buttons_reach_real_local_owner_and_reserved_key_validation() -> Te
         commands.try_recv().is_err(),
         "editing must not activate a command"
     );
+    app.world_mut()
+        .resource_mut::<EditorState>()
+        .open_hotkey(0, generation);
+    app.update();
     let bind = control(&mut app, |edit| matches!(edit, Edit::Key))?;
     set(&mut app, 3, "ESCAPE");
     app.world_mut().trigger(Activate { entity: bind });
@@ -105,6 +118,14 @@ fn assignment_buttons_reach_real_local_owner_and_reserved_key_validation() -> Te
             .map(String::as_str),
         Some("SUPER+ALT+F12")
     );
+    assert!(
+        !app.world().resource::<EditorState>().active(),
+        "Ok closes the hotkey window"
+    );
+    app.world_mut()
+        .resource_mut::<EditorState>()
+        .open(0, generation);
+    app.update();
     let clear = control(&mut app, |edit| matches!(edit, Edit::Clear))?;
     app.world_mut().trigger(Activate { entity: clear });
     assert!(
@@ -129,9 +150,9 @@ fn stale_editor_cannot_write_into_current_session() -> TestResult {
     let (mut app, mut commands) = super::super::tests::fixture()?;
     app.world_mut()
         .resource_mut::<EditorState>()
-        .open(0, u64::MAX);
+        .open_text(0, u64::MAX);
     set(&mut app, 2, "Stale assignment");
-    let save = control(&mut app, |edit| matches!(edit, Edit::Text))?;
+    let save = control(&mut app, |edit| matches!(edit, Edit::Apply))?;
     app.world_mut().trigger(Activate { entity: save });
     assert!(
         !app.world()
@@ -233,7 +254,7 @@ fn action_assignment_waits_for_queued_editor_changes() -> TestResult {
     app.update();
     app.world_mut()
         .resource_mut::<EditorState>()
-        .open(0, generation);
+        .open_text(0, generation);
     app.update();
     set(&mut app, 2, "hello");
     for (field, mut text) in app
@@ -246,7 +267,7 @@ fn action_assignment_waits_for_queued_editor_changes() -> TestResult {
             text.queue_edit(bevy::text::TextEdit::Insert(" world".into()));
         }
     }
-    let save = control(&mut app, |edit| matches!(edit, Edit::Text))?;
+    let save = save_text(&mut app, true)?;
     app.world_mut().trigger(Activate { entity: save });
     assert!(
         !app.world()
@@ -321,7 +342,7 @@ fn action_assignment_waits_for_queued_editor_changes() -> TestResult {
     app.world_mut().trigger(Activate { entity: save });
     app.world_mut()
         .resource_mut::<EditorState>()
-        .open(1, generation);
+        .open_text(1, generation);
     *clipboard.lock().map_err(|_| "clipboard")? = Some(Ok("stale paste".into()));
     app.update();
     assert!(
@@ -401,7 +422,7 @@ fn assignment_waits_for_pending_edits_and_revalidates_slot() -> TestResult {
     let generation = app.world().non_send::<HostOwner>().generation();
     app.world_mut()
         .resource_mut::<EditorState>()
-        .open(0, generation);
+        .open_text(0, generation);
     app.update();
     set(&mut app, 2, "previous");
     let field = app
@@ -414,7 +435,7 @@ fn assignment_waits_for_pending_edits_and_revalidates_slot() -> TestResult {
         .get_mut::<EditableText>(field)
         .ok_or("editor")?
         .queue_edit(bevy::text::TextEdit::Insert("last".into()));
-    let save = control(&mut app, |edit| matches!(edit, Edit::InsertText))?;
+    let save = save_text(&mut app, false)?;
     app.world_mut().trigger(Activate { entity: save });
     assert!(
         app.world().resource::<EditorState>().message.is_empty(),
@@ -446,7 +467,7 @@ fn assignment_waits_for_pending_edits_and_revalidates_slot() -> TestResult {
     app.world_mut().trigger(Activate { entity: save });
     app.world_mut()
         .resource_mut::<EditorState>()
-        .open(1, generation);
+        .open_text(1, generation);
     app.update();
     assert!(app.world().resource::<EditorState>().message.is_empty());
     Ok(())
@@ -705,7 +726,7 @@ fn ninth_row_slot_accepts_an_assignment_through_the_editor() -> TestResult {
     app.update();
     assert!(app.world().resource::<EditorState>().active());
     set(&mut app, 2, "Ninth row greeting");
-    let save = control(&mut app, |edit| matches!(edit, Edit::Text))?;
+    let save = save_text(&mut app, true)?;
     app.world_mut().trigger(Activate { entity: save });
     app.update();
     assert_eq!(
@@ -805,7 +826,7 @@ fn unchanged_editor_binding_preserves_legacy_action_keys() -> TestResult {
         };
         app.world_mut()
             .resource_mut::<EditorState>()
-            .open(slot, generation);
+            .open_hotkey(slot, generation);
         app.update();
         assert!(
             app.world_mut()
@@ -869,7 +890,7 @@ fn edited_chord_labels_and_executes_the_same_slot() -> TestResult {
     };
     app.world_mut()
         .resource_mut::<EditorState>()
-        .open(0, generation);
+        .open_hotkey(0, generation);
     app.update();
     set(&mut app, 3, "SUPER+ALT+F12");
     let key = control(&mut app, |edit| matches!(edit, Edit::Key))?;
@@ -944,7 +965,7 @@ fn unchanged_chat_on_binding_preserves_chat_off_shortcut() -> TestResult {
     );
     app.world_mut()
         .resource_mut::<EditorState>()
-        .open(0, generation);
+        .open_hotkey(0, generation);
     app.update();
     assert!(
         app.world_mut()
@@ -952,7 +973,7 @@ fn unchanged_chat_on_binding_preserves_chat_off_shortcut() -> TestResult {
             .iter(app.world())
             .any(|(field, text)| field.0 == 3 && text.value() == "ALT+F1")
     );
-    let bind = captioned(&mut app, "Bind key")?;
+    let bind = control(&mut app, |edit| matches!(edit, Edit::Key))?;
     app.world_mut().trigger(Activate { entity: bind });
     assert_eq!(
         app.world().resource::<EditorState>().message,

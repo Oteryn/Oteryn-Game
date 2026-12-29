@@ -29,7 +29,7 @@ fn objects(link: &crate::play::PlayLink) -> Vec<Object> {
     objects
 }
 
-fn label(definition: std::num::NonZeroU32, sub_type: u32) -> String {
+pub(super) fn label(definition: std::num::NonZeroU32, sub_type: u32) -> String {
     if sub_type == 0 {
         format!("Object {definition}")
     } else {

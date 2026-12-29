@@ -1,9 +1,16 @@
 use super::super::tests::{fixture, secondary_click, slot};
-use super::tests::{TestResult, captioned};
+use super::tests::{TestResult, captioned, control};
 use super::*;
 use crate::play::{BarDock, play_channel};
 
 const GIFT: &str = r#"{"kind":"Passive","ability":"GiftOfLife"}"#;
+
+/// Chooses the passive's row and returns "Apply", which saves it.
+fn choose_passive(app: &mut App, caption: &str) -> Result<Entity, Box<dyn std::error::Error>> {
+    let row = captioned(app, caption)?;
+    app.world_mut().trigger(Activate { entity: row });
+    control(app, |edit| matches!(edit, Edit::Apply))
+}
 
 #[test]
 fn gift_of_life_native_editor_menu_routes_and_tile() -> TestResult {
@@ -47,7 +54,14 @@ fn gift_of_life_native_editor_menu_routes_and_tile() -> TestResult {
             .ok_or("assignment menu entry")?;
         app.world_mut().trigger(Activate { entity: entry });
         app.update();
-        let gift = captioned(&mut app, "Gift of Life")?;
+        // The entry opens the window of its own; the passives have another one.
+        assert!(app.world().resource::<EditorState>().active());
+        let generation = app.world().non_send::<HostOwner>().generation();
+        app.world_mut()
+            .resource_mut::<EditorState>()
+            .open_passive(0, generation);
+        app.update();
+        let gift = choose_passive(&mut app, "Gift of Life")?;
         app.world_mut().trigger(Activate { entity: gift });
         {
             let mut owner = app.world_mut().non_send_mut::<HostOwner>();
@@ -116,9 +130,9 @@ fn gift_of_life_deferred_editor_uses_assignment_identity() -> TestResult {
         let generation = app.world().non_send::<HostOwner>().generation();
         app.world_mut()
             .resource_mut::<EditorState>()
-            .open(0, generation);
+            .open_passive(0, generation);
         app.update();
-        let gift = captioned(&mut app, "Gift of Life")?;
+        let gift = choose_passive(&mut app, "Gift of Life")?;
         let field = app
             .world_mut()
             .query::<(Entity, &Field)>()
@@ -240,10 +254,10 @@ fn gift_of_life_deferred_edit_survives_auto_insert_in_another_slot() -> TestResu
     };
     app.world_mut()
         .resource_mut::<EditorState>()
-        .open(0, generation);
+        .open_passive(0, generation);
     app.update();
 
-    let gift = captioned(&mut app, "Gift of Life")?;
+    let gift = choose_passive(&mut app, "Gift of Life")?;
     let field = app
         .world_mut()
         .query::<(Entity, &Field)>()
@@ -313,9 +327,9 @@ fn gift_of_life_deferred_selection_survives_wheel_reply() -> TestResult {
     };
     app.world_mut()
         .resource_mut::<EditorState>()
-        .open(0, generation);
+        .open_passive(0, generation);
     app.update();
-    let gift = captioned(&mut app, "Gift of Life")?;
+    let gift = choose_passive(&mut app, "Gift of Life")?;
     let field = app
         .world_mut()
         .query::<(Entity, &Field)>()
@@ -392,7 +406,7 @@ fn gift_of_life_editor_deferral_uses_identity_even_for_existing_passives() -> Te
     };
     app.world_mut()
         .resource_mut::<EditorState>()
-        .open(0, generation);
+        .open_passive(0, generation);
     app.update();
     let field = app
         .world_mut()
@@ -404,7 +418,7 @@ fn gift_of_life_editor_deferral_uses_identity_even_for_existing_passives() -> Te
         .get_mut::<EditableText>(field)
         .ok_or("editor")?
         .queue_edit(bevy::text::TextEdit::Insert("pending".into()));
-    let serene = captioned(&mut app, "Serene")?;
+    let serene = choose_passive(&mut app, "Serene")?;
     app.world_mut().trigger(Activate { entity: serene });
     assert!(app.world().resource::<EditorState>().pending.is_some());
     update(2);

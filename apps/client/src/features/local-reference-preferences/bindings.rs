@@ -57,7 +57,8 @@ fn unbound_by_default(id: &str) -> bool {
     UNBOUND_BY_DEFAULT.contains(&id)
 }
 
-/// The key an id answers to: the player's choice, else its default unless it has none.
+/// The key an id answers to: the player's choice, else its default unless it has none. An empty
+/// choice is a bar slot the player left without a key.
 fn effective_chord<'a>(
     map: &'a std::collections::BTreeMap<String, String>,
     id: &str,
@@ -66,6 +67,7 @@ fn effective_chord<'a>(
     map.get(id)
         .map(String::as_str)
         .or_else(|| (!unbound_by_default(id)).then_some(default))
+        .filter(|chord| !chord.is_empty())
 }
 
 #[path = "chords.rs"]
@@ -73,8 +75,11 @@ mod chords;
 use chords::{Chord, parse};
 #[path = "binding_validation.rs"]
 mod binding_validation;
+#[path = "overwrite.rs"]
+mod overwrite;
 pub(super) use binding_validation::validate_custom;
 use binding_validation::{validate_effective, validate_map};
+pub use overwrite::ChordUse;
 
 #[cfg(test)]
 #[path = "tests/input_audit.rs"]

@@ -39,7 +39,7 @@ pub(in crate::play) use assignments::{activate as activate_extra, clear_extra};
 #[derive(PartialEq, Eq)]
 pub(crate) struct SlotSnapshot {
     action: Option<BarAction>,
-    cast_index: Option<std::num::NonZeroU32>,
+    pub(crate) cast_index: Option<std::num::NonZeroU32>,
 }
 
 /// Whether an action-bar assignment, alone or in a multiaction, already casts `cast_index`.
@@ -235,6 +235,23 @@ impl crate::play::PlayLink {
         spoken_spell(text, mailbox.spell_catalog.catalog.entries())?
             .1
             .map(str::to_owned)
+    }
+
+    /// The catalogue spell a saved, automatically sent text casts.
+    #[cfg(bevy_shell)]
+    pub(crate) fn stored_spell(&self, text: &str) -> Option<u32> {
+        let mailbox = crate::play::mailbox::lock(&self.mailbox);
+        spoken_spell(text, mailbox.spell_catalog.catalog.entries())
+            .map(|(entry, _)| entry.cast_index)
+    }
+
+    /// A refusal of the action bar, shown on the game window like OTClient's failure text.
+    #[cfg(bevy_shell)]
+    pub(crate) fn action_bar_notice(&self, text: &str) {
+        crate::play::mailbox::lock(&self.mailbox).window_notice(
+            crate::play::feature_local_text_messages::view::NoticeKind::System,
+            text.to_owned(),
+        );
     }
 
     #[cfg(bevy_shell)]

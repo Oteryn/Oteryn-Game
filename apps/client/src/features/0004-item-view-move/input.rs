@@ -204,6 +204,44 @@ impl crate::play::PlayView {
                     .map(|item| (item.definition(), 0))
             })
     }
+    /// How the object that `shortcut_object_at` found looks, 0 when the server did not say.
+    #[cfg(bevy_shell)]
+    pub(crate) fn shortcut_appearance_at(
+        &self,
+        tile: oteryn_renderer::TileCoord,
+        definition: u32,
+    ) -> u16 {
+        use crate::play::GroundItem;
+        self.ground_items
+            .iter()
+            .rev()
+            .filter(|target| target.tile == tile)
+            .find_map(|target| match target.item {
+                Some(ground @ GroundItem::Map { item, .. })
+                    if ground.definition() == definition && item.appearance_id != 0 =>
+                {
+                    Some(item.appearance_id)
+                }
+                _ => None,
+            })
+            .or_else(|| {
+                self.entities.iter().find_map(|entity| match entity.detail {
+                    oteryn_session::EntityDetail::ObjectWithAppearance {
+                        item_definition_ref,
+                        appearance_id,
+                        ..
+                    } if item_definition_ref == definition
+                        && entity.position.floor == self.floor
+                        && entity.position.x == tile.x
+                        && entity.position.y == tile.y =>
+                    {
+                        Some(appearance_id.get())
+                    }
+                    _ => None,
+                })
+            })
+            .unwrap_or(0)
+    }
     /// The exact existing visible source, retained by portable drag prompts for revalidation.
     pub fn item_drag_binding(
         &self,

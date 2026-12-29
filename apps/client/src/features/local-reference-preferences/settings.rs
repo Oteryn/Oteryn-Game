@@ -85,7 +85,7 @@ mod tooltips;
 #[path = "ui_geometry.rs"]
 mod ui_geometry;
 pub(crate) use bindings::parse_action_chord;
-pub use bindings::{PreferenceBinding, PreferenceInput, preference_bindings};
+pub use bindings::{ChordUse, PreferenceBinding, PreferenceInput, preference_bindings};
 pub use controls::{ControlPreferences, MousePreset, MouseScheme, MovementKeys, RotationModifier};
 pub use help::{HelpTopic, help_text};
 pub use profile_contexts::HotkeyProfiles;
