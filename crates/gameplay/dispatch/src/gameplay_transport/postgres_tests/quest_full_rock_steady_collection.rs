@@ -87,7 +87,7 @@ async fn play(
     talk(owner, admitted, npc, 104, "yes").await?;
     assert_eq!(stage(h, track).await?, 2);
     talk(owner, admitted, npc, 105, "collect").await?;
-    talk_expecting(
+    let refusal = talk_expecting(
         owner,
         admitted,
         npc,
@@ -98,6 +98,7 @@ async fn play(
     .await?;
     assert_eq!(stage(h, track).await?, 2);
 
+    assert_eq!(refusal, ["You dont have the required items!"]);
     let mut bags = Vec::new();
     let mut occurrence = 29000;
     for (id, suffix, item, next) in [
