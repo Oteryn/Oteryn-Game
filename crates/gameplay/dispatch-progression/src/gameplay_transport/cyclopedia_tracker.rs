@@ -92,7 +92,7 @@ impl<H: ProgressionHost> ProgressionOwner<'_, '_, '_, '_, H> {
         fence: CurrentCharacterItemFence,
         kind: TrackerKind,
     ) -> Result<TrackerSnapshot, DurabilityError> {
-        let _permit = self
+        let permit = self
             .host
             .optional_spell_lane_permit()
             .await
@@ -100,9 +100,15 @@ impl<H: ProgressionHost> ProgressionOwner<'_, '_, '_, '_, H> {
         let rewards = self.host.reward_table();
         let tracked = self
             .root
-            .cyclopedia_tracker(self.character, self.holder, fence, kind, None, |key| {
-                stages(rewards, kind, key, 0).is_some()
-            })
+            .cyclopedia_tracker(
+                self.character,
+                self.holder,
+                fence,
+                kind,
+                None,
+                permit,
+                |key| stages(rewards, kind, key, 0).is_some(),
+            )
             .await?
             .ok_or(DurabilityError::CommitRejected)?;
         Ok(snapshot(rewards, kind, tracked))
@@ -244,14 +250,20 @@ impl<H: ProgressionHost> ProgressionOwner<'_, '_, '_, '_, H> {
                 Some((*action, creature_key.as_str()))
             }
         };
-        let Some(_permit) = self.host.optional_spell_lane_permit().await else {
+        let Some(permit) = self.host.optional_spell_lane_permit().await else {
             return Ok(None);
         };
         let tracked = self
             .root
-            .cyclopedia_tracker(self.character, self.holder, fence, kind, change, |key| {
-                stages(rewards, kind, key, 0).is_some()
-            })
+            .cyclopedia_tracker(
+                self.character,
+                self.holder,
+                fence,
+                kind,
+                change,
+                permit,
+                |key| stages(rewards, kind, key, 0).is_some(),
+            )
             .await;
         match tracked {
             Ok(rows) => Ok(rows.map(|rows| snapshot(rewards, kind, rows))),

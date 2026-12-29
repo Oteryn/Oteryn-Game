@@ -159,6 +159,7 @@ impl DurabilityRoot {
         fence: CurrentCharacterItemFence,
         kind: TrackerKind,
         change: Option<(TrackerAction, &str)>,
+        permit: super::spell_owner_commit::SpellLanePermit,
         mut is_known: impl Fn(&str) -> bool + Send,
     ) -> Result<Option<Vec<TrackedCreature>>, DurabilityError> {
         let recovery = authority
@@ -233,7 +234,10 @@ impl DurabilityRoot {
             Ok(Some(rows))
             })).await
         };
-        match execute(false).await {
+        let result = execute(false).await;
+        // The write is over. A receipt probe may now wait for a replacement holder.
+        drop(permit);
+        match result {
             Err(
                 error @ (DurabilityError::CommitOutcomeUnknown
                 | DurabilityError::RootPassDeadlineExceeded),
