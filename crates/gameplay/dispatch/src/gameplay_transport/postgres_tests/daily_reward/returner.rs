@@ -126,27 +126,26 @@ pub(super) async fn case(
     sqlx::raw_sql("DROP TRIGGER returner_fixture_fail ON game_returner_reward_claims")
         .execute(&h.pool)
         .await?;
-    let command = crate::foundation::CommandRef::new(
-        admitted.game_session_id,
-        crate::foundation::CommandId::new(admitted.continuity.next_command_id).map_err(debug)?,
+    let command = crate::gameplay_transport::connection::UseCommand {
+        game_session_id: admitted.game_session_id,
+        command_id: admitted.continuity.next_command_id,
+        item_fence: admitted.item_fence,
+    };
+    let reference = crate::foundation::CommandRef::new(
+        command.game_session_id,
+        crate::foundation::CommandId::new(command.command_id).map_err(debug)?,
     );
-    let (bytes, lost) = super::super::holder_wait_fixtures::lose_commit_reply(
+    let (reply, lost) = super::super::holder_wait_fixtures::lose_commit_reply(
         owner.root,
-        command,
-        serve(owner, admitted, &[(CLAIM, &offer), (CLAIM, &offer), (QUERY, &[])]),
+        reference,
+        owner.daily_reward_returner(actor, command, CLAIM, &offer),
     )
     .await?;
-    let (_, bytes) = bytes?;
     assert!(lost, "the returner claim committed before losing its reply");
-    let values = results(&bytes)?;
-    assert_eq!(values.len(), 3);
+    let (status, reply) = crate::gameplay_transport::daily_reward::result(CLAIM, reply);
+    assert_eq!(status, crate::foundation::CommandStatus::Accepted);
     assert_eq!(
-        values[0].1,
-        crate::foundation::CommandStatus::Accepted,
-        "{values:?}"
-    );
-    assert_eq!(
-        values[0].2,
+        reply,
         wire::DailyRewardResult {
             disposition: 1,
             transaction_id: Some(offer)
@@ -154,8 +153,11 @@ pub(super) async fn case(
         .encode()
         .map_err(debug)?
     );
-    assert_eq!(values[1].2, [8, 2]);
-    assert_eq!(wire::returner::Reply::decode(&values[2].2)?.state, 2);
+    let (_, bytes) = serve(owner, admitted, &[(CLAIM, &offer), (QUERY, &[])]).await?;
+    let values = results(&bytes)?;
+    assert_eq!(values.len(), 2);
+    assert_eq!(values[0].2, [8, 2]);
+    assert_eq!(wire::returner::Reply::decode(&values[1].2)?.state, 2);
     // The claim parks the same way and still grants nothing a second time.
     let actor = admitted.runtime_actor.ok_or("actor")?;
     let command = crate::gameplay_transport::connection::UseCommand {
