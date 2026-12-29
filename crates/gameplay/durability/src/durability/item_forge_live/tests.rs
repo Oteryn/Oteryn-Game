@@ -221,7 +221,7 @@ impl crate::durability::item_transfer::ItemWeightLookup for Containers {
     fn weight_of(
         &self,
         _definition: &TypedDefinitionRef,
-    ) -> Result<u32, crate::durability::item_transfer::ItemWeightRefused> {
+    ) -> std::result::Result<u32, crate::durability::item_transfer::ItemWeightRefused> {
         Ok(1)
     }
 }
