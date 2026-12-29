@@ -284,6 +284,9 @@ fn wire_post_outcome(outcome: MailPostOutcome) -> MailOutcome {
         MailPostOutcome::Posted | MailPostOutcome::AlreadyPosted => MailOutcome::Posted,
         MailPostOutcome::Refused(refusal) => match refusal {
             MailPostRefusal::UnknownRecipient => MailOutcome::UnknownRecipient,
+            MailPostRefusal::RecipientCannotReceiveParcels => {
+                MailOutcome::RecipientCannotReceiveParcels
+            }
             MailPostRefusal::NotMailable => MailOutcome::NotMailable,
             MailPostRefusal::RecipientInboxFull => MailOutcome::RecipientInboxFull,
             MailPostRefusal::Exhausted => MailOutcome::Exhausted,

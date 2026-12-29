@@ -62,6 +62,8 @@ impl Recovery {
 #[derive(Default)]
 pub struct State {
     pub journal: Option<PurchaseRequest>,
+    /// The request id and exact bytes of a v2 Prey purchase, which has its own journal.
+    pub prey_v2: Option<(String, Vec<u8>)>,
     pub platform: bool,
     pub token: bool,
     pub failure: bool,

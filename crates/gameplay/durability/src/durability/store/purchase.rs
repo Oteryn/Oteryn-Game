@@ -324,23 +324,51 @@ impl DurabilityRoot {
         &self,
         request: PurchaseRequest,
     ) -> Result<PurchaseRequestState, StoreDurabilityError> {
-        self.record_purchase_checkout(request, None).await
-    }
-
-    /// As [`Self::record_purchase_request`]; a new row keeps the World that the
-    /// request names to Platform.
-    pub async fn record_purchase_checkout(
-        &self,
-        request: PurchaseRequest,
-        world: Option<[u8; 16]>,
-    ) -> Result<PurchaseRequestState, StoreDurabilityError> {
         request.validate()?;
-        let world = world.map(sqlx::types::Uuid::from_bytes);
         self.issue_semantic_pass_in_turn()
             .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                    let state = match record_request(&mut tx, &request).await {
+                        Ok(state) => state,
+                        Err(error) => return Ok(Err(error)),
+                    };
+                    commit_semantic_transaction(tx, deadline).await?;
+                    Ok(Ok(state))
+                })
+            })
+            .await?
+    }
+
+    /// As [`Self::record_purchase_request`] for the buyer's own session: a replaced
+    /// session creates no checkout. A new row keeps the World that the request names
+    /// to Platform.
+    pub async fn record_purchase_checkout(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: CurrentCharacterGameplayFence,
+        request: PurchaseRequest,
+        world: [u8; 16],
+    ) -> Result<PurchaseRequestState, StoreDurabilityError> {
+        request.validate()?;
+        let recovery = authority
+            .record_for(self)
+            .map_err(|_| StoreDurabilityError::AuthorityRejected)?;
+        let node = node.clone();
+        let world = Some(sqlx::types::Uuid::from_bytes(world));
+        self.issue_semantic_pass_in_turn()
+            .await?
+            .run(move |holder, deadline| {
+                Box::pin(async move {
+                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                    assert_recovery_fence(&mut tx, &recovery).await?;
+                    lock_admission_relations(&mut tx).await?;
+                    lock_request(&mut tx, &request).await?;
+                    if !assert_character_purchase_fence(&mut tx, &node, &fence, &request).await? {
+                        return Ok(Err(StoreDurabilityError::AuthorityRejected));
+                    }
                     let state = match record_request_at(&mut tx, &request, world).await {
                         Ok(state) => state,
                         Err(error) => return Ok(Err(error)),

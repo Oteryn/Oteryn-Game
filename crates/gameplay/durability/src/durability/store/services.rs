@@ -302,18 +302,29 @@ impl DurabilityRoot {
     pub async fn release_refused_store_service(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: CurrentCharacterGameplayFence,
         request: PurchaseRequest,
     ) -> Result<(), StoreDurabilityError> {
         request.validate()?;
         let recovery = authority
             .record_for(self)
             .map_err(|_| StoreDurabilityError::AuthorityRejected)?;
+        let node = node.clone();
         self.issue_semantic_pass_in_turn()
             .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
                     assert_recovery_fence(&mut tx, &recovery).await?;
+                    lock_admission_relations(&mut tx).await?;
+                    if !super::purchase::assert_character_purchase_fence(
+                        &mut tx, &node, &fence, &request,
+                    )
+                    .await?
+                    {
+                        return Ok(Err(StoreDurabilityError::AuthorityRejected));
+                    }
                     lock_account(&mut tx, &request.account_id).await?;
                     let answer: Option<Vec<u8>> = sqlx::query_scalar(
                         "SELECT answer FROM store_purchase_requests

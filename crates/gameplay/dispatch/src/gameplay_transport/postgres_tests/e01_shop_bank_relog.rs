@@ -322,6 +322,21 @@ async fn seed_recipient(h: &Harness) -> TestResult {
     .await?;
     assert_eq!(inserted.rows_affected(), 1);
     tx.commit().await?;
+    // Paulie's bank serves only characters that have left the starter island.
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role = replica")
+        .execute(&mut *tx)
+        .await?;
+    for character in [41, 61] {
+        sqlx::query(
+            "INSERT INTO game_character_home_towns(character_id,town_id)
+             VALUES(encode($1,'hex')::uuid,34)",
+        )
+        .bind(id(character).as_slice())
+        .execute(&mut *tx)
+        .await?;
+    }
+    tx.commit().await?;
     Ok(())
 }
 
