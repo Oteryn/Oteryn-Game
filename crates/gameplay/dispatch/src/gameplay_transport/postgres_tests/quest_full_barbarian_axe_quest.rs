@@ -139,11 +139,11 @@ async fn play(w: &mut Walk<'_, '_, '_, '_>, choose_scimitar: bool) -> TestResult
     };
     assert_eq!(paid, claim);
     assert_eq!((root, *count), (&chosen.root, i64::from(chosen.quantity)));
-    claims(w.h, w.admitted, &[claim], 0).await?;
+    claims(w.h, w.admitted, &[claim], 1).await?;
     assert_progress(w.owner, w.h, w.admitted, key, true, &[(track, Some(1))]).await?;
     for replay in [&target, &alternative] {
         use_expect(w.owner, w.admitted, replay, UseDisposition::NothingToUse).await?;
-        claims(w.h, w.admitted, &[claim], 0).await?;
+        claims(w.h, w.admitted, &[claim], 1).await?;
         assert_eq!(rewards(w.h, w.admitted).await?, awarded);
         assert_progress(w.owner, w.h, w.admitted, key, true, &[(track, Some(1))]).await?;
     }
