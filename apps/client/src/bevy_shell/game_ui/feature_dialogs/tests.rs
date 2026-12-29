@@ -239,6 +239,7 @@ fn crystal_forced_dialogs_preserve_exact_content_and_terminal_control() -> Resul
     Ok(())
 }
 
+mod batch13_house_lists;
 mod house_access;
 mod text_input;
 mod text_window;
