@@ -1177,6 +1177,39 @@
       ]
     },
     {
+      "key": "oteryn:quest-reward/foolish-delivery-list",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.bozo",
+      "keywords": [
+        "list"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 31,
+          "maximum": 31,
+          "set": 31,
+          "preserve": true
+        }
+      ],
+      "requires": [],
+      "requires_premium": true,
+      "take": [],
+      "give": null,
+      "present": [],
+      "outfit": null,
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "Deliver one cookie each to Avar Tar, Simon the Beggar, Ariella, Lorbas, King Markwin, Hjaern, Wyda, Hairycles and the Orc King. Give the last to either Yaman or Nah'Bob. Ask for the list again if you forget."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/What_a_Foolish_Quest/Spoiler"
+      ]
+    },
+    {
       "key": "oteryn:quest-reward/foolish-flour",
       "quest": "oteryn:quest.what_a_foolish_quest",
       "npc": "oteryn:npc.mirabell",
@@ -1331,6 +1364,116 @@
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/foolish-lost-beard",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.bozo",
+      "keywords": [
+        "no"
+      ],
+      "topic": 111,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 11,
+          "maximum": 11,
+          "set": 12,
+          "preserve": false
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/mission5",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 3,
+          "preserve": false
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/shave_emperor",
+          "minimum": 1,
+          "maximum": 1
+        }
+      ],
+      "requires_premium": true,
+      "take": [],
+      "give": null,
+      "present": [],
+      "outfit": null,
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "You lost his beard? At least the emperor will be surprised! Ask me about the jester outfit."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
+      ],
+      "inventory": [
+        {
+          "item": "oteryn:item.tibia.i113",
+          "minimum": 0,
+          "maximum": 0
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/foolish-lost-disguise",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.bozo",
+      "keywords": [
+        "no"
+      ],
+      "topic": 135,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 35,
+          "maximum": 35,
+          "set": 35,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/lost_disguise",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1,
+          "preserve": false
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/scared_kazzan",
+          "minimum": 0,
+          "maximum": 0
+        }
+      ],
+      "requires_premium": true,
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i144",
+        "count": 1,
+        "contents": []
+      },
+      "present": [],
+      "outfit": null,
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "Here is a replacement disguise. Try again, fool!"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
+      ],
+      "inventory": [
+        {
+          "item": "oteryn:item.tibia.i144",
+          "minimum": 0,
+          "maximum": 0
+        }
       ]
     },
     {
@@ -1673,6 +1816,46 @@
       ]
     },
     {
+      "key": "oteryn:quest-reward/foolish-pie-instructions",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.mirabell",
+      "keywords": [
+        "pies",
+        "12 pies"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 5,
+          "preserve": true
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/pie_buying",
+          "minimum": -1,
+          "maximum": -1
+        }
+      ],
+      "requires_premium": true,
+      "take": [],
+      "give": null,
+      "present": [],
+      "outfit": null,
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "I need 24 portions of flour for twelve pies. Ask me about flour when you have them."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mirabell.lua:66-102:sha256:aaf4f6c9db2701c8c87ef3311df4a49f7e3d9b8eb11c619b64565b1256a78c09"
+      ]
+    },
+    {
       "key": "oteryn:quest-reward/foolish-pies",
       "quest": "oteryn:quest.what_a_foolish_quest",
       "npc": "oteryn:npc.mirabell",
@@ -1710,7 +1893,7 @@
       "completes": false,
       "achievement": null,
       "reply": [
-        "Here are the pies. Deliver them while they are fresh."
+        "Deliver these within twenty minutes. Avoid the guards and go through the caves to Cormaya."
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mirabell.lua:66-102:sha256:aaf4f6c9db2701c8c87ef3311df4a49f7e3d9b8eb11c619b64565b1256a78c09"
@@ -2479,7 +2662,7 @@
       "completes": false,
       "achievement": null,
       "reply": [
-        "The guild has recorded your work."
+        "Excellent! You've earned the title Fool in Training. Ask me for your next mission."
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
@@ -2614,7 +2797,7 @@
       "completes": false,
       "achievement": null,
       "reply": [
-        "The guild has recorded your work."
+        "Use this crate on the delivery outside Xodet's shop in Thais. Bring back the exchanged crate."
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
@@ -2818,7 +3001,7 @@
       "completes": false,
       "achievement": null,
       "reply": [
-        "The guild has recorded your work."
+        "Stand at the head of the emperor's bed in Kazordoon and use the watch. Shave the sleeping emperor with a kitchen knife and use the watch to return."
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
@@ -3014,7 +3197,7 @@
       "completes": false,
       "achievement": null,
       "reply": [
-        "The guild has recorded your work."
+        "Now bring me one spider silk to sew the cushion."
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
@@ -3679,7 +3862,7 @@
       "completes": false,
       "achievement": null,
       "reply": [
-        "The guild has recorded your work."
+        "Here is your jester staff and first addon. Ask me about your next mission."
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
@@ -3813,7 +3996,7 @@
       "completes": false,
       "achievement": null,
       "reply": [
-        "The guild has recorded your work."
+        "Use this flask on a freshly killed quara constrictor and bring me the ink."
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
@@ -4098,7 +4281,7 @@
       "completes": false,
       "achievement": null,
       "reply": [
-        "The guild has recorded your work."
+        "Deliver one cookie each to Avar Tar, Simon the Beggar, Ariella, Lorbas, King Markwin, Hjaern, Wyda, Hairycles and the Orc King. Give the last to either Yaman or Nah'Bob. Ask for the list again if you forget."
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
@@ -4131,7 +4314,7 @@
       "completes": false,
       "achievement": null,
       "reply": [
-        "Deliver these confetti cookies to the ten recipients."
+        "Will you deliver ten exploding confetti cookies for me?"
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
@@ -4588,13 +4771,7 @@
           "preserve": true
         }
       ],
-      "requires": [
-        {
-          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/scared_kazzan",
-          "minimum": 1,
-          "maximum": 1
-        }
-      ],
+      "requires": [],
       "requires_premium": true,
       "take": [],
       "give": null,
@@ -4607,6 +4784,198 @@
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/foolish-vial-quara_constrictor",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.bozo",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 427,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 27,
+          "maximum": 27,
+          "set": 27,
+          "preserve": true
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/sample_quara_constrictor",
+          "minimum": 0,
+          "maximum": 0
+        }
+      ],
+      "requires_premium": true,
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i135",
+        "count": 1,
+        "contents": []
+      },
+      "present": [],
+      "outfit": null,
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "Here is a new vial. Use it on a fresh corpse."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/Special_Flask_(Fools_Guild)",
+        "https://tibia.fandom.com/wiki/What_a_Foolish_Quest/Spoiler"
+      ],
+      "inventory": [
+        {
+          "item": "oteryn:item.tibia.i135",
+          "minimum": 0,
+          "maximum": 0
+        }
+      ],
+      "fee": {
+        "gold": 1000,
+        "include_bank": true
+      },
+      "repeatable": true,
+      "per_occurrence_mint": true
+    },
+    {
+      "key": "oteryn:quest-reward/foolish-vial-quara_constrictor-offer",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.bozo",
+      "keywords": [
+        "vial"
+      ],
+      "topic": 0,
+      "next_topic": 427,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 27,
+          "maximum": 27,
+          "set": 27,
+          "preserve": true
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/sample_quara_constrictor",
+          "minimum": 0,
+          "maximum": 0
+        }
+      ],
+      "requires_premium": true,
+      "take": [],
+      "give": null,
+      "present": [],
+      "outfit": null,
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "A replacement vial costs 1000 gold. Do you want one?"
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/Special_Flask_(Fools_Guild)"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/foolish-vial-stalker",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.bozo",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 426,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 26,
+          "maximum": 26,
+          "set": 26,
+          "preserve": true
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/sample_stalker",
+          "minimum": 0,
+          "maximum": 0
+        }
+      ],
+      "requires_premium": true,
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i135",
+        "count": 1,
+        "contents": []
+      },
+      "present": [],
+      "outfit": null,
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "Here is a new vial. Use it on a fresh corpse."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/Special_Flask_(Fools_Guild)",
+        "https://tibia.fandom.com/wiki/What_a_Foolish_Quest/Spoiler"
+      ],
+      "inventory": [
+        {
+          "item": "oteryn:item.tibia.i135",
+          "minimum": 0,
+          "maximum": 0
+        }
+      ],
+      "fee": {
+        "gold": 1000,
+        "include_bank": true
+      },
+      "repeatable": true,
+      "per_occurrence_mint": true
+    },
+    {
+      "key": "oteryn:quest-reward/foolish-vial-stalker-offer",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.bozo",
+      "keywords": [
+        "vial"
+      ],
+      "topic": 0,
+      "next_topic": 426,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 26,
+          "maximum": 26,
+          "set": 26,
+          "preserve": true
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/sample_stalker",
+          "minimum": 0,
+          "maximum": 0
+        }
+      ],
+      "requires_premium": true,
+      "take": [],
+      "give": null,
+      "present": [],
+      "outfit": null,
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "A replacement vial costs 1000 gold. Do you want one?"
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/Special_Flask_(Fools_Guild)"
       ]
     }
   ],

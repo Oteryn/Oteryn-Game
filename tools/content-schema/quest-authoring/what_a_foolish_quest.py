@@ -252,7 +252,7 @@ def npc_callbacks():
         (27, 28, "mission9", 2, 3, "Did you collect ink from a fresh quara constrictor?", [item(126)], None, None, None),
         (28, 29, "mission9", 3, 4, "Ask Sam for 2000 steel shields. Use this inkwell on his contract and give it back to him.", [], item(127), None, None),
         (29, 30, "mission9", 4, 5, "Did Sam sign the contract?", [], None, None, "contract"),
-        (30, 31, "mission10", 0, 1, "Deliver these confetti cookies to the ten recipients.", [], item(130, 10), None, None),
+        (30, 31, "mission10", 0, 1, "Will you deliver ten exploding confetti cookies for me?", [], item(130, 10), None, None),
         (31, 32, "mission10", 1, 2, "Have you delivered all ten cookies?", [], None, None, None),
         (32, 33, "mission11", 0, 1, "Bring five pieces of white cloth.", [], None, None, None),
         (33, 34, "mission11", 1, 2, "Do you have the white cloth?", [item(5909, 5)], item(142), None, None),
@@ -264,6 +264,10 @@ def npc_callbacks():
         "ariella", "avar_tar", "hairycles", "hjaern", "lorbas", "markwin",
         "orc_king", "simon_the_beggar", "wyda",
     )
+    cookie_list = ("Deliver one cookie each to Avar Tar, Simon the Beggar, Ariella, Lorbas, "
+                   "King Markwin, Hjaern, Wyda, Hairycles and the Orc King. "
+                   "Give the last to either Yaman or Nah'Bob. Ask for the list again if you forget.")
+    add("delivery-list", "list", [state("questline", 31, 31)], cookie_list, source=SPOILER)
     for before, after, mission, old, new, prompt, take, give, present, required in stages:
         changes = [state("questline", before, after), state(mission, old, new)]
         if before in (9, 18):
@@ -283,10 +287,25 @@ def npc_callbacks():
             add(name, "mission", changes, prompt, **options)
         else:
             reply = "The guild has recorded your work."
+            if before == 5:
+                reply = "Excellent! You've earned the title Fool in Training. Ask me for your next mission."
+            if before == 7:
+                reply = "Use this crate on the delivery outside Xodet's shop in Thais. Bring back the exchanged crate."
+            if before == 10:
+                reply = ("Stand at the head of the emperor's bed in Kazordoon and use the watch. "
+                         "Shave the sleeping emperor with a kitchen knife and use the watch to return.")
             if before == 11:
                 reply = "Ask me about the jester outfit."
+            if before == 14:
+                reply = "Now bring me one spider silk to sew the cushion."
             if before == 21:
                 reply = "Use a kitchen knife on a jungle dweller bush north of the Port Hope depot. Bring me the leaves."
+            if before == 24:
+                reply = "Here is your jester staff and first addon. Ask me about your next mission."
+            if before == 26:
+                reply = "Use this flask on a freshly killed quara constrictor and bring me the ink."
+            if before == 30:
+                reply = cookie_list
             if before == 33:
                 reply = "Use this bale on the altar at the top of the Plague Spike and bring it back."
             if before == 34:
@@ -294,7 +313,18 @@ def npc_callbacks():
             if before == 35:
                 reply = "You have finished the guild's final test. Here is your second jester addon."
             offer(name, "mission", before, prompt, reply, changes, topic=100 + before, **options)
+            if before == 35:
+                # Allow the lost-disguise answer before the scare. Only yes requires the flag.
+                rows[-2]["requires"] = []
 
+    add("lost-beard", "no", [state("questline", 11, 12), state("mission5", 2, 3)],
+        "You lost his beard? At least the emperor will be surprised! Ask me about the jester outfit.",
+        topic=111, requires=[guard("shave_emperor", 1)],
+        inventory=[dict(item=item(113)["item"], minimum=0, maximum=0)])
+    add("lost-disguise", "no", [state("questline", 35, 35), state("lost_disguise", 0, 1)],
+        "Here is a replacement disguise. Try again, fool!", topic=135,
+        requires=[guard("scared_kazzan", 0)], give=dict(item(144), contents=[]),
+        inventory=[dict(item=item(144)["item"], minimum=0, maximum=0)])
     for idx, (cloth, colour) in enumerate(zip((5911, 5912, 5910, 5914), ("red", "blue", "green", "yellow"))):
         offer(f"outfit-{colour}", "jester outfit", 12, f"Have you brought the {colour} cloth?",
               "Your jester outfit is ready." if idx == 3 else "Ask me about the next piece of cloth.",
@@ -338,13 +368,16 @@ def npc_callbacks():
         requires=[guard("contract", 1)], carried_item=item(127)["item"], carried_target=item(129)["item"],
         take=[item(127), item(129)], give=dict(item(128), contents=[]), per_occurrence_mint=True)
 
+    add("pie-instructions", "pies", [state("questline", 5, 5)],
+        "I need 24 portions of flour for twelve pies. Ask me about flour when you have them.",
+        npc="mirabell", source=npc_source("mirabell"), requires=[guard("pie_buying", -1)])
     offer("flour", "flour", 5, "Have you brought enough flour to bake twelve pies?",
           "I can bake the pies now.",
           [state("questline", 5, 5), state("pie_buying", -1, 0)],
           npc="mirabell", source=npc_source("mirabell"), topic=51,
           requires=[guard("pie_buying", -1)], take=[item(3603, 24)])
     offer("pies", "pies", 5, "Twelve pies cost 240 gold. Will you buy them?",
-          "Here are the pies. Deliver them while they are fresh.",
+          "Deliver these within twenty minutes. Avoid the guards and go through the caves to Cormaya.",
           [state("questline", 5, 5), state("pie_buying", 0, -1)],
           npc="mirabell", source=npc_source("mirabell"), topic=52, requires=[guard("pie_buying", 0)],
           give=dict(item(119), contents=[]), fee=dict(gold=240, include_bank=True),
@@ -353,7 +386,7 @@ def npc_callbacks():
     for row in rows:
         if row["key"] == "oteryn:quest-reward/foolish-stage-07-offer":
             row["keywords"].append("wine")
-        elif row["key"] == "oteryn:quest-reward/foolish-pies-offer":
+        elif row["key"] in ("oteryn:quest-reward/foolish-pies-offer", "oteryn:quest-reward/foolish-pie-instructions"):
             row["keywords"].append("12 pies")
         elif row["key"] == "oteryn:quest-reward/foolish-stage-05":
             row["state_ops"] = [
@@ -367,6 +400,17 @@ def npc_callbacks():
         # 126 is the special flask that does not decay; 9149 decays after 60 s (Crystal 6ebc58a).
         (27, "quara_constrictor", 126, "You collect the ink."),
     ]:
+        if stage in (26, 27):
+            offer(f"vial-{species}", "vial", stage,
+                  "A replacement vial costs 1000 gold. Do you want one?",
+                  "Here is a new vial. Use it on a fresh corpse.",
+                  [state("questline", stage, stage)], topic=400 + stage,
+                  source="https://tibia.fandom.com/wiki/Special_Flask_(Fools_Guild)",
+                  requires=[guard(f"sample_{species}", 0)],
+                  inventory=[dict(item=item(135)["item"], minimum=0, maximum=0)],
+                  give=dict(item(135), contents=[]), fee=dict(gold=1000, include_bank=True),
+                  repeatable=True, per_occurrence_mint=True)
+            rows[-1]["sources"].append(SPOILER)
         add(f"sample-{species}", "sample",
             [state("questline", stage, stage), state(f"sample_{species}", 0, 1)],
             reply, carried_item=item(135)["item"], creature_target="oteryn:creature." + species,
