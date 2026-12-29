@@ -509,6 +509,7 @@ impl DurabilityRoot {
                 return Ok(Ok(Ok(pending.filter(|row| row.occurrence==arrival.occurrence))));
             }
             if !permitted {return Ok(Ok(Err(TravelRefusal::PremiumRequired)));}
+            if !super::detour::valid(&mut tx, fence.character_id, &request).await? {return Ok(Ok(Err(TravelRefusal::StaleQuote)));}
             let fare = match quote(&mut tx, fence, route,true).await? {Ok(fare)=>fare,Err(refusal)=>return Ok(Ok(Err(refusal)))};
             if fare!=request.fee.fee_gold_units {return Ok(Ok(Err(TravelRefusal::StaleQuote)));}
             // The quest writer owns the next Character revision. The item-only fare

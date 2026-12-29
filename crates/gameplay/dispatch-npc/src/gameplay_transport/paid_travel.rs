@@ -2,6 +2,7 @@
 use super::*;
 use crate::content::npc_catalogue::travel::TravelRoute;
 use crate::durability::item_fee_burn::{FeeBurnCause, FeeBurnRequest, FeeChangeFacts};
+use crate::durability::npc_travel::detour::PASSAGE;
 use crate::durability::npc_travel::{PaidTravelRequest, TRAVEL_RULES, TravelRefusal};
 use crate::gameplay_transport::npc_command::dialogue::services::TEXT as LINES;
 use crate::map::view::MapFacts;
@@ -11,6 +12,8 @@ use oteryn_simulation_determinism::SemanticTimeMicros;
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::newhaven_travel::paid::Prompt;
 use oteryn_gameplay_dispatch_core::gameplay_transport::newhaven_travel::paid::contains_whole_keyword;
 
+#[path = "paid_travel/detour.rs"]
+mod detour;
 #[path = "paid_travel/ghostship.rs"]
 mod ghostship;
 #[path = "paid_travel/quest_confirmation.rs"]
@@ -24,7 +27,11 @@ fn open_conversation(npc: EntityRef) -> NpcConversation {
 }
 
 fn departure_line(route: &TravelRoute) -> &'static str {
-    if route.is_transfer_platform() {
+    if let Ok(rule) = PASSAGE.as_ref()
+        && rule.applies(route)
+    {
+        rule.departure
+    } else if route.is_transfer_platform() {
         LINES.paid_travel_platform
     } else if [TRAVEL_RULES.harlow, TRAVEL_RULES.harlow_return].contains(&route.service.as_str()) {
         LINES.paid_travel_harlow
@@ -372,6 +379,14 @@ impl<H: NpcHost> NpcOwner<'_, '_, '_, '_, H> {
         } else {
             None
         };
+        let detour = self.detour_step(
+            command,
+            intent,
+            &context,
+            &routes,
+            previous.as_ref(),
+            received_at,
+        );
         let route = routes.into_iter().find(|route| {
             if let Some(origin) = remembered.as_deref() {
                 return (text == "passage" || route.matches_keyword(&text))
@@ -387,9 +402,11 @@ impl<H: NpcHost> NpcOwner<'_, '_, '_, '_, H> {
                 route.matches_keyword(&text)
             }
         });
-        let prompt = if text == "yes"
-            || source_confirmation
-            || (route.is_none() && callback_confirmation)
+        let prompt = if let detour::Step::Reply(reply) = detour {
+            return reply;
+        } else if let detour::Step::Sail(prompt) = detour {
+            *prompt
+        } else if text == "yes" || source_confirmation || (route.is_none() && callback_confirmation)
         {
             let Some(mut prompt) = previous else {
                 return ordinary;
@@ -750,6 +767,14 @@ impl<H: NpcHost> NpcOwner<'_, '_, '_, '_, H> {
             )
         };
         let occurrence = TravelOccurrence::from_bytes(derive(0)).ok()?;
+        let mut route = prompt.route.clone();
+        if PASSAGE.as_ref().is_ok_and(|rule| rule.applies(&route)) {
+            route = self
+                .root
+                .preview_detour(character_id, occurrence.as_bytes(), route)
+                .await
+                .ok()?;
+        }
         #[cfg(not(any(test, feature = "test-support")))]
         let haunted = PaidTravelRequest::is_haunted_darashia(&prompt.route);
         #[cfg(not(any(test, feature = "test-support")))]
@@ -767,7 +792,7 @@ impl<H: NpcHost> NpcOwner<'_, '_, '_, '_, H> {
             command.game_session_id,
             intent,
         )?;
-        let authored = &prompt.route.route.destination;
+        let authored = &route.route.destination;
         let mut destination = crate::durability::character_last_position::LastPositionCell {
             x: authored.x,
             y: authored.y,
@@ -840,7 +865,7 @@ impl<H: NpcHost> NpcOwner<'_, '_, '_, '_, H> {
                 world_id: self.world_id,
                 destination,
             },
-            route: prompt.route.clone(),
+            route,
             postman_catalogue: self.quest_catalogue.clone(),
             sail_pass_content_digest: prompt
                 .route
