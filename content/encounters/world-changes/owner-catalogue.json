@@ -401,6 +401,14 @@
         {
           "path": "content/encounters/world-changes/down-the-drain-source.json",
           "locator": "Crystal spawn witnesses and bounded route"
+        },
+        {
+          "path": "content/encounters/world-changes/world-board.json",
+          "locator": "changes.down_the_drain; Tibia Fandom 76219 revision 887142, MWC Messages parameter 1"
+        },
+        {
+          "path": "content/npcs/towncryer.json",
+          "locator": "changes.down_the_drain; Tibia Fandom 76219 revision 887142, MWC Messages parameter 2"
         }
       ],
       "source_refs": [
