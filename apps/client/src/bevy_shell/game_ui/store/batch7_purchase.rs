@@ -6,6 +6,9 @@ use crate::bevy_shell::{
 };
 use oteryn_client_runtime::coin_transfer;
 
+#[path = "batch26_typed.rs"]
+mod batch26_typed;
+
 const STORE: u32 = 154;
 const PURCHASE: u32 = 185;
 const LARGE: (&str, &str, u64) = ("store:test-large", "Large box", 100);
