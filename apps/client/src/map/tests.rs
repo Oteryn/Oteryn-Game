@@ -1,6 +1,9 @@
 use super::*;
 use oteryn_client_assets::world::{Budget, MANIFEST_PATH, decode_region};
 
+#[path = "batch14_temple.rs"]
+mod batch14_temple;
+
 fn repo() -> std::path::PathBuf {
     std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
