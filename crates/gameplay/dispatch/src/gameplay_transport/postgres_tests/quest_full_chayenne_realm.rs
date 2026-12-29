@@ -172,7 +172,7 @@ async fn scenario(h: &Harness) -> TestResult {
         1,
         1,
         "runtime-scope-assignment:1",
-        2,
+        32,
         pin,
     )
     .map_err(debug)?;

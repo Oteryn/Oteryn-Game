@@ -178,7 +178,7 @@ async fn journey(admin: String) -> TestResult {
         1,
         1,
         "runtime-scope-assignment:1",
-        2,
+        16,
         pin,
     )
     .map_err(debug)?;

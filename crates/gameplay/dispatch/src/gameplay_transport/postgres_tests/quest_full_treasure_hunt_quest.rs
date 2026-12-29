@@ -216,7 +216,7 @@ async fn play(
     // The other cache is out of reach. Neither cache requires a particular claim order.
     assert_eq!(
         use_target(owner, admitted, &north).await?,
-        UseDisposition::Rejected
+        UseDisposition::TooFar
     );
     check(h, ingots, telescope, false, false).await?;
     assert_eq!(

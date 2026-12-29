@@ -432,8 +432,7 @@ async fn journey(h: &Harness) -> TestResult {
     stage(h, step("backpack-start")?, [1, 1]).await?;
     say!(amber, "bye");
     say!(amber, "hi");
-    let paid_at = h.root.quest_clock_seconds().await?;
-    let _clock = h.root.scoped_test_quest_clock(paid_at)?;
+    let before = h.root.quest_clock_seconds().await?;
     say!(amber, "backpack");
     say!(amber, "yes");
     stage(h, leather, [2, 2]).await?;
@@ -445,8 +444,16 @@ async fn journey(h: &Harness) -> TestResult {
             .bind(&timer.track)
             .fetch_one(&h.pool)
             .await?;
-    assert_eq!(stamp, paid_at);
-    h.root.advance_test_quest_clock(i64::from(seconds) - 1)?;
+    let after = h.root.quest_clock_seconds().await?;
+    assert!((before..=after).contains(&stamp));
+    // Ten minutes short of the wait, so the test's own running time cannot complete it.
+    let short = 600;
+    assert!(i64::from(seconds) > short);
+    super::classic_quests_fixtures::age_quest_track(h, &timer.track, i64::from(seconds) - short)
+        .await?;
+    owner
+        .refresh_quest_session(admitted.game_session_id, false)
+        .await;
     say!(amber, "bye");
     say!(amber, "hi");
     command += 1;
@@ -459,7 +466,10 @@ async fn journey(h: &Harness) -> TestResult {
     stage(h, leather, [2, 2]).await?;
     grants(h, &[0, 2]).await?;
     say!(amber, "bye");
-    h.root.advance_test_quest_clock(1)?;
+    super::classic_quests_fixtures::age_quest_track(h, &timer.track, short).await?;
+    owner
+        .refresh_quest_session(admitted.game_session_id, false)
+        .await;
     say!(amber, "hi");
     say!(amber, "addon");
     stage(h, backpack, [3, 4]).await?;
