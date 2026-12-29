@@ -10,7 +10,7 @@ use crate::content::{NpcDataCatalogue, npc_catalogue_preproduction_limits};
 use crate::foundation::{
     ChannelContentPin, MovementFacing, NpcPlacement, NpcPlacementTable, NpcPlacements, WorldId,
 };
-use crate::gameplay_transport::connection::UseCommand;
+use crate::gameplay_transport::connection::{FreshAdmissionAuthority, UseCommand};
 use crate::gameplay_transport::npc_command::npc_bank_talk;
 use crate::gameplay_transport::npc_talk::NpcTalkBook;
 use oteryn_protocol_oteryn::npc_service::{NpcIntentDisposition, NpcTalkIntent};

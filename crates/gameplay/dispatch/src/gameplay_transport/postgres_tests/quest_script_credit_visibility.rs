@@ -4,6 +4,7 @@ use super::m39_bone_journey_fixtures::stage;
 use super::quest_world_callbacks_fixtures::scenario::quest_npc_scenario;
 use super::rottin_rewards_fixtures::seed_tracks;
 use crate::foundation::{CommandId, CommandRef};
+use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::script_debts::Debt;
 use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::scripts::Turn;
 use oteryn_gameplay_quests::quest::world_callbacks::Position;
 use oteryn_protocol_oteryn::world_object::UseDisposition;
@@ -63,19 +64,18 @@ fn misguided_credit_stays_owed_until_its_script_sees_the_tenth_kill() -> TestRes
                         .test_owner_time
                         .store(2_000_001, Ordering::Relaxed);
                     owner.pay_due_script_debts().await;
-                    let scripts = owner
-                        .states
-                        .quest_callbacks
-                        .scripts
-                        .lock()
-                        .map_err(super::fixture::debug)?;
-                    assert!(scripts.debts.of(session).any(|(_, open)| matches!(
-                    open.owed.debt,
-                    oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::script_debts::Debt::Exchange(
-                        "oteryn:item.tibia.i25296", "oteryn:item.tibia.i25297"
-                    )
-                )));
-                    drop(scripts);
+                    {
+                        let scripts = owner
+                            .states
+                            .quest_callbacks
+                            .scripts
+                            .lock()
+                            .map_err(super::fixture::debug)?;
+                        assert!(scripts.debts.of(session).any(|(_, open)| matches!(
+                            open.owed.debt,
+                            Debt::Exchange("oteryn:item.tibia.i25296", "oteryn:item.tibia.i25297")
+                        )));
+                    }
                     assert_eq!(stage(h, MONSTERS).await?, Some(10));
                     eprintln!(
                         "PG_EXECUTED misguided_credit_stays_owed_until_its_script_sees_the_tenth_kill"
