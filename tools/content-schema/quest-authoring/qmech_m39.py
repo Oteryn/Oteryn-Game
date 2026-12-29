@@ -2,11 +2,12 @@
 
 import hashlib
 import json
+import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
 PIN = "9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d"
-NPCS = ("cael", "curos", "zalamon", "muriel")
+NPCS = ("cael", "swolt", "curos", "zalamon", "muriel")
 ITEMS = {131, 4852}
 SHARD = "content/quests/npc-callbacks/m39-stories.json"
 WORLD_SHARD = "content/quests/world-callbacks/m39-stories.json"
@@ -111,19 +112,12 @@ def append(add, callbacks, offers, declarations, inputs, pin):
         }
     )
     wiki = "https://tibia.fandom.com/wiki/Tomes_of_Knowledge_Quest/Spoiler"
-    capture = json.loads(
-        (ROOT / "content/dialogues/quests-2/emperor-donor-dialogues.json").read_bytes()
-    )
-    speech = {
-        npc["npc"]: {r["line"]: r["literal_messages"] for r in npc["replies"]}
-        for npc in capture["npcs"] if npc["npc"] in ("cael", "swolt")
-    }
-    lines = speech["cael"]
-    findings = [
-        ("lizard", 177), ("minotaur", 187), ("draken", 198), ("food", 207),
-        ("zzaion", 216), ("human", 225), ("steppe", 235), ("corruption", 247),
-        ("origin", 262), ("founder", 277), ("dragons", 290), ("thrones", 303),
-    ]
+    crystal = "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/"
+    lines = inputs[cael].decode().splitlines()
+
+    def speech(n):
+        return lines[n - 1].split('"')[1].replace("{", "").replace("}", "")
+
     for number in range(1, 14):
         before = min(number - 1, 12)
         states = [
@@ -165,8 +159,10 @@ def append(add, callbacks, offers, declarations, inputs, pin):
                 "effect": {"kind": "set_now"},
             }
         ]
-        callbacks[-1]["sources"] = [wiki, witness(cael, "84-312")]
-        callbacks[-1]["reply"] = lines[127 if number == 13 else 111]
+        callbacks[-1]["sources"] = [witness(cael, "84-128"), wiki]
+        callbacks[-1]["reply"] = [
+            "Thank you! I look forward to reading this interesting discovery of yours and learn a few things about Zao."
+        ]
         callbacks[-1].update(
             inventory=[
                 {
@@ -178,7 +174,7 @@ def append(add, callbacks, offers, declarations, inputs, pin):
             failure_reply=["You dont have one!"],
         )
         if number == 13:
-            callbacks[-1].update(repeatable=True, experience=5000)
+            callbacks[-1].update(repeatable=True, experience=5000, reply=[speech(127)])
             callbacks[-1]["storage"][0]["preserve"] = True
         offers.append(
             {
@@ -201,82 +197,70 @@ def append(add, callbacks, offers, declarations, inputs, pin):
                 "failure_reply": [
                     "I'm sorry I'm busy. Speak with Ongulf to get some missions!"
                 ],
-                "reply": lines[88 if number == 1 else 102 if number == 13 else 91],
+                "reply": [speech(88 if number == 1 else 102 if number == 13 else 91)],
             }
         )
-        # The discovery belongs to the just delivered book, not a fresh greeting.
-        count = min(number, 12)
-        topics = [("zao", number + 20, number + 39 if number <= 12 else 0, 133 + 3 * number)]
-        if number <= 12:
-            keyword, line = findings[number - 1]
-            topics.append((keyword, number + 39, 0, line))
-        for word, topic, following, line in topics:
-            offers.append({
-                "npc": "oteryn:npc.cael",
-                "crystal_keyword": True,
-                "keywords": [word],
-                "topic": topic,
-                "next_topic": following,
-                "storage": [state(counter, count, count, preserve=True)],
-                "reply": lines[line],
+    tome_offers = []
+    # Follow the topic set by the successful delivery, including the extra book.
+    stories = re.findall(
+        r'MsgContains\(message, "([a-z]+)"\) then --tome\d+.*?npcHandler:say\(\{(.*?)\}, npc',
+        "\n".join(lines[174:312]), re.S,
+    )
+    if len(stories) != 12:
+        raise ValueError("Cael source topics changed")
+    for index in range(13):
+        count = min(index + 1, 12)
+        guard = [state(counter, count, count, preserve=True)]
+        tome_offers.append({
+            "npc": "oteryn:npc.cael", "keywords": ["zao"],
+            "topic": 21 + index, "next_topic": 40 + index if index < 12 else 0,
+            "storage": guard, "reply": [speech(136 + 3 * index)],
+        })
+        if index < 12:
+            keyword, story = stories[index]
+            tome_offers.append({
+                "npc": "oteryn:npc.cael", "keywords": [keyword],
+                "topic": 40 + index, "next_topic": 0, "storage": guard,
+                "reply": re.findall(r'"([^"]+)"', story),
             })
 
-    throne_at = frontier + "last_dragon_throne"
+    throne_clock = frontier + "last_dragon_throne"
     declarations.append({
-        "key": throne_at,
-        "quest": "oteryn:quest.the_new_frontier_quest",
-        "initial": 0,
-        "min": 0,
-        "max": 9223372036854775807,
-        "writable": True,
-        "sources": [wiki],
+        "key": throne_clock, "quest": "oteryn:quest.the_new_frontier_quest",
+        "initial": 0, "min": 0, "max": 9223372036854775807,
+        "writable": True, "sources": [wiki],
     })
-    for npc, word, topic, minimum, item, reward, prompt, success, failure, span in [
-        ("swolt", "rice", 1, 4, 10328, (10329, 10), 63, None, 71, "62-L73"),
-        ("cael", "lantern", 65, 11, 10289, (10216, 1), 315, 321, 324, "313-L326"),
-        ("cael", "cloth", 66, 12, 5911, (10288, 1), 329, 335, 338, "327-L340"),
+    # Portable kits are the items in cael-shop.json, not the placed furniture.
+    for word, npc, count, topic, cost, reward, prompt, success, failure, source in [
+        ("rice", "swolt", 4, 1, 10328, (10329, 10),
+         inputs["data-global/npc/swolt.lua"].decode().splitlines()[62].split('"')[1],
+         "Here you go. 10 rice balls. Hope you buy a beer with them at least.",
+         "You don't have a ripe rice plant. Thank fire and earth I was spared.", "swolt.lua#L62-L72"),
+        ("lantern", "cael", 11, 65, 10289, (10216, 1),
+         speech(315), speech(321), speech(324), "cael.lua#L313-L326"),
+        ("cloth", "cael", 12, 66, 5911, (10288, 1),
+         speech(329), speech(335), speech(338), "cael.lua#L327-L340"),
     ]:
-        # The local wrapped furniture IDs match the kits sold in Farmine.
-        guard = [state(counter, minimum, minimum, 12, preserve=True)]
-        offers.append({
-            "npc": "oteryn:npc." + npc,
-            "crystal_keyword": True,
-            "keywords": [word],
-            "topic": 0,
-            "any_topic": True,
-            "next_topic": topic,
-            "storage": guard,
-            "reply": speech[npc][prompt],
-        })
-        source = (
-            "https://github.com/zimbadev/crystalserver/blob/"
-            + capture["source_revision"] + f"/data-global/npc/{npc}.lua#L{span}"
-        )
-        add(
-            "l2-tomes-" + word, "the_new_frontier_quest", npc, ["yes"], guard,
-            take=[(item, 1)], give=reward, topic=topic, source=source,
-        )
-        exchange = callbacks[-1]
-        exchange.update(
-            sources=[wiki, source],
-            reply=speech[npc][success] if success else [
-                "Here you go. 10 rice balls. Hope you buy a beer with them at least."
-            ],
-            inventory=[{"item": f"oteryn:item.tibia.i{item}", "minimum": 1, "maximum": 4294967295}],
-            failure_reply=speech[npc][failure],
-        )
+        guard = [state(counter, count, count, 12, preserve=True)]
+        add("l2-tomes-" + word, "the_new_frontier_quest", npc, ["yes"], guard,
+            take=[(cost, 1)], give=reward, topic=topic)
+        callback = callbacks[-1]
+        callback.update(sources=[wiki, crystal + source], reply=[success],
+                        failure_reply=[failure], inventory=[{
+                            "item": callback["take"][0]["item"], "minimum": 1, "maximum": 4294967295,
+                        }])
         if word == "cloth":
-            exchange.update(
-                per_occurrence_mint=True,
-                state_ops=[{
-                    "track": throne_at,
-                    "from": {"kind": "elapsed_at_least", "seconds": 35 * 86400},
-                    "effect": {"kind": "set_now"},
-                }],
-            )
+            callback.update(per_occurrence_mint=True, state_ops=[{
+                "track": throne_clock,
+                "from": {"kind": "elapsed_at_least", "seconds": 35 * 86400},
+                "effect": {"kind": "set_now"},
+            }])
         else:
-            exchange["repeatable"] = True
-
+            callback["repeatable"] = True
+        tome_offers.append({
+            "npc": callback["npc"], "keywords": [word], "topic": 0, "any_topic": True,
+            "next_topic": topic, "storage": guard, "reply": [prompt],
+        })
     declarations.append(
         {
             "writable": True,
@@ -299,6 +283,9 @@ def append(add, callbacks, offers, declarations, inputs, pin):
         topic=12,
     )
     callbacks[-1]["sources"] = [witness("data-global/npc/zalamon.lua", "325-335")]
+    callbacks[-1]["reply"] = [
+        line.split('"')[1] for line in inputs["data-global/npc/zalamon.lua"].decode().splitlines()[328:331]
+    ]
     offers.append(
         {
             "npc": "oteryn:npc.zalamon",
@@ -643,6 +630,8 @@ def append(add, callbacks, offers, declarations, inputs, pin):
             callbacks[-1]["experience"] = experience
 
 
+    return sorted(tome_offers, key=lambda row: (row["npc"], row["topic"], row["keywords"]))
+
 def shops(inputs, pin):
     path = "data-global/npc/cael.lua"
     track = "oteryn:quest-progress/quest/u8_54/the_new_frontier/tomeof_knowledge"
@@ -710,30 +699,4 @@ def worlds(inputs):
             path = descriptor.split(":", 2)[2].rsplit(":", 1)[0]
             if hashlib.sha256(inputs[path]).hexdigest() != digest:
                 raise ValueError("M39 donor world binding drift: " + path)
-    # Crystal only bounces an ineligible player. The map owns onward movement.
-    document["callbacks"].append({
-        "key": "oteryn:quest-callback/new-frontier-corruption-hole",
-        "quest": "oteryn:quest.the_new_frontier_quest",
-        "trigger": "step_in",
-        "selector": {
-            "position": {"x": 33345, "y": 31116, "floor": -7},
-            "unique": None, "action": None, "appearance": None,
-        },
-        "lever": None,
-        "reversible": False,
-        "passages": [],
-        "teleport": None,
-        "storage": [{
-            "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/corruption_hole",
-            "minimum": 1, "maximum": 1, "set": 1,
-        }],
-        "offerings": [],
-        "return_on_failure": True,
-        "failure_message": None,
-        "sources": [
-            "crystal:201189f871d23597b82caf88fd611454a2ddefb8:"
-            "data-global/scripts/quests/the_new_frontier/movement_corruption_hole.lua:1-17"
-        ],
-    })
-    document["callbacks"].sort(key=lambda row: row["key"])
     return document
