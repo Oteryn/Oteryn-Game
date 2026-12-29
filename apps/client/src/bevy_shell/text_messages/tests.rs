@@ -73,21 +73,43 @@ fn otc_textmsg_setup_mounts_wrapping_noninteractive_areas_in_world() -> TestResu
     let (mut app, world) = screen_app();
     app.add_systems(Startup, setup);
     app.update();
-    let mut mounted_areas = Vec::new();
+    let mut columns = std::collections::HashMap::<Entity, Vec<Area>>::new();
+    let mut mounted_areas = 0;
     for (area, node, layout, pickable, parent) in app
         .world_mut()
         .query::<(&ScreenArea, &Node, &TextLayout, &Pickable, &ChildOf)>()
         .iter(app.world())
     {
-        assert_eq!(parent.parent(), world);
-        assert_eq!(node.width, percent(80.));
+        let root = std::iter::successors(Some(parent.parent()), |entity| {
+            app.world().get::<ChildOf>(*entity).map(ChildOf::parent)
+        })
+        .last();
+        assert_eq!(root, Some(world));
+        let width = match area.0 {
+            Area::Look | Area::Loot | Area::Top | Area::Center => px(303.),
+            Area::Private => px(290.),
+            Area::Bottom => px(300.),
+            Area::WorldInfo => percent(80.),
+        };
+        assert_eq!(node.width, width, "{:?}", area.0);
         assert_eq!(layout.justify, Justify::Center);
         assert_eq!(layout.linebreak, TextLayout::default().linebreak);
         assert_eq!(*pickable, Pickable::IGNORE);
-        mounted_areas.push(area.0);
+        mounted_areas += 1;
+        columns.entry(parent.parent()).or_default();
     }
-    assert_eq!(mounted_areas.len(), 7);
-    assert!(Area::ALL.iter().all(|area| mounted_areas.contains(area)));
+    assert_eq!(mounted_areas, Area::ALL.len());
+    for (column, areas) in &mut columns {
+        for child in app.world().get::<Children>(*column).ok_or("column")? {
+            areas.extend(app.world().get::<ScreenArea>(*child).map(|area| area.0));
+        }
+    }
+    assert!(
+        columns
+            .values()
+            .any(|areas| areas == &[Area::Look, Area::Loot, Area::Top, Area::Center]),
+        "{columns:?}"
+    );
     Ok(())
 }
 
