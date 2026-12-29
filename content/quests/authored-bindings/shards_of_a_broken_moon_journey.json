@@ -86,6 +86,12 @@
           "maximum": 1
         },
         {
+          "key": "oteryn:quest-progress/authored/shards-of-a-broken-moon/rakesh-cooldown",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 9223372036854775807
+        },
+        {
           "key": "oteryn:quest-progress/authored/shards-of-a-broken-moon/rakesh-defeated",
           "initial": 0,
           "minimum": 0,
@@ -2690,12 +2696,25 @@
               "return_on_failure": true,
               "success_message": "You enter Rakesh Moonfang's lair.",
               "sources": [
+                "https://tibia.fandom.com/wiki/Rakesh_Moonfang",
                 "https://www.tibiawiki.com.br/index.php?curid=67381&oldid=448231",
                 "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/15.30/werepanther_boss_map_33035_32967_7.otbm",
                 "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/monster/summer_update_2026/bosses/rakesh_moonfang.lua:1-27",
                 "content/world/placements/region-z08-x129-y128.b3"
               ],
-              "failure_message": "Niral must first send you to face Rakesh.",
+              "failure_message": "Niral must send you to face Rakesh. Wait two hours between attempts.",
+              "state_operations": [
+                {
+                  "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/rakesh-cooldown",
+                  "from": {
+                    "kind": "elapsed_at_least",
+                    "seconds": 7200
+                  },
+                  "effect": {
+                    "kind": "set_now"
+                  }
+                }
+              ],
               "effects": {
                 "step_in_transition": {
                   "teleport": {
@@ -2741,7 +2760,8 @@
                     "x": 33052,
                     "y": 32995,
                     "floor": -8
-                  }
+                  },
+                  "return_after_ms": 600000
                 }
               }
             }
