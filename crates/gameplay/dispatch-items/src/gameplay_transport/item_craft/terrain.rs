@@ -316,7 +316,12 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
                 drop(permit);
                 oteryn_gameplay_dispatch_core::gameplay_transport::without_command_parking(async {
                     self.refresh_terrain_tools().await;
-                    self.host.after_tool(actor, command).await;
+                    if !self.host.after_tool(actor, command).await {
+                        self.states.command_ingress.queue_terrain_quest(
+                            command_ref,
+                            oteryn_gameplay_dispatch_core::gameplay_transport::session_ingress::pending_use::TerrainQuestController { actor, fence },
+                        );
+                    }
                 })
                 .await;
             }
@@ -895,7 +900,12 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
                         .refresh_quest_session(command.game_session_id, false)
                         .await;
                 } else {
-                    self.host.after_tool(actor, command).await;
+                    if !self.host.after_tool(actor, command).await {
+                        self.states.command_ingress.queue_terrain_quest(
+                            command_ref,
+                            oteryn_gameplay_dispatch_core::gameplay_transport::session_ingress::pending_use::TerrainQuestController { actor, fence },
+                        );
+                    }
                 }
             })
             .await;
