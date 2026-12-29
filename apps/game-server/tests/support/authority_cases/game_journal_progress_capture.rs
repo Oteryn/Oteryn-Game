@@ -336,7 +336,7 @@ async fn receipt(h: &Harness, table: &str, revision: i64, change: i32, extra: &s
              'offline_skill_before',-1,'offline_skill_after',-1,'profile_revision','profile-1', \
              'ruleset_revision','ruleset-1','content_revision','content-1','simulation_revision', \
              'simulation-1','evidence_revision','evidence-1','declaration_revision','declaration-1', \
-             'policy_revision','policy-1','reward_revision','reward-1','committed_at',1790000000, \
+             'policy_revision','policy-1','reward_revision','reward-1','committed_at',1790000000000, \
              'command_binding','\\x01','policy_digest','\\x'||repeat('01',32)) \
           ||{extra})).*",
     );
