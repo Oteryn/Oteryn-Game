@@ -132,7 +132,8 @@ pub(super) async fn command(
     payload: Vec<u8>,
 ) -> TestResult {
     let sequence = member.continuity.next_command_id;
-    let reply = super::quest_world_callbacks_fixtures::wire(owner, member, sequence, kind, payload).await?;
+    let reply =
+        super::quest_world_callbacks_fixtures::wire(owner, member, sequence, kind, payload).await?;
     assert_eq!(
         decode_attack_intent_result(&reply).map_err(debug)?,
         AttackIntentDisposition::Ok
@@ -198,7 +199,11 @@ pub(super) async fn clear_corridor(
             .observe_actor_combat_state(player, member.game_session_id)
             .await
             .ok_or("combat state after selection")?;
-        assert_eq!(state.target, Some(entity), "the on-screen demon stays selected");
+        assert_eq!(
+            state.target,
+            Some(entity),
+            "the on-screen demon stays selected"
+        );
         command(
             owner,
             member,
@@ -235,13 +240,13 @@ pub(super) async fn clear_corridor(
                 .map(|s| s.health)
                 .unwrap_or(0);
             observed_outgoing_damage |= after_attack < before_attack;
-            let lost = i64::from(before_attack) - i64::from(after_attack);
-            let gained = last_health.map_or(0, |last| i64::from(before_attack) - last);
+            let lost = before_attack - after_attack;
+            let gained = last_health.map_or(0, |last| before_attack - last);
             hits += u32::from(lost > 0);
             dealt += lost;
             heals += u32::from(gained > 0);
             healed += gained;
-            last_health = Some(i64::from(after_attack));
+            last_health = Some(after_attack);
             owner.drain_monster_melee().await;
             let runtime = owner.runtime.lock().await;
             let states = owner.states.spell_states.lock().await;
@@ -308,7 +313,11 @@ pub(super) async fn clear_corridor(
                 .observe_actor_combat_state(player, member.game_session_id)
                 .await
                 .ok_or("combat state while the demon is alive")?;
-            assert_eq!(state.target, Some(entity), "the living corridor demon stays selected");
+            assert_eq!(
+                state.target,
+                Some(entity),
+                "the living corridor demon stays selected"
+            );
             if needs_healing {
                 heal(owner, member, KNIGHT_POTION).await?;
                 // Closing the potion's connection leaves the message hub; stand online again.
