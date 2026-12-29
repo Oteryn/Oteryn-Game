@@ -106,6 +106,12 @@
           "maximum": 2
         },
         {
+          "key": "oteryn:quest-progress/quest/u8_54/the_new_frontier/mission09/arena_door",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
+        },
+        {
           "key": "oteryn:quest-progress/quest/u8_54/the_new_frontier/mission09_1",
           "initial": -1,
           "minimum": -1,
@@ -296,6 +302,214 @@
               "failure_reply": [
                 "Sorry, not possible."
               ]
+            }
+          }
+        },
+        {
+          "key": "scout-lift",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-new-frontier/scout-lift",
+              "quest": "oteryn:quest.the_new_frontier_quest",
+              "trigger": "use",
+              "selector": {
+                "position": {
+                  "x": 33062,
+                  "y": 31527,
+                  "floor": -14
+                },
+                "unique": null,
+                "action": null,
+                "appearance": 2772,
+                "ordinal": 2
+              },
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "teleport": {
+                "x": 32993,
+                "y": 31547,
+                "floor": -4
+              },
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/questline",
+                  "minimum": 1,
+                  "maximum": 8,
+                  "set": 1,
+                  "preserve": true
+                }
+              ],
+              "offerings": [],
+              "item_on_target": null,
+              "return_on_failure": false,
+              "failure_message": "Sorry, not possible.",
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_new_frontier/action_elevator.lua:1-47"
+              ],
+              "requires_premium": true,
+              "effects": {
+                "transform": 2773
+              }
+            }
+          }
+        },
+        {
+          "key": "scout-lift-reset",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-new-frontier/scout-lift-reset",
+              "quest": "oteryn:quest.the_new_frontier_quest",
+              "trigger": "use",
+              "selector": {
+                "position": {
+                  "x": 33062,
+                  "y": 31527,
+                  "floor": -14
+                },
+                "unique": null,
+                "action": null,
+                "appearance": 2773,
+                "ordinal": 2
+              },
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "teleport": null,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/questline",
+                  "minimum": 1,
+                  "maximum": 8,
+                  "set": 1,
+                  "preserve": true
+                }
+              ],
+              "offerings": [],
+              "item_on_target": null,
+              "return_on_failure": false,
+              "failure_message": "Sorry, not possible.",
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_new_frontier/action_elevator.lua:1-47"
+              ],
+              "requires_premium": true,
+              "effects": {
+                "transform": 2772
+              }
+            }
+          }
+        },
+        {
+          "key": "scout-return",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-new-frontier/scout-return",
+              "quest": "oteryn:quest.the_new_frontier_quest",
+              "trigger": "use",
+              "selector": {
+                "position": {
+                  "x": 32994,
+                  "y": 31547,
+                  "floor": -4
+                },
+                "unique": null,
+                "action": null,
+                "appearance": 2772,
+                "ordinal": 2
+              },
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "teleport": {
+                "x": 33061,
+                "y": 31527,
+                "floor": -14
+              },
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/questline",
+                  "minimum": 1,
+                  "maximum": 8,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/settlement_access",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 0
+                }
+              ],
+              "offerings": [],
+              "item_on_target": null,
+              "return_on_failure": false,
+              "failure_message": "Sorry, not possible.",
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_new_frontier/action_elevator.lua:1-47"
+              ],
+              "requires_premium": true,
+              "effects": {
+                "transform": 2773
+              }
+            }
+          }
+        },
+        {
+          "key": "scout-return-reset",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-new-frontier/scout-return-reset",
+              "quest": "oteryn:quest.the_new_frontier_quest",
+              "trigger": "use",
+              "selector": {
+                "position": {
+                  "x": 32994,
+                  "y": 31547,
+                  "floor": -4
+                },
+                "unique": null,
+                "action": null,
+                "appearance": 2773,
+                "ordinal": 2
+              },
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "teleport": null,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/questline",
+                  "minimum": 1,
+                  "maximum": 8,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/settlement_access",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 0
+                }
+              ],
+              "offerings": [],
+              "item_on_target": null,
+              "return_on_failure": false,
+              "failure_message": "Sorry, not possible.",
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_new_frontier/action_elevator.lua:1-47"
+              ],
+              "requires_premium": true,
+              "effects": {
+                "transform": 2772
+              }
             }
           }
         },
@@ -2576,6 +2790,132 @@
           }
         },
         {
+          "key": "arena-rules",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/new-frontier/arena-rules",
+              "quest": "oteryn:quest.the_new_frontier_quest",
+              "npc": "oteryn:npc.chrak",
+              "keywords": [
+                "mission"
+              ],
+              "topic": 0,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/questline",
+                  "minimum": 24,
+                  "maximum": 24,
+                  "set": 24
+                }
+              ],
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "Ze tournament iz ze ultimate challenge of might and prowrezz. Ze rulez may have changed over ze centuriez but ze ezzence remained ze zame. ...",
+                "If you know ze rulez, you might enter ze arena for ze battle."
+              ],
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/chrak.lua:64-70"
+              ],
+              "requires_premium": true,
+              "failure_reply": [
+                "Sorry, not possible."
+              ]
+            }
+          }
+        },
+        {
+          "key": "arena-battle",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/new-frontier/arena-battle",
+              "quest": "oteryn:quest.the_new_frontier_quest",
+              "npc": "oteryn:npc.chrak",
+              "keywords": [
+                "battle"
+              ],
+              "topic": 0,
+              "next_topic": 1,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/questline",
+                  "minimum": 24,
+                  "maximum": 24,
+                  "set": 24
+                }
+              ],
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "Zo you want to enter ze arena, you know ze rulez and zat zere will be no ozer option zan deaz or victory?"
+              ],
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/chrak.lua:57-63",
+                "https://tibia.fandom.com/wiki/The_New_Frontier_Quest/Spoiler#Mission_09:_Mortal_Combat"
+              ],
+              "requires_premium": true,
+              "failure_reply": [
+                "Sorry, not possible."
+              ]
+            }
+          }
+        },
+        {
+          "key": "arena-permission",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/new-frontier/arena-permission",
+              "quest": "oteryn:quest.the_new_frontier_quest",
+              "npc": "oteryn:npc.chrak",
+              "keywords": [
+                "yes"
+              ],
+              "topic": 1,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/questline",
+                  "minimum": 24,
+                  "maximum": 24,
+                  "set": 25
+                },
+                {
+                  "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/mission09/arena_door",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "I grant you ze permizzion to enter ze arena. Remember, you'll have to enter ze arena az a team of two. If you are not familiar wiz ze rulez, I can explain zem to you once again."
+              ],
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/chrak.lua:82-88",
+                "https://tibia.fandom.com/wiki/The_New_Frontier_Quest/Spoiler#Mission_09:_Mortal_Combat"
+              ],
+              "requires_premium": true,
+              "failure_reply": [
+                "Sorry, not possible."
+              ]
+            }
+          }
+        },
+        {
           "key": "horizons-champion",
           "completes": false,
           "trigger": {
@@ -2677,13 +3017,207 @@
                 "Oh and one last thing: We convinced a carpet pilot to join us here. You'll find him on top of our lift in the mountains. I think he can offer you fast access to some cities back home."
               ],
               "sources": [
+                "https://tibia.fandom.com/wiki/The_New_Frontier_Quest",
                 "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/ongulf.lua:234-248",
                 "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/npc/ongulf.lua:236-250"
               ],
               "requires_premium": true,
+              "minimum_level": 77,
               "failure_reply": [
                 "Sorry, not possible."
               ]
+            }
+          }
+        },
+        {
+          "key": "carpet-lift",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-new-frontier/carpet-lift",
+              "quest": "oteryn:quest.the_new_frontier_quest",
+              "trigger": "use",
+              "selector": {
+                "position": {
+                  "x": 32992,
+                  "y": 31539,
+                  "floor": -4
+                },
+                "unique": null,
+                "action": null,
+                "appearance": 2772,
+                "ordinal": 2
+              },
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "teleport": {
+                "x": 32991,
+                "y": 31539,
+                "floor": -1
+              },
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/mission10/magic_carpet_door",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1
+                }
+              ],
+              "offerings": [],
+              "item_on_target": null,
+              "return_on_failure": false,
+              "failure_message": "Sorry, not possible.",
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_new_frontier/action_elevator.lua:1-47"
+              ],
+              "requires_premium": true,
+              "effects": {
+                "transform": 2773
+              }
+            }
+          }
+        },
+        {
+          "key": "carpet-lift-reset",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-new-frontier/carpet-lift-reset",
+              "quest": "oteryn:quest.the_new_frontier_quest",
+              "trigger": "use",
+              "selector": {
+                "position": {
+                  "x": 32992,
+                  "y": 31539,
+                  "floor": -4
+                },
+                "unique": null,
+                "action": null,
+                "appearance": 2773,
+                "ordinal": 2
+              },
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "teleport": null,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/mission10/magic_carpet_door",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1
+                }
+              ],
+              "offerings": [],
+              "item_on_target": null,
+              "return_on_failure": false,
+              "failure_message": "Sorry, not possible.",
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_new_frontier/action_elevator.lua:1-47"
+              ],
+              "requires_premium": true,
+              "effects": {
+                "transform": 2772
+              }
+            }
+          }
+        },
+        {
+          "key": "carpet-return",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-new-frontier/carpet-return",
+              "quest": "oteryn:quest.the_new_frontier_quest",
+              "trigger": "use",
+              "selector": {
+                "position": {
+                  "x": 32992,
+                  "y": 31539,
+                  "floor": -1
+                },
+                "unique": null,
+                "action": null,
+                "appearance": 2772,
+                "ordinal": 2
+              },
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "teleport": {
+                "x": 32991,
+                "y": 31539,
+                "floor": -4
+              },
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/mission10/magic_carpet_door",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1
+                }
+              ],
+              "offerings": [],
+              "item_on_target": null,
+              "return_on_failure": false,
+              "failure_message": "Sorry, not possible.",
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_new_frontier/action_elevator.lua:1-47"
+              ],
+              "requires_premium": true,
+              "effects": {
+                "transform": 2773
+              }
+            }
+          }
+        },
+        {
+          "key": "carpet-return-reset",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-new-frontier/carpet-return-reset",
+              "quest": "oteryn:quest.the_new_frontier_quest",
+              "trigger": "use",
+              "selector": {
+                "position": {
+                  "x": 32992,
+                  "y": 31539,
+                  "floor": -1
+                },
+                "unique": null,
+                "action": null,
+                "appearance": 2773,
+                "ordinal": 2
+              },
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "teleport": null,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/mission10/magic_carpet_door",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1
+                }
+              ],
+              "offerings": [],
+              "item_on_target": null,
+              "return_on_failure": false,
+              "failure_message": "Sorry, not possible.",
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_new_frontier/action_elevator.lua:1-47"
+              ],
+              "requires_premium": true,
+              "effects": {
+                "transform": 2772
+              }
             }
           }
         },
