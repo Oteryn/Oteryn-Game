@@ -1,4 +1,4 @@
-//! The "Buy in backpacks" option from its tick to the price shown and the purchase sent.
+//! The "Buy with Backpack" option from its tick to the price shown and the purchase sent.
 use super::*;
 use crate::bevy_shell::{
     click_harness::{Client, SIZES, TestResult, player_keys::button_captioned, scenario},
@@ -98,9 +98,9 @@ fn ticking_buy_in_backpacks_raises_the_price_and_flags_the_purchase() -> TestRes
                 })?;
                 price(&mut live.client, PRICE)?;
                 if ticked {
-                    live.client.click_scrolled("Buy in backpacks", |app| {
-                        button_captioned(app, "Buy in backpacks")
-                    })?;
+                    live.client
+                        .click("options", |app| button_captioned(app, "Options"))?;
+                    live.client.choose("Buy with Backpack")?;
                     price(&mut live.client, WITH_BACKPACK)?;
                 }
                 live.client.click("buy", |app| {

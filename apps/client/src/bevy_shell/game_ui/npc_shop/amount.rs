@@ -140,7 +140,57 @@ pub(super) fn limit(
         let carried = panel.live.sale_owned(quote.item) / u64::from(quote.count.max(1));
         limit = limit.min(u32::try_from(carried).unwrap_or(u32::MAX));
     }
+    if quote.side == NpcTradeSide::Buy && limit > 0 {
+        // A purchase stops at the money and the free capacity (`updateAmount`).
+        let money =
+            goods::funds(&panel.live).and_then(|funds| funds.checked_div(quote.price.into()));
+        let weight = panel
+            .live
+            .free_capacity
+            .filter(|_| !panel.live.options.ignore_capacity)
+            .zip(panel.live.total_weight(quote, 1))
+            .and_then(|(free, weight)| u128::from(free).checked_div(weight));
+        if let Some(money) = money {
+            limit = limit.min(u32::try_from(money).unwrap_or(u32::MAX)).max(1);
+        }
+        if let Some(weight) = weight {
+            limit = limit.min(u32::try_from(weight).unwrap_or(u32::MAX)).max(1);
+        }
+    }
     (limit > 0).then_some(limit)
+}
+
+/// The amount the field takes on its own: a new choice starts at 1 to buy and at everything
+/// carried to sell (`selectTradeItem`); an amount over the limit falls to it (`updateAmount`).
+pub(super) fn settle(
+    state: &mut State,
+    shop: &LiveShop,
+    limit: Option<u32>,
+    editor: &mut Mut<EditableText>,
+) {
+    let Some(quote) = state.selection else {
+        return;
+    };
+    let wanted = if std::mem::take(&mut state.reset_amount) {
+        if quote.side == NpcTradeSide::Sell && shop.inventory.is_some() {
+            let carried = shop.sale_owned(quote.item) / u64::from(quote.count.max(1));
+            u32::try_from(carried)
+                .unwrap_or(u32::MAX)
+                .min(shop.maximum_amount(quote))
+                .max(1)
+        } else {
+            1
+        }
+    } else {
+        let typed = oteryn_client_ui::npc_shop::parse_amount(&editor.value().to_string());
+        match (typed, limit) {
+            (Some(typed), Some(limit)) if typed > limit && !submission::editing(editor) => limit,
+            _ => return,
+        }
+    };
+    editor.pending_edits.clear();
+    editor.pending_paste = None;
+    editor.editor_mut().set_text(&wanted.to_string());
 }
 
 #[derive(bevy::ecs::system::SystemParam)]

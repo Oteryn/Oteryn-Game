@@ -18,9 +18,6 @@ pub(super) struct Widgets {
     pub shop_controls: Entity,
     pub conversation: conversation::Widgets,
 }
-#[derive(Component)]
-pub(super) struct OptionCaption(pub Kind);
-
 pub(super) fn build(
     commands: &mut Commands,
     skin: &Skins,
@@ -116,51 +113,6 @@ pub(super) fn build(
         })
         .id();
     commands.entity(details).add_child(shop_controls);
-    for (kind, caption) in [
-        (Kind::IgnoreCapacity, "Ignore capacity"),
-        (Kind::OnlyOwned, "Only owned"),
-    ]
-    .into_iter()
-    .chain(
-        options_selected
-            .then_some([
-                (Kind::BuyInBackpacks, "Buy in backpacks"),
-                (Kind::IncludeEquipped, "Include equipped in Sell All"),
-            ])
-            .into_iter()
-            .flatten(),
-    ) {
-        let button = action(
-            commands,
-            skin,
-            shop_controls,
-            generation,
-            kind,
-            caption,
-            180.,
-        );
-        commands.entity(button).with_children(|parent| {
-            parent.spawn((
-                OptionCaption(kind),
-                source::text("", source::font(skin.font.clone(), false)),
-            ));
-        });
-    }
-    for (kind, caption) in [
-        (Kind::SortName, "Sort by name"),
-        (Kind::SortPrice, "Sort by price"),
-        (Kind::SortWeight, "Sort by weight"),
-    ] {
-        action(
-            commands,
-            skin,
-            shop_controls,
-            generation,
-            kind,
-            caption,
-            180.,
-        );
-    }
     if !options_selected {
         label(
             commands,
@@ -231,6 +183,19 @@ pub(super) fn build(
         ))
         .id();
     commands.entity(trade).add_child(rows);
+    let options = action(
+        commands,
+        skin,
+        trade,
+        generation,
+        Kind::Options,
+        "Options",
+        83.,
+    );
+    commands
+        .entity(options)
+        .try_insert(Name::new("npc-shop.options"))
+        .observe(menu::options);
     label(commands, skin, trade, "Search");
     field(commands, skin, trade, Field::Search, "", 80);
     label(commands, skin, trade, "Amount");
@@ -293,7 +258,8 @@ pub(super) fn rows(
     parent: Entity,
     generation: u64,
     rows: &[Quote],
-    shop: &oteryn_client_ui::npc_shop::LiveShop,
+    shop: &LiveShop,
+    pictures: &std::collections::BTreeMap<u32, u16>,
     selection: Option<Quote>,
 ) {
     for quote in rows {
@@ -325,12 +291,18 @@ pub(super) fn rows(
                 }),
             ))
             .observe(activate)
+            .observe(menu::line)
             .id();
         commands.entity(parent).add_child(button);
+        let picture = pictures.get(&quote.item);
         let icon = commands
             .spawn((
                 source::frame(skin.inset.clone(), [1.; 4]),
-                Name::new("Item appearance unavailable"),
+                Name::new(if picture.is_some() {
+                    "npc-shop.picture"
+                } else {
+                    "Item appearance unavailable"
+                }),
                 crate::bevy_shell::ui::window_layout::Scaled::square(32.),
                 Node {
                     width: px(32.),
@@ -343,7 +315,26 @@ pub(super) fn rows(
                 Pickable::IGNORE,
             ))
             .id();
-        label(commands, skin, icon, "?");
+        if let Some(appearance) = picture {
+            commands.entity(icon).with_child((
+                super::super::projection::ItemArtwork {
+                    key: (*appearance, quote.count, 0),
+                    show_count: false,
+                },
+                ImageNode {
+                    color: Color::NONE,
+                    ..default()
+                },
+                Node {
+                    width: px(32.),
+                    height: px(32.),
+                    ..default()
+                },
+                Pickable::IGNORE,
+            ));
+        } else {
+            label(commands, skin, icon, "?");
+        }
         commands.entity(button).add_child(icon);
         let caption = commands
             .spawn((
@@ -357,23 +348,17 @@ pub(super) fn rows(
                 Pickable::IGNORE,
             ))
             .id();
-        label(
-            commands,
-            skin,
-            caption,
-            shop.quote_name(*quote).unwrap_or("Unknown item"),
-        );
-        label(
-            commands,
-            skin,
-            caption,
-            &format!(
-                "{} gold / {} items; limit {}",
-                quote.price,
-                quote.count,
-                shop.maximum_amount(*quote)
-            ),
-        );
+        let name = shop.quote_name(*quote).unwrap_or("Unknown item").to_owned();
+        for (price, text) in [(false, name), (true, goods::price(shop, *quote))] {
+            let text = label(commands, skin, caption, &text);
+            commands.entity(text).try_insert((
+                goods::Line {
+                    quote: *quote,
+                    price,
+                },
+                TextColor(goods::color(shop, *quote)),
+            ));
+        }
         commands.entity(button).add_child(caption);
     }
     if rows.is_empty() {

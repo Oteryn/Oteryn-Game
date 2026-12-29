@@ -557,4 +557,12 @@ impl Outbox {
         mailbox.npc_shop.selected = true;
         mailbox.npc_shop.live.selected = true;
     }
+    pub(crate) fn bevy_npc_gold(&self, carried_gold: u64) {
+        lock(&self.0).npc_shop.live.balances = Some(
+            oteryn_client_runtime::npc_shop::resources::ResourceBalances {
+                carried_gold,
+                ..Default::default()
+            },
+        );
+    }
 }
