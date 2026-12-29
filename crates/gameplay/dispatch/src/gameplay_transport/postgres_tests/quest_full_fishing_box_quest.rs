@@ -80,6 +80,7 @@ async fn play(h: &Harness) -> TestResult {
     let fare = route["price"].as_i64().ok_or("fare")?;
     let sites = [
         trials::BARREL,
+        trials::TAVERN,
         trials::BEAR,
         trials::AT,
         dock,
@@ -273,7 +274,9 @@ async fn play(h: &Harness) -> TestResult {
         &[oteryn_protocol_oteryn::world_spatial::CAPABILITY_PACED_MOVEMENT_V1],
     )?;
 
-    let [buddel] = install_published(owner, admitted, [key], &npcs).await?;
+    let [sven, dankwart] = trials::TRIAL_NPCS;
+    let [buddel, sven, dankwart] =
+        install_published(owner, admitted, [key, sven, dankwart], &npcs).await?;
     let beside = [
         oteryn_protocol_oteryn::world_spatial::StepDirection::South,
         oteryn_protocol_oteryn::world_spatial::StepDirection::North,
@@ -306,7 +309,13 @@ async fn play(h: &Harness) -> TestResult {
     );
     talk(owner, admitted, buddel, 903, "bye").await?;
     travel(owner, admitted, start).await?;
-    Box::pin(trials::journey(owner, admitted, h)).await?;
+    Box::pin(trials::journey_with_npcs(
+        owner,
+        admitted,
+        h,
+        [sven, dankwart],
+    ))
+    .await?;
     travel(owner, admitted, beside).await?;
     talk(owner, admitted, buddel, 904, "hi").await?;
     let quote = talk(owner, admitted, buddel, 905, "camp").await?.join(" ");
