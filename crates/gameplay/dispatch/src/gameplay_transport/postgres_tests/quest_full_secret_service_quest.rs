@@ -1,4 +1,4 @@
-//! Chester through opening the TBI parcel. Prepare Premium, level, travel, fire bug
+//! Chester through opening the TBI parcel. Prepare Premium, level, funds, travel, fire bug
 //! and crowbar. Use the scheduled knight location and supply lethal damage after targeting.
 //! The original package journey's admission and combat helpers are private to that case.
 use super::fixture::{Harness, debug, id, run};
@@ -23,11 +23,58 @@ use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
 use std::sync::Arc;
 
 const PHASE: &str = "oteryn:quest-progress/secret-service/tbi-phase";
-const CHESTER: Position = Position {
-    x: 32349,
-    y: 32183,
-    floor: -6,
-};
+fn npc_position(name: &str) -> TestResult<Position> {
+    let placements: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../../content/world/npc-placements/placements-00000-00055.json"
+    ))?;
+    let npc = placements["records"]
+        .as_array()
+        .ok_or("NPC placements")?
+        .iter()
+        .map(|r| &r["declaration"])
+        .find(|r| r["npc"] == name)
+        .ok_or("NPC position")?;
+    let mut at: Position = serde_json::from_value(npc["cell"].clone())?;
+    at.floor = -at.floor;
+    Ok(at)
+}
+
+fn mission_doors(quest: &str) -> TestResult<std::collections::BTreeMap<String, Position>> {
+    let definitions: serde_json::Value = serde_json::from_slice(&std::fs::read(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../content/quests/definitions/quests-00100-00199.json"),
+    )?)?;
+    let row = definitions["records"]
+        .as_array()
+        .ok_or("quest records")?
+        .iter()
+        .map(|r| &r["definition"])
+        .find(|r| r["identity"]["key"] == quest)
+        .ok_or("TBI gates")?;
+    let mut doors = std::collections::BTreeMap::new();
+    for gate in row["source_data"]["gates"]
+        .as_array()
+        .ok_or("mission gates")?
+    {
+        let name = gate["condition"]["progress"]
+            .as_str()
+            .ok_or("mission track")?
+            .rsplit('/')
+            .next()
+            .ok_or("mission")?;
+        let cell = &gate["placements"][0]["position"];
+        doors.insert(
+            name.to_owned(),
+            Position {
+                x: serde_json::from_value(cell["x"].clone())?,
+                y: serde_json::from_value(cell["y"].clone())?,
+                floor: -serde_json::from_value::<i8>(cell["z"].clone())?,
+            },
+        );
+    }
+    Ok(doors)
+}
+
 fn quest_key() -> TestResult<String> {
     let document: serde_json::Value = serde_json::from_str(include_str!(
         "../../../../../../content/quests/authored-bindings/secret-service-tbi.json"
@@ -275,11 +322,14 @@ async fn journey(h: &Harness) -> TestResult {
         )
         .await?;
     }
-    let [chester] = super::classic_quests_fixtures::install_positions(
+    let [chester, elathriel] = super::classic_quests_fixtures::install_positions(
         &owner,
         &admitted,
-        ["oteryn:npc.chester_kahs"],
-        [CHESTER],
+        ["oteryn:npc.chester_kahs", "oteryn:npc.elathriel"],
+        [
+            npc_position("oteryn:npc.chester_kahs")?,
+            npc_position("oteryn:npc.elathriel")?,
+        ],
     )
     .await?;
     assert_phase(h, 0).await?;
@@ -313,22 +363,35 @@ async fn journey(h: &Harness) -> TestResult {
             appearance,
         ));
     }
-    exercise(&mut owner, &mut admitted, binding, chester, start, h, &loot).await
+    exercise(
+        &mut owner,
+        &mut admitted,
+        binding,
+        [chester, elathriel],
+        start,
+        h,
+        &loot,
+    )
+    .await
 }
 
 async fn exercise(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
     binding: &BoundQuest,
-    chester: EntityRef,
+    [chester, elathriel]: [EntityRef; 2],
     start: Position,
     h: &Harness,
     loot: &[(Position, u16)],
 ) -> TestResult {
+    let doors = mission_doors(&binding.quest)?;
+    let open = |mission: &str| doors.get(mission).copied().ok_or("mission door");
+    use super::classic_quest_native_fixtures::{use_carried_key, use_object};
     let mut held = [1, 1, 0, 0, 0, 0, 0, 0, 0, 0];
     let mut phase = 0;
     let mut offer = None;
     let mut terminal = None;
+    let mut replacement = None;
     let expected = [
         "join-offer",
         "s1",
@@ -366,8 +429,17 @@ async fn exercise(
     ];
     assert!(binding.stages.iter().map(|s| s.key.as_str()).eq(expected));
     for stage in &binding.stages {
+        eprintln!("TBI phase {phase}: {}", stage.key);
         match &stage.trigger {
-            Trigger::NpcDialogue { callback, .. } => {
+            Trigger::NpcDialogue {
+                callback,
+                alternatives,
+            } => {
+                if stage.key == "weakest-spot-briefing" {
+                    replacement = alternatives
+                        .iter()
+                        .find(|row| row.key.ends_with("-replacement-expired"));
+                }
                 if callback.next_topic != 0 {
                     offer = Some(callback.keywords[0].as_str());
                     continue;
@@ -411,15 +483,84 @@ async fn exercise(
                 }
             }
             Trigger::MapUse { callback } => {
+                if stage.key == "technomancer-lever" {
+                    let gate = open("mission07")?;
+                    position(owner, admitted, adjacent(owner, gate)?).await?;
+                    assert_eq!(
+                        use_object(owner, admitted, gate, 1).await?,
+                        UseDisposition::Committed,
+                        "Kazordoon gate"
+                    );
+                }
                 let at = callback.selector.position.ok_or("TBI map position")?;
                 position(owner, admitted, adjacent(owner, at)?).await?;
                 if let Some(tool) = &callback.item_on_target {
-                    let target = target(
+                    let object = target(
                         owner,
                         at,
                         callback.selector.appearance.ok_or("tool target")?,
                     )?;
-                    use_item(owner, admitted, &tool.item, Some(target)).await?;
+                    if stage.key == "s7" {
+                        // The first kit expired. Refuse the cask before charging for a fresh kit.
+                        owner.clock_origin -= std::time::Duration::from_secs(20);
+                        item_outcome(
+                            owner,
+                            admitted,
+                            &tool.item,
+                            Some(object.clone()),
+                            UseDisposition::Rejected,
+                        )
+                        .await?;
+                        assert_progress(owner, admitted, h, phase, &held).await?;
+                        position(owner, admitted, start).await?;
+                        use super::item_forge_fusion_fixtures::fixture::bank;
+                        let before = bank(h).await?;
+                        let (result, _, _) = super::qengine_rewards_fixtures::wire_conversation(
+                            owner,
+                            admitted,
+                            chester,
+                            replacement.ok_or("expired disguise replacement")?,
+                            false,
+                            vec!["hi", "disguise", "yes"],
+                        )
+                        .await?;
+                        assert_eq!(result, NpcIntentDisposition::Ok);
+                        assert_eq!(bank(h).await?, before - 1000);
+                        held[6] = 1;
+                        assert_progress(owner, admitted, h, 17, &held).await?;
+                        position(owner, admitted, adjacent(owner, at)?).await?;
+                        use_item(owner, admitted, &item_key(397), None).await?;
+                        held[6] = 0;
+                        assert_progress(owner, admitted, h, phase, &held).await?;
+                    }
+                    use_item(owner, admitted, &tool.item, Some(object)).await?;
+                    if stage.key == "s2" {
+                        assert_eq!(callback.effects.reset_after_ms, Some(420_000));
+                        let map = owner.bundle_map().ok_or("shipyard")?;
+                        let due = map
+                            .facts
+                            .next_movement_decay_time()
+                            .ok_or("shipyard fire")?;
+                        assert_eq!(map.facts.expire_movement_items(due - 1), 0);
+                        target(owner, at, 2118)?;
+                        assert_eq!(map.facts.expire_movement_items(due), 1);
+                        target(owner, at, callback.selector.appearance.ok_or("shipyard")?)?;
+                    }
+                    if stage.key == "s7" {
+                        let runtime = owner.runtime.lock().await;
+                        assert_eq!(
+                            runtime
+                                .visible_entities()
+                                .creatures
+                                .into_iter()
+                                .filter(|c| runtime.matches_live_creature_identity(
+                                    c.actor,
+                                    b"oteryn:creature.barbarian_skullhunter"
+                                ))
+                                .count(),
+                            2
+                        );
+                    }
                     if !tool.reusable {
                         change(&mut held, &tool.item, -1)?;
                     }
@@ -435,6 +576,15 @@ async fn exercise(
                 }
             }
             Trigger::CarriedUse { callback } => {
+                let cask = binding
+                    .stages
+                    .iter()
+                    .find_map(|s| match &s.trigger {
+                        Trigger::MapUse { callback } if s.key == "s7" => callback.selector.position,
+                        _ => None,
+                    })
+                    .ok_or("Svargrond cellar")?;
+                position(owner, admitted, adjacent(owner, cask)?).await?;
                 use_item(
                     owner,
                     admitted,
@@ -446,11 +596,33 @@ async fn exercise(
                 phase += 1;
             }
             Trigger::Collect { .. } => {
-                // Reach the Green Claw ticket vault through its mission door.
-                let door = Position {
-                    y: loot[0].0.y - 1,
-                    ..loot[0].0
-                };
+                // Pick up key 5010 and use it at the villa before the mission door.
+                use super::classic_quest_native_fixtures::p;
+                let key = p(32800, 31959, 7);
+                position(owner, admitted, adjacent(owner, key)?).await?;
+                assert_eq!(
+                    use_object(owner, admitted, key, 1).await?,
+                    UseDisposition::Committed,
+                    "villa key"
+                );
+                let lock = p(32824, 31969, 8);
+                position(owner, admitted, adjacent(owner, lock)?).await?;
+                use_carried_key(owner, admitted, h, lock, 5010).await?;
+                position(owner, admitted, p(32874, 31975, 12)).await?;
+                assert_eq!(
+                    use_object(owner, admitted, p(32874, 31974, 12), 1).await?,
+                    UseDisposition::Committed,
+                    "level gate"
+                );
+                portal(
+                    owner,
+                    admitted,
+                    p(32874, 31942, 12),
+                    oteryn_protocol_oteryn::world_spatial::StepDirection::North,
+                    p(32874, 31948, 11),
+                )
+                .await?;
+                let door = open("tbimission02")?;
                 position(owner, admitted, adjacent(owner, door)?).await?;
                 let payload = encode_use_intent(&target(owner, door, 5104)?).map_err(debug)?;
                 confirmed_use(owner, admitted, payload).await?;
@@ -463,7 +635,61 @@ async fn exercise(
                     .selector
                     .position
                     .ok_or("reconnaissance position")?;
-                step_to(owner, admitted, at).await?;
+                if stage.key == "s4" {
+                    let gate = open("tbimission03")?;
+                    position(owner, admitted, adjacent(owner, gate)?).await?;
+                    assert_eq!(
+                        use_object(owner, admitted, gate, 1).await?,
+                        UseDisposition::Committed,
+                        "Port Hope gate"
+                    );
+                } else {
+                    use super::classic_quest_native_fixtures::p;
+                    use super::classic_quests_fixtures::talk;
+                    use super::item_forge_fusion_fixtures::fixture::{bank, seed_bank};
+                    assert_eq!(open("tbimission04")?, at);
+                    position(
+                        owner,
+                        admitted,
+                        adjacent(owner, npc_position("oteryn:npc.elathriel")?)?,
+                    )
+                    .await?;
+                    sqlx::query("INSERT INTO game_type2_audit_activation VALUES(1,now()) ON CONFLICT DO NOTHING").execute(&h.pool).await?;
+                    seed_bank(h).await?;
+                    let before = bank(h).await?;
+                    for (id, word) in [(1001, "hi"), (1002, "key"), (1003, "yes please")] {
+                        talk(owner, admitted, elathriel, id, word).await?;
+                    }
+                    assert_eq!(bank(h).await?, before - 5000);
+                    for lock in [p(32676, 31671, 10), p(32675, 31649, 10)] {
+                        position(owner, admitted, adjacent(owner, lock)?).await?;
+                        use_carried_key(owner, admitted, h, lock, 3012).await?;
+                    }
+                    portal(
+                        owner,
+                        admitted,
+                        p(32676, 31646, 10),
+                        oteryn_protocol_oteryn::world_spatial::StepDirection::West,
+                        p(32725, 31589, 12),
+                    )
+                    .await?;
+                }
+                step_to(owner, admitted, at, stage.key == "s5").await?;
+                if stage.key == "s4" {
+                    let runtime = owner.runtime.lock().await;
+                    assert_eq!(
+                        runtime
+                            .visible_entities()
+                            .creatures
+                            .into_iter()
+                            .filter(|c| runtime.matches_live_creature_identity(
+                                c.actor,
+                                b"oteryn:creature.pirate_buccaneer"
+                            ))
+                            .count(),
+                        2
+                    );
+                }
                 phase += 1;
                 assert_progress(owner, admitted, h, phase, &held).await?;
                 let (chest_index, item) = if stage.key == "s4" {
@@ -648,6 +874,15 @@ async fn use_item(
     item: &str,
     target: Option<WorldObjectTarget>,
 ) -> TestResult {
+    item_outcome(owner, admitted, item, target, UseDisposition::Committed).await
+}
+async fn item_outcome(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    item: &str,
+    target: Option<WorldObjectTarget>,
+    expected: UseDisposition,
+) -> TestResult {
     let definition = owner
         .active_generation
         .and_then(|active| active.native_gameplay())
@@ -677,10 +912,15 @@ async fn use_item(
         )
         .await?;
         *admitted = next;
-        assert_eq!(outcome, UseDisposition::Committed, "{item}");
+        assert_eq!(outcome, expected, "{item}");
         return Ok(());
     }
-    confirmed_use(owner, admitted, payload).await
+    assert_eq!(
+        decode_use_result(&command(owner, admitted, 2, payload).await?).map_err(debug)?,
+        expected,
+        "{item}"
+    );
+    Ok(())
 }
 
 async fn chest(
@@ -791,10 +1031,37 @@ fn target(
     })
 }
 
+async fn portal(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    from: Position,
+    direction: oteryn_protocol_oteryn::world_spatial::StepDirection,
+    to: Position,
+) -> TestResult {
+    use oteryn_protocol_oteryn::world_spatial::{
+        StepDisposition, decode_step_result, encode_step_intent,
+    };
+    position(owner, admitted, from).await?;
+    let reply = command(owner, admitted, 1, encode_step_intent(direction)).await?;
+    assert_eq!(
+        decode_step_result(&reply).map_err(debug)?,
+        StepDisposition::Moved
+    );
+    let here = owner
+        .runtime
+        .lock()
+        .await
+        .read_actor_position(admitted.runtime_actor.ok_or("actor")?)
+        .map_err(debug)?;
+    assert_eq!(here.position(), local(to));
+    Ok(())
+}
+
 async fn step_to(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
     at: Position,
+    sealed: bool,
 ) -> TestResult {
     use oteryn_protocol_oteryn::world_spatial::{
         StepDirection, StepDisposition, decode_step_result, encode_step_intent,
@@ -811,7 +1078,7 @@ async fn step_to(
         _ => return Err("invalid recon approach".into()),
     };
     position(owner, admitted, from).await?;
-    if (at.x, at.y, at.floor) == (32772, 31582, -11) {
+    if sealed {
         // The Hellgate door guards the reconnaissance STEP trigger.
         let payload = encode_use_intent(&target(owner, at, 5131)?).map_err(debug)?;
         confirmed_use(owner, admitted, payload).await?;
@@ -866,11 +1133,12 @@ fn world(
         content_revision: identity.content_revision,
         production: false,
     };
+    let chester = npc_position("oteryn:npc.chester_kahs")?;
     let visited = bundle::visit(&compiled.bytes, |_, _| Ok(()))?;
     assert!(visited.npcs.npcs.iter().any(|npc| {
         npc.key == "oteryn:npc.chester_kahs"
             && npc.placements.iter().any(|placement| {
-                (placement.x, placement.y, placement.floor) == (CHESTER.x, CHESTER.y, CHESTER.floor)
+                (placement.x, placement.y, placement.floor) == (chester.x, chester.y, chester.floor)
             })
     }));
     let base = crate::map::load(&compiled.bytes, &pins).map_err(debug)?;
@@ -878,15 +1146,15 @@ fn world(
     let channel = crate::foundation::ChannelId::decode(&id(43)).map_err(debug)?;
     let map_revision = crate::map::overlay::map_revision(&base);
     for (x, y) in [
-        (CHESTER.x - 1, CHESTER.y),
-        (CHESTER.x + 1, CHESTER.y),
-        (CHESTER.x, CHESTER.y + 1),
-        (CHESTER.x, CHESTER.y - 1),
+        (chester.x - 1, chester.y),
+        (chester.x + 1, chester.y),
+        (chester.x, chester.y + 1),
+        (chester.x, chester.y - 1),
     ] {
         let start = TilePos {
             x,
             y,
-            floor: CHESTER.floor,
+            floor: chester.floor,
         };
         match crate::map::boot::boot(
             &compiled.bytes,
