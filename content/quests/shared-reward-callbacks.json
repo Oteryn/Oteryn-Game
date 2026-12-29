@@ -1900,11 +1900,12 @@
       },
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Take this armor as a token of great gratitude. Let us forever remember this day, my friend."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/king_tibianus.lua:131-200:sha256:e6509e41311669a22f9c7ac6c1787fcf5b63120d06d802a1ad268e0adac9d9bd",
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:d320be3ae0ee79836843cc63c08f999e8a48ee1d876d4278234e39f1f507f8b9"
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:d320be3ae0ee79836843cc63c08f999e8a48ee1d876d4278234e39f1f507f8b9",
+        "https://tibia.fandom.com/wiki/Golden_Outfits_Quest/Spoiler"
       ],
       "fee": {
         "gold": 500000000,
@@ -1912,6 +1913,15 @@
       },
       "forbids_outfits": [
         "oteryn:outfit.golden"
+      ],
+      "failure_reply": [
+        "You do not have enough money to donate that amount."
+      ],
+      "magic_effects": [
+        {
+          "effect": "CONST_ME_EARLY_THUNDER",
+          "target": "player"
+        }
       ]
     },
     {
@@ -1940,7 +1950,8 @@
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/king_tibianus.lua:131-200:sha256:e6509e41311669a22f9c7ac6c1787fcf5b63120d06d802a1ad268e0adac9d9bd",
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:d320be3ae0ee79836843cc63c08f999e8a48ee1d876d4278234e39f1f507f8b9"
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:d320be3ae0ee79836843cc63c08f999e8a48ee1d876d4278234e39f1f507f8b9",
+        "https://tibia.fandom.com/wiki/Golden_Outfits_Quest/Spoiler"
       ],
       "requires_outfits": [
         "oteryn:outfit.golden"
@@ -1971,11 +1982,12 @@
       },
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Take these boots as a token of great gratitude. Let us forever remember this day, my friend."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/king_tibianus.lua:131-200:sha256:e6509e41311669a22f9c7ac6c1787fcf5b63120d06d802a1ad268e0adac9d9bd",
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:d320be3ae0ee79836843cc63c08f999e8a48ee1d876d4278234e39f1f507f8b9"
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:d320be3ae0ee79836843cc63c08f999e8a48ee1d876d4278234e39f1f507f8b9",
+        "https://tibia.fandom.com/wiki/Golden_Outfits_Quest/Spoiler"
       ],
       "fee": {
         "gold": 250000000,
@@ -1985,6 +1997,15 @@
         {
           "outfit": "oteryn:outfit.golden",
           "addons": 1
+        }
+      ],
+      "failure_reply": [
+        "You do not have enough money to donate that amount."
+      ],
+      "magic_effects": [
+        {
+          "effect": "CONST_ME_EARLY_THUNDER",
+          "target": "player"
         }
       ]
     },
@@ -2014,7 +2035,8 @@
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/king_tibianus.lua:131-200:sha256:e6509e41311669a22f9c7ac6c1787fcf5b63120d06d802a1ad268e0adac9d9bd",
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:d320be3ae0ee79836843cc63c08f999e8a48ee1d876d4278234e39f1f507f8b9"
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:d320be3ae0ee79836843cc63c08f999e8a48ee1d876d4278234e39f1f507f8b9",
+        "https://tibia.fandom.com/wiki/Golden_Outfits_Quest/Spoiler"
       ],
       "requires_addons": [
         {
@@ -2049,7 +2071,8 @@
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/king_tibianus.lua:131-200:sha256:e6509e41311669a22f9c7ac6c1787fcf5b63120d06d802a1ad268e0adac9d9bd",
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:d320be3ae0ee79836843cc63c08f999e8a48ee1d876d4278234e39f1f507f8b9"
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:d320be3ae0ee79836843cc63c08f999e8a48ee1d876d4278234e39f1f507f8b9",
+        "https://tibia.fandom.com/wiki/Golden_Outfits_Quest/Spoiler"
       ],
       "completes": true,
       "requires_addons": [
@@ -2084,11 +2107,12 @@
       },
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Take this helmet as a token of great gratitude. Let us forever remember this day, my friend."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/king_tibianus.lua:131-200:sha256:e6509e41311669a22f9c7ac6c1787fcf5b63120d06d802a1ad268e0adac9d9bd",
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:d320be3ae0ee79836843cc63c08f999e8a48ee1d876d4278234e39f1f507f8b9"
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:d320be3ae0ee79836843cc63c08f999e8a48ee1d876d4278234e39f1f507f8b9",
+        "https://tibia.fandom.com/wiki/Golden_Outfits_Quest/Spoiler"
       ],
       "fee": {
         "gold": 250000000,
@@ -2100,7 +2124,16 @@
           "addons": 2
         }
       ],
-      "completes": true
+      "completes": true,
+      "failure_reply": [
+        "You do not have enough money to donate that amount."
+      ],
+      "magic_effects": [
+        {
+          "effect": "CONST_ME_EARLY_THUNDER",
+          "target": "player"
+        }
+      ]
     },
     {
       "key": "oteryn:quest-reward/l10-golden-helmet-owned",
@@ -2128,7 +2161,8 @@
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/king_tibianus.lua:131-200:sha256:e6509e41311669a22f9c7ac6c1787fcf5b63120d06d802a1ad268e0adac9d9bd",
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:d320be3ae0ee79836843cc63c08f999e8a48ee1d876d4278234e39f1f507f8b9"
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:d320be3ae0ee79836843cc63c08f999e8a48ee1d876d4278234e39f1f507f8b9",
+        "https://tibia.fandom.com/wiki/Golden_Outfits_Quest/Spoiler"
       ],
       "completes": true,
       "requires_addons": [

@@ -147,6 +147,9 @@ def reward_greetings(callbacks, inputs, *, root=None):
             dialogue = assassin_dialogue()
             messages["greet"] = dialogue["greetings"][npc.split(".")[-1]]
             citations[0] = dialogue["sources"][1]
+        if npc == "oteryn:npc.queen_eloise":
+            messages["greet"] = "I greet thee, my loyal subject."
+            citations[0] = "https://tibia.fandom.com/wiki/Golden_Outfits_Quest/Spoiler"
         greetings.append({"npc": npc, **messages, "sources": citations})
     return greetings
 
@@ -4228,10 +4231,12 @@ def build():
     prices = golden_source_prices(inputs[GOLDEN_NPC_SOURCE])
     golden = "oteryn:quest-progress/crystalserver/outfit_quest/golden_outfit"
     base = "oteryn:outfit.golden"
+    spoiler = "https://tibia.fandom.com/wiki/Golden_Outfits_Quest/Spoiler"
     golden_sources = [
         f"crystal:{PIN}:{GOLDEN_NPC_SOURCE}:131-200:sha256:{sha(inputs[GOLDEN_NPC_SOURCE])}",
         f"canonical:{path}:1#/records/{index}/definition:sha256:{source_shard_digest(raw)}",
     ]
+    golden_sources.append(spoiler)
     first_callback, first_offer = len(callbacks), len(offers)
     for bit, (suffix, topic, word) in enumerate(
         [
@@ -4260,6 +4265,13 @@ def build():
             callbacks[-1]["completes"] = True
         callbacks[-1]["sources"] = golden_sources
         callbacks.append(golden_owned_confirmation(callbacks[-1]))
+        callbacks[-2].update(
+            reply=[
+                f"Take {'these' if word == 'boots' else 'this'} {word} as a token of great gratitude. Let us forever remember this day, my friend."
+            ],
+            failure_reply=["You do not have enough money to donate that amount."],
+            magic_effects=[{"effect": "CONST_ME_EARLY_THUNDER", "target": "player"}],
+        )
         offers.append(
             {
                 "npc": "oteryn:npc.king_tibianus",
@@ -4268,7 +4280,7 @@ def build():
                 "next_topic": topic,
                 "storage": [storage(golden, bit, bit, preserve=True)],
                 "reply": [
-                    f"The chosen commission costs {gold} gold. Do you agree?"
+                    f"Would you like to donate {gold} gold to wear the unique {word}?"
                     + GOLDEN_OWNED_PROMPT
                 ],
             }
@@ -4287,7 +4299,15 @@ def build():
         requires_addons=[{"outfit": base, "addons": 3}],
         sources=golden_sources,
     )
-    for words, before, after in [(["outfit", "addon"], 0, 1), (["yes"], 1, 2)]:
+    for words, before, after, reply in [
+        (["outfit", "addon"], 0, 1, [
+            "In exchange for a truly generous donation, I will offer a special outfit. Do you want to make a donation?"
+        ]),
+        (["yes"], 1, 2, [
+            f"Excellent! Donate {sum(prices):,} gold pieces to wear the full Golden outfit.",
+            f"The armor costs {prices[0]:,} gold pieces, the boots an additional {prices[1]:,} and the helmet another {prices[2]:,}. What will it be?",
+        ]),
+    ]:
         offers.append(
             {
                 "npc": "oteryn:npc.king_tibianus",
@@ -4295,7 +4315,7 @@ def build():
                 "topic": before,
                 "next_topic": after,
                 "storage": [],
-                "reply": ["Choose armor, boots or helmet for your golden commission."],
+                "reply": reply,
             }
         )
     king_callbacks, king_offers = callbacks[first_callback:], offers[first_offer:]
@@ -4307,6 +4327,7 @@ def build():
         sources = [
             f"crystal:{PIN}:{donor}:sha256:{sha(inputs[donor])}",
             golden_sources[1],
+            spoiler,
         ]
         callbacks.extend(
             {
