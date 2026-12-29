@@ -236,7 +236,6 @@ async fn scenario(admin: String) -> TestResult {
         admitted: &mut admitted,
         h: &h,
         npcs: &npcs,
-
         binding: &binding["quests"][0],
     };
     super::qengine_outfit_stories_fixtures::earn_level(
@@ -436,7 +435,7 @@ impl Journey<'_, '_, '_, '_> {
         assert_eq!(
             self.receipts().await?,
             receipts,
-            "fresh command after relogin refuses a second completion"
+            "fresh command refuses a second completion"
         );
         self.terminal().await?;
 
@@ -462,6 +461,22 @@ impl Journey<'_, '_, '_, '_> {
         self.passage("jack_fate_goroma", "liberty bay", "liberty_bay")
             .await?;
         self.passage("jack_fate", "goroma", "goroma").await?;
+        let chests: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../../../tools/content-schema/world-authoring/samples/quest-chest-bindings/shattered-isles.json"
+        ))?;
+        let chest = chests["bindings"]
+            .as_array()
+            .ok_or("island chests")?
+            .iter()
+            .find(|row| {
+                row["claim"]
+                    .as_str()
+                    .is_some_and(|key| key.ends_with(".dragahs_spellbook"))
+            })
+            .ok_or("Dragah's spellbook")?;
+        self.use_at(serde_json::from_value(chest["position"].clone())?, 1, None)
+            .await?;
+        self.expect("access_to_goroma", 1, (6120, 1)).await?;
         self.passage("jack_fate_goroma", "liberty bay", "liberty_bay")
             .await?;
         assert_eq!(self.track("access_to_meriana").await?, None);
@@ -649,6 +664,8 @@ impl Journey<'_, '_, '_, '_> {
             );
         }
         if keyword == "goroma" {
+            self.arrived_at_goroma().await
+        } else {
             let destination = if npc_name == "sebastian" {
                 let routes: serde_json::Value = serde_json::from_str(include_str!(
                     "../../../../../../content/services/travel/travel-00000-00058.json"
@@ -692,8 +709,12 @@ impl Journey<'_, '_, '_, '_> {
             self.admitted.runtime_actor.ok_or("actor")?,
         )
         .await?;
-        assert_eq!(cell.floor, 6);
-        assert!((cell.x - 32161).abs().max((cell.y - 32558).abs()) <= 3);
+        let rules: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../../../content/services/travel/paid-route-rules.json"
+        ))?;
+        let (x, y, z): (i32, i32, i16) = serde_json::from_value(rules["wreck_cell"].clone())?;
+        assert_eq!(cell.floor, z);
+        assert!((cell.x - x).abs().max((cell.y - y).abs()) <= 3);
         Ok(())
     }
 
@@ -747,7 +768,13 @@ impl Journey<'_, '_, '_, '_> {
         {
             let occurrence = 20 + u64::try_from(i)?;
             self.supply(id, 1, occurrence).await?;
-            let instance:Vec<u8>=sqlx::query_scalar("SELECT uuid_send(item_instance_id) FROM game_item_instances WHERE definition_production_key=$1 AND lifecycle=1").bind(item(id)).fetch_one(&self.h.pool).await?;
+            let instance: Vec<u8> = sqlx::query_scalar(
+                "SELECT uuid_send(item_instance_id) FROM game_item_instances
+                 WHERE definition_production_key=$1 AND lifecycle=1",
+            )
+            .bind(item(id))
+            .fetch_one(&self.h.pool)
+            .await?;
             let session = self.admitted.game_session_id;
             let fence = self
                 .owner
@@ -900,6 +927,8 @@ impl Journey<'_, '_, '_, '_> {
     async fn terminal(&self) -> TestResult {
         self.expect("rays_mission4", 5, (6105, 0)).await?;
         assert_eq!(self.completions().await?, 1);
+        assert_eq!(self.track("reputation_in_sabrehaven").await?, Some(17));
+        assert_eq!(carried(self.h, 6120).await?, 1);
         assert_eq!(
             carried(self.h, 2994).await?,
             0,
