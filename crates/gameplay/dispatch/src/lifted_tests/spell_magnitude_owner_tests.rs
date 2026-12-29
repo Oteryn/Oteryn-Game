@@ -2933,7 +2933,7 @@ fn pvp_magnitude_fixture(case: Option<SplitSpellCase>) {
     combat.hits[0].magnitude = match case {
         Some(SplitSpellCase::Outgoing) => 126,
         Some(SplitSpellCase::Reduction) => 88,
-        Some(SplitSpellCase::Shield) => 80,
+        Some(SplitSpellCase::Shield | SplitSpellCase::Gift) => 80,
         None => 200,
     };
     combat.hits[0].bonus_percent = 0;
