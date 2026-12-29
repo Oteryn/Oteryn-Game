@@ -12,6 +12,9 @@ use oteryn_session::{
 #[path = "tests/battle_rune_wire.rs"]
 mod battle_rune_wire;
 
+#[path = "tests/batch9_merged_numbers_wire.rs"]
+mod batch9_merged_numbers_wire;
+
 #[path = "tests/battle_clicks.rs"]
 mod battle_clicks;
 

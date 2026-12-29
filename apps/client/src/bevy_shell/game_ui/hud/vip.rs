@@ -10,6 +10,9 @@ use bevy::{
 };
 use model::{Contact, Snapshot};
 use oteryn_client_ui::vip::Intent;
+#[cfg(test)]
+#[path = "vip/batch9_login_wire.rs"]
+mod batch9_login_wire;
 #[path = "vip/consent.rs"]
 mod consent;
 #[cfg(test)]
