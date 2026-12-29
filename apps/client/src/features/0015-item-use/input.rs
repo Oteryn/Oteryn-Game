@@ -196,7 +196,7 @@ impl PlayView {
         Ok(())
     }
 
-    /// Consume a Battle List activation while item targeting is armed.
+    /// Consume a Battle List activation while item targeting is armed or awaiting its reply.
     #[cfg(bevy_shell)]
     pub(crate) fn battle_row_use_with(
         &self,
@@ -208,7 +208,8 @@ impl PlayView {
         }
         let mut mailbox = lock(&link.mailbox);
         let Some(action) = mailbox.world_context.targeting_action() else {
-            return false;
+            // The second half of a double click does not also attack the creature.
+            return mailbox.use_with_pending;
         };
         if let Some(position) = self.context_creature_position(target) {
             PlayLink::submit_use_with(

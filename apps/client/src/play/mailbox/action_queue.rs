@@ -1,12 +1,11 @@
 //! What the player does with items while a move waits for its answer. The reference client sends
 //! every action at once; here one move is in flight, so what follows it waits and keeps its order.
-use super::{Mailbox, lock, logout::ExchangeSlot};
+#[cfg(all(test, bevy_shell))]
+use super::lock;
+use super::{Mailbox, logout::ExchangeSlot};
 use crate::{
     combat_input::PlayCommand,
-    play::{
-        PlayLink,
-        feature_0004_item_view_move::protocol::{Feedback, register_move},
-    },
+    play::feature_0004_item_view_move::protocol::{Feedback, register_move},
 };
 use oteryn_client_runtime::inventory::MoveRequest;
 use std::collections::VecDeque;
@@ -63,15 +62,18 @@ impl Mailbox {
         room
     }
 
-    fn run_queued(&mut self, commands: &UnboundedSender<PlayCommand>) {
+    /// Sends the actions whose turn has come.
+    pub(super) fn run_queued(&mut self, commands: &UnboundedSender<PlayCommand>) {
+        if self.action_queue.0.is_empty() {
+            return;
+        }
         if self.inventory_shutdown || self.world_input_blocked() {
             // What was meant for the character before its death or logout is void.
             self.action_queue.0.clear();
             return;
         }
-        while !self.action_queue.0.is_empty() {
-            if matches!(self.action_queue.0.front(), Some(Queued::Move(_))) && self.move_in_flight()
-            {
+        while let Some(front) = self.action_queue.0.front() {
+            if matches!(front, Queued::Move(_)) && self.move_in_flight() {
                 return;
             }
             match self.action_queue.0.pop_front() {
@@ -90,13 +92,8 @@ impl Mailbox {
     }
 }
 
-impl PlayLink {
-    /// Sends the actions whose turn has come; the frame loop calls it.
-    #[cfg(bevy_shell)]
-    pub(crate) fn run_queued_actions(&self) {
-        lock(&self.mailbox).run_queued(&self.commands);
-    }
-    #[cfg(all(test, bevy_shell))]
+#[cfg(all(test, bevy_shell))]
+impl crate::play::PlayLink {
     pub(crate) fn queued_actions(&self) -> usize {
         lock(&self.mailbox).action_queue.0.len()
     }

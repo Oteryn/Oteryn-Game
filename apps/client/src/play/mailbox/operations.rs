@@ -232,6 +232,8 @@ impl PlayLink {
     pub fn poll(&self) -> Option<PlayEvent> {
         self.poll_weekly_results();
         let mut mailbox = lock(&self.mailbox);
+        // The frame loop polls, so an action that waited for an answer goes out here.
+        mailbox.run_queued(&self.commands);
         if mailbox.before != Pushed::default() {
             return Some(PlayEvent::Pushed(Box::new(std::mem::take(
                 &mut mailbox.before,
