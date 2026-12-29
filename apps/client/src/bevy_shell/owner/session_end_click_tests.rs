@@ -20,6 +20,9 @@ use std::{
 };
 use tokio::{io::DuplexStream, runtime::Runtime, task::JoinHandle};
 
+/// Without this capability the client cannot send a logout and the session ends.
+const LOGOUT: u32 = wire::logout::CAPABILITY_LOGOUT_V1;
+
 /// The server's end of the player's session. The session runs only inside `block_on`.
 struct Server {
     runtime: Runtime,
@@ -36,7 +39,7 @@ fn playing(
         .enable_all()
         .build()?;
     let (link, peer, session) = runtime.block_on(async {
-        crate::play::PlayLink::fixture_start_wire(&[6])
+        crate::play::PlayLink::fixture_start_wire(&[6, LOGOUT])
             .await
             .map_err(|error| error.to_string())
     })?;

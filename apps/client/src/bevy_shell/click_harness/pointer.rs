@@ -1,8 +1,14 @@
 //! Raw pointer input, sent in every form the window backend reports it.
 use super::{Client, TestResult};
 use bevy::{
-    input::{ButtonState, mouse::MouseButtonInput},
+    input::{
+        ButtonState,
+        mouse::{MouseButtonInput, MouseScrollUnit, MouseWheel},
+        touch::TouchPhase,
+    },
     prelude::*,
+    ui::UiGlobalTransform,
+    ui_widgets::ScrollArea,
     window::{CursorMoved, PrimaryWindow, WindowEvent},
     winit::RawWinitWindowEvent,
 };
@@ -41,6 +47,81 @@ impl Client {
         self.cursor = point;
         self.app.update();
         Ok(())
+    }
+
+    /// One wheel notch where the pointer is; a negative notch shows what is further down.
+    fn wheel(&mut self, notch: f32) -> TestResult {
+        let input = MouseWheel {
+            unit: MouseScrollUnit::Line,
+            x: 0.,
+            y: notch,
+            window: self.window()?,
+            phase: TouchPhase::Moved,
+        };
+        let world = self.app.world_mut();
+        world.write_message(WindowEvent::from(input));
+        world.write_message(input);
+        world.write_message(RawWinitWindowEvent {
+            window_id: winit::window::WindowId::dummy(),
+            event: winit::event::WindowEvent::MouseWheel {
+                device_id: winit::event::DeviceId::dummy(),
+                delta: winit::event::MouseScrollDelta::LineDelta(0., notch),
+                phase: winit::event::TouchPhase::Moved,
+            },
+        });
+        self.app.update();
+        Ok(())
+    }
+
+    /// Turns the wheel over the sidebar column that holds the control until all of it shows.
+    /// The pointer rests on the edge between two widgets: inside one, the wheel scrolls its rows.
+    pub fn scroll_sidebar_to(
+        &mut self,
+        what: &str,
+        find: impl Fn(&mut App) -> Option<Entity>,
+    ) -> TestResult {
+        self.wait(what, |app| find(app).is_some())?;
+        for _ in 0..20 {
+            for _ in 0..3 {
+                self.app.update();
+            }
+            let entity = find(&mut self.app).ok_or_else(|| format!("{what} vanished"))?;
+            let world = self.app.world();
+            let mut column = None;
+            let mut current = entity;
+            while let Some(parent) = world.get::<ChildOf>(current) {
+                current = parent.parent();
+                if world.get::<ScrollArea>(current).is_some() {
+                    column = Some(current);
+                }
+            }
+            let column = column.ok_or_else(|| format!("{what} is in no scrolled column"))?;
+            let area = self.place(column)?;
+            let shown =
+                |place: Rect| place.min.y >= area.min.y - 0.5 && place.max.y <= area.max.y + 0.5;
+            if self.place(entity).is_ok_and(shown) {
+                return Ok(());
+            }
+            let below = world
+                .get::<UiGlobalTransform>(entity)
+                .is_some_and(|at| at.translation.y > area.center().y);
+            let world = self.app.world_mut();
+            let edges: Vec<Entity> = world
+                .query::<(Entity, &Name)>()
+                .iter(world)
+                .filter(|(_, name)| name.as_str() == "Resize widget")
+                .map(|(entity, _)| entity)
+                .collect();
+            let (edge, place) = edges
+                .into_iter()
+                .filter_map(|edge| Some((edge, self.place(edge).ok()?)))
+                .find(|(_, place)| shown(*place) && area.contains(place.center()))
+                .ok_or_else(|| format!("{what}: no widget edge to turn the wheel on"))?;
+            self.move_to(place.center().round())?;
+            self.on_top("the widget edge", edge)?;
+            self.wheel(if below { -1. } else { 1. })?;
+        }
+        Err(format!("{}: the wheel does not reach {what}", self.size).into())
     }
 
     /// One left button change as the window backend reports it, then one frame.

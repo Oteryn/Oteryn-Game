@@ -255,6 +255,14 @@ impl crate::play::Outbox {
         );
     }
 
+    /// The server refuses the walk, so the client does not ask for it again.
+    pub(crate) fn bevy_target_walk_no_path(&self) {
+        walk_reply(
+            self,
+            oteryn_client_runtime::target_move::WalkDisposition::NoPath,
+        );
+    }
+
     pub(crate) fn bevy_target_walk_no_way(&self, sequence: u64) {
         no_way(self, sequence);
     }

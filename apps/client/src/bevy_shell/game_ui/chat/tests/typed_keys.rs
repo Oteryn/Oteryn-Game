@@ -1,6 +1,7 @@
 //! Typing into the focused chat input of the whole client: letters are text, a spell key casts.
 //! The window backend's key event cannot be built in a test, so each key is given to the text
 //! field and to the game's keyboard route in the forms these receive from it.
+use super::super::Field;
 use crate::{
     bevy_shell::{
         click_harness::{Client, SIZES, TestResult, scenario},
@@ -72,12 +73,13 @@ fn strike(client: &mut Client, (code, key_code, letter): TypedKey) -> TestResult
     Ok(())
 }
 
+/// The message field; the closed recipient dialog has a chat field of its own.
 fn composer(app: &mut App) -> Option<Entity> {
     let world = app.world_mut();
     world
-        .query_filtered::<Entity, With<ChatComposer>>()
+        .query::<(Entity, &Field)>()
         .iter(world)
-        .next()
+        .find_map(|(entity, field)| (*field == Field::Message).then_some(entity))
 }
 
 fn typed(app: &mut App) -> Option<String> {

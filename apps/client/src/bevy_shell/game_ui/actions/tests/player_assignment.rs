@@ -20,6 +20,7 @@ use oteryn_session::{
 
 /// The carried item the player drags; another item lies before it.
 const POTION: u64 = 8;
+const BACKPACK: u64 = 50;
 
 fn show_bar(owner: &HostOwner) -> TestResult<&PlayLink> {
     let link = &owner.play.as_ref().ok_or("play")?.link;
@@ -118,14 +119,15 @@ fn item_dragged_to_a_slot_stays_carried_and_is_used_by_the_slot_key() -> TestRes
             PlayLink::bevy_items_fixture(
                 outbox,
                 Some(CharacterInventory {
-                    main_backpack: None,
+                    // The open container is this backpack, so its items are carried.
+                    main_backpack: Some(item(BACKPACK, 44)?),
                     entries: Vec::new(),
                     equipment: Vec::new(),
                 }),
                 Some(ContainerViews {
                     views: vec![ContainerView {
                         view_id: 0,
-                        container_handle: 50.try_into()?,
+                        container_handle: BACKPACK.try_into()?,
                         parent_handle: None,
                         capacity: 8,
                         entries: vec![item(7, 42)?, item(POTION, 43)?],

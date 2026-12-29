@@ -53,10 +53,14 @@ fn centred_on_the_player(client: &mut Client, map: Rect) -> TestResult<f32> {
 
 fn walk_goal(client: &mut Client, point: Vec2) -> TestResult<ActorPosition> {
     client.click_world(point)?;
-    client.command("walk", |command| match command {
+    let goal = client.command("walk", |command| match command {
         PlayCommand::TargetWalk(goal) => Some(goal),
         _ => None,
-    })
+    })?;
+    // The player never moves here. An accepted walk would be asked for again after two seconds
+    // and that request could pass for the next click's, so the server refuses each walk.
+    client.outbox.bevy_target_walk_no_path();
+    Ok(goal)
 }
 
 fn on_the_floor(tile: TileCoord) -> ActorPosition {
@@ -81,7 +85,6 @@ fn a_larger_window_moves_the_panels_apart_and_clicks_the_tile_that_is_drawn_ther
         let first = TileCoord::new(103, 102);
         let old = client.tile_pixel(first)?;
         assert_eq!(walk_goal(&mut client, old)?, on_the_floor(first));
-        client.outbox.bevy_target_walk_accepted();
 
         client.resize(large)?;
         let after = panels(&mut client)?;
@@ -104,7 +107,6 @@ fn a_larger_window_moves_the_panels_apart_and_clicks_the_tile_that_is_drawn_ther
             "the window change must move the tiles for this test to mean anything"
         );
         assert_eq!(walk_goal(&mut client, new)?, on_the_floor(second));
-        client.outbox.bevy_target_walk_accepted();
         // The pixel of the first click shows another tile now.
         let there = walk_goal(&mut client, old)?;
         assert_ne!(there, on_the_floor(first));
