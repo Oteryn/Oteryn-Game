@@ -156,3 +156,28 @@ fn an_object_picked_from_the_backpack_is_the_one_its_key_uses() -> TestResult {
         Ok(())
     })
 }
+
+/// OTClient's list tells what each key does, and a radio row changes the selected key at once.
+#[test]
+fn a_radio_row_changes_the_selected_hotkey_at_once() -> TestResult {
+    scenario(|| {
+        for size in SIZES {
+            let mut client = Client::new(size, |_, _| Ok(()))?;
+            client.open_options(&PAGE)?;
+            client.option_type("the text", |app| field_below(app, "Text macro"), TEXT)?;
+            client.option_type(
+                "the key",
+                |app| field_below(app, "Key chord (for example F9)"),
+                "f9",
+            )?;
+            press(&mut client, "Add / Save")?;
+            press(&mut client, "F9: hail to all")?;
+            // No object is chosen, so there is nothing to use on the target.
+            press(&mut client, "Use on target")?;
+            client.option_reads("Choose an object that can be used this way first")?;
+            press(&mut client, "Attack next battle target")?;
+            client.option_reads("F9: Attack next battle target")?;
+        }
+        Ok(())
+    })
+}
