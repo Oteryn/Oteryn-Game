@@ -4,9 +4,11 @@ use super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack;
 use super::m39_bone_journey_fixtures::stage;
 use super::quest_world_callbacks_fixtures::{callback, scenario::museum_lever_scenario};
 use super::rottin_rewards_fixtures::seed_tracks;
+use crate::foundation::{CommandId, CommandRef};
 use crate::gameplay_transport::connection::UseCommand;
+use crate::gameplay_transport::session_ingress::{CommandAction, SessionCommandStream};
 use crate::map::view::MapFacts;
-use oteryn_protocol_oteryn::world_object::WorldObjectTarget;
+use oteryn_protocol_oteryn::world_object::{WorldObjectTarget, encode_use_intent};
 
 #[test]
 fn museum_lever_recovery_runs_the_original_script_once() -> TestResult {
@@ -39,9 +41,31 @@ fn museum_lever_recovery_runs_the_original_script_once() -> TestResult {
                     expected_revision: map.facts.object_revision(key),
                 };
                 let session = admitted.game_session_id;
+                let ordinal = admitted.continuity.next_command_id;
+                let reference = CommandRef::new(
+                    session,
+                    CommandId::new(ordinal).map_err(super::fixture::debug)?,
+                );
+                let ingress = &owner.states.command_ingress;
+                ingress.admit(session);
+                let mut stream = SessionCommandStream::open(Some(ingress), admitted)
+                    .ok_or("museum USE stream")?;
+                assert!(matches!(
+                    stream.begin(
+                        ordinal,
+                        admitted.continuity.connection_generation,
+                        admitted.continuity.server_sequence,
+                        false
+                    ),
+                    Ok(CommandAction::Execute)
+                ));
+                let wire = encode_use_intent(&target).map_err(super::fixture::debug)?;
+                ingress
+                    .remember_use_wire(reference, &wire)
+                    .ok_or("original museum USE")?;
                 let command = UseCommand {
                     game_session_id: session,
-                    command_id: 600,
+                    command_id: ordinal,
                     item_fence: Some(current_fence(owner, session).await?.item_fence()),
                 };
                 let actor = admitted.runtime_actor.ok_or("museum actor")?;
@@ -53,8 +77,10 @@ fn museum_lever_recovery_runs_the_original_script_once() -> TestResult {
                 assert!(lost, "the callback reached COMMIT");
                 assert_eq!(stage(h, MISSION).await?, Some(13));
                 assert!(owner.has_pending_quest_callback(session));
+                drop(stream);
                 super::maintain_ready(owner.root).await?;
                 assert!(owner.reconcile_quest_callbacks(session).await);
+                assert!(ingress.original_terminalized(reference));
                 assert_eq!(
                     owner.open_script_debts(),
                     1,
