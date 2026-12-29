@@ -125,11 +125,6 @@ async fn exercise(h: &Harness) -> TestResult {
         .await
         .map_err(debug)?;
 
-    super::qd_world_fixtures::select_talk_capabilities(
-        &owner,
-        &mut admitted,
-        &[3, 4, 6, 11, 15, 18, 25],
-    )?;
     owner.admit_progression_session(&mut admitted).await;
     deps.initialize(&owner).await;
     owner.admit_quest_session(&admitted).await;
