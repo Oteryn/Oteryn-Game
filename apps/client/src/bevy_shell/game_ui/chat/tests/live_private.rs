@@ -144,11 +144,17 @@ fn from_ally(text: &str) -> TestResult<Vec<u8>> {
     .map_err(|error| format!("{error:?}"))?)
 }
 
-/// Types the text into the message field and presses Enter.
+/// Clicks into the message field, types the text and presses Enter.
 fn say(live: &mut Live, text: &str) -> TestResult {
     let (editor, before) = composer(&mut live.client.app).ok_or("message field")?;
     if live.client.app.world().resource::<InputFocus>().get() != Some(editor) {
-        live.tap(KeyCode::Enter, Key::Enter)?;
+        live.client.click("the message field", |app| {
+            composer(app).map(|(entity, _)| entity)
+        })?;
+        live.client
+            .wait("the message field to take the focus", |app| {
+                app.world().resource::<InputFocus>().get() == Some(editor)
+            })?;
     }
     for letter in text.chars() {
         // Only the character matters to a text field; the key's place on the keyboard does not.
@@ -162,9 +168,14 @@ fn say(live: &mut Live, text: &str) -> TestResult {
         )?;
     }
     let typed = format!("{before}{text}");
-    live.client.wait("the typed message", |app| {
+    let arrived = live.client.wait("the typed message", |app| {
         composer(app).is_some_and(|(_, text)| text == typed)
-    })?;
+    });
+    if let Err(error) = arrived {
+        let focus = live.client.app.world().resource::<InputFocus>().get();
+        let field = composer(&mut live.client.app);
+        return Err(format!("{error}: focus {focus:?}, message field {field:?}").into());
+    }
     live.tap(KeyCode::Enter, Key::Enter)
 }
 

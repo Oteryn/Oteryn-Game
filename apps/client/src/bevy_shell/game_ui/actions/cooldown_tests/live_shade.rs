@@ -31,16 +31,22 @@ fn shade(app: &mut App, number: usize) -> Option<f32> {
     }
 }
 
+fn vitals(mana: u32) -> TestResult<Vec<u8>> {
+    Ok(
+        actor_spell::encode_actor_vitals(&oteryn_session::ActorVitals {
+            health: 100,
+            max_health: 100,
+            mana,
+            max_mana: 100,
+            soul: 5,
+            ..default()
+        })
+        .map_err(|error| format!("{error:?}"))?,
+    )
+}
+
 fn join(size: [u32; 2]) -> TestResult<Live> {
-    let vitals = actor_spell::encode_actor_vitals(&oteryn_session::ActorVitals {
-        health: 100,
-        max_health: 100,
-        mana: 100,
-        max_mana: 100,
-        soul: 5,
-        ..default()
-    })
-    .map_err(|error| format!("{error:?}"))?;
+    let vitals = vitals(100)?;
     let inventory =
         item_view::encode_character_inventory(&item_view::CharacterInventory::default())
             .map_err(|error| format!("{error:?}"))?;
@@ -206,6 +212,13 @@ fn a_cast_shades_its_slot_and_its_group_until_each_cooldown_ends() -> TestResult
                 &running,
             )?;
             live.server.accept(1, &[8, 1])?;
+            // A cast is over for the session when its vitals arrive: here the mana it cost.
+            live.server.push(
+                actor_spell::STATE_DOMAIN_ACTOR_VITALS,
+                1,
+                actor_spell::DELTA_TYPE_ACTOR_VITALS_V1,
+                &vitals(80)?,
+            )?;
             live.client.wait("the shades", |app| {
                 shade(app, 1).is_some() && shade(app, 2).is_some()
             })?;

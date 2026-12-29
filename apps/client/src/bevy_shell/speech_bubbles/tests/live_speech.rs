@@ -6,7 +6,7 @@ use crate::bevy_shell::{
     owner::HostOwner,
 };
 use bevy::{prelude::*, text::TextLayoutInfo};
-use oteryn_session::test_support::wire::{DomainSnapshot, chat};
+use oteryn_session::test_support::wire::{DomainSnapshot, chat, presentation};
 use std::time::{Duration, Instant};
 
 /// Runs frames until exactly one text is over the map with this wording.
@@ -67,13 +67,26 @@ fn each_speech_frame_is_over_its_speaker_in_the_wording_and_colour_of_its_mode()
     scenario(|| {
         let rooms = chat::encode_chat_rooms(chat::ChatRoomSet::default());
         let (play, mut server) = Server::admit(
-            &[6, chat::CAPABILITY_CHAT_V1],
-            &[DomainSnapshot {
-                domain_id: chat::STATE_DOMAIN_CHAT,
-                revision: 0,
-                snapshot_type: chat::SNAPSHOT_TYPE_CHAT_V1,
-                payload: &rooms,
-            }],
+            // A monster's speech comes with the ambient sounds; without them it ends the session.
+            &[
+                6,
+                chat::CAPABILITY_CHAT_V1,
+                presentation::CAPABILITY_AMBIENT_SOUND_V1,
+            ],
+            &[
+                DomainSnapshot {
+                    domain_id: chat::STATE_DOMAIN_CHAT,
+                    revision: 0,
+                    snapshot_type: chat::SNAPSHOT_TYPE_CHAT_V1,
+                    payload: &rooms,
+                },
+                DomainSnapshot {
+                    domain_id: presentation::STATE_DOMAIN_AMBIENT_SOUND,
+                    revision: 0,
+                    snapshot_type: 1,
+                    payload: &[],
+                },
+            ],
         )?;
         let (mut app, _) = bubble_app()?;
         app.world_mut().non_send_mut::<HostOwner>().play = Some(play);
