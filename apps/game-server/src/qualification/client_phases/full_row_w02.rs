@@ -364,7 +364,7 @@ async fn pull_lever(
         let expected_revision = character_prep::published_revision(client, &key)?;
         let payload = oteryn_protocol_oteryn::world_object::encode_use_intent(
             &oteryn_protocol_oteryn::world_object::WorldObjectTarget {
-                placement: key,
+                placement: key.clone(),
                 expected_revision,
             },
         )
