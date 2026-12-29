@@ -67,6 +67,8 @@ pub(in crate::bevy_shell::game_ui::chat) fn message_row(
             line_height,
         ))
         .observe(message_menu)
+        .observe(super::selection::press)
+        .observe(super::selection::drag)
         .id();
     if let Some(npc) = row.npc.as_ref().filter(|npc| !npc.spans.is_empty()) {
         // Keep the read-only editor for mouse selection and copying. Its glyphs are drawn
@@ -146,6 +148,24 @@ pub(in crate::bevy_shell::game_ui::chat) fn message_row(
     entity
 }
 
+/// A line of the read-only copy of a tab: it can be read and its NPC words clicked, no more.
+#[derive(Component)]
+pub(super) struct MirrorRow;
+
+pub(in crate::bevy_shell::game_ui::chat) fn mirror_row(
+    commands: &mut Commands,
+    skins: &Skins,
+    generation: u64,
+    row: &RenderedRow,
+) -> Entity {
+    let entity = message_row(commands, skins, generation, row);
+    commands
+        .entity(entity)
+        .remove::<(Transcript, bevy::input_focus::tab_navigation::TabIndex)>()
+        .try_insert((MirrorRow, bevy::text::TextReadWriteMode::Static));
+    entity
+}
+
 #[derive(Component)]
 struct Keyword;
 
@@ -173,7 +193,7 @@ fn keyword_click(
     owner: NonSend<HostOwner>,
     guard: ModalGuard,
     (state, scale): (Res<ChatState>, Res<UiScale>),
-    rows: Query<(&MessageRow, &Children, &KeywordDrag)>,
+    rows: Query<(&MessageRow, &Children, &KeywordDrag, Has<MirrorRow>)>,
     blocks: Query<(
         &ComputedNode,
         &UiGlobalTransform,
@@ -187,10 +207,12 @@ fn keyword_click(
     {
         return;
     }
-    let Ok((row, children, drag)) = rows.get(event.entity) else {
+    let Ok((row, children, drag, mirrored)) = rows.get(event.entity) else {
         return;
     };
-    if drag.0 || row.generation != owner.generation() || !state.row_entities.contains(&event.entity)
+    if drag.0
+        || row.generation != owner.generation()
+        || !(mirrored || state.row_entities.contains(&event.entity))
     {
         return;
     }
@@ -354,7 +376,7 @@ fn can_add_vip(
 
 pub(super) fn message_menu(
     event: On<PointerClick>,
-    rows: Query<&MessageRow>,
+    rows: Query<&MessageRow, Without<MirrorRow>>,
     owner: NonSend<HostOwner>,
     guard: ModalGuard,
     mut commands: Commands,
@@ -770,11 +792,7 @@ pub(super) fn message_dismiss(
 fn message_action(
     event: On<bevy::ui_widgets::Activate>,
     controls: Query<&MessageControl>,
-    (mut focus, transcripts, skins): (
-        ResMut<InputFocus>,
-        Query<Entity, With<TranscriptRoot>>,
-        Res<Skins>,
-    ),
+    (mut focus, mut texts, skins): (ResMut<InputFocus>, Query<&mut EditableText>, Res<Skins>),
     (scale, mut export): (Option<Res<UiScale>>, ResMut<LogExport>),
     (owner, guard): (NonSend<HostOwner>, ModalGuard),
     mut commands: Commands,
@@ -810,25 +828,13 @@ fn message_action(
                 .chat_clear_transcript(control.scope, control.tab, control.channel.as_ref())
         }
         MessageAction::SelectAll => {
-            if let Ok(parent) = transcripts.single() {
-                let text: String = state.rows.iter().map(|row| row.text.as_str()).collect();
-                let row = RenderedRow {
-                    text,
-                    line: None,
-                    recipient: None,
-                    npc: None,
-                    notice: None,
-                    font_px: control.message.row.font_px,
-                };
-                commands.entity(parent).despawn_children();
-                let entity = message_row(&mut commands, &skins, owner.generation(), &row);
-                let mut input = EditableText::new(&row.text);
-                input.visible_lines = None;
-                input.queue_edit(bevy::text::TextEdit::SelectAll);
-                commands.entity(entity).try_insert((input, ChildOf(parent)));
-                state.row_entities = vec![entity];
-                state.selection = Some(entity);
-                focus.set(entity, bevy::input_focus::FocusCause::Navigated);
+            for row in &state.row_entities {
+                if let Ok(mut text) = texts.get_mut(*row) {
+                    text.queue_edit(TextEdit::SelectAll);
+                }
+            }
+            if let Some(first) = state.row_entities.first() {
+                focus.set(*first, bevy::input_focus::FocusCause::Navigated);
             }
         }
         MessageAction::CopyName => {

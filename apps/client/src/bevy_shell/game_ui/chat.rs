@@ -48,7 +48,6 @@ struct ChatState {
     awaiting: Vec<submission::Awaiting>,
     rows: Vec<widgets::RenderedRow>,
     row_entities: Vec<Entity>,
-    selection: Option<Entity>,
     source: Option<(u64, ConsoleTab, Option<oteryn_client_ui::chat::ChannelTab>)>,
     npc_target: Option<oteryn_session::EntityRef>,
     menu: Option<Entity>,
@@ -70,7 +69,6 @@ impl Default for ChatState {
             awaiting: Vec::new(),
             rows: Vec::new(),
             row_entities: Vec::new(),
-            selection: None,
             source: None,
             npc_target: None,
             menu: None,
@@ -323,30 +321,41 @@ type MirrorPanes<'w, 's> = Query<
     (With<MirrorPane>, Without<HistoryScroll>),
 >;
 
+type MirrorTarget = (u64, ConsoleTab, Option<oteryn_client_ui::chat::ChannelTab>);
+
+/// What the read-only copy of a tab shows now.
+#[derive(Default)]
+struct Mirrored {
+    target: Option<MirrorTarget>,
+    panel: Option<oteryn_client_ui::chat::ChatPanel>,
+    rows: Vec<widgets::RenderedRow>,
+}
+
 /// Shows the mirrored tab's live transcript, or hides the pane when nothing is mirrored.
-/// The mirror takes the right third of the console and the original transcript keeps the
-/// rest, so neither covers the other and each scrolls within its own width.
+/// The copy takes the right half of the console and the original transcript keeps the
+/// other, so neither covers the other and each scrolls within its own width.
 fn mirror(
     owner: NonSend<HostOwner>,
+    (mut commands, skins): (Commands, Res<Skins>),
     scale: Option<Res<ModuleScale>>,
     mut panes: MirrorPanes<'_, '_>,
     mut histories: Query<&mut Node, (With<HistoryScroll>, Without<MirrorPane>)>,
-    mut texts: Query<&mut Text, With<MirrorText>>,
-    mut shown: Local<Option<(ConsoleTab, Option<oteryn_client_ui::chat::ChannelTab>)>>,
+    texts: Query<Entity, With<MirrorText>>,
+    mut shown: Local<Mirrored>,
 ) {
-    let panel = owner.play.as_ref().map(|play| play.link.chat_panel());
-    let value = panel.as_ref().and_then(oteryn_client_ui::chat::mirror_text);
-    let target = panel.and_then(|panel| {
-        let console = panel.console;
-        console.mirror.map(|tab| (tab, console.mirror_channel))
+    let panel = owner
+        .play
+        .as_ref()
+        .map(|play| play.link.chat_transcript().0)
+        .filter(|panel| panel.open);
+    let target = panel.as_ref().and_then(|panel| {
+        let console = &panel.console;
+        let tab = console.mirror?;
+        Some((owner.generation(), tab, console.mirror_channel.clone()))
     });
-    let retargeted = *shown != target;
-    *shown = target;
-    let display = if value.is_some() {
-        Display::Flex
-    } else {
-        Display::None
-    };
+    let open = target.is_some();
+    let retargeted = shown.target != target;
+    let display = if open { Display::Flex } else { Display::None };
     // The pane lies between the tab and input rows, which follow the chat module's scale.
     let factor = scale.map_or(1., |scale| scale.get(Module::Chat));
     let (top, bottom) = (
@@ -362,31 +371,44 @@ fn mirror(
             node.bottom = bottom;
         }
     }
-    let width = if value.is_some() {
-        percent(100. - 100. / 3.)
-    } else {
-        percent(100.)
-    };
+    let width = percent(if open { 50. } else { 100. });
     for mut node in &mut histories {
         if node.width != width {
             node.width = width;
         }
     }
-    let value = value.unwrap_or_default();
-    let mut changed = retargeted;
-    for mut text in &mut texts {
-        if text.0 != value {
-            text.0.clone_from(&value);
-            changed = true;
-        }
+    if !retargeted && (!open || shown.panel == panel) {
+        return;
     }
+    let rows = match (&panel, &target) {
+        (Some(panel), Some((_, tab, channel))) => {
+            let mut view = panel.clone();
+            view.console.tab = *tab;
+            view.console.current.clone_from(channel);
+            widgets::transcript_rows(&view)
+        }
+        _ => Vec::new(),
+    };
+    let changed = retargeted || shown.rows != rows;
     if changed {
+        for parent in &texts {
+            commands.entity(parent).despawn_children();
+            for row in &rows {
+                let entity = widgets::mirror_row(&mut commands, &skins, owner.generation(), row);
+                commands.entity(parent).add_child(entity);
+            }
+        }
         for (_, node, mut position) in &mut panes {
             if retargeted || at_end(node, &position) {
                 position.y = 1_000_000.;
             }
         }
     }
+    *shown = Mirrored {
+        target,
+        panel,
+        rows,
+    };
 }
 
 /// Whether a scrolled log shows its last line.
@@ -503,33 +525,42 @@ fn project(
         old.console.tab != panel.console.tab || old.console.current != panel.console.current
     });
     // Cache only the last projection; all edits and commands still belong to PlayLink.
-    let selection_ended = state.selection.is_some()
-        && (state.selection != focus.get()
-            || previous.as_ref().is_none_or(|old| {
-                old.console.tab != panel.console.tab || old.console.current != panel.console.current
-            }));
-    if selection_ended {
-        state.selection = None;
-    }
-    if selection_ended || previous.as_ref() != Some(&panel) {
+    if previous.as_ref() != Some(&panel) {
         state.source = Some((
             panel.scope,
             panel.console.tab,
             panel.console.current.clone(),
         ));
         let rows = widgets::transcript_rows(&panel);
-        if selection_ended || state.rows != rows {
-            state.selection = None;
-            if focus
-                .get()
-                .is_some_and(|entity| state.row_entities.contains(&entity))
-            {
-                focus.clear();
-            }
-            state.row_entities.clear();
+        if state.rows != rows {
+            // Lines that stay keep their widget, and with it their marked text.
+            let gone = if switched || state.row_entities.len() != state.rows.len() {
+                state.rows.len()
+            } else {
+                (0..state.rows.len())
+                    .find(|gone| rows.starts_with(&state.rows[*gone..]))
+                    .unwrap_or(state.rows.len())
+            };
+            let kept = state.rows.len() - gone;
             for parent in &transcripts {
-                commands.entity(parent).despawn_children();
-                for row in &rows {
+                if kept == 0 {
+                    commands.entity(parent).despawn_children();
+                    if focus
+                        .get()
+                        .is_some_and(|entity| state.row_entities.contains(&entity))
+                    {
+                        focus.clear();
+                    }
+                    state.row_entities.clear();
+                } else {
+                    for entity in state.row_entities.drain(..gone).collect::<Vec<_>>() {
+                        if focus.get() == Some(entity) {
+                            focus.clear();
+                        }
+                        commands.entity(entity).despawn();
+                    }
+                }
+                for row in &rows[kept..] {
                     let entity =
                         widgets::message_row(&mut commands, &skins, owner.generation(), row);
                     commands.entity(parent).add_child(entity);

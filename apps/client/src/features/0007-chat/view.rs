@@ -10,8 +10,10 @@ impl PlayLink {
     #[cfg(bevy_shell)]
     pub(crate) fn chat_transcript(&self) -> (ChatPanel, Option<oteryn_session::EntityRef>) {
         let mailbox = lock(&self.mailbox);
-        let target = (mailbox.chat.console.current
-            == Some(oteryn_client_ui::chat::ChannelTab::Npc))
+        let target = mailbox
+            .chat
+            .console
+            .shows_channel(&oteryn_client_ui::chat::ChannelTab::Npc)
         .then_some(mailbox.dialogue.target)
         .flatten();
         (mailbox.chat.clone(), target)

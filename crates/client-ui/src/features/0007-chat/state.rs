@@ -371,6 +371,12 @@ impl Console {
             self.close();
         }
     }
+    /// Whether the log or its read-only copy shows this channel.
+    #[must_use]
+    pub fn shows_channel(&self, channel: &ChannelTab) -> bool {
+        self.current.as_ref() == Some(channel)
+            || self.mirror.is_some() && self.mirror_channel.as_ref() == Some(channel)
+    }
     /// Mirror the selected tab, fixed or channel, read-only beside the console.
     pub fn mirror_current(&mut self) {
         self.mirror = Some(self.tab);

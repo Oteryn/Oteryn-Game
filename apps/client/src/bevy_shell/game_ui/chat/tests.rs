@@ -628,13 +628,7 @@ fn message_menu_mirrors_the_selected_tab_read_only_and_closes_it()
             .query_filtered::<&Node, With<MirrorPane>>()
             .single(app.world())?
             .display;
-        let text = app
-            .world_mut()
-            .query_filtered::<&Text, With<MirrorText>>()
-            .single(app.world())?
-            .0
-            .clone();
-        Ok((display, text))
+        Ok((display, super::mirror_tests::mirrored(app)?))
     };
     assert_eq!(pane(&mut app)?.0, Display::None);
     action(&mut app, "Mirror This Tab")?;
@@ -645,10 +639,8 @@ fn message_menu_mirrors_the_selected_tab_read_only_and_closes_it()
         let owner = app.world().non_send::<HostOwner>();
         let panel = owner.play.as_ref().ok_or("play")?.link.chat_panel();
         assert_eq!(panel.console.mirror, Some(panel.console.tab));
-        assert_eq!(
-            oteryn_client_ui::chat::mirror_text(&panel).as_deref(),
-            Some(text.as_str())
-        );
+        let shown = oteryn_client_ui::chat::mirror_text(&panel).ok_or("mirror text")?;
+        assert!(shown.contains(text.trim_end()), "{shown} / {text}");
     }
     action(&mut app, "Close Mirrored Tab")?;
     assert_eq!(pane(&mut app)?, (Display::None, String::new()));

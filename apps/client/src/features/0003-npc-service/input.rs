@@ -127,7 +127,9 @@ impl PlayLink {
         let chat = &mailbox.chat;
         let dialogue = &mailbox.dialogue;
         if chat.scope != scope
-            || chat.console.current != Some(oteryn_client_ui::chat::ChannelTab::Npc)
+            || !chat
+                .console
+                .shows_channel(&oteryn_client_ui::chat::ChannelTab::Npc)
             || !dialogue.open
             || dialogue.target != Some(npc)
             || !dialogue.lines.iter().any(|source| source == line)

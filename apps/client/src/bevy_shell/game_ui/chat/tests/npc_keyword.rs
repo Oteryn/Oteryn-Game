@@ -47,17 +47,18 @@ fn clicked_keyword_is_said_to_the_npc_that_offered_it() -> TestResult {
                 outbox.bevy_npc_dialogue_supported();
                 Ok(())
             })?;
-            client
-                .outbox
-                .push(vec![SessionEvent::NpcConversation(AppliedDelta {
-                    server_sequence: 1,
-                    base_revision: 0,
-                    new_revision: 1,
+            let answer = |sequence| {
+                SessionEvent::NpcConversation(AppliedDelta {
+                    server_sequence: sequence,
+                    base_revision: sequence - 1,
+                    new_revision: sequence,
                     value: npc_service::NpcConversation {
                         open: Some((npc, npc_service::NpcConversationState::Open)),
                         lines: vec!["Welcome to my {shop}! Are you looking for a {trade}?".into()],
                     },
-                })]);
+                })
+            };
+            client.outbox.push(vec![answer(1)]);
             let mut previous = None;
             client.wait("the answer laid out", |app| {
                 let place = word(app, "trade");
@@ -70,6 +71,23 @@ fn clicked_keyword_is_said_to_the_npc_that_offered_it() -> TestResult {
                 _ => None,
             })?;
             assert_eq!((said.npc_actor, said.text.as_str()), (npc, "trade"));
+
+            // The words of the read-only copy are the NPC's too, with another tab in front.
+            client.outbox.push(vec![answer(2)]);
+            let link = client.link()?;
+            assert!(link.chat_console_mirror());
+            link.chat_console_tab(oteryn_client_ui::chat::ConsoleTab::All);
+            client.wait("the copy laid out", |app| {
+                let place = word(app, "shop");
+                place.is_some() && std::mem::replace(&mut previous, place) == place
+            })?;
+            client.drain();
+            client.player_click_at(previous.ok_or("the copied keyword has no place")?)?;
+            let said = client.command("NPC talk", |command| match command {
+                PlayCommand::NpcTalk(intent) => Some(intent),
+                _ => None,
+            })?;
+            assert_eq!((said.npc_actor, said.text.as_str()), (npc, "shop"));
         }
         Ok(())
     })

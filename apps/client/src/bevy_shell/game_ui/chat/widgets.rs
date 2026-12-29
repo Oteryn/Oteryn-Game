@@ -39,6 +39,7 @@ use bevy::ui_widgets::{ScrollArea, TextInput};
 pub(super) struct CopyText(pub(super) String);
 
 pub(super) mod copy_link;
+mod selection;
 pub(super) fn setup(
     mut commands: Commands,
     regions: Res<GameRegions>,
@@ -364,8 +365,7 @@ pub(super) fn setup(
     commands
         .entity(compose)
         .add_children(&[mode, frame, typing, chat_mode, feedback]);
-    // The read-only mirror takes the right third of the console, as the drop target did; the
-    // transcript shrinks to the rest while it is open.
+    // The read-only copy of a tab takes the right half of the console (`toggleReadOnlyMode`).
     let mirror = commands
         .spawn((
             MirrorPane,
@@ -379,7 +379,7 @@ pub(super) fn setup(
                 right: px(0.),
                 top: px(TAB_HEIGHT + BUFFER_GAP),
                 bottom: px(INPUT_HEIGHT + INPUT_BOTTOM),
-                width: percent(100. / 3.),
+                width: percent(50.),
                 overflow: Overflow::scroll(),
                 padding: UiRect {
                     left: px(4.),
@@ -395,9 +395,12 @@ pub(super) fn setup(
     let mirror_text = commands
         .spawn((
             MirrorText,
-            source::text("", source::font(skins.font.clone(), false)),
+            Node {
+                width: percent(100.),
+                flex_direction: FlexDirection::Column,
+                ..default()
+            },
         ))
-        .try_insert(TextLayout::default())
         .id();
     commands.entity(mirror).add_child(mirror_text);
     commands
@@ -884,7 +887,7 @@ struct NpcKeywords {
 
 pub(super) mod messages;
 mod transcript;
-pub(super) use messages::message_row;
+pub(super) use messages::{message_row, mirror_row};
 pub(super) use transcript::transcript_rows;
 
 #[cfg(test)]
