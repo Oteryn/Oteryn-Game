@@ -83,8 +83,8 @@ def omitted_expiry_contract(root, callbacks, item_key, expiry):
     replacements = [row for row in producers if row['key'] == replacement_key]
     initial = [row for row in producers if row['key'] != replacement_key]
     achievement_key = 'oteryn:quest-reward/chosen/trader/cheese-just-in-time'
-    twins = [row for row in consumers if row['key'] == achievement_key]
-    handins = [row for row in consumers if row['key'] != achievement_key]
+    twins = [row for row in consumers if row.get('key') == achievement_key]
+    handins = [row for row in consumers if row.get('key') != achievement_key]
     if len(initial) != 1 or len(handins) != 1 or len(twins) > 1 or len(replacements) > 1:
         raise ValueError('AUTHORED_TIMED_OMISSION_CLOSED_ROUTE')
     producer, consumer = initial[0], handins[0]
