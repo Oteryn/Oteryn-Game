@@ -17,8 +17,32 @@ fn shadow_tomb_shovel_opens_only_marked_sand() -> TestResult {
             w.give(shovel, at).await?;
             assert_eq!(w.shows(at, 0), Some(231));
             for _ in 0..100 {
-                assert_eq!(w.use_tool(shovel, at, 0).await?, Committed);
+                let command = crate::gameplay_transport::connection::UseCommand {
+                    game_session_id: w.admitted.game_session_id,
+                    command_id: w.admitted.continuity.next_command_id,
+                    item_fence: w.admitted.item_fence,
+                };
+                let (result, payload) = w.use_tool_command(shovel, at, 0).await?;
+                assert_eq!(result, Committed);
                 if w.shows(at, 0) == Some(615) {
+                    let intent = oteryn_protocol_oteryn::world_object::decode_use_intent_target(
+                        w.admitted.continuity.selected_capabilities.as_slice(),
+                        &payload,
+                    )
+                    .map_err(super::fixture::debug)?;
+                    let replay = w
+                        .owner
+                        .items()
+                        .use_terrain_tool(
+                            w.admitted.runtime_actor.ok_or("actor")?,
+                            command,
+                            &intent,
+                            None,
+                            None,
+                        )
+                        .await
+                        .map_err(|_| "terrain receipt")?;
+                    assert_eq!(replay.map(|o| o.disposition), Some(Committed));
                     break;
                 }
             }
