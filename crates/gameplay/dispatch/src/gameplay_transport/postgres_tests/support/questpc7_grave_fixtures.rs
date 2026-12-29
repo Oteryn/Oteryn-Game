@@ -68,7 +68,10 @@ fn callbacks() -> TestResult<Vec<oteryn_gameplay_quests::quest::world_callbacks:
     Ok(oteryn_gameplay_quests::quest::world_callbacks::load()
         .map_err(debug)?
         .into_iter()
-        .filter(|c| c.key.starts_with("oteryn:quest-callback/questpc7-grave-"))
+        .filter(|c| {
+            c.key.starts_with("oteryn:quest-callback/questpc7-grave-")
+                || c.key.ends_with("/boss-fight-count-vlarkorth")
+        })
         .collect())
 }
 
@@ -86,7 +89,10 @@ pub(super) fn objects() -> TestResult<Vec<(Position, u16)>> {
     for c in callbacks()? {
         if let Some(encounter) = &c.effects.encounter {
             // The sealed lever rooms are walked from the arrival tile to the exit passage.
-            if matches!(encounter.phase, Some(EncounterPhase::GraveDanger(_))) {
+            if matches!(
+                encounter.phase,
+                Some(EncounterPhase::GraveDanger(_) | EncounterPhase::BossRoom(_))
+            ) {
                 for x in encounter.room_min.x..=encounter.room_max.x {
                     for y in encounter.room_min.y..=encounter.room_max.y {
                         cells.entry((x, y, encounter.room_min.floor)).or_insert(100);
@@ -258,7 +264,13 @@ async fn pull_boss_lever(
         "scarlett_etzel" => "scarlett-lever".to_owned(),
         _ => format!("{short}-lever"),
     };
-    let lever = callback(rows, &name)?;
+    let lever = if boss == "count_vlarkorth" {
+        rows.iter()
+            .find(|c| c.key.ends_with("/boss-fight-count-vlarkorth"))
+            .ok_or("Count lever")?
+    } else {
+        callback(rows, &name)?
+    };
     let at = lever.selector.position.ok_or("lever")?;
     let appearance = lever.selector.appearance.ok_or("lever appearance")?;
     assert_eq!(
@@ -266,6 +278,13 @@ async fn pull_boss_lever(
         UseDisposition::Committed
     );
     let actor = ritual_actor(owner, boss).await?;
+    if boss == "count_vlarkorth" {
+        assert_ne!(
+            use_at(owner, a, at, appearance).await?,
+            UseDisposition::Committed
+        );
+        assert_eq!(ritual_actor(owner, boss).await?, actor);
+    }
     if boss == "scarlett_etzel" {
         // The mirror puzzle that opens her is covered by grave_danger_tests.
         owner
@@ -394,10 +413,10 @@ pub(super) async fn exercise(
                 .any(|part| row.key.contains(part))
         })
         .count();
-    // Entry, twelve surveys, five knight passages, four source boss levers, the Zelos
+    // Entry, twelve surveys, five knight passages, five source boss levers, the Zelos
     // passage, Cobra, the Scarlett wall and passage, the reward, and thirteen ways
     // back on the city graves and the Zelos door (seven returns, six onward).
-    assert_eq!((rows.len() - ritual, ritual), (40, 21));
+    assert_eq!((rows.len() - ritual, ritual), (41, 21));
     let native = owner
         .active_generation
         .and_then(|g| g.native_gameplay())
@@ -436,6 +455,28 @@ pub(super) async fn exercise(
     a.continuity.selected_capabilities =
         crate::gameplay_transport::capabilities::SelectedCapabilities::select(&offered, &selected)
             .ok_or("capabilities")?;
+    if report_case == Some("count") {
+        let encounter = rows
+            .iter()
+            .find(|c| c.key.ends_with("/boss-fight-count-vlarkorth"))
+            .and_then(|c| c.effects.encounter.as_ref())
+            .ok_or("Count encounter")?;
+        let pad = &encounter.players[0];
+        move_ritual_player(
+            owner,
+            a,
+            super::quest_world_callbacks_fixtures::local(pad.from),
+        )
+        .await?;
+        assert!(
+            guardian(owner, encounter.monsters[0].position)
+                .await?
+                .is_none()
+        );
+        pull_boss_lever(owner, a, &rows, "count_vlarkorth").await?;
+        assert_at(owner, a, pad.to).await?;
+        return no_rewards(h).await;
+    }
     if report_case == Some("legacy") {
         const COMMISSION: &str = "oteryn:quest-progress/questpc7/inquisition/programme";
         // Imported save from the old route with Henricus's commission already recorded.

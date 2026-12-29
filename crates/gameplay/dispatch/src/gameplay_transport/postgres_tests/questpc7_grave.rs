@@ -3,6 +3,11 @@
 use super::TestResult;
 use oteryn_gameplay_quests::quest::world_callbacks::Position;
 #[test]
+fn grave_count_lever_admits_once() -> TestResult {
+    grave_case("questpc7-grave/count")
+}
+
+#[test]
 fn questpc7_grave_whole_native_journey_and_reward() -> TestResult {
     grave_case("questpc7-grave")
 }
