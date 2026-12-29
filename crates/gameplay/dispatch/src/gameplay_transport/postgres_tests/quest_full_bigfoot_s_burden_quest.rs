@@ -512,7 +512,12 @@ async fn journey(h: &Harness) -> TestResult {
         "/bigfoot-burden/endurance-finish",
     ] {
         let portal = callback(name)?;
-        let pos = portal.selector.position.ok_or("endurance tile")?;
+        let pos = portal
+            .selector
+            .native
+            .as_ref()
+            .ok_or("endurance tile")?
+            .position;
         let (from, direction) = approach(&owner, pos)?;
         arrive(&owner, &admitted, from).await?;
         let wire_id = admitted.continuity.next_command_id;
