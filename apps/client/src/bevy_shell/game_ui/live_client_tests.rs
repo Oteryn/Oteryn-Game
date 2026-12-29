@@ -30,6 +30,7 @@ pub(in crate::bevy_shell) mod batch23_answers;
 
 mod batch16_requests;
 mod batch27_crash_report;
+pub(in crate::bevy_shell) mod batch33_window;
 
 /// The server probes an idle link at this pace (FND04B-LIVENESS-IDLE-PROBE-MS). The client
 /// ends a session whose server is silent for 20 seconds.
@@ -51,6 +52,15 @@ impl Server {
         capabilities: &[u32],
         domains: &[DomainSnapshot<'_>],
     ) -> TestResult<(ActivePlay, Self)> {
+        Self::admit_as("", capabilities, domains)
+    }
+
+    /// The same with the UUID of the selected character; an empty one is unknown to the client.
+    pub fn admit_as(
+        character: &str,
+        capabilities: &[u32],
+        domains: &[DomainSnapshot<'_>],
+    ) -> TestResult<(ActivePlay, Self)> {
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
             .thread_stack_size(64 << 20)
@@ -61,6 +71,9 @@ impl Server {
         view.use_shared_frontend();
         let (link, commands, outbox) = play_channel();
         link.use_shared_frontend();
+        if !character.is_empty() {
+            link.world_channels(character, "", &[]);
+        }
         runtime.spawn(run_session(session, commands, outbox));
         let (peer, frames) = tokio::io::split(peer);
         let frames = Arc::new(Mutex::new(frames));
