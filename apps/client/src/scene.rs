@@ -378,6 +378,8 @@ mod actor_motion;
 #[path = "features/0006-world-spatial-entities/creature_icons.rs"]
 mod creature_icons;
 pub(crate) use creature_icons::summon as summon_icon;
+#[cfg(bevy_shell)]
+pub(crate) mod hover;
 mod lights;
 #[path = "features/0006-world-spatial-entities/scene.rs"]
 mod live_entities;

@@ -5,6 +5,7 @@ use bevy::prelude::*;
 use bevy::window::SystemCursorIcon;
 use oteryn_client_ui_bevy as source;
 mod cursor;
+mod marks;
 pub(in crate::bevy_shell) mod projection;
 
 #[derive(Component)]
@@ -33,7 +34,8 @@ struct HintState {
     hover: HoverTooltip,
     generation: Option<u64>,
     pointer: Option<Vec2>,
-    highlight: Option<(Vec2, f32)>,
+    crosshair: Option<marks::Crosshair>,
+    highlight: Option<marks::Highlight>,
     label: Option<String>,
     fresh: bool,
     cursor: SystemCursorIcon,
@@ -44,6 +46,7 @@ impl Default for HintState {
             hover: HoverTooltip::default(),
             generation: None,
             pointer: None,
+            crosshair: None,
             highlight: None,
             label: None,
             fresh: false,
@@ -53,7 +56,7 @@ impl Default for HintState {
 }
 pub(super) fn install(app: &mut App) {
     app.init_resource::<HintState>()
-        .add_systems(Startup, cursor::setup)
+        .add_systems(Startup, (cursor::setup, marks::setup))
         .add_systems(Startup, setup.after(super::ui::setup))
         .add_systems(Update, projection::track_inputs)
         .add_systems(Update, lens_project.after(super::input::route))
@@ -63,6 +66,7 @@ pub(super) fn install(app: &mut App) {
                 projection::resolve,
                 lens_cursor,
                 cursor::present,
+                marks::present,
                 projection::present,
             )
                 .chain()

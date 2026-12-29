@@ -4,6 +4,7 @@ use bevy::{
     ecs::system::SystemParam, picking::hover::Hovered, text::EditableText, window::CursorIcon,
     window::PrimaryWindow,
 };
+use oteryn_client_domain::world::CELL_PX;
 use std::time::{Duration, Instant};
 
 pub(in crate::bevy_shell) fn track_inputs(
@@ -48,6 +49,7 @@ pub(super) fn resolve(sources: Sources, mut state: ResMut<HintState>) {
         state.generation = scope;
     }
     state.pointer = None;
+    state.crosshair = None;
     state.highlight = None;
     state.cursor = SystemCursorIcon::Default;
     let mut target = None;
@@ -92,21 +94,31 @@ pub(super) fn resolve(sources: Sources, mut state: ResMut<HintState>) {
                 .scene_point(pointer, UVec2::new(width, height))
             {
                 state.pointer = Some(pointer);
-                if sources.owner.settings.preferences.highlight_mouse_target
-                    && let Some(tile) = play.view.click_tile(point.x.into(), point.y.into())
-                    && play.view.has_pointer_target(tile)
-                {
-                    let view = play.view.scene().view();
+                if let Some(tile) = play.view.click_tile(point.x.into(), point.y.into()) {
+                    let preferences = &sources.owner.settings.preferences;
+                    let scene = play.view.scene();
                     let camera = play.view.camera_offset(Instant::now()).unwrap_or_default();
-                    let position = pointer - point
-                        + Vec2::from_array(view.tile_to_screen(tile))
-                        + Vec2::from_array(camera);
-                    state.highlight = Some((position, view.tile_px() as f32));
+                    let map = pointer - point;
+                    if preferences.cursor_crosshair {
+                        let corner = scene.view().tile_to_screen(tile);
+                        state.crosshair = Some(marks::Crosshair {
+                            corner: map + Vec2::from_array(corner) + Vec2::from_array(camera),
+                            side: scene.view().tile_px() as f32,
+                        });
+                    }
+                    if preferences.highlight_mouse_target {
+                        state.highlight = scene.hovered(tile).map(|thing| marks::Highlight {
+                            // The player stays in place while the map slides.
+                            corner: map
+                                + Vec2::from_array(thing.corner)
+                                + if thing.own { Vec2::ZERO } else { camera.into() },
+                            zoom: scene.view().tile_px() as f32 / CELL_PX as f32,
+                            draws: thing.draws,
+                        });
+                    }
                 }
                 state.cursor = if play.link.lens_active() {
                     SystemCursorIcon::Help
-                } else if sources.owner.settings.preferences.cursor_crosshair {
-                    SystemCursorIcon::Crosshair
                 } else {
                     SystemCursorIcon::Default
                 };

@@ -125,6 +125,10 @@ struct FlagsMsg {
     height: Option<HeightMsg>,
     #[prost(bool, optional, tag = "28")]
     lying_object: Option<bool>,
+    #[prost(message, optional, tag = "31")]
+    lenshelp: Option<LenshelpMsg>,
+    #[prost(bool, optional, tag = "33")]
+    ignore_look: Option<bool>,
     #[prost(bool, optional, tag = "39")]
     topeffect: Option<bool>,
 }
@@ -144,6 +148,9 @@ struct AutomapMsg {
 
 #[derive(Clone, PartialEq, Message)]
 struct BankMsg {}
+
+#[derive(Clone, PartialEq, Message)]
+struct LenshelpMsg {}
 
 #[derive(Clone, PartialEq, Message)]
 struct HookMsg {
@@ -203,6 +210,10 @@ pub struct Appearance {
     /// A corpse lying over the tiles north west of its own.
     pub lying: bool,
     pub fluid: bool,
+    pub fluid_container: bool,
+    /// A look at it names the thing below it.
+    pub ignore_look: bool,
+    pub lens_help: bool,
     /// Hangs on a wall hook; its pattern follows the hook of the tile it is on.
     pub hangable: bool,
     /// The hook this entry gives the tile it is on.
@@ -430,6 +441,9 @@ fn convert(id: u32, object: AppearanceMsg) -> Option<Appearance> {
         stackable: flags.cumulative.unwrap_or(false),
         lying: flags.lying_object.unwrap_or(false),
         fluid: flags.liquidcontainer.unwrap_or(false) || flags.liquidpool.unwrap_or(false),
+        fluid_container: flags.liquidcontainer.unwrap_or(false),
+        ignore_look: flags.ignore_look.unwrap_or(false),
+        lens_help: flags.lenshelp.is_some(),
         hangable: flags.hang.unwrap_or(false),
         hook: match flags.hook.and_then(|hook| hook.direction) {
             Some(1) => Hook::South,

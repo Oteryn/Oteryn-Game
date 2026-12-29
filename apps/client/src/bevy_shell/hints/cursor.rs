@@ -11,8 +11,6 @@ pub(super) struct CursorImages(std::collections::HashMap<Icon, [[Handle<Image>; 
 
 #[derive(Component)]
 pub(super) struct GameCursor;
-#[derive(Component)]
-pub(super) struct TargetHighlight;
 
 pub(super) fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
     // Each source pixel scales as a square to preserve the tip at the window hotspot.
@@ -92,17 +90,6 @@ pub(super) fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
         })
         .collect();
     commands.spawn((
-        TargetHighlight,
-        Node {
-            position_type: PositionType::Absolute,
-            display: Display::None,
-            border: px(2.).all(),
-            ..default()
-        },
-        BorderColor::all(Color::srgb(1., 0.85, 0.3)),
-        Pickable::IGNORE,
-    ));
-    commands.spawn((
         GameCursor,
         ImageNode::default(),
         Node {
@@ -152,7 +139,6 @@ pub(super) fn present(
         With<bevy::window::PrimaryWindow>,
     >,
     mut cursors: Query<(&mut Node, &mut ImageNode), With<GameCursor>>,
-    mut highlights: Query<&mut Node, (With<TargetHighlight>, Without<GameCursor>)>,
 ) {
     let Ok((window, mut options)) = windows.single_mut() else {
         return;
@@ -161,33 +147,6 @@ pub(super) fn present(
         return;
     };
     let factor = window.scale_factor() * scale.0;
-    if let Ok(mut node) = highlights.single_mut() {
-        if let Some((pos, size)) = state.highlight {
-            let left = px(pos.x / factor);
-            if node.left != left {
-                node.left = left;
-            }
-            let top = px(pos.y / factor);
-            if node.top != top {
-                node.top = top;
-            }
-            let width = px(size / factor);
-            if node.width != width {
-                node.width = width;
-            }
-            let height = px(size / factor);
-            if node.height != height {
-                node.height = height;
-            }
-            if node.display != Display::Flex {
-                node.display = Display::Flex;
-            }
-        } else {
-            if node.display != Display::None {
-                node.display = Display::None;
-            }
-        }
-    }
     let prefs = &owner.settings.preferences;
     let pointer = window
         .physical_cursor_position()

@@ -78,35 +78,31 @@ fn the_tooltip_names_the_creature_of_the_hovered_tile_after_the_delay() -> TestR
     })
 }
 
-fn border(app: &mut App) -> Option<Entity> {
+/// The lit thing or the crosshair, while it shows.
+fn mark<M: Component>(app: &mut App) -> Option<Entity> {
     let world = app.world_mut();
     world
-        .query_filtered::<(Entity, &Node), With<cursor::TargetHighlight>>()
+        .query_filtered::<(Entity, &Node), With<M>>()
         .iter(world)
         .find_map(|(entity, node)| (node.display != Display::None).then_some(entity))
 }
 
 /// Clicks the option, which is on the same page the second time.
-fn turn_over_the_highlight(client: &mut Client, path: &[&str]) -> TestResult {
+fn turn_over_the_marks(client: &mut Client, path: &[&str]) -> TestResult {
     client.open_options(path)?;
     client.option_click("interface.highlight_mouse_target")?;
+    client.option_click("interface.crosshair")?;
     client.close_options()
 }
 
-/// OTClient's `mapview.cpp` marks the tile under the pointer while the option is on.
+/// OTClient's `mapview.cpp` lights the thing under the pointer and draws a crosshair on its tile;
+/// both options are on by default. The cursor keeps its arrow.
 #[test]
-fn the_border_marks_the_hovered_tile_only_while_the_option_is_on() -> TestResult {
+fn the_hovered_thing_lights_up_and_its_tile_has_a_crosshair_while_the_options_are_on() -> TestResult
+{
     scenario(|| {
         for size in SIZES {
             let mut client = Client::new(size, |owner, _| two_creatures(owner))?;
-            client.hover_tile(at(RAT))?;
-            client.app.update();
-            assert!(
-                border(&mut client.app).is_none(),
-                "{size:?}: off by default"
-            );
-
-            turn_over_the_highlight(&mut client, &["options.advanced", "options.page.Interface"])?;
             for place in [RAT, WOLF] {
                 let point = client.hover_tile(at(place))?;
                 let side = {
@@ -114,19 +110,35 @@ fn the_border_marks_the_hovered_tile_only_while_the_option_is_on() -> TestResult
                     let play = owner.play.as_ref().ok_or("play")?;
                     play.view.scene().view().tile_px() as f32
                 };
-                let (_, shown) = client.shown("the border", border)?;
-                assert!(
-                    (shown.center() - point).abs().max_element() <= 2.
-                        && (shown.size() - side).abs().max_element() <= 1.,
-                    "{size:?}: {shown:?} is not the tile of {side} pixels around {point}"
-                );
+                let marks: [(_, fn(&mut App) -> Option<Entity>); 2] = [
+                    ("the lit creature", mark::<marks::TargetHighlight>),
+                    ("the crosshair", mark::<marks::TileCrosshair>),
+                ];
+                for (what, find) in marks {
+                    let (_, shown) = client.shown(what, find)?;
+                    assert!(
+                        (shown.center() - point).abs().max_element() <= 2.
+                            && (shown.size() - side).abs().max_element() <= 1.,
+                        "{size:?}, {what}: {shown:?} is not the tile of {side} pixels at {point}"
+                    );
+                }
+                assert_eq!(cursor(&mut client.app)?, SystemCursorIcon::Default);
             }
+            client.hover_tile(at(EMPTY))?;
+            client.wait("only the crosshair on a bare tile", |app| {
+                mark::<marks::TileCrosshair>(app).is_some()
+                    && mark::<marks::TargetHighlight>(app).is_none()
+            })?;
 
-            turn_over_the_highlight(&mut client, &[])?;
+            turn_over_the_marks(&mut client, &["options.advanced", "options.page.Interface"])?;
             client.hover_tile(at(RAT))?;
             for _ in 0..3 {
                 client.app.update();
-                assert!(border(&mut client.app).is_none(), "{size:?}: still marked");
+                assert!(
+                    mark::<marks::TileCrosshair>(&mut client.app).is_none()
+                        && mark::<marks::TargetHighlight>(&mut client.app).is_none(),
+                    "{size:?}: still marked"
+                );
             }
         }
         Ok(())

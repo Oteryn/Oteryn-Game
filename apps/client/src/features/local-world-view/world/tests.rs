@@ -89,18 +89,21 @@ fn animation_durations_preserve_stack_order_and_transparent_phases() {
         lying: [1, 0],
         items: vec![
             ItemAnimation {
+                hovered: true,
                 over: false,
                 ground: true,
                 flat: true,
                 frames: vec![(100, vec![first]), (300, vec![second])],
             },
             ItemAnimation {
+                hovered: false,
                 over: false,
                 ground: false,
                 flat: false,
                 frames: vec![(100, vec![top])],
             },
             ItemAnimation {
+                hovered: false,
                 over: true,
                 ground: false,
                 flat: false,
@@ -111,15 +114,32 @@ fn animation_durations_preserve_stack_order_and_transparent_phases() {
     let before = animation.sample(99);
     assert_eq!(before.under, [first, top]);
     assert_eq!(before.over, [top]);
+    assert_eq!(before.hovered, [first]);
     assert_eq!((before.flat, before.ground, before.lying), (1, 1, [1, 0]));
     let boundary = animation.sample(100);
     assert_eq!(boundary.under, [second, top]);
     assert!(boundary.over.is_empty());
     assert_eq!(boundary.elevation, 24);
+    assert_eq!(boundary.hovered, [second]);
     assert_eq!(animation.sample(399).under, [second, top]);
     assert_eq!(animation.sample(400).under, [first, top]);
     assert_eq!(animation.sample(1200), animation.sample(0));
     assert_eq!(animation.sample(1_200_000_100), boundary);
+}
+
+/// `Tile::checkForDetachableThing`: the uppermost common item, else the uppermost bottom item,
+/// else the uppermost top item.
+#[test]
+fn one_item_of_a_tile_lights_up_under_the_pointer() {
+    for (items, lit) in [
+        (&[(0, false), (3, true), (3, true), (4, true)][..], Some(2)),
+        (&[(0, false), (2, true), (3, true), (3, false)], Some(2)),
+        (&[(0, false), (2, true), (2, true), (3, false)], Some(2)),
+        (&[(0, false), (2, false), (4, true)], Some(2)),
+        (&[(0, false), (1, false)], None),
+    ] {
+        assert_eq!(hovered_item(items.iter().copied()), lit, "{items:?}");
+    }
 }
 
 #[test]

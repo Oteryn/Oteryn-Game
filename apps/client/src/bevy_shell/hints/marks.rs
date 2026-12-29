@@ -1,0 +1,185 @@
+//! What `MapView::drawFloor` puts under the pointer: the lit thing and the crosshair of the tile.
+//! Both lie over the map and under every panel.
+use super::HintState;
+use crate::{
+    bevy_shell::owner::HostOwner,
+    map::Draw,
+    scene::hover::{Silhouette, silhouette},
+};
+use bevy::{
+    prelude::*,
+    render::render_resource::{Extent3d, TextureDimension, TextureFormat},
+    window::PrimaryWindow,
+};
+use oteryn_renderer::AtlasImage;
+
+/// Corners in physical pixels of the window.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Crosshair {
+    pub(super) corner: Vec2,
+    pub(super) side: f32,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Highlight {
+    pub(super) corner: Vec2,
+    /// Physical pixels for one of the source.
+    pub(super) zoom: f32,
+    pub(super) draws: Vec<Draw>,
+}
+
+#[derive(Component)]
+pub(super) struct TargetHighlight;
+#[derive(Component)]
+pub(super) struct TileCrosshair;
+
+/// The shape that the highlight shows now.
+#[derive(Default)]
+pub(super) struct Shape {
+    of: Option<(AtlasImage, Vec<Draw>)>,
+    corner: [i32; 2],
+    size: [u32; 2],
+}
+
+fn picture([width, height]: [u32; 2], rgba: Vec<u8>) -> Image {
+    Image::new(
+        Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        },
+        TextureDimension::D2,
+        rgba,
+        TextureFormat::Rgba8UnormSrgb,
+        default(),
+    )
+}
+
+const SIDE: u32 = 32;
+
+/// Four blue corners around two orange arrows.
+fn crosshair_rgba() -> Vec<u8> {
+    const BLUE: [u8; 4] = [0x00, 0xa2, 0xe8, 0xff];
+    const ORANGE: [u8; 4] = [0xff, 0x7f, 0x27, 0xff];
+    let corner = |x: u32, y: u32, wide: u32| (y < 2 && x < wide) || (x < 2 && y < 7);
+    (0..SIDE * SIDE)
+        .flat_map(|at| {
+            let (x, y) = (at % SIDE, at / SIDE);
+            let (right, below) = (SIDE - 1 - x, SIDE - 1 - y);
+            let blue = corner(x, y, 7)
+                || corner(right, y, 7)
+                || corner(x, below, 6)
+                || corner(right, below, 7);
+            let orange = match y {
+                12 | 19 => matches!(x, 13 | 18),
+                13 | 18 => matches!(x, 12 | 13 | 18 | 19),
+                _ => false,
+            };
+            if blue {
+                BLUE
+            } else if orange {
+                ORANGE
+            } else {
+                [0; 4]
+            }
+        })
+        .collect()
+}
+
+pub(super) fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
+    let hidden = || Node {
+        position_type: PositionType::Absolute,
+        display: Display::None,
+        ..default()
+    };
+    commands.spawn((
+        TargetHighlight,
+        ImageNode::default(),
+        hidden(),
+        GlobalZIndex(-2),
+        Pickable::IGNORE,
+    ));
+    commands.spawn((
+        TileCrosshair,
+        ImageNode::new(images.add(picture([SIDE; 2], crosshair_rgba()))),
+        hidden(),
+        GlobalZIndex(-1),
+        Pickable::IGNORE,
+    ));
+}
+
+/// Shows the node over a rectangle in physical pixels, or hides it.
+fn place(node: &mut Mut<Node>, rect: Option<(Vec2, Vec2)>, factor: f32) {
+    let mut next = (**node).clone();
+    if let Some((corner, size)) = rect {
+        next.display = Display::Flex;
+        next.left = px(corner.x / factor);
+        next.top = px(corner.y / factor);
+        next.width = px(size.x / factor);
+        next.height = px(size.y / factor);
+    } else {
+        next.display = Display::None;
+    }
+    if **node != next {
+        **node = next;
+    }
+}
+
+/// How strong the yellow of the lit thing is (`Thing::updatedMarkedColor`).
+fn glow(milliseconds: u128) -> f32 {
+    0.1 + (milliseconds % 1000).abs_diff(500) as f32 / 1000.
+}
+
+pub(super) fn present(
+    owner: NonSend<HostOwner>,
+    state: Res<HintState>,
+    (time, scale): (Res<Time<Real>>, Res<UiScale>),
+    windows: Query<&Window, With<PrimaryWindow>>,
+    (mut images, mut shape): (ResMut<Assets<Image>>, Local<Shape>),
+    mut crosshairs: Query<&mut Node, (With<TileCrosshair>, Without<TargetHighlight>)>,
+    mut highlights: Query<(&mut Node, &mut ImageNode), With<TargetHighlight>>,
+) {
+    let Ok(window) = windows.single() else {
+        return;
+    };
+    let factor = window.scale_factor() * scale.0;
+    if let Ok(mut node) = crosshairs.single_mut() {
+        let rect = state
+            .crosshair
+            .map(|mark| (mark.corner, Vec2::splat(mark.side)));
+        place(&mut node, rect, factor);
+    }
+    let Ok((mut node, mut image)) = highlights.single_mut() else {
+        return;
+    };
+    let lit = state.highlight.as_ref().zip(owner.play.as_ref());
+    let Some((highlight, play)) = lit else {
+        place(&mut node, None, factor);
+        return;
+    };
+    let atlas = play.view.scene().atlas();
+    let same = shape
+        .of
+        .as_ref()
+        .is_some_and(|(of, draws)| *draws == highlight.draws && of == atlas);
+    if !same {
+        let next = silhouette(atlas, &highlight.draws);
+        shape.of = Some((atlas.clone(), highlight.draws.clone()));
+        shape.size = [0; 2];
+        if let Some(Silhouette { corner, size, rgba }) = next {
+            shape.corner = corner;
+            shape.size = size;
+            image.image = images.add(picture(size, rgba));
+        }
+    }
+    let size = UVec2::from(shape.size).as_vec2() * highlight.zoom;
+    let corner = highlight.corner + IVec2::from(shape.corner).as_vec2() * highlight.zoom;
+    place(&mut node, (size.x > 0.).then_some((corner, size)), factor);
+    let color = Color::srgba(1., 1., 0., glow(time.elapsed().as_millis()));
+    if image.color != color {
+        image.color = color;
+    }
+}
+
+#[cfg(test)]
+mod tests;

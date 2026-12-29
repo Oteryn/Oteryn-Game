@@ -24,6 +24,8 @@ pub struct MapTile {
     pub ground: usize,
     /// How many tiles west and north a corpse lying here covers.
     pub lying: [i32; 2],
+    /// The item that lights up under the pointer when no creature stands here.
+    pub hovered: Vec<Draw>,
 }
 
 /// The tutorial islet temple, where the offline view starts.
