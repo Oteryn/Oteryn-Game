@@ -217,7 +217,14 @@
         "That cookie was full of confetti!"
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/ariella.lua:67-87:sha256:90cd51edf9d8829e054e2bfa38cbf61aa3bece945b56ceb60e9cb9a346c95a56"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/ariella.lua:67-87:sha256:90cd51edf9d8829e054e2bfa38cbf61aa3bece945b56ceb60e9cb9a346c95a56",
+        "https://tibia.fandom.com/wiki/What_a_Foolish_Quest/Spoiler"
+      ],
+      "achievement_progress": [
+        {
+          "key": "oteryn:achievement/allow_cookies",
+          "target": 10
+        }
       ]
     },
     {
@@ -301,7 +308,14 @@
         "That cookie was full of confetti!"
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/avar_tar.lua:65-87:sha256:2262a6867b3a8260696ca9e08cc556ebb6362bfa28a601eede7cc7e9a89aeea3"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/avar_tar.lua:65-87:sha256:2262a6867b3a8260696ca9e08cc556ebb6362bfa28a601eede7cc7e9a89aeea3",
+        "https://tibia.fandom.com/wiki/What_a_Foolish_Quest/Spoiler"
+      ],
+      "achievement_progress": [
+        {
+          "key": "oteryn:achievement/allow_cookies",
+          "target": 10
+        }
       ]
     },
     {
@@ -385,7 +399,14 @@
         "That cookie was full of confetti!"
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/hairycles.lua:206-473:sha256:b2307616dfa9b6bdff899c60daf02a09980299c80b211d73c948d8681732df73"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/hairycles.lua:206-473:sha256:b2307616dfa9b6bdff899c60daf02a09980299c80b211d73c948d8681732df73",
+        "https://tibia.fandom.com/wiki/What_a_Foolish_Quest/Spoiler"
+      ],
+      "achievement_progress": [
+        {
+          "key": "oteryn:achievement/allow_cookies",
+          "target": 10
+        }
       ]
     },
     {
@@ -469,7 +490,14 @@
         "That cookie was full of confetti!"
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/hjaern.lua:167-219:sha256:4e9e42e8daf616fe8c5ef71cfd0a4ac0ae0ae5d7bd786c80ccb2c26286d40466"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/hjaern.lua:167-219:sha256:4e9e42e8daf616fe8c5ef71cfd0a4ac0ae0ae5d7bd786c80ccb2c26286d40466",
+        "https://tibia.fandom.com/wiki/What_a_Foolish_Quest/Spoiler"
+      ],
+      "achievement_progress": [
+        {
+          "key": "oteryn:achievement/allow_cookies",
+          "target": 10
+        }
       ]
     },
     {
@@ -553,7 +581,14 @@
         "That cookie was full of confetti!"
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/lorbas.lua:60-78:sha256:79aa66b35fb61fa256f5a40667ddce451102210850e690733a1594df63e66642"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/lorbas.lua:60-78:sha256:79aa66b35fb61fa256f5a40667ddce451102210850e690733a1594df63e66642",
+        "https://tibia.fandom.com/wiki/What_a_Foolish_Quest/Spoiler"
+      ],
+      "achievement_progress": [
+        {
+          "key": "oteryn:achievement/allow_cookies",
+          "target": 10
+        }
       ]
     },
     {
@@ -637,7 +672,14 @@
         "That cookie was full of confetti!"
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/markwin.lua:94-117:sha256:7d00de2d3af78f0d31a3ad3b355bc3031d7a077be09fdd2dd7fc6fb8aebf76c6"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/markwin.lua:94-117:sha256:7d00de2d3af78f0d31a3ad3b355bc3031d7a077be09fdd2dd7fc6fb8aebf76c6",
+        "https://tibia.fandom.com/wiki/What_a_Foolish_Quest/Spoiler"
+      ],
+      "achievement_progress": [
+        {
+          "key": "oteryn:achievement/allow_cookies",
+          "target": 10
+        }
       ]
     },
     {
@@ -721,7 +763,14 @@
         "That cookie was full of confetti!"
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/nah_bob.lua:89-107:sha256:7598ed6c02bba9fe6705c56d9b63601d3727259ead8561a4f0db3e3ca8acdb83"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/nah_bob.lua:89-107:sha256:7598ed6c02bba9fe6705c56d9b63601d3727259ead8561a4f0db3e3ca8acdb83",
+        "https://tibia.fandom.com/wiki/What_a_Foolish_Quest/Spoiler"
+      ],
+      "achievement_progress": [
+        {
+          "key": "oteryn:achievement/allow_cookies",
+          "target": 10
+        }
       ]
     },
     {
@@ -805,7 +854,14 @@
         "That cookie was full of confetti!"
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/simon_the_beggar.lua:231-252:sha256:7ad2665ab2a053412536f0dd15762c98fb07122f0db20e020180fecd89003e74"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/simon_the_beggar.lua:231-252:sha256:7ad2665ab2a053412536f0dd15762c98fb07122f0db20e020180fecd89003e74",
+        "https://tibia.fandom.com/wiki/What_a_Foolish_Quest/Spoiler"
+      ],
+      "achievement_progress": [
+        {
+          "key": "oteryn:achievement/allow_cookies",
+          "target": 10
+        }
       ]
     },
     {
@@ -889,7 +945,14 @@
         "That cookie was full of confetti!"
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/the_orc_king.lua:87-122:sha256:f3150f54d1eaa69191179ce8a78f4d8ce94d10653120f2aa8ff2b969340c5b5a"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/the_orc_king.lua:87-122:sha256:f3150f54d1eaa69191179ce8a78f4d8ce94d10653120f2aa8ff2b969340c5b5a",
+        "https://tibia.fandom.com/wiki/What_a_Foolish_Quest/Spoiler"
+      ],
+      "achievement_progress": [
+        {
+          "key": "oteryn:achievement/allow_cookies",
+          "target": 10
+        }
       ]
     },
     {
@@ -973,7 +1036,14 @@
         "That cookie was full of confetti!"
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/wyda.lua:63-98:sha256:050e67f4379e4ea89c8ad0ce4c7293ef433fa4e5fec01ec1f1b08a286c7a4d14"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/wyda.lua:63-98:sha256:050e67f4379e4ea89c8ad0ce4c7293ef433fa4e5fec01ec1f1b08a286c7a4d14",
+        "https://tibia.fandom.com/wiki/What_a_Foolish_Quest/Spoiler"
+      ],
+      "achievement_progress": [
+        {
+          "key": "oteryn:achievement/allow_cookies",
+          "target": 10
+        }
       ]
     },
     {
@@ -1057,7 +1127,14 @@
         "That cookie was full of confetti!"
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/yaman.lua:104-136:sha256:83953a0c7968d7dc81b5a56c00e843dc7f73ab2bd188f40c9dd9f30c5829a351"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/yaman.lua:104-136:sha256:83953a0c7968d7dc81b5a56c00e843dc7f73ab2bd188f40c9dd9f30c5829a351",
+        "https://tibia.fandom.com/wiki/What_a_Foolish_Quest/Spoiler"
+      ],
+      "achievement_progress": [
+        {
+          "key": "oteryn:achievement/allow_cookies",
+          "target": 10
+        }
       ]
     },
     {
@@ -1217,7 +1294,7 @@
       "completes": false,
       "achievement": null,
       "reply": [
-        "Bring me a flower from the Whiteflower Temple."
+        "Cut a flower with a kitchen knife in the north-east corner of the Whiteflower Temple."
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
@@ -1744,9 +1821,9 @@
       "quest": "oteryn:quest.what_a_foolish_quest",
       "npc": "oteryn:npc.sam",
       "keywords": [
-        "2000 steel shields"
+        "yes"
       ],
-      "topic": 0,
+      "topic": 290,
       "next_topic": 291,
       "storage": [
         {
@@ -1772,7 +1849,46 @@
       "completes": false,
       "achievement": null,
       "reply": [
-        "You want two thousand shields?"
+        "Will you sign a contract before I start?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/sam.lua:95-141:sha256:ed713aa63d597133355328a16e9c36d1b382c0e1d7e40dc199211f4fc4d14e6b"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/foolish-sam-shields",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.sam",
+      "keywords": [
+        "2000 steel shields"
+      ],
+      "topic": 0,
+      "next_topic": 290,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 29,
+          "maximum": 29,
+          "set": 29,
+          "preserve": true
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/contract",
+          "minimum": 0,
+          "maximum": 0
+        }
+      ],
+      "requires_premium": true,
+      "take": [],
+      "give": null,
+      "present": [],
+      "outfit": null,
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "You want two thousand steel shields?"
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/sam.lua:95-141:sha256:ed713aa63d597133355328a16e9c36d1b382c0e1d7e40dc199211f4fc4d14e6b"
@@ -1913,6 +2029,61 @@
       ],
       "carried_item": "oteryn:item.tibia.i135",
       "creature_target": "oteryn:creature.quara_constrictor",
+      "fresh_corpse": true,
+      "per_occurrence_mint": true
+    },
+    {
+      "key": "oteryn:quest-reward/foolish-sample-quara_constrictor_scout",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.bozo",
+      "keywords": [
+        "sample"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 27,
+          "maximum": 27,
+          "set": 27,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/sample_quara_constrictor",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1,
+          "preserve": false
+        }
+      ],
+      "requires": [],
+      "requires_premium": true,
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i135",
+          "count": 1
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i126",
+        "count": 1,
+        "contents": []
+      },
+      "present": [],
+      "outfit": null,
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "You collect the ink."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd",
+        "https://tibia.fandom.com/wiki/What_a_Foolish_Quest/Spoiler",
+        "crystal:6ebc58ad675547f3febb466bfa9bf8f1444e5c5c:data-global/scripts/lib/register_actions.lua"
+      ],
+      "carried_item": "oteryn:item.tibia.i135",
+      "creature_target": "oteryn:creature.quara_constrictor_scout",
       "fresh_corpse": true,
       "per_occurrence_mint": true
     },
@@ -3053,7 +3224,7 @@
       "completes": false,
       "achievement": null,
       "reply": [
-        "Put this cushion on the target seat."
+        "Use this cushion on Queen Eloise's throne in Carlin."
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
@@ -3310,7 +3481,7 @@
       "completes": false,
       "achievement": null,
       "reply": [
-        "Bring me sulphur from an inactive lava hole."
+        "Use a spoon at an inactive lava hole in the tunnel to Fibula and bring me the sulphur."
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
@@ -3355,7 +3526,7 @@
       "completes": false,
       "achievement": null,
       "reply": [
-        "The guild has recorded your work."
+        "Use a kitchen knife on a jungle dweller bush north of the Port Hope depot. Bring me the leaves."
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
@@ -3466,7 +3637,7 @@
       "completes": false,
       "achievement": null,
       "reply": [
-        "Do you have the roll of paper?"
+        "Did you cut the special leaves from a jungle dweller bush?"
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
@@ -3649,8 +3820,10 @@
         "Collect warm blood from a freshly slain stalker."
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
-      ]
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd",
+        "https://tibia.fandom.com/wiki/What_a_Foolish_Quest"
+      ],
+      "minimum_level": 40
     },
     {
       "key": "oteryn:quest-reward/foolish-stage-26",
@@ -3851,7 +4024,7 @@
       "completes": false,
       "achievement": null,
       "reply": [
-        "Take this contract to Sam."
+        "Ask Sam for 2000 steel shields. Use this inkwell on his contract and give it back to him."
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
@@ -4271,7 +4444,7 @@
       "completes": false,
       "achievement": null,
       "reply": [
-        "The guild has recorded your work."
+        "Use this bale on the altar at the top of the Plague Spike and bring it back."
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
@@ -4437,12 +4610,19 @@
         "addons": 2
       },
       "completes": true,
-      "achievement": null,
+      "achievement": "oteryn:achievement/perfect_fool",
       "reply": [
         "You have finished the guild's final test. Here is your second jester addon."
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd",
+        "https://tibia.fandom.com/wiki/What_a_Foolish_Quest/Spoiler"
+      ],
+      "achievement_progress": [
+        {
+          "key": "oteryn:achievement/fool_at_heart",
+          "target": 1
+        }
       ]
     },
     {
