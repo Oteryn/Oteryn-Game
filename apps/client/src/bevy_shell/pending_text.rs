@@ -23,7 +23,7 @@ mod tests {
     const RETRIED: &str = "keeps the request and retries it, so the IME clear costs one frame";
     const DRAFT: &str = "keeps the request and retries it; also counts edits of the draft";
     /// Files that may ask `is_destructive` themselves, how often, and why no click is lost.
-    const ALLOWED: [(&str, usize, &str); 24] = [
+    const ALLOWED: [(&str, usize, &str); 23] = [
         ("account_services/commerce.rs", 1, RETRIED),
         ("game_ui/analyser.rs", 1, RETRIED),
         ("game_ui/analyser/tracker.rs", 1, RETRIED),
@@ -31,7 +31,6 @@ mod tests {
         ("game_ui/cyclopedia.rs", 1, DRAFT),
         ("game_ui/cyclopedia_items.rs", 2, RETRIED),
         ("game_ui/cyclopedia_map.rs", 1, RETRIED),
-        ("game_ui/cyclopedia_tracker.rs", 1, RETRIED),
         ("game_ui/feature_dialogs/submission.rs", 1, RETRIED),
         ("game_ui/feature_forms.rs", 1, RETRIED),
         ("game_ui/highscores.rs", 1, RETRIED),

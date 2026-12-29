@@ -1,11 +1,15 @@
-//! The second boss is tracked from its card, counts a kill and leaves the tracker by its button.
+//! The second boss is tracked from its card, counts a kill and leaves the tracker by the
+//! menu of its row; a click on a row opens the boss.
 use super::{batch24_slot::BOSSES, *};
 use crate::bevy_shell::{
     click_harness::{SIZES, TestResult, scenario},
-    game_ui::live_client_tests::{
-        batch17_script::{Answer, Played, fault},
-        batch33_window::texts_in,
-        texts,
+    game_ui::{
+        cyclopedia_tracker::window_cases::row,
+        live_client_tests::{
+            batch17_script::{Answer, Played, fault},
+            batch33_window::texts_in,
+            texts,
+        },
     },
 };
 use oteryn_client_runtime::{
@@ -86,7 +90,7 @@ fn server() -> impl FnMut(u32, &[u8]) -> Result<Answer, String> + Send + 'static
     }
 }
 
-/// The card button of the second boss.
+/// The Track box of the second boss's card.
 fn toggle(app: &mut App) -> Option<Entity> {
     let world = app.world_mut();
     world
@@ -95,24 +99,33 @@ fn toggle(app: &mut App) -> Option<Entity> {
         .find_map(|(entity, toggle)| (toggle.key == BOSSES[1].0).then_some(entity))
 }
 
-/// The button "−" in the tracker's row of the second boss.
-fn stop(app: &mut App) -> Option<Entity> {
-    let world = app.world_mut();
-    let row = world
-        .query::<(&Text, &ChildOf)>()
-        .iter(world)
-        .find_map(|(text, row)| text.0.starts_with("maxxenius: ").then_some(row.parent()))?;
-    let children: Vec<Entity> = world.get::<Children>(row)?.iter().collect();
-    children.into_iter().find(|child| {
-        world.get::<bevy::ui_widgets::Button>(*child).is_some() && texts(world, *child) == "−"
-    })
+/// Asks the menu of the second boss's row to stop the tracking.
+fn stop(played: &mut Played) -> TestResult {
+    let second = |app: &mut App| row(app, true, "Maxxenius");
+    played.client.scroll_sidebar_to("the row", second)?;
+    played.client.player_right_click("the row", second)?;
+    played.client.choose("stop Tracking Maxxenius")
 }
 
+/// Waits for the kills beside each name.
 fn rows(played: &mut Played, what: &str, first: &str, second: Option<&str>) -> TestResult {
+    let line = |app: &App, entity| {
+        app.world()
+            .get::<Children>(entity)
+            .and_then(|children| children.first())
+            .map(|line| texts(app.world(), *line))
+    };
+    let reads = |app: &mut App, name: &str, kills: &str| {
+        row(app, true, name)
+            .and_then(|entity| line(app, entity))
+            .is_some_and(|text| text.contains(name) && text.contains(kills))
+    };
     played.client.wait(what, |app| {
-        let text = texts_in(app, TRACKER);
-        text.contains(first)
-            && second.map_or(!text.contains("maxxenius"), |second| text.contains(second))
+        reads(app, "Faceless Bane", first)
+            && match second {
+                Some(kills) => reads(app, "Maxxenius", kills),
+                None => row(app, true, "Maxxenius").is_none(),
+            }
     })
 }
 
@@ -146,30 +159,25 @@ fn the_second_boss_is_tracked_counts_a_kill_and_is_stopped() -> TestResult {
             )?;
             played.open("bosstiary_tracker")?;
             assert!(played.sent(KIND)?.is_empty());
-            rows(
-                &mut played,
-                "the first boss",
-                "faceless bane: 5/20 kills",
-                None,
-            )?;
+            rows(&mut played, "the first boss", "5/20", None)?;
 
             played.open("bosstiary")?;
             for refused in [true, false] {
-                played.client.wait("the button on the card", |app| {
+                played.client.wait("the box on the card", |app| {
                     toggle(app).is_some_and(|button| {
                         app.world()
                             .get::<bevy::ui::InteractionDisabled>(button)
                             .is_none()
                     })
                 })?;
-                played.client.click_scrolled("Track kills", toggle)?;
+                played.client.click_scrolled("Track", toggle)?;
                 assert_eq!(played.sent(KIND)?, change(1));
                 if refused {
                     refused_shown(&mut played)?;
                 }
             }
-            let first = "faceless bane: 5/20 kills";
-            rows(&mut played, "both", first, Some("maxxenius: 5/20 kills"))?;
+            let first = "5/20";
+            rows(&mut played, "both", first, Some("5/20"))?;
             played.client.click("Close", |app| {
                 let world = app.world_mut();
                 world
@@ -186,17 +194,24 @@ fn the_second_boss_is_tracked_counts_a_kill_and_is_stopped() -> TestResult {
                 DELTA_TYPE_CYCLOPEDIA_TRACKER_V1,
                 killed,
             )?;
-            rows(&mut played, "kill", first, Some("maxxenius: 6/20 kills"))?;
+            rows(&mut played, "kill", first, Some("6/20"))?;
 
-            played.client.scroll_sidebar_to("the row", stop)?;
-            played.client.click("−", stop)?;
+            stop(&mut played)?;
             assert_eq!(played.sent(KIND)?, change(0));
             refused_shown(&mut played)?;
-            rows(&mut played, "kept", first, Some("maxxenius: 6/20 kills"))?;
-            played.client.scroll_sidebar_to("the row", stop)?;
-            played.client.click("−", stop)?;
+            rows(&mut played, "kept", first, Some("6/20"))?;
+            stop(&mut played)?;
             assert_eq!(played.sent(KIND)?, change(0));
             rows(&mut played, "gone", first, None)?;
+
+            // A click on the other boss opens its page.
+            let faceless = |app: &mut App| row(app, true, "Faceless Bane");
+            played.client.scroll_sidebar_to("the boss", faceless)?;
+            played.client.click("the boss", faceless)?;
+            played.wait("the page of the boss", |app| {
+                matches!(&app.world().resource::<State>().model, Some(Model::Gallery(gallery))
+                    if gallery.cards.iter().any(|card| card.boss.name == BOSSES[0].1))
+            })?;
         }
         Ok(())
     })

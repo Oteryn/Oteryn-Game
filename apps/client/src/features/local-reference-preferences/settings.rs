@@ -132,6 +132,22 @@ pub struct StashFilterPreferences {
     pub trader: String,
     pub reverse: bool,
 }
+/// What orders the rows of a Bestiary or Bosstiary tracker.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TrackerSort {
+    Name,
+    Completion,
+    #[default]
+    Remaining,
+}
+/// The row order of a tracker window.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct TrackerOrder {
+    pub by: TrackerSort,
+    pub descending: bool,
+}
 /// Visual style of the entry screens and in-game interface.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -155,6 +171,9 @@ pub struct ReferencePreferences {
     pub stash_stock_order: bool,
     #[serde(default)]
     pub stash_filters: StashFilterPreferences,
+    /// The Bestiary tracker, then the Bosstiary tracker.
+    #[serde(default)]
+    pub tracker_orders: [TrackerOrder; 2],
     #[serde(default)]
     pub outfit_presets: std::collections::BTreeMap<String, ([String; 4], Option<bool>)>,
     #[serde(skip)]
@@ -398,6 +417,7 @@ impl Default for ReferencePreferences {
             performance: PerformanceSettings::default(),
             stash_stock_order: false,
             stash_filters: StashFilterPreferences::default(),
+            tracker_orders: Default::default(),
             outfit_presets: Default::default(),
             miscellaneous: Default::default(),
             boss_area_opacity: default_boss_opacity(),

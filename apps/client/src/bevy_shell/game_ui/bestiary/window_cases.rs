@@ -231,3 +231,43 @@ fn the_player_searches_by_typing_and_keeps_the_loot_list_with_the_menu_of_a_drop
         Ok(())
     })
 }
+
+#[test]
+fn a_click_on_a_tracked_creature_opens_its_page() -> TestResult {
+    use crate::bevy_shell::game_ui::cyclopedia_tracker::window_cases::row;
+    use oteryn_client_runtime::cyclopedia_tracker::{
+        CAPABILITY_CYCLOPEDIA_TRACKER_V1, COMMAND_TYPE_BESTIARY_TRACKER, TrackerEntry,
+        TrackerSnapshot, encode_snapshot,
+    };
+    scenario(|| {
+        for size in SIZES {
+            let book = many()?;
+            let capabilities = [&CAPABILITIES[..], &[CAPABILITY_CYCLOPEDIA_TRACKER_V1]].concat();
+            let mut played = Played::new(size, &capabilities, &[], move |kind, payload| {
+                if kind != COMMAND_TYPE_BESTIARY_TRACKER {
+                    return serve(&book, kind, payload);
+                }
+                encode_snapshot(&TrackerSnapshot {
+                    boss: false,
+                    entries: vec![TrackerEntry {
+                        creature_key: "oteryn:creature.frog".into(),
+                        kill_count: 12,
+                        thresholds: [10, 20, 30],
+                        completed: false,
+                    }],
+                })
+                .map(Answer::accept)
+                .ok_or_else(|| fault("tracker"))
+            })?;
+            played.open("bestiary_tracker")?;
+            let frog = |app: &mut App| row(app, false, "Frog");
+            played.client.scroll_sidebar_to("the frog", frog)?;
+            played.client.click("the frog", frog)?;
+            played.wait("the frog's page", |app| {
+                line(app, "Health:") && line(app, "20")
+            })?;
+            assert_eq!(opened(&played), 1);
+        }
+        Ok(())
+    })
+}

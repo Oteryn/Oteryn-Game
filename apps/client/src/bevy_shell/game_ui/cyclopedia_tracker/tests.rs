@@ -7,6 +7,7 @@ use crate::{
     combat_input::PlayCommand,
     play::{Outbox, PlayView, play_channel},
 };
+use bevy::{picking::pointer::PointerButton, text::EditableText};
 use oteryn_client_runtime::{
     cyclopedia_tracker::{
         TrackerAction, TrackerEntry, TrackerRequest, TrackerSnapshot, encode_domain_snapshot,
@@ -14,6 +15,7 @@ use oteryn_client_runtime::{
     },
     raw_feature::{CommandStatus, FeatureCommand, GatedCommandResult},
 };
+use oteryn_client_ui::cyclopedia_tracker::Intent;
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 type Fixture = (
     App,
@@ -42,7 +44,7 @@ fn fixture_app(
     owner.play = Some(ActivePlay { view, link });
     owner.phase = Phase::Playing;
     app.insert_non_send(owner)
-        .init_resource::<InputFocus>()
+        .init_resource::<bevy::input_focus::InputFocus>()
         .insert_resource(Skins {
             buttons: source::ButtonImages {
                 up: Handle::default(),
@@ -122,28 +124,46 @@ fn change(action: TrackerAction, key: &str) -> Result<Vec<u8>, Box<dyn std::erro
     .ok_or("request")?)
 }
 fn click(app: &mut App, boss: bool, action: &Action) -> TestResult {
-    // Follow the player's path. ModalGuard intentionally blocks hidden controls.
-    if matches!(
-        action,
-        Action::Track
-            | Action::Refresh
-            | Action::Sort(_)
-            | Action::Reverse
-            | Action::HideCompleted(_)
-    ) {
-        let menu = app.world().resource::<State>().shown[usize::from(boss)]
-            .as_ref()
-            .ok_or("tracker closed")?
-            .menu;
-        if app.world().get::<Node>(menu).ok_or("menu missing")?.display == Display::None {
-            activate_control(app, boss, &Action::Menu)?;
-        }
-        assert_eq!(
-            app.world().get::<Node>(menu).ok_or("menu missing")?.display,
-            Display::Flex
-        );
+    // Follow the player's path: the menu that holds the entry comes first.
+    match action {
+        Action::Stop(key) => pointer_click(app, boss, key, PointerButton::Secondary)?,
+        Action::Sort(_) | Action::Descending(_) => activate_control(app, boss, &Action::Menu)?,
+        Action::Menu | Action::Close => {}
     }
     activate_control(app, boss, action)
+}
+/// Clicks the row of this creature or boss.
+fn pointer_click(app: &mut App, boss: bool, key: &str, button: PointerButton) -> TestResult {
+    use bevy::picking::{
+        backend::HitData,
+        events::Pointer,
+        pointer::{Location, PointerId},
+    };
+    let entity = app
+        .world_mut()
+        .query::<(Entity, &Row)>()
+        .iter(app.world())
+        .find_map(|(entity, row)| (row.boss == boss && row.key == key).then_some(entity))
+        .ok_or("row absent")?;
+    app.world_mut().trigger(PointerClick {
+        entity,
+        pointer: Pointer::new(
+            PointerId::Mouse,
+            Location {
+                target: bevy::camera::NormalizedRenderTarget::None {
+                    width: 100,
+                    height: 100,
+                },
+                position: Vec2::ZERO,
+            },
+        ),
+        button,
+        hit: HitData::new(Entity::PLACEHOLDER, 0., None, None),
+        duration: std::time::Duration::ZERO,
+        count: 1,
+    });
+    app.update();
+    Ok(())
 }
 fn activate_control(app: &mut App, boss: bool, action: &Action) -> TestResult {
     let entity = app
@@ -155,8 +175,6 @@ fn activate_control(app: &mut App, boss: bool, action: &Action) -> TestResult {
         })
         .ok_or("control absent")?;
     app.world_mut().trigger(Activate { entity });
-    // `finish` acts in PostUpdate; the window shows the result on the next frame.
-    app.update();
     app.update();
     Ok(())
 }
@@ -170,9 +188,31 @@ fn texts(app: &mut App) -> Vec<String> {
 fn shows(app: &mut App, wanted: &str) -> bool {
     texts(app).iter().any(|text| text == wanted)
 }
+/// The rows of one tracker from top to bottom, as "Rat 3/250".
+fn rows(app: &mut App, boss: bool) -> Vec<String> {
+    window_texts(app, boss)
+        .windows(2)
+        .filter(|pair| pair[1].contains('/'))
+        .map(|pair| pair.join(" "))
+        .collect()
+}
+/// Asks as the "Track" boxes of the Bestiary and the Bosstiary do.
+fn request(app: &App, boss: bool, intent: Intent, key: &str) -> TestResult {
+    let owner = app.world().non_send::<HostOwner>();
+    let play = owner.play.as_ref().ok_or("play")?;
+    play.link.cyclopedia_tracker_change(boss, intent, key);
+    Ok(())
+}
+/// The entries of the open menu.
+fn menu_entries(app: &mut App) -> usize {
+    app.world_mut()
+        .query::<&crate::bevy_shell::gameplay_dialogs::popup::PopupEntry>()
+        .iter(app.world())
+        .count()
+}
 
 #[test]
-fn full_bestiary_tracker_blocks_add_until_a_slot_opens() -> TestResult {
+fn full_bestiary_tracker_says_so_until_a_slot_opens() -> TestResult {
     let (mut app, mut commands, outbox) = fixture()?;
     toolbar(&mut app, "bestiary_tracker")?;
     assert_eq!(command(&mut commands)?.kind, 383);
@@ -186,39 +226,20 @@ fn full_bestiary_tracker_blocks_add_until_a_slot_opens() -> TestResult {
         })
         .collect();
     reply(&mut app, &outbox, &snapshot)?;
-    click(&mut app, false, &Action::HideCompleted(true))?;
-    let field = app
-        .world_mut()
-        .query_filtered::<Entity, With<KeyField>>()
-        .single(app.world())?;
-    app.world_mut()
-        .entity_mut(field)
-        .insert(EditableText::new("oteryn:creature.wolf"));
+    assert_eq!(rows(&mut app, false).len(), 50);
+    let full = "Bestiary Tracker is full (50 creatures)";
+    assert!(shows(&mut app, full));
 
-    click(&mut app, false, &Action::Track)?;
-    assert!(commands.try_recv().is_err());
-    assert!(shows(&mut app, "Bestiary Tracker is full (50 creatures)"));
-
-    click(&mut app, false, &Action::HideCompleted(false))?;
-    assert_eq!(
-        snapshot.entries.remove(0).creature_key,
-        "oteryn:creature.test_0"
-    );
-    click(
-        &mut app,
-        false,
-        &Action::Stop("oteryn:creature.test_0".into()),
-    )?;
+    let first = "oteryn:creature.test_0";
+    assert_eq!(snapshot.entries.remove(0).creature_key, first);
+    click(&mut app, false, &Action::Stop(first.into()))?;
     assert_eq!(
         command(&mut commands)?.payload,
-        change(TrackerAction::Remove, "oteryn:creature.test_0")?
+        change(TrackerAction::Remove, first)?
     );
     reply(&mut app, &outbox, &snapshot)?;
-    click(&mut app, false, &Action::Track)?;
-    assert_eq!(
-        command(&mut commands)?.payload,
-        change(TrackerAction::Add, "oteryn:creature.wolf")?
-    );
+    assert_eq!(rows(&mut app, false).len(), 49);
+    assert!(!shows(&mut app, full));
     Ok(())
 }
 
@@ -235,19 +256,13 @@ fn tracker_windows_open_from_toolbar_track_stop_and_follow_domain_pushes() -> Te
         &outbox,
         &tracker(false, &[("oteryn:creature.rat", 3)]),
     )?;
-    assert!(shows(&mut app, "rat: 3/250 kills"), "{:?}", texts(&mut app));
+    assert!(
+        rows(&mut app, false).contains(&"Rat 3/250".to_owned()),
+        "{:?}",
+        texts(&mut app)
+    );
 
-    click(&mut app, false, &Action::Menu)?;
-    let field = app
-        .world_mut()
-        .query::<(Entity, &KeyField)>()
-        .iter(app.world())
-        .find_map(|(entity, field)| (!field.0).then_some(entity))
-        .ok_or("key field")?;
-    app.world_mut()
-        .entity_mut(field)
-        .insert(EditableText::new(" oteryn:creature.wolf "));
-    click(&mut app, false, &Action::Track)?;
+    request(&app, false, Intent::Add, "oteryn:creature.wolf")?;
     let add = command(&mut commands)?;
     assert_eq!(add.kind, 383);
     assert_eq!(
@@ -263,7 +278,7 @@ fn tracker_windows_open_from_toolbar_track_stop_and_follow_domain_pushes() -> Te
         ),
     )?;
     assert!(
-        shows(&mut app, "wolf: 0/250 kills"),
+        rows(&mut app, false).contains(&"Wolf 0/250".to_owned()),
         "{:?}",
         texts(&mut app)
     );
@@ -280,7 +295,7 @@ fn tracker_windows_open_from_toolbar_track_stop_and_follow_domain_pushes() -> Te
         &outbox,
         &tracker(false, &[("oteryn:creature.wolf", 0)]),
     )?;
-    assert!(!shows(&mut app, "rat: 3/250 kills"));
+    assert!(!rows(&mut app, false).contains(&"Rat 3/250".to_owned()));
 
     // Domain 98 carries both trackers after a credited kill.
     outbox.bevy_cyclopedia_tracker_push(
@@ -292,7 +307,7 @@ fn tracker_windows_open_from_toolbar_track_stop_and_follow_domain_pushes() -> Te
     );
     app.update();
     assert!(
-        shows(&mut app, "wolf: 7/250 kills"),
+        rows(&mut app, false).contains(&"Wolf 7/250".to_owned()),
         "{:?}",
         texts(&mut app)
     );
@@ -310,11 +325,11 @@ fn tracker_windows_open_from_toolbar_track_stop_and_follow_domain_pushes() -> Te
     )?;
     assert!(shows(&mut app, "Bosstiary Tracker"));
     assert!(
-        shows(&mut app, "ferumbras: 2/250 kills"),
+        rows(&mut app, true).contains(&"Ferumbras 2/250".to_owned()),
         "{:?}",
         texts(&mut app)
     );
-    assert!(shows(&mut app, "wolf: 7/250 kills"));
+    assert!(rows(&mut app, false).contains(&"Wolf 7/250".to_owned()));
 
     click(&mut app, false, &Action::Close)?;
     app.update();
@@ -351,21 +366,6 @@ fn window_texts(app: &mut App, boss: bool) -> Vec<String> {
     }
     out
 }
-fn control_disabled(
-    app: &mut App,
-    boss: bool,
-    action: &Action,
-) -> Result<bool, Box<dyn std::error::Error>> {
-    let entity = app
-        .world_mut()
-        .query::<(Entity, &Control)>()
-        .iter(app.world())
-        .find_map(|(entity, control)| {
-            (control.boss == boss && control.action == *action).then_some(entity)
-        })
-        .ok_or("control absent")?;
-    Ok(app.world().get::<InteractionDisabled>(entity).is_some())
-}
 fn refused(app: &mut App, outbox: &Outbox) {
     outbox.bevy_cyclopedia_tracker_result(&GatedCommandResult {
         command_id: 2,
@@ -377,47 +377,31 @@ fn refused(app: &mut App, outbox: &Outbox) {
 }
 
 #[test]
-fn bestiary_tracker_key_editor_keeps_focus_and_text_across_domain_pushes() -> TestResult {
+fn an_open_order_menu_stays_across_domain_pushes() -> TestResult {
     let (mut app, mut commands, outbox) = fixture()?;
     toolbar(&mut app, "bestiary_tracker")?;
     command(&mut commands)?;
-    reply(
-        &mut app,
-        &outbox,
-        &tracker(false, &[("oteryn:creature.rat", 3)]),
-    )?;
+    let entries = |kills| {
+        [
+            ("oteryn:creature.rat", kills),
+            ("oteryn:creature.wolf", 200),
+        ]
+    };
+    reply(&mut app, &outbox, &tracker(false, &entries(3)))?;
+    assert_eq!(rows(&mut app, false), ["Wolf 200/250", "Rat 3/250"]);
     click(&mut app, false, &Action::Menu)?;
-    let field = app
-        .world_mut()
-        .query::<(Entity, &KeyField)>()
-        .iter(app.world())
-        .find_map(|(entity, field)| (!field.0).then_some(entity))
-        .ok_or("key field")?;
-    app.world_mut()
-        .entity_mut(field)
-        .insert(EditableText::new("oteryn:creature.wo"));
-    app.world_mut()
-        .resource_mut::<InputFocus>()
-        .set(field, bevy::input_focus::FocusCause::Navigated);
-    // A credited kill pushes domain 98 while the player is typing.
+    assert_eq!(menu_entries(&mut app), 5);
+    // A credited kill pushes domain 98 while the player reads the menu.
     outbox.bevy_cyclopedia_tracker_push(
-        encode_domain_snapshot(
-            &tracker(false, &[("oteryn:creature.rat", 4)]),
-            &tracker(true, &[]),
-        )
-        .ok_or("domain snapshot")?,
+        encode_domain_snapshot(&tracker(false, &entries(4)), &tracker(true, &[]))
+            .ok_or("domain snapshot")?,
     );
     app.update();
-    assert!(shows(&mut app, "rat: 4/250 kills"), "{:?}", texts(&mut app));
-    assert_eq!(app.world().resource::<InputFocus>().get(), Some(field));
-    assert_eq!(
-        app.world()
-            .get::<EditableText>(field)
-            .ok_or("key field despawned")?
-            .value()
-            .to_string(),
-        "oteryn:creature.wo"
-    );
+    assert_eq!(rows(&mut app, false), ["Wolf 200/250", "Rat 4/250"]);
+    assert_eq!(menu_entries(&mut app), 5);
+    activate_control(&mut app, false, &Action::Sort(TrackerSort::Name))?;
+    assert_eq!(rows(&mut app, false), ["Rat 4/250", "Wolf 200/250"]);
+    assert_eq!(menu_entries(&mut app), 0);
     Ok(())
 }
 
@@ -447,18 +431,20 @@ fn opening_both_trackers_before_a_reply_reads_both_and_keeps_their_state_apart()
         &tracker(true, &[("oteryn:creature.ferumbras", 2)]),
     )?;
     assert!(
-        window_texts(&mut app, true).contains(&"ferumbras: 2/250 kills".to_owned()),
+        rows(&mut app, true).contains(&"Ferumbras 2/250".to_owned()),
         "{:?}",
         window_texts(&mut app, true)
     );
 
     // A Bosstiary request in flight leaves the Bestiary window usable.
-    click(&mut app, true, &Action::Refresh)?;
+    click(
+        &mut app,
+        true,
+        &Action::Stop("oteryn:creature.ferumbras".into()),
+    )?;
     assert_eq!(command(&mut commands)?.kind, 384);
-    assert!(control_disabled(&mut app, true, &Action::Refresh)?);
-    assert!(!control_disabled(&mut app, false, &Action::Refresh)?);
-    // A Bestiary refresh waits for it and then goes out.
-    click(&mut app, false, &Action::Refresh)?;
+    // A Bestiary request waits for it and then goes out.
+    click(&mut app, false, &Action::Stop("oteryn:creature.rat".into()))?;
     assert!(commands.try_recv().is_err());
     refused(&mut app, &outbox);
     let refused_text = "The server refused the tracker action".to_owned();
@@ -476,7 +462,7 @@ fn opening_both_trackers_before_a_reply_reads_both_and_keeps_their_state_apart()
 }
 
 #[test]
-fn tracker_sort_and_hide_completed_controls_reorder_and_filter_rows() -> TestResult {
+fn the_order_menu_sorts_the_rows_and_marks_the_present_order() -> TestResult {
     let (mut app, mut commands, outbox) = fixture()?;
     toolbar(&mut app, "bestiary_tracker")?;
     command(&mut commands)?;
@@ -490,31 +476,32 @@ fn tracker_sort_and_hide_completed_controls_reorder_and_filter_rows() -> TestRes
     );
     snapshot.entries[2].completed = true;
     reply(&mut app, &outbox, &snapshot)?;
-    let rows = |app: &mut App| -> Vec<String> {
-        window_texts(app, false)
-            .into_iter()
-            .filter(|text| text.contains("/250 kills"))
-            .collect()
-    };
-    let (bear, rat, wolf) = (
-        "bear: 20/250 kills",
-        "rat: 4/250 kills",
-        "wolf: 250/250 kills (complete)",
-    );
-    assert_eq!(rows(&mut app), [bear, rat, wolf]);
-    click(&mut app, false, &Action::Sort(TrackerSort::Kills))?;
-    assert_eq!(rows(&mut app), [wolf, bear, rat]);
-    assert!(shows(&mut app, "Sort: kills"));
-    // Kills left to the next stage: wolf none, rat 1 (to 5), bear 5 (to 25).
-    click(&mut app, false, &Action::Sort(TrackerSort::Remaining))?;
-    assert_eq!(rows(&mut app), [wolf, rat, bear]);
+    let (bear, rat, wolf) = ("Bear 20/250", "Rat 4/250", "Wolf 250/250");
+    // The fewest kills to the last goal come first; a finished creature stays.
+    assert_eq!(rows(&mut app, false), [wolf, bear, rat]);
+    click(&mut app, false, &Action::Descending(true))?;
+    assert_eq!(rows(&mut app, false), [rat, bear, wolf]);
     click(&mut app, false, &Action::Sort(TrackerSort::Name))?;
-    assert_eq!(rows(&mut app), [bear, rat, wolf]);
-    click(&mut app, false, &Action::HideCompleted(true))?;
-    assert_eq!(rows(&mut app), [bear, rat]);
-    assert!(shows(&mut app, "Show completed"));
-    click(&mut app, false, &Action::HideCompleted(false))?;
-    assert_eq!(rows(&mut app), [bear, rat, wolf]);
+    assert_eq!(rows(&mut app, false), [wolf, rat, bear]);
+    click(&mut app, false, &Action::Descending(false))?;
+    assert_eq!(rows(&mut app, false), [bear, rat, wolf]);
+    let orders = app
+        .world()
+        .non_send::<HostOwner>()
+        .settings
+        .preferences
+        .tracker_orders;
+    assert_eq!(
+        orders,
+        [
+            TrackerOrder {
+                by: TrackerSort::Name,
+                descending: false
+            },
+            TrackerOrder::default()
+        ],
+        "each tracker has its own order"
+    );
     assert!(commands.try_recv().is_err(), "sorting is local");
     Ok(())
 }
@@ -524,6 +511,7 @@ fn open_tracker_windows_are_saved_in_the_layout_and_reopen_next_session() -> Tes
     let (mut app, mut commands, _outbox) = fixture()?;
     toolbar(&mut app, "bosstiary_tracker")?;
     assert_eq!(command(&mut commands)?.kind, 384);
+    click(&mut app, true, &Action::Sort(TrackerSort::Name))?;
     let preferences = app
         .world()
         .non_send::<HostOwner>()
@@ -539,6 +527,13 @@ fn open_tracker_windows_are_saved_in_the_layout_and_reopen_next_session() -> Tes
     assert_eq!(command(&mut next_commands)?.kind, 384);
     next.update();
     assert!(shows(&mut next, "Bosstiary Tracker"));
+    let orders = next
+        .world()
+        .non_send::<HostOwner>()
+        .settings
+        .preferences
+        .tracker_orders;
+    assert_eq!(orders[1].by, TrackerSort::Name);
     assert!(!shows(&mut next, "Bestiary Tracker"));
     click(&mut next, true, &Action::Close)?;
     assert!(!shows(&mut next, "Bosstiary Tracker"));
@@ -554,74 +549,22 @@ fn open_tracker_windows_are_saved_in_the_layout_and_reopen_next_session() -> Tes
 }
 
 #[test]
-fn acquired_bestiary_field_accepts_typed_creature_key_and_tracks_it() -> TestResult {
-    use bevy::{
-        asset::AssetPlugin,
-        input::{
-            ButtonState, InputPlugin,
-            keyboard::{Key, KeyboardInput},
-        },
-        input_focus::{AcquireFocus, InputDispatchPlugin, tab_navigation::TabNavigationPlugin},
-        text::{RemSize, TextPlugin},
-        ui_widgets::TextInputPlugin,
-        window::{PrimaryWindow, WindowPlugin},
-    };
-    let mut app = App::new();
-    app.add_plugins((
-        MinimalPlugins,
-        AssetPlugin::default(),
-        InputPlugin,
-        InputDispatchPlugin,
-        TabNavigationPlugin,
-        WindowPlugin::default(),
-        TextPlugin,
-        TextInputPlugin,
-    ))
-    .init_resource::<UiScale>()
-    .init_resource::<RemSize>()
-    .add_systems(PostUpdate, bevy::ui::widget::update_editable_text_styles);
-    let (mut app, mut commands, outbox) = fixture_app(|_| {}, app)?;
-    let font = app
-        .world_mut()
-        .resource_mut::<Assets<Font>>()
-        .add(Font::from_bytes(
-            include_bytes!(concat!(
-                env!("CARGO_MANIFEST_DIR"),
-                "/tests/assets/FiraMono-subset.ttf"
-            ))
-            .to_vec(),
-        ));
-    app.world_mut().resource_mut::<Skins>().font = font;
+fn the_tracker_asks_for_no_creature_key() -> TestResult {
+    let (mut app, mut commands, outbox) = fixture()?;
     toolbar(&mut app, "bestiary_tracker")?;
     assert_eq!(command(&mut commands)?.kind, 383);
     reply(&mut app, &outbox, &tracker(false, &[]))?;
+    assert_eq!(
+        window_texts(&mut app, false),
+        ["Bestiary Tracker", "...", "×"]
+    );
     click(&mut app, false, &Action::Menu)?;
-    let world = app.world_mut();
-    let field = world
-        .query_filtered::<Entity, With<KeyField>>()
-        .single(world)?;
-    let window = world
-        .query_filtered::<Entity, With<PrimaryWindow>>()
-        .single(world)?;
-    world.trigger(AcquireFocus {
-        focused_entity: field,
-        window,
-    });
-    assert_eq!(world.resource::<InputFocus>().get(), Some(field));
-    let creature = "oteryn:creature.wolf";
-    world.write_message(KeyboardInput {
-        key_code: KeyCode::KeyO,
-        logical_key: Key::Character(creature.into()),
-        state: ButtonState::Pressed,
-        text: Some(creature.into()),
-        repeat: false,
-        window,
-    });
-    app.update();
-    click(&mut app, false, &Action::Track)?;
-    let add = command(&mut commands)?;
-    assert_eq!(add.kind, 383);
-    assert_eq!(add.payload, change(TrackerAction::Add, creature)?);
+    let fields = app
+        .world_mut()
+        .query::<&EditableText>()
+        .iter(app.world())
+        .count();
+    assert_eq!(fields, 0, "creatures come from the Bestiary's own box");
     Ok(())
 }
 
@@ -637,15 +580,9 @@ fn percentage_control_orders_by_fraction_and_reverses() -> TestResult {
     snapshot.entries[0].thresholds = [1, 5, 10];
     reply(&mut app, &outbox, &snapshot)?;
     click(&mut app, false, &Action::Sort(TrackerSort::Completion))?;
-    let rows = |app: &mut App| {
-        window_texts(app, false)
-            .into_iter()
-            .filter(|text| text.contains(" kills"))
-            .collect::<Vec<_>>()
-    };
-    assert_eq!(rows(&mut app), ["bear: 20/250 kills", "rat: 10/10 kills"]);
-    click(&mut app, false, &Action::Reverse)?;
-    assert_eq!(rows(&mut app), ["rat: 10/10 kills", "bear: 20/250 kills"]);
+    assert_eq!(rows(&mut app, false), ["Bear 20/250", "Rat 10/10"]);
+    click(&mut app, false, &Action::Descending(true))?;
+    assert_eq!(rows(&mut app, false), ["Rat 10/10", "Bear 20/250"]);
     Ok(())
 }
 
@@ -658,7 +595,7 @@ fn tracked_boss_opens_matching_catalogue_entry_across_pages() -> TestResult {
     command(&mut commands)?;
     let key = "oteryn:creature.ferumbras";
     reply(&mut app, &outbox, &tracker(true, &[(key, 7)]))?;
-    click(&mut app, true, &Action::Open(key.into()))?;
+    pointer_click(&mut app, true, key, PointerButton::Primary)?;
     for (after, next, species, name) in [
         (0, Some(1), "oteryn:creature.orc", "Orc"),
         (1, None, key, "Ferumbras"),
@@ -797,32 +734,28 @@ fn recovered_bosstiary_snapshot_keeps_eligible_toggle_and_excludes_zero_kill_bos
 }
 
 #[test]
-fn tracker_options_start_closed_and_toggle_without_network_requests() -> TestResult {
+fn the_order_menu_starts_closed_and_goes_with_its_window() -> TestResult {
+    use crate::bevy_shell::gameplay_dialogs::popup::PopupScrim;
+
     let (mut app, mut commands, outbox) = fixture()?;
     toolbar(&mut app, "bestiary_tracker")?;
     assert_eq!(command(&mut commands)?.kind, 383);
     reply(&mut app, &outbox, &tracker(false, &[]))?;
-    assert!(!control_disabled(&mut app, false, &Action::Refresh)?);
-    let menu = app.world().resource::<State>().shown[0]
-        .as_ref()
-        .ok_or("tracker")?
-        .menu;
-    assert_eq!(
-        app.world().get::<Node>(menu).ok_or("menu")?.display,
-        Display::None
-    );
-    activate_control(&mut app, false, &Action::Refresh)?;
-    assert!(
-        commands.try_recv().is_err(),
-        "hidden refresh submitted a request"
-    );
-    for expected in [Display::Flex, Display::None] {
-        click(&mut app, false, &Action::Menu)?;
-        assert_eq!(
-            app.world().get::<Node>(menu).ok_or("menu")?.display,
-            expected
-        );
-        assert!(commands.try_recv().is_err());
+    assert_eq!(menu_entries(&mut app), 0);
+    click(&mut app, false, &Action::Menu)?;
+    assert_eq!(menu_entries(&mut app), 5);
+    // The window goes, and its menu with it.
+    {
+        let mut owner = app.world_mut().non_send_mut::<HostOwner>();
+        toggle(&mut owner, false);
     }
+    app.update();
+    let scrims = app
+        .world_mut()
+        .query::<&PopupScrim>()
+        .iter(app.world())
+        .count();
+    assert_eq!((menu_entries(&mut app), scrims), (0, 0));
+    assert!(commands.try_recv().is_err());
     Ok(())
 }

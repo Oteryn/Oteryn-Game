@@ -52,4 +52,5 @@ Rules:
 - `ValueChange<u32>` with `is_final: false` comes while the slider moves; ask the server on the final one.
 - There is no picture for a bare item definition id: the client has no such list. Use `Picture::Item`
   with the appearance the server sent, else `Picture::Unknown`.
+- `Picture::Shadow` draws the black outline of a creature the player has not met.
 - Layers: window at most 300, question 320, combo menu 330, hover text 340.
