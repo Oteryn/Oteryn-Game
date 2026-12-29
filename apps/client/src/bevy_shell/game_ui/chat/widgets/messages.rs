@@ -242,7 +242,7 @@ const MONSTER: Color = Color::srgb_u8(255, 154, 87);
 pub(super) fn speech_color(line: Option<&oteryn_session::ChatLine>) -> Color {
     use oteryn_session::{ChatLine, ChatRoom, ChatSpeechMode};
     match line {
-        Some(ChatLine::Private { .. } | ChatLine::PrivateChannel(_)) => PRIVATE_RECEIVED,
+        Some(ChatLine::Private { .. }) => PRIVATE_RECEIVED,
         // Crystal uses highlighted channel speech for the leader and vice-leaders.
         Some(ChatLine::Guild(line)) if matches!(line.rank, 1 | 2) => CHANNEL_HIGHLIGHT,
         Some(ChatLine::Local {
@@ -257,6 +257,7 @@ pub(super) fn speech_color(line: Option<&oteryn_session::ChatLine>) -> Color {
             ChatLine::Local { .. }
             | ChatLine::Room { .. }
             | ChatLine::Party { .. }
+            | ChatLine::PrivateChannel(_)
             | ChatLine::Guild(_),
         ) => SPEECH,
         Some(ChatLine::Dropped) => Color::srgb_u8(250, 96, 96),

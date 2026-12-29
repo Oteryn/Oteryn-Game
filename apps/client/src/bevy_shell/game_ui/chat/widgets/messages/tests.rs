@@ -76,6 +76,11 @@ fn transcript_preserves_entry_boundaries_and_feedback_order() {
         },
     ));
     let rows = texts(&panel);
+    assert_eq!(
+        speech_color(panel.lines.last()),
+        Color::srgb_u8(255, 255, 0),
+        "a player's channel speaks in the channel yellow"
+    );
     assert_eq!(rows.len(), 4);
     assert!(rows[0].contains("Participants"));
     assert!(rows[1].contains("channel speech"));
