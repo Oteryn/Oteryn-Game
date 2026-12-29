@@ -593,6 +593,7 @@ fn stale_revision_selection_pending_capability_and_top_modal_never_dispatch() ->
     assert!(commands.try_recv().is_err());
     Ok(())
 }
+mod batch31_notices;
 mod context;
 mod refresh;
 
