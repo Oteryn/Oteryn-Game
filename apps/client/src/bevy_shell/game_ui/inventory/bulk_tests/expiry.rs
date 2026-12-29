@@ -30,7 +30,7 @@ fn visible_container_expiry_keeps_the_server_sample_until_refreshed() -> Result 
             .query::<(&Text, &ChildOf)>()
             .iter(app.world())
             .any(|(label, parent)| {
-                label.0 == "1m 1s"
+                label.0 == "1m01"
                     && app
                         .world()
                         .get::<Slot>(parent.parent())

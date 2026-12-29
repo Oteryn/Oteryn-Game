@@ -29,7 +29,14 @@ fn label(reply: TimedItemResult, unused: bool) -> Option<String> {
     }
     if let Some(ms) = reply.remaining_ms {
         let seconds = ms.div_ceil(1000);
-        return Some(format!("{}m {}s", seconds / 60, seconds % 60));
+        // As OTClient's item widget writes it (`uiitem.cpp`).
+        return Some(if seconds >= 3600 {
+            format!("{}h{:02}m", seconds / 3600, seconds % 3600 / 60)
+        } else if seconds >= 60 {
+            format!("{}m{:02}", seconds / 60, seconds % 60)
+        } else {
+            format!("{seconds}s")
+        });
     }
     reply.charges.map(|n| format!("{n}×"))
 }
