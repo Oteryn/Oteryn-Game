@@ -232,11 +232,26 @@ impl HostOwner {
                     ..
                 },
                 Choice::Browse,
-            ) => self.request_container_tool(
-                super::controls::ContainerTool::BrowseField,
-                Some((tile.x, tile.y, floor)),
-                None,
-            ),
+            ) => {
+                // OTClient sends the request at once; the reply opens the window.
+                if self.modal_active() {
+                    return false;
+                }
+                self.play.as_ref().is_some_and(|play| {
+                    if play.view.gameplay_input_blocked(&play.link)
+                        || floor != play.view.satellite_player().2
+                    {
+                        return false;
+                    }
+                    let mut panel = play.link.browse_field_panel();
+                    (panel.x, panel.y, panel.floor) = (tile.x, tile.y, floor);
+                    let Some(command) = oteryn_client_ui::browse_field::open(&mut panel) else {
+                        return false;
+                    };
+                    play.link.browse_field_request(command.payload);
+                    true
+                })
+            }
             (
                 Content::Context {
                     npc: Some((tile, entity)),
