@@ -3366,6 +3366,8 @@ def build():
     )
     callbacks[-1]["state_ops"] = [elapsed(knight + "addon_helmet_timer", 7201)]
     druid = prefix + "u7_8/druid_outfits/"
+    druid_offers = len(offers)
+    druid_rewards = len(callbacks)
     body = druid + "druid_body_addon"
     hat = druid + "druid_hat_addon"
     add("l7-druid-body-start", general, "ustan", ["addon"], [storage(body, -1, 1, 0)])
@@ -3427,7 +3429,7 @@ def build():
         )
         source_offer("ceiron", ["task"], 0, topic, states)
     for name, words, item, count, before, topic in [
-        ("water", ["waterskin", "water skin"], 5939, 1, 3, 7),
+        ("water", ["waterskin", "water skin", "water"], 5939, 1, 3, 7),
         ("dust", ["dust", "demon dust"], 5906, 100, 5, 9),
         ("chain", ["chain", "wolf tooth chain"], 5940, 1, 7, 11),
     ]:
@@ -3454,6 +3456,120 @@ def build():
         topic=1,
     )
     source_offer("a_majestic_warwolf", ["addon", "outfit"], 0, 1, states)
+    source_offer("ceiron", ["botanist's container"], 0, 0, [storage(hat, 1, 1)])
+    # Fandom transcript (8781, revision 974990). Offers inherit the paired
+    # reward's provenance, as the offer schema has no sources field.
+    druid_prompts = {
+        0: ["I can only give you one container, sorry. If you lose it, you have to buy one from a representative of the explorer's society."],
+        1: ["I can see in your eyes that you are a honest and friendly person, |PLAYERNAME|. You were patient enough to learn our language and I will grant you a special gift. Will you accept it?"],
+        2: ["What are you thinking! I would never allow you to slay my beloved friends for the sake of your narcism. Only Faolan can grant you a fur like this one."],
+        3: ["I know where the great wolf mother lives, but I will not tell that to just anyone. You have to earn my respect first. Are you willing to help me?"],
+        4: [
+            "I hope that I am not asking too much of you with this task. I heard of a flower which is currently unique in Tibia and can survive at only one place. ...",
+            "This place is somewhere in the bleak mountains of Nargor. I would love to have a sample of its blossom, but the problem is that it seldom actually blooms. ...",
+            "I cannot afford to travel there each day just to check whether the time has already come, besides I have no idea where to start looking. ...",
+            "I would be deeply grateful if you could support me in this matter and collect a sample of the blooming Griffinclaw for me. ...",
+            "Have you understood everything I told you and will fullfil this task for me?",
+        ],
+        5: ["Were you able to obtain a sample of the Griffinclaw?"],
+        6: [
+            "Listen, your next task is not exactly easy either. ...",
+            "In the mountains between Ankrahmun and Tiquanda are two hydra lairs. The northern one has many waterfalls whereas the southern one has just tiny water trickles. ...",
+            "However, these trickles are said to contain water as pure and clean as nowhere else in Tibia. ...",
+            "If you could reach one of these trickles and retrieve a water sample for me, it would be a great help. ...",
+            "It is important that you take the water directly from the trickle, not from the pond - else it will not be so pure anymore. ...",
+            "Have you understood everything I told you and will you fulfil this task for me?",
+        ],
+        7: ["Did you bring me a sample of the water from the hydra cave?"],
+        8: [
+            "I'm glad that you are still with me, |PLAYERNAME|. Especially because my next task might require even more patience from your side than the ones before. ...",
+            "Demons... these unholy creatures should have never been able to walk the earth. They are a brood fuelled only by hatred and malice. ...",
+            "Even if slain, their evil spirit is not fully killed. It needs a blessed stake to release their last bit of fiendishness and turn them into dust. ...",
+            "It does not work all the time, but if you succeed, their vicious spirit is finally defeated. ...",
+            "I want proof that you are on the right side against Zathroth. Bring me 100 ounces of demon dust and I shall be convinced. ...",
+            "You'll probably need to ask a priest for help to obtain a blessed stake. ...",
+            "Have you understood everything I told you and will you fulfil this task for me?",
+        ],
+        9: ["Were you really able to collect 100 ounces of demon dust?"],
+        10: [
+            "I have one final task for you, |PLAYERNAME|. Many months ago, I was trying to free the war wolves which are imprisoned inside the orc fortress. ...",
+            "Unfortunately, my intrusion was discovered and I had to run for my life. During my escape, I lost my favourite wolf tooth chain. ...",
+            "It should still be somewhere in the fortress if the orcs did not try to eat it. I really wish you could retrieve it for me. ...",
+            "It has the letter 'C' carved into one of the teeth. Please look for it. ...",
+            "Have you understood everything I told you and will you fulfil this task for me?",
+        ],
+        11: ["Have you really found my wolf tooth chain??"],
+    }
+    for offer in offers[druid_offers:]:
+        offer["reply"] = (
+            ["Have you brought 50 bear paws and 50 wolf paws?"]
+            if offer["npc"] == "oteryn:npc.ustan"
+            else druid_prompts[offer["next_topic"]]
+        )
+    druid_replies = {
+        "body-start": "Would you like to wear bear paws like I do? No problem, just bring me 50 bear paws and 50 wolf paws and I'll fit them on.",
+        "body": "Excellent! Like promised, here are your bear paws.",
+        "hat-start": "Alright then. Take this botanist's container and return to me once you were able to retrieve a sample. Don't lose patience!",
+        "griffinclaw": "Crunor be praised! The Griffinclaw really exists! Now, I will make sure that it will not become extinct. If you are ready to help me again, just ask me for a task.",
+        "water-start": "Great! Here, take my waterskin and try to fill it with water from this special trickle. Don't lose my waterskin, I will not accept some random dirty waterskin.",
+        "water": "Good work, |PLAYERNAME|! This water looks indeed extremely clear. I will examine it right away. If you are ready to help me again, just ask me for a task.",
+        "dust-start": "Good! I will eagerly await your return.",
+        "dust": "I'm very impressed, |PLAYERNAME|. With this task you have proven that you are not only on the right side, but also quite powerful. If you are ready to help me again, just ask me for a task.",
+        "chain-start": "Thank you so much. I can't wait to wear it around my neck again, it was a special present from Faolan.",
+        "chain": "Crunor be praised! You found my beloved chain! |PLAYERNAME|, you really earned my respect and I consider you as a friend from now on. Remind me to tell you about Faolan sometime.",
+        "language": "Right, I will keep my promise. Faolan roams Tibia freely, but her favourite sleeping cave is on Cormaya. I will cast a spell on you that enables you to speak the wolf language for a while.",
+        "hat": "From now on, you shall be known as |PLAYERNAME|, the bear warrior. You shall be strong and proud as Angros, the great dark bear. He shall guide your path.",
+    }
+    for reward in callbacks[druid_rewards:]:
+        stage = reward["key"].removeprefix("oteryn:quest-reward/l7-druid-")
+        reward["reply"] = [druid_replies[stage]]
+        if stage in ("body-start", "hat-start", "body", "hat"):
+            reward["requires_premium"] = True
+        if reward["outfit"]:
+            reward["forbids_addons"] = [reward["outfit"]]
+            reward["addon_only"] = True
+            reward["achievement"] = "oteryn:achievement/of_wolves_and_bears"
+            reward["achievement_requires_full_outfit"] = True
+        if stage == "hat":
+            reward["creation_sex"] = "male"
+            female = deepcopy(reward)
+            female["key"] += "-female"
+            female["creation_sex"] = "female"
+            female["reply"] = [
+                "From now on, you shall be known as |PLAYERNAME|, the wolf girl. You shall be fast and smart as Morgrar, the great white wolf. He shall guide your path."
+            ]
+            callbacks.append(female)
+    # Ceiron.lua:124-129, 184-194. A filled sample cannot be collected twice.
+    # Never sell a replacement after that use or while either skin is carried.
+    lost_skin = [
+        storage(hat, 3, 3, preserve=True),
+        storage(druid + "ceirons_waterskin", 0, 0, preserve=True),
+    ]
+    absent = [
+        {"item": f"oteryn:item.tibia.i{item}", "minimum": 0, "maximum": 0}
+        for item in (5938, 5939)
+    ]
+    for word, topic, line in [
+        ("ceiron's waterskin", 0, "Have you lost my waterskin?"),
+        ("yes", 12, "I can give you a new one, but I fear that I have to take a small fee for it. Would you like to buy a waterskin for 1000 gold?"),
+    ]:
+        source_offer("ceiron", [word], topic, 12 if topic == 0 else 13, lost_skin)
+        offers[-1].update(reply=[line], inventory=absent, requires_premium=True)
+    add(
+        "l7-druid-replace-waterskin", general, "ceiron", ["yes"], lost_skin,
+        give=(5938, 1), topic=13, fee={"gold": 1000, "include_bank": True},
+    )
+    callbacks[-1].update(
+        repeatable=True, inventory=absent, requires_premium=True,
+        reply=["Here, take my waterskin and try to fill it with water from this special trickle."],
+    )
+    for low, high, greeting in [
+        (0, 8, "GRRRRRRRRRRRRR"),
+        (9, 10, "Interesting. A human who can speak the language of wolves."),
+    ]:
+        source_offer("a_majestic_warwolf", ["hi", "hello", "hail"], 0, 0,
+                     [storage(hat, low, low, high, preserve=True)])
+        offers[-1]["reply"] = [greeting]
     assassin = prefix + "u7_8/assassin_outfits/"
     base = assassin + "assassin_base_outfit"
     first = assassin + "assassin_first_addon"
@@ -3571,8 +3687,8 @@ def build():
                 "gregor": "63-211",
                 "sam": "67-88",
                 "ustan": "63-85",
-                "ceiron": "60-187",
-                "a_majestic_warwolf": "64-75",
+                "ceiron": "60-194",
+                "a_majestic_warwolf": "48-75",
                 "vescu": "56-189",
                 "erayo": "57-114",
                 "atrad": "60-105",
@@ -3580,6 +3696,17 @@ def build():
             callback["sources"] = [
                 f"crystal:{PIN}:{path}:{lines}:sha256:{sha(inputs[path])}"
             ]
+            if callback["key"].startswith("oteryn:quest-reward/l7-druid-"):
+                callback["sources"].extend([
+                    "https://tibia.fandom.com/index.php?curid=8780&oldid=795584",
+                    "https://tibia.fandom.com/index.php?curid=8781&oldid=974990",
+                ])
+                if callback["key"].endswith("-replace-waterskin"):
+                    callback["sources"].append("https://tibia.fandom.com/wiki/Ceiron%27s_Waterskin")
+                if callback["outfit"]:
+                    callback["sources"].append(
+                        "https://tibia.fandom.com/index.php?curid=62870&oldid=753005"
+                    )
     # L8: source looktypes are explicit sex-qualified grants, including cross-family rewards.
     for key, maximum, npc in [
         (prefix + "u7_8/hunter_outfits/hunter/addon_glove", 1, "legola"),
@@ -5767,7 +5894,7 @@ def build():
     dream_document = {"schema": 1, "tracks": dream_tracks, "callbacks": dream_callbacks}
     validate_callbacks(dream_document)
     declarations = [row for row in declarations if row not in dream_tracks]
-    classic_routes = ("kilmaresh-wanted-", "sven-", "l12-cave-explorer-", "l12-spike-", "l2-battle-mage-")
+    classic_routes = ("kilmaresh-wanted-", "sven-", "l12-cave-explorer-", "l12-spike-", "l2-battle-mage-", "l7-druid-hat-female", "l7-druid-replace-waterskin")
     classic_callbacks = [
         row
         for row in callbacks

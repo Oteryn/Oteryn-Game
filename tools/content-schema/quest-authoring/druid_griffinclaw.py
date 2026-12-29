@@ -33,13 +33,24 @@ def callback():
         "storage": [{
             "track": "oteryn:quest-progress/quest/u7_8/druid_outfits/griffinclaw_flower",
             "minimum": 0,
-            "maximum": 0,
+            "maximum": 1,
             "set": 1,
+        }, {
+            "track": "oteryn:quest-progress/quest/u7_8/druid_outfits/druid_hat_addon",
+            "minimum": 1,
+            "maximum": 1,
+            "set": 1,
+            "preserve": True,
+        }],
+        "state_operations": [{
+            "track": "oteryn:quest-progress/quest/u7_8/druid_outfits/griffinclaw_harvest_time",
+            "from": {"kind": "elapsed_at_least", "seconds": 20 * 60 * 60},
+            "effect": {"kind": "set_now"},
         }],
         "offerings": [],
         "return_on_failure": False,
-        "failure_message": None,
-        "sources": [
+        "failure_message": "You just collected a fragile griffinclaw. At least wait for the rest of the plant to recover a bit before gathering more.",
+        "sources": ["https://tibia.fandom.com/wiki/Blooming_Griffinclaw"] + [
             f"{donor}/{path}:{lines}:sha256:{digest}"
             for donor in (CRYSTAL, CANARY)
             for path, lines, digest in (
