@@ -12,6 +12,7 @@ mod boss_difficulty;
 mod boss_rewards;
 mod every_form;
 mod friend_settings;
+mod furniture;
 mod guild;
 mod guild_bank;
 mod guild_founding;
