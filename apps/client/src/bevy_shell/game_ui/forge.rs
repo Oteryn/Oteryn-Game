@@ -177,7 +177,7 @@ impl State {
         self.items.iter().find(|item| item.handle.get() == handle)
     }
     /// The price of the chosen pair.
-    fn price(&self, panel: &Panel) -> Option<&wire::Quote> {
+    fn price<'a>(&'a self, panel: &'a Panel) -> Option<&'a wire::Quote> {
         let same = |quote: &&wire::Quote| {
             matches!(quote.selection, wire::Selection::Pair { operation, first, second, .. }
                 if operation == panel.operation

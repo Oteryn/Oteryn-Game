@@ -16,6 +16,10 @@ fn header(tool: Tool) -> impl Fn(&mut App) -> Option<Entity> {
     }
 }
 
+fn texts(rows: &[&str]) -> Vec<String> {
+    rows.iter().map(|row| (*row).to_owned()).collect()
+}
+
 /// Opens the analyser alone and its menu with the right button.
 fn menu_of(client: &mut Client, tool: Tool) -> TestResult<Vec<String>> {
     open(client.app.world().non_send::<HostOwner>(), tool);
@@ -42,7 +46,6 @@ fn each_analyser_offers_reset_first_and_its_own_entries() -> TestResult {
         rows.splice(0..0, ["Reset Data".to_owned(), "-".to_owned()]);
         rows
     };
-    let texts = |rows: &[&str]| rows.iter().map(|row| (*row).to_owned()).collect::<Vec<_>>();
     let mut impact = texts(&[
         "Reset Data",
         "Reset All-Time High",

@@ -54,7 +54,7 @@ fn progress() -> Result<Vec<u8>, Error> {
         .iter()
         .flat_map(|page| page.iter())
         .map(|creature| {
-            Ok(progression::bestiary::BestiaryRaceProgress {
+            Ok(wire::bestiary::BestiaryRaceProgress {
                 race: NonZeroU32::new(creature.0.into()).ok_or("race")?,
                 kill_count: 1,
                 kill_thresholds: [10, 20, 30],

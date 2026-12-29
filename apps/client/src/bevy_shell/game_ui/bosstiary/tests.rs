@@ -16,6 +16,7 @@ mod confirm_cases;
 mod window_cases;
 
 use super::{controls::Filter, *};
+use bevy::text::EditableText;
 
 #[test]
 fn bosstiary_activation_is_fenced_by_foreground_map_modal() -> Result<(), Box<dyn std::error::Error>>
@@ -675,13 +676,25 @@ fn the_filters_stay_in_the_client_and_preserve_the_selected_boss()
     let [ferumbras, morgaroth] = ["oteryn:creature.ferumbras", "oteryn:creature.morgaroth"];
     let shown = cards(&mut app);
     assert!(shown.iter().any(|key| key == ferumbras) && shown.iter().any(|key| key == morgaroth));
-    check(&mut app, |filter| *filter == Filter::Stage(0), false)?;
+    check(
+        &mut app,
+        |filter: &Filter| *filter == Filter::Stage(0),
+        false,
+    )?;
     assert_eq!(cards(&mut app), [ferumbras]);
-    check(&mut app, |filter| *filter == Filter::Stage(0), true)?;
-    check(&mut app, |filter| *filter == Filter::Type(0), false)?;
+    check(
+        &mut app,
+        |filter: &Filter| *filter == Filter::Stage(0),
+        true,
+    )?;
+    check(
+        &mut app,
+        |filter: &Filter| *filter == Filter::Type(0),
+        false,
+    )?;
     assert!(cards(&mut app).is_empty());
     assert!(window_text(&mut app).contains("No bosses match the filters."));
-    check(&mut app, |filter| *filter == Filter::Type(0), true)?;
+    check(&mut app, |filter: &Filter| *filter == Filter::Type(0), true)?;
     // The filters and the pages are the client's own: nothing was sent for them.
     assert!(commands.try_recv().is_err());
 

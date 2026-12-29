@@ -5,6 +5,7 @@ use oteryn_client_runtime::{
     party::{PartyResponse, party},
     party_skull,
 };
+use oteryn_renderer::TileCoord;
 use oteryn_session::{AppliedDelta, CommandStatus, EntityKind, SessionEvent};
 
 const PARTNER: EntityRef = EntityRef {

@@ -8,10 +8,10 @@ pub(super) fn body_height(widget: Widget, saved: f32, floating: bool, available:
         return saved;
     }
     let outer = match widget {
-        Widget::BattleList if !floating && available >= 720. => super::otui::BATTLE_H,
-        Widget::Skills => super::otui::SKILLS_H,
-        Widget::Vip => super::otui::VIP_H,
-        Widget::AnalyticsSelector => super::otui::SELECTOR_H,
+        Widget::BattleList if !floating && available >= 720. => super::super::otui::BATTLE_H,
+        Widget::Skills => super::super::otui::SKILLS_H,
+        Widget::Vip => super::super::otui::VIP_H,
+        Widget::AnalyticsSelector => super::super::otui::SELECTOR_H,
         _ => return saved,
     };
     (outer - HEADER - BORDER).max(MIN_CONTENT)
@@ -26,7 +26,7 @@ fn selector_scroll_viewport_keeps_the_nine_standard_tools_visible() {
         let body = body_height(widget, saved, floating, 900.);
         let frame = HEADER + BORDER;
         assert_eq!(body + frame, 237.);
-        let last_bottom = super::otui::SELECTOR_Y - HEADER + 9. * 20. + 8. * 2.;
+        let last_bottom = super::super::otui::SELECTOR_Y - HEADER + 9. * 20. + 8. * 2.;
         assert!(body >= last_bottom && body <= last_bottom + 2. + 22.);
         assert_eq!(body_height(widget, 180., floating, 900.), 180.);
     }

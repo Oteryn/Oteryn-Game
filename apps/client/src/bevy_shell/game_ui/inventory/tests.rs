@@ -463,8 +463,8 @@ fn modal_fence_context_menu_blocks_background_and_keeps_its_own_open_command() -
                 &skins,
                 slot,
                 Vec2::ZERO,
-                extras::ItemExtras {
-                    kind: extras::MenuKind::Container,
+                super::extras::ItemExtras {
+                    kind: super::extras::MenuKind::Container,
                     ..Default::default()
                 },
             )

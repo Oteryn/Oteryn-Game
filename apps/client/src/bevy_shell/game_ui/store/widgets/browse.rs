@@ -344,10 +344,8 @@ pub(super) fn products(
     for group in &groups {
         product(commands, skin, list, key, panel, products, group);
     }
-    if let Some(page) = &panel.browser.page {
-        if products.is_empty() {
-            label(commands, skin, list, "No products on this page");
-        }
+    if panel.browser.page.is_some() && products.is_empty() {
+        label(commands, skin, list, "No products on this page");
     }
     pages(commands, skin, left, key, panel);
     let right = scrolled(commands, content, 4);

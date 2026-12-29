@@ -131,6 +131,7 @@ pub(in crate::bevy_shell::game_ui::chat) fn tab_menu(
             line: None,
             recipient: None,
             npc: None,
+            notice: None,
             font_px: console.display.font_px,
         },
     };

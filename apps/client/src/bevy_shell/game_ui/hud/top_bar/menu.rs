@@ -29,7 +29,7 @@ const STYLES: [(&str, &str); 4] = [
 ];
 
 /// The skills in the order of `skillsTuples`, each by its place in the saved settings.
-const SKILLS: [(usize, &'static str, &'static str); 8] = [
+const SKILLS: [(usize, &str, &str); 8] = [
     (0, "Magic Level", "poziom magiczny"),
     (4, "Axe Fighting Skill", "walkę toporem"),
     (2, "Club Fighting Skill", "walkę obuchem"),

@@ -7,7 +7,7 @@ use std::time::Duration;
 
 const SEARCH_DELAY: Duration = Duration::from_millis(150);
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Combo {
     Category,
     Trader,

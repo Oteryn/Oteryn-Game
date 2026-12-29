@@ -479,7 +479,7 @@ pub(super) fn persist(
             .single()
             .is_ok_and(|w| w.width() / scale.as_deref().map_or(1., |s| s.0.max(0.01)) >= 1600.)
         && !state.user_layout
-        && widgets.pristine()
+        && widgets.pristine(false)
     {
         widgets.left = true;
     }

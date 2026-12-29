@@ -19,7 +19,6 @@ use super::{
 use bevy::{
     input_focus::{FocusCause, InputFocus},
     prelude::*,
-    text::EditableText,
     ui::InteractionDisabled,
     ui_widgets::{Activate, ValueChange},
 };

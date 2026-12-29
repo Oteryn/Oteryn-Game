@@ -901,9 +901,9 @@ fn forge_retries_unresolved_occurrence_then_allows_new_submit() -> Result<(), Er
     assert!(!has_text(&mut app, "Retry"));
 
     // A settled pair still requires current candidates and a fresh quote.
-    let [second, first] = <[wire::Item; 2]>::try_from(twins(&[(4, 1)])?).map_err(|_| "twins")?;
-    quote.first = first;
-    quote.second = second;
+    let [partner, fused] = <[wire::Item; 2]>::try_from(twins(&[(4, 1)])?).map_err(|_| "twins")?;
+    quote.first = fused;
+    quote.second = partner;
     apply_preview(
         &outbox,
         commands.try_recv()?,

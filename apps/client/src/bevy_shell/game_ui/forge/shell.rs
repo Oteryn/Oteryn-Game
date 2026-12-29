@@ -207,7 +207,7 @@ impl Window {
                     Body::Pair(Box::new(pair::build(commands, draw, page, key.1)))
                 }
                 Tab::Conversion => Body::Conversion(conversion::build(commands, page)),
-                Tab::History => Body::History(history::build(commands, page)),
+                Tab::History => Body::History(history::build(page)),
             };
             self.body = Some((key, body));
         }

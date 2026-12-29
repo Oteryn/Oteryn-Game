@@ -492,13 +492,6 @@ fn floating_shop_remains_nonmodal_and_actual_controls_respect_higher_modal() -> 
     );
     let option = option_entry(&mut app, |kind| matches!(kind, Kind::IgnoreCapacity))?;
     // The options menu is a layer of its own; a dialog above it still takes the input.
-    app.update();
-    let options = app
-        .world_mut()
-        .query::<(Entity, &Action)>()
-        .iter(app.world())
-        .find_map(|(entity, action)| matches!(action.kind, Kind::Options).then_some(entity))
-        .ok_or("options")?;
     app.world_mut()
         .spawn((super::super::GameModal, GlobalZIndex(300), Node::default()));
     app.world_mut().trigger(Activate { entity: option });

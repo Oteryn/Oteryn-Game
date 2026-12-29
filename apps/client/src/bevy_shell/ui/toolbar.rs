@@ -425,7 +425,6 @@ pub(in crate::bevy_shell) fn shortcut_label(label: &str) -> &str {
         "NPC Trade" => "Handel z NPC",
         "Outfit" => "Strój",
         "Outfit Memorial" => "Pamiątka stroju",
-        "Prey Widget" => "Panel zdobyczy",
         "Private Channels" => "Prywatne kanały",
         "Report Bug" => "Zgłoś błąd",
         "Report Player" => "Zgłoś gracza",

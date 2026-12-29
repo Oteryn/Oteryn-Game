@@ -27,7 +27,7 @@ pub(super) struct View {
     table: Region<Table>,
 }
 
-pub(super) fn build(commands: &mut Commands, page: Entity) -> View {
+pub(super) fn build(page: Entity) -> View {
     View {
         table: Region::new(page),
     }

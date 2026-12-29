@@ -1,5 +1,6 @@
 use super::*;
 use oteryn_client_runtime::player_report as wire;
+use oteryn_renderer::TileCoord;
 
 mod batch20_from_chat;
 mod batch27_utilities;

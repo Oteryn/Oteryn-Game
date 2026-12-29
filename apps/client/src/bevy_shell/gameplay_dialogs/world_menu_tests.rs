@@ -335,7 +335,7 @@ fn hints(client: &mut Client) -> Vec<String> {
     let rows: Vec<Vec<_>> = world
         .query_filtered::<&Children, With<super::popup::PopupEntry>>()
         .iter(world)
-        .map(|children| children.iter().collect())
+        .map(|children| children.iter().copied().collect())
         .collect();
     let mut hints: Vec<_> = rows
         .into_iter()

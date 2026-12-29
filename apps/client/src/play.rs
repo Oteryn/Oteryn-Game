@@ -157,7 +157,6 @@ pub(crate) use {
     feature_0011_world_interaction::input::PointerAction,
     feature_0013_paced_movement::protocol::StepReceipt,
     feature_0017_attack::view::health as battle_row_health,
-    feature_0148_wheel_allocation::input::gem_presentation::Action as GemControl,
     feature_local_minimap::input::MinimapSaves,
     resource_hud::{CombatLine, GROUPS as SKILLS_GROUPS},
 };
