@@ -399,13 +399,14 @@
     },
     {
       "npc": "oteryn:npc.elane",
-      "greet": "Welcome to the paladins' guild, |PLAYERNAME|! How can I help you?",
+      "greet": "Hi, |PLAYERNAME|! What can I do for you?",
       "farewell": "Bye, |PLAYERNAME|.",
       "walkaway": "Bye, |PLAYERNAME|.",
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/elane.lua:328:sha256:beb84839e9b7b878fc276659bcbc0577bd82210f3cf900f53e5ddeb25dcc2cef",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/elane.lua:329:sha256:beb84839e9b7b878fc276659bcbc0577bd82210f3cf900f53e5ddeb25dcc2cef",
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/elane.lua:330:sha256:beb84839e9b7b878fc276659bcbc0577bd82210f3cf900f53e5ddeb25dcc2cef"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/elane.lua:330:sha256:beb84839e9b7b878fc276659bcbc0577bd82210f3cf900f53e5ddeb25dcc2cef",
+        "https://tibia.fandom.com/wiki/Hunter_Outfits_Quest/Spoiler"
       ]
     },
     {

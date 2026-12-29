@@ -2998,13 +2998,15 @@
         }
       ],
       "reply": [
-        "Will you help me with this task?"
+        "Oh, my winged tiara? Those are traditionally awarded after having completed a difficult task for our guild, only to female aspirants though. Male warriors will receive a hooded cloak."
       ]
     },
     {
       "npc": "oteryn:npc.elane",
       "keywords": [
-        "chicken wing"
+        "chicken wing",
+        "enchanted chicken wings",
+        "5 enchanted chicken wings"
       ],
       "topic": 0,
       "next_topic": 6,
@@ -3017,7 +3019,7 @@
         }
       ],
       "reply": [
-        "Will you help me with this task?"
+        "Were you able to get hold of 5 enchanted chicken wings?"
       ]
     },
     {
@@ -3036,13 +3038,14 @@
         }
       ],
       "reply": [
-        "Will you help me with this task?"
+        "I'm so excited! Have you really found my crossbow?"
       ]
     },
     {
       "npc": "oteryn:npc.elane",
       "keywords": [
-        "leather"
+        "leather",
+        "leathers"
       ],
       "topic": 0,
       "next_topic": 5,
@@ -3055,7 +3058,7 @@
         }
       ],
       "reply": [
-        "Will you help me with this task?"
+        "Did you bring me 100 pieces of lizard leather and 100 pieces of red dragon leather?"
       ]
     },
     {
@@ -3147,7 +3150,7 @@
         }
       ],
       "reply": [
-        "Will you help me with this task?"
+        "Ah, have you brought one piece of royal steel, draconian steel and hell steel each?"
       ]
     },
     {
@@ -3172,7 +3175,7 @@
         }
       ],
       "reply": [
-        "Will you help me with this task?"
+        "So you are saying that you would like to prove that you deserve to wear such a hooded cloak?"
       ]
     },
     {
@@ -3197,7 +3200,13 @@
         }
       ],
       "reply": [
-        "Will you help me with this task?"
+        "Alright, I will give you a chance. Pay close attention to what I'm going to tell you now. ...",
+        "Recently, one of our members moved to Liberty Bay out of nowhere, talking about some strange cult. That is not the problem, but he took my favourite crossbow with him. ...",
+        "Please find my crossbow. It has my name engraved on it and is very special to me. ...",
+        "Secondly, we need a lot of leather for new quivers. 100 pieces of lizard leather and 100 pieces of red dragon leather should suffice. ...",
+        "Third, since we are giving out tiaras, we are always in need of enchanted chicken wings. Please bring me 5, that would help us tremendously. ...",
+        "Lastly, for our arrow heads we need a lot of steel. Best would be one piece of royal steel, one piece of draconian steel and one piece of hell steel. ...",
+        "Did you understand everything I told you and are willing to handle this task?"
       ]
     },
     {
