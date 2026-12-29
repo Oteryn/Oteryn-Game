@@ -33,12 +33,19 @@ macro_rules! active_war_predicate {
 pub(super) use active_war_predicate;
 
 // The scan and the war's own transaction use the same rules; `reset` is the locked World reset.
+macro_rules! unanswered_war_expired {
+    () => {
+        "w.accepted_reset_epoch IS NULL AND w.declared_at<=
+         floor(extract(epoch FROM transaction_timestamp())*1000)::bigint-604800000"
+    };
+}
 macro_rules! pending_war_predicate {
     () => {
-        "w.state=1 AND w.stake_gold IS NOT NULL \
-         AND (d.state>=3 OR o.state>=3 OR w.accepted_reset_epoch<(SELECT reset_epoch FROM reset)) \
-         AND NOT ((d.state>=3 OR o.state>=3) AND w.accepted_reset_epoch IS NOT NULL \
-                  AND greatest(w.declaring_frags,w.opposing_frags)>=w.frag_limit)"
+        concat!("w.state=1 AND ((", unanswered_war_expired!(), ") OR (
+         w.stake_gold IS NOT NULL
+         AND (d.state>=3 OR o.state>=3 OR w.accepted_reset_epoch<(SELECT reset_epoch FROM reset))
+         AND NOT ((d.state>=3 OR o.state>=3) AND w.accepted_reset_epoch IS NOT NULL
+                  AND greatest(w.declaring_frags,w.opposing_frags)>=w.frag_limit)))")
     };
 }
 macro_rules! due_war_predicate {
@@ -192,10 +199,21 @@ impl DurabilityRoot {
                                 (i64::from(stakes.declaring), Some(i64::from(stakes.opposing))),
                             _ => (0, None),
                         };
+                        // Read refusals only after the opposing leader's transaction can finish.
+                        sqlx::query("SELECT guild_id FROM game_guilds
+                            WHERE guild_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid
+                            FOR NO KEY UPDATE")
+                            .bind(opponent.as_slice()).bind(world.as_slice()).execute(&mut *tx).await?;
                         let inserted = sqlx::query(
                             "INSERT INTO game_guild_wars(war_id,world_id,declaring_guild,opposing_guild,state,frag_limit,duration_days,declared_at,stake_gold,opposing_stake_gold)
                              SELECT encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,guild_id,1,$5,$6,$7,$8,$9
-                             FROM game_guilds WHERE guild_id=encode($4,'hex')::uuid AND world_id=encode($2,'hex')::uuid AND state=2
+                             FROM game_guilds opponent WHERE opponent.guild_id=encode($4,'hex')::uuid AND opponent.world_id=encode($2,'hex')::uuid AND opponent.state=2
+                               AND NOT EXISTS (
+                                 SELECT 1 FROM game_guild_wars w WHERE w.world_id=encode($2,'hex')::uuid
+                                   AND LEAST(w.declaring_guild,w.opposing_guild)=LEAST(encode($3,'hex')::uuid,opponent.guild_id)
+                                   AND GREATEST(w.declaring_guild,w.opposing_guild)=GREATEST(encode($3,'hex')::uuid,opponent.guild_id)
+                                   AND w.ended_reason=3
+                                   AND w.ends_at>floor(extract(epoch FROM transaction_timestamp())*1000)::bigint-604800000)
                              ON CONFLICT DO NOTHING")
                             .bind(war_id.as_slice()).bind(world.as_slice()).bind(actor_guild.as_slice())
                             .bind(opponent.as_slice()).bind(i32::from(frag_limit)).bind(i32::from(duration_days))
@@ -204,7 +222,7 @@ impl DurabilityRoot {
                     }
                     GuildWarIntent::Accept { war } if war == war_id => {
                         let changed = sqlx::query(
-                            "UPDATE game_guild_wars
+                            concat!("UPDATE game_guild_wars w
                              SET state=CASE WHEN stake_gold IS NULL THEN 2 ELSE 1 END,
                                  started_at=CASE WHEN stake_gold IS NULL THEN $1 END,
                                  ends_at=CASE WHEN stake_gold IS NULL THEN $1+duration_days::bigint*86400000 END,
@@ -212,7 +230,8 @@ impl DurabilityRoot {
                                     (SELECT reset_epoch FROM game_world_reset_read_locked(world_id)), 0) END
                              WHERE war_id=encode($2,'hex')::uuid AND world_id=encode($3,'hex')::uuid
                                AND opposing_guild=encode($4,'hex')::uuid AND state=1 AND accepted_reset_epoch IS NULL
-                               AND (opposing_stake_gold IS NULL OR $5)")
+                               AND (opposing_stake_gold IS NULL OR $5)
+                               AND NOT (", unanswered_war_expired!(), ")"))
                             .bind(now).bind(war.as_slice()).bind(world.as_slice()).bind(actor_guild.as_slice()).bind(two_stakes)
                             .execute(&mut *tx).await.map_err(war_write_error)?.rows_affected();
                         if changed != 1 { return Err(GuildError::InvalidInput); }
@@ -220,12 +239,14 @@ impl DurabilityRoot {
                     GuildWarIntent::Refuse { war } | GuildWarIntent::Cancel { war } if war == war_id => {
                         let refused = matches!(intent, GuildWarIntent::Refuse { .. });
                         let changed = sqlx::query(
-                            "UPDATE game_guild_wars SET state=3,ended_reason=CASE WHEN $4 THEN 3 ELSE 4 END
+                            concat!("UPDATE game_guild_wars w SET state=3,ended_reason=CASE WHEN $4 THEN 3 ELSE 4 END,
+                                ends_at=CASE WHEN $4 THEN floor(extract(epoch FROM clock_timestamp())*1000)::bigint END
                              WHERE war_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid AND state=1
                                AND CASE WHEN $4 THEN opposing_guild=encode($3,'hex')::uuid AND accepted_reset_epoch IS NULL
+                                           AND NOT (", unanswered_war_expired!(), ")
                                         ELSE declaring_guild=encode($3,'hex')::uuid AND (accepted_reset_epoch IS NULL OR
                                           (declaring_frags<frag_limit AND opposing_frags<frag_limit AND
-                                           accepted_reset_epoch>=coalesce((SELECT reset_epoch FROM game_world_reset_read_locked(world_id)),0))) END")
+                                           accepted_reset_epoch>=coalesce((SELECT reset_epoch FROM game_world_reset_read_locked(world_id)),0))) END"))
                             .bind(war.as_slice()).bind(world.as_slice()).bind(actor_guild.as_slice()).bind(refused)
                             .execute(&mut *tx).await?.rows_affected();
                         if changed != 1 { return Err(GuildError::InvalidInput); }
@@ -521,7 +542,7 @@ async fn advance_pending_war(
         "WITH reset AS MATERIALIZED (
            SELECT reset_epoch FROM game_world_reset_read_locked(encode($1,'hex')::uuid)
          ), pending AS (
-           SELECT w.war_id, d.state>=3 OR o.state>=3 AS disbanding,
+           SELECT w.war_id, (d.state>=3 OR o.state>=3 OR (", unanswered_war_expired!(), ")) AS cancel,
              game_war_started_at(w.world_id,w.accepted_reset_epoch,(SELECT reset_epoch FROM reset)) AS started
            FROM game_guild_wars w
            JOIN game_guilds d ON d.guild_id=w.declaring_guild
@@ -530,10 +551,10 @@ async fn advance_pending_war(
            FOR UPDATE OF w
          )
          UPDATE game_guild_wars w
-         SET state=CASE WHEN p.disbanding THEN 3 ELSE 2 END,
-             started_at=CASE WHEN NOT p.disbanding THEN p.started END,
-             ends_at=CASE WHEN NOT p.disbanding THEN p.started+w.duration_days::bigint*86400000 END,
-             ended_reason=CASE WHEN p.disbanding THEN 4 END
+         SET state=CASE WHEN p.cancel THEN 3 ELSE 2 END,
+             started_at=CASE WHEN NOT p.cancel THEN p.started END,
+             ends_at=CASE WHEN NOT p.cancel THEN p.started+w.duration_days::bigint*86400000 END,
+             ended_reason=CASE WHEN p.cancel THEN 4 END
          FROM pending p WHERE w.war_id=p.war_id",
     )).bind(world.as_slice()).bind(war)
      .execute(&mut **tx).await?;
