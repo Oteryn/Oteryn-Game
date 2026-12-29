@@ -1,5 +1,5 @@
-use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 use super::{TestResult, quest_world_callbacks_fixtures as quest_world_callbacks};
+use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 
 use oteryn_gameplay_quests::quest::world_callbacks::Position;
 
@@ -129,15 +129,40 @@ pub(super) async fn exercise(
     for (index, x) in [32778, 32776, 32774].into_iter().enumerate() {
         let approach = x.clamp(32775, 32777);
         walk_reward_row(owner, admitted, approach).await?;
-        let site = Position { x, y: 32253, floor: -8 };
-        assert_eq!(use_at(owner, admitted, site, 2472).await?, UseDisposition::Rejected);
+        let site = Position {
+            x,
+            y: 32253,
+            floor: -8,
+        };
+        assert_eq!(
+            use_at(owner, admitted, site, 2472).await?,
+            UseDisposition::Rejected
+        );
         assert_eq!(progress(h, "stage").await?, 1);
-        drop_filler(owner, admitted, h, fence.item_fence(), Position { x: approach, y: 32252, floor: -8 }, 999000 + u64::try_from(index)?).await?;
+        drop_filler(
+            owner,
+            admitted,
+            h,
+            fence.item_fence(),
+            Position {
+                x: approach,
+                y: 32252,
+                floor: -8,
+            },
+            999000 + u64::try_from(index)?,
+        )
+        .await?;
         let command = admitted.continuity.next_command_id;
         let payload = super::questpc7_hoist_story_fixtures::target(owner, site, 2472)?;
-        assert_eq!(use_at(owner, admitted, site, 2472).await?, UseDisposition::Committed);
+        assert_eq!(
+            use_at(owner, admitted, site, 2472).await?,
+            UseDisposition::Committed
+        );
         let replay = quest_world_callbacks::wire(owner, admitted, command, 2, payload).await?;
-        assert_eq!(oteryn_protocol_oteryn::world_object::decode_use_result(&replay).map_err(debug)?, UseDisposition::Committed);
+        assert_eq!(
+            oteryn_protocol_oteryn::world_object::decode_use_result(&replay).map_err(debug)?,
+            UseDisposition::Committed
+        );
     }
     assert_eq!(progress(h, "stage").await?, 3);
     assert_eq!(quantity(h, "oteryn:item.tibia.i3208").await?, 1);
@@ -149,7 +174,10 @@ pub(super) async fn exercise(
     let entries: i64 = sqlx::query_scalar("SELECT count(*) FROM game_item_container_entries WHERE character_id=encode($1,'hex')::uuid").bind(id(41).as_slice()).fetch_one(&h.pool).await?;
     assert_eq!(entries, 20);
     walk_reward_row(owner, admitted, 32776).await?;
-    assert_ne!(use_at(owner, admitted, position, 2472).await?, UseDisposition::Committed);
+    assert_ne!(
+        use_at(owner, admitted, position, 2472).await?,
+        UseDisposition::Committed
+    );
     assert_eq!(quantity(h, "oteryn:item.tibia.i3208").await?, 1);
     assert_eq!(
         quantity(h, "oteryn:item.tibia.i3031").await? - gold_before,

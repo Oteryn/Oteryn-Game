@@ -348,7 +348,9 @@ async fn hit(
                 identity: target.placement_identity(),
                 generation: actor.generation,
             },
-            runtime.live_creature_health(target).ok_or("live Juggernaut health")?,
+            runtime
+                .live_creature_health(target)
+                .ok_or("live Juggernaut health")?,
         )
     };
     let command = admitted.continuity.next_command_id;

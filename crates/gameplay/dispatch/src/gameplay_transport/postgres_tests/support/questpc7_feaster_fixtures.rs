@@ -1,5 +1,5 @@
-use crate::gameplay_transport::connection::FreshAdmissionAuthority;
 use super::fixture::{Harness, debug};
+use crate::gameplay_transport::connection::FreshAdmissionAuthority;
 
 use super::{AdmittedSession, ComposedFreshAdmission, TestResult};
 
@@ -93,7 +93,14 @@ async fn pack(
     .bind(format!("oteryn:item.tibia.i{item}"))
     .fetch_one(&h.pool)
     .await?;
-    super::qengine_rewards_fixtures::into_bag(owner, a, *instance.as_bytes(), *bag.as_bytes(), command).await
+    super::qengine_rewards_fixtures::into_bag(
+        owner,
+        a,
+        *instance.as_bytes(),
+        *bag.as_bytes(),
+        command,
+    )
+    .await
 }
 
 async fn at(
@@ -247,7 +254,10 @@ pub(super) async fn begin(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     a: &mut AdmittedSession,
     h: &Harness,
-) -> TestResult<(Vec<Callback>,oteryn_protocol_oteryn::world_spatial_entities::EntityRef)> {
+) -> TestResult<(
+    Vec<Callback>,
+    oteryn_protocol_oteryn::world_spatial_entities::EntityRef,
+)> {
     let version: String = sqlx::query_scalar("SHOW server_version")
         .fetch_one(&h.pool)
         .await?;
@@ -294,7 +304,7 @@ pub(super) async fn begin(
     norbert_confirmation(owner, a, npc, true).await?;
     assert_eq!(value(owner, a, TRACK).await?, 0);
     assert_eq!(carried(h, 32582).await?, 1);
-    Ok((rows,npc))
+    Ok((rows, npc))
 }
 
 pub(super) async fn exercise(
@@ -302,7 +312,7 @@ pub(super) async fn exercise(
     a: &mut AdmittedSession,
     h: &Harness,
 ) -> TestResult {
-    let (rows,npc)=begin(owner,a,h).await?;
+    let (rows, npc) = begin(owner, a, h).await?;
     // A STEP callback needs an actual crossing after accepting the mission.
     step(
         owner,
@@ -434,7 +444,8 @@ pub(super) async fn exercise(
         assert_eq!(click(owner, a, sample).await?, UseDisposition::Committed);
         if let Some((command, payload)) = replay {
             let before = receipts(h).await?;
-            let reply = super::quest_world_callbacks_fixtures::wire(owner, a, command, 2, payload).await?;
+            let reply =
+                super::quest_world_callbacks_fixtures::wire(owner, a, command, 2, payload).await?;
             assert_eq!(
                 oteryn_protocol_oteryn::world_object::decode_use_result(&reply).map_err(debug)?,
                 UseDisposition::Committed
