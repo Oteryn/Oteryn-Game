@@ -1,4 +1,7 @@
 use super::*;
+#[path = "tests/attack_next.rs"]
+mod attack_next;
+
 #[test]
 fn hotkeys_add_edit_remove() {
     let mut p = crate::play::ReferencePreferences::default();
