@@ -73,6 +73,7 @@ impl ChannelSpellStates {
         }
         let to_swimming = has_swimming_ground(&ids);
         let mut next = current.clone();
+        next.conditions.set_swimming(to_swimming);
         if super::super::monster_profile_cycle::physical_spell::cures_phosphorus(&ids) {
             next.conditions.remove_definition(SPECIAL_TILES.curse);
         }

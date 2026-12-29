@@ -818,6 +818,7 @@ pub struct ConditionStore<S> {
     cleanse_immunities: Vec<CleanseImmunity>,
     /// EQUIP-0 §4: ephemeral equipped suppressions, retained when death clears instances.
     suppressed: std::collections::BTreeSet<ConditionType>,
+    swimming: bool,
     next_sequence: u32,
     /// The simulation tick (its semantic time) of the current pass and the ticks it has dealt.
     pass_at: u64,
@@ -834,6 +835,7 @@ impl<S> Default for ConditionStore<S> {
             outfit_overlay: None,
             cleanse_immunities: Vec::new(),
             suppressed: std::collections::BTreeSet::new(),
+            swimming: false,
             next_sequence: 0,
             pass_at: 0,
             pass_ticks: 0,
@@ -910,6 +912,18 @@ impl<S: Clone> ConditionStore<S> {
     /// Empty store; fresh admission separately restores the durable condition snapshot.
     pub fn new() -> Self {
         Self::default()
+    }
+
+    pub fn set_swimming(&mut self, swimming: bool) {
+        self.swimming = swimming;
+        if swimming {
+            self.remove_type(ConditionType::Invisible);
+            self.remove_type(ConditionType::Status(StatusKind::Invisible));
+        }
+    }
+
+    pub fn is_swimming(&self) -> bool {
+        self.swimming
     }
 
     /// Pure current-time view; expired status never remains effective before cleanup.
@@ -1159,6 +1173,14 @@ impl<S: Clone> ConditionStore<S> {
         now.checked_add(u64::from(bound_ms) * MICROS_PER_MS)
             .ok_or(ConditionRefusal::ArithmeticBounds)?;
         let condition_type = definition.condition_type();
+        if self.swimming
+            && matches!(
+                condition_type,
+                ConditionType::Invisible | ConditionType::Status(StatusKind::Invisible)
+            )
+        {
+            return Err(ConditionRefusal::Immune);
+        }
         let key = shared_mutation_slot(condition_type.conflict_key());
         let shared_type = match condition_type {
             ConditionType::Attributes => Some(ConditionType::SpellSkills(0)),
