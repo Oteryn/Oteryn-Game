@@ -120,6 +120,18 @@ async fn play(j: &mut Journey<'_, '_, '_>) -> TestResult {
     }
     j.checkpoint(false).await?;
 
+    let mut chests = cases_including(|key| key == CLAIM)?;
+    chests.retain(|c| c.claim == CLAIM);
+    let [chest] = chests.as_slice() else {
+        return Err("expected one throwing star box".into());
+    };
+    assert_eq!(chest.unique, 6159);
+    let (cx, cy, floor) = chest.position;
+    let at = cell(cx, cy, floor);
+    // From the ladder USE can auto-walk. Try before the descent instead.
+    j.use_at(at, 1, TooFar).await?;
+    j.checkpoint(false).await?;
+
     let ground = j.world.base().tile(x, y, -14).ok_or("park ground")?;
     assert_eq!(ground.appearance(0), Some(355));
     let key = crate::map::view::placement_key(cell(x, y, -14), 0).ok_or("pick ground")?;
@@ -136,12 +148,6 @@ async fn play(j: &mut Journey<'_, '_, '_>) -> TestResult {
     assert_eq!(j.target(cell(x, y, -14), 0)?.expected_revision, 1);
     j.walk(&[South]).await?;
     j.assert_at(cell(x, y, -15)).await?;
-    let mut chests = cases_including(|key| key == CLAIM)?;
-    chests.retain(|c| c.claim == CLAIM);
-    let [chest] = chests.as_slice() else {
-        return Err("expected one throwing star box".into());
-    };
-    assert_eq!(chest.unique, 6159);
     assert_eq!(
         j.world
             .base()
@@ -150,11 +156,7 @@ async fn play(j: &mut Journey<'_, '_, '_>) -> TestResult {
             .appearance(1),
         Some(1948)
     );
-    let (x, y, floor) = chest.position;
-    let at = cell(x, y, floor);
-    j.use_at(at, 1, TooFar).await?;
-    j.checkpoint(false).await?;
-    walk_to(&mut j.owner, &mut j.admitted, p(x, y, -floor), 1).await?;
+    walk_to(&mut j.owner, &mut j.admitted, p(cx, cy, -floor), 1).await?;
     j.use_at(at, 1, Committed).await?;
     j.checkpoint(true).await?;
     j.reconnect().await?;
