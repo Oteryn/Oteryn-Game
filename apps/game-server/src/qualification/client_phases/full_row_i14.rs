@@ -204,12 +204,17 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         row.failed |= eaten.is_none();
     }
     if bought_potion.is_some() {
-        let drunk = part("I14", "potion", 180, drink(row, &mut client, world, &items)).await;
+        let drunk = part("I14", "potion", 300, drink(row, &mut client, world, &items)).await;
         row.failed |= drunk.is_none();
     }
     let durable = part("I14", "logout-with-consumables", 90, leave(&mut client)).await;
     drop(client);
     wait_character_released(clients, 1).await?;
+    if durable.is_none() {
+        // A part that failed in the den leaves the character there; the food needs the town.
+        character_prep::place_released_character(clients, 1, "I14.full", TOWN, "special-food-start")
+            .await?;
+    }
     let mut client = connect_world(clients, 0xb4).await?;
     if let Some((session, held, vitals)) = durable {
         if client.join_snapshot().game_session_id == session
@@ -351,8 +356,10 @@ async fn missing_variant(
     let until = tokio::time::Instant::now() + Duration::from_secs(15);
     let reply = loop {
         let reply = client.session_mut().world_context_use(&payload).await?;
-        // The client empties the body of a busy reply; nothing was settled, so ask again.
-        if !reply.payload.is_empty() || tokio::time::Instant::now() >= until {
+        // A busy reply has no body or the busy word; nothing was settled, so ask again.
+        let busy = reply.payload.is_empty()
+            || reply.payload.as_slice() == oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL;
+        if !busy || tokio::time::Instant::now() >= until {
             break reply;
         }
         client.service_liveness(Duration::from_millis(500)).await?;

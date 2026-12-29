@@ -851,7 +851,17 @@ impl PositionFixture {
         place_released_character(clients, self.index, self.row, at, purpose).await?;
         *client = connect_character(clients, 0xd5, self.index).await?;
         let admitted = tile(client.world_spatial().actor_position)?;
-        if admitted != at {
+        let near = |one: TilePos, other: TilePos| {
+            one.floor == other.floor && one.x.abs_diff(other.x).max(one.y.abs_diff(other.y)) <= 1
+        };
+        // The server admits a character beside its saved tile when a creature stands there.
+        let taken = near(admitted, at)
+            && client.world_entities().is_some_and(|entities| {
+                entities
+                    .others()
+                    .any(|entry| tile(entry.position).is_ok_and(|held| near(held, at)))
+            });
+        if admitted != at && !taken {
             return Err(format!(
                 "{} admission did not restore fixture tile {at:?}, admitted at {admitted:?}",
                 self.row

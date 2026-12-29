@@ -552,7 +552,7 @@ impl Fight {
             && (hurt || vitals.mana * 2 < vitals.max_mana)
             && tokio::time::Instant::now() >= self.next_heal
         {
-            self.next_heal = tokio::time::Instant::now() + Duration::from_millis(1_200);
+            self.next_heal = tokio::time::Instant::now() + Duration::from_millis(1_050);
             let great = u64::from(vitals.health) * 2 < u64::from(vitals.max_health)
                 && tokio::time::Instant::now() >= self.next_great_heal;
             if great {
@@ -566,7 +566,11 @@ impl Fight {
                     })
                     .await?;
             }
-            let wanted = if hurt {
+            // A mana potion pays for more healing words than one health potion heals, so a fighter
+            // without a deep wound refills the mana first.
+            let spent = vitals.mana < HEALING_MANA
+                && u64::from(vitals.health) * 10 >= u64::from(vitals.max_health) * 5;
+            let wanted = if hurt && !spent {
                 self.potions.as_slice()
             } else {
                 std::slice::from_ref(&self.mana_potion)

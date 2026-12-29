@@ -1121,7 +1121,7 @@ mod e2ef1 {
                 if disposition == 1 {
                     break (creature, from, landing);
                 }
-                refused.push(disposition);
+                refused.push((disposition, creature.entity, from, landing));
             }
             if tokio::time::Instant::now() >= deadline {
                 return Err(format!(
