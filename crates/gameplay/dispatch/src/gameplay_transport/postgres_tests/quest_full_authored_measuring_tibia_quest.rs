@@ -1,15 +1,23 @@
+//! Real pinned surveys and Charos dialogue. Prepare Premium and move directly to rolled points.
 use super::fixture::{Harness, debug, id, run};
 use super::{Dependencies, TestResult, prepare_current_session};
+use crate::domain::cyclopedia::{BasicArea, MapAction, Point};
+use crate::durability::character_cyclopedia::{CyclopediaPremiumGate, MapRequest};
+use crate::durability::item_mint_audit::Type2Transaction;
 use crate::durability::quest_state::{
     QuestTransitionOutcome, grizzly::GrizzlyPremiumGate, npc_program::NpcProgramRequest,
 };
 use crate::foundation::{CommandId, CommandRef};
 use crate::gameplay_transport::item_ref_admission::NativeItemWeights;
+use crate::map::overlay::TilePos;
 use oteryn_gameplay_quests::quest::{
     loader,
     npc_rules::{NpcRuleCatalog, NpcRuleGuard, NpcRuleTrigger},
 };
+use oteryn_protocol_oteryn::cyclopedia::decode_retained_result;
+use std::collections::BTreeSet;
 use std::sync::Arc;
+
 struct Premium;
 impl GrizzlyPremiumGate for Premium {
     async fn task_permitted(
@@ -20,13 +28,6 @@ impl GrizzlyPremiumGate for Premium {
         Ok(true)
     }
 }
-use crate::domain::cyclopedia::{BasicArea, MapAction, Point};
-use crate::durability::character_cyclopedia::{CyclopediaPremiumGate, MapRequest};
-use crate::durability::item_mint_audit::Type2Transaction;
-use crate::map::overlay::TilePos;
-use oteryn_protocol_oteryn::cyclopedia::decode_retained_result;
-use std::collections::{BTreeMap, BTreeSet};
-
 impl CyclopediaPremiumGate for Premium {
     async fn premium(
         &self,
@@ -95,7 +96,7 @@ fn surveys_to_final_charos_report() -> TestResult {
             let sampling = BasicArea::embedded().ok_or("survey rules")?;
             let bundle = world.base().digest();
             let legacy_area =
-                crate::gameplay_transport::cyclopedia::content::legacy_area(table, world.start())
+                oteryn_gameplay_dispatch_progression::gameplay_transport::cyclopedia::content::legacy_area(table, world.start())
                     .ok_or("entry area")?;
             let excluded = |pos| world.facts().doors().at(pos) || !world.enterable(pos);
             let membership = crate::gameplay_transport::cyclopedia::discoverable_subareas(
@@ -107,7 +108,7 @@ fn surveys_to_final_charos_report() -> TestResult {
             let items = NativeItemWeights(native)
                 .with_wheel(None)
                 .with_cyclopedia(Some(membership.clone()));
-            let fence = owner
+            let mut fence = owner
                 .current_quest_fence(deps.admitted.game_session_id)
                 .await
                 .map_err(|()| "quest fence")?
@@ -208,7 +209,10 @@ fn surveys_to_final_charos_report() -> TestResult {
                             assert_eq!(usize::from(result.found), index);
                             assert_eq!(result.discovered, index == sampling.generated_count);
                             if index == 0 {
-                                let rolled:serde_json::Value=sqlx::query_scalar("SELECT progress->'subareas'->$1::text->'exploration'->'points' FROM game_character_cyclopedia WHERE character_id=$2")
+                                let rolled: serde_json::Value = sqlx::query_scalar(
+                                    "SELECT progress->'subareas'->($1::text)->'exploration'->'points'
+                                     FROM game_character_cyclopedia WHERE character_id=$2",
+                                )
                                 .bind(subarea.to_string()).bind(sqlx::types::Uuid::from_bytes(id(41))).fetch_one(&h.pool).await?;
                                 points.extend(serde_json::from_value::<Vec<Point>>(rolled)?);
                                 assert_eq!(points.len(), sampling.generated_count + 1);
@@ -216,6 +220,11 @@ fn surveys_to_final_charos_report() -> TestResult {
                         }
                     }
                     completed.insert(area);
+                    // Advisory reads use the caller’s revision directly, unlike sequenced writes.
+                    fence.expected_character_revision = slot
+                        .cursor(owner.root, owner.character)
+                        .await
+                        .map_err(debug)?;
                     assert_eq!(
                         owner
                             .root
@@ -233,56 +242,27 @@ fn surveys_to_final_charos_report() -> TestResult {
                 }
                 surveyed = threshold;
                 let mut topic = 0;
-                for message in ["discovering", "outfit", "yes", "yes", word] {
-                    use oteryn_gameplay_quests::quest::npc_rules::{
-                        NpcInventorySnapshot, NpcRuleInput,
-                    };
-                    let npc = &program.document.rules[0].npc;
-                    let plan = source
-                        .plan_outfit_exchange_with_areas(
-                            &NpcRuleInput {
-                                npc,
-                                trigger: NpcRuleTrigger::Say,
-                                message,
-                                player_name: None,
-                                topic,
-                                tracks: &BTreeMap::from([(
-                                    program.document.tracks[0].key.clone(),
-                                    stage,
-                                )]),
-                                inventory: &NpcInventorySnapshot::default(),
-                                now_epoch_seconds: 0,
-                                calendar_month: 1,
-                                premium_current: true,
-                                level: 1,
-                                vocation: "oteryn:vocation.none",
-                                sex: 0,
-                                outfits: &BTreeMap::new(),
-                            },
-                            Some(&completed),
-                        )
-                        .map_err(debug)?
-                        .ok_or("Charos response")?;
-                    let previous = topic;
-                    topic = plan.next_topic;
-                    if plan.track_changes.is_empty() {
-                        if message == word {
-                            assert!(plan.reply.join(" ").contains(if turn == 0 {
-                                "not enough"
-                            } else {
-                                "already gained"
-                            }));
-                        }
-                        continue;
-                    }
-                    assert_eq!(plan.track_changes[0].after, stage + 1);
+                let report = format!("{word}-report");
+                for (message, branch, next_topic) in [
+                    ("discovering", "project", 0),
+                    ("outfit", "offer", 1),
+                    ("yes", "explain", 2),
+                    ("yes", if turn == 0 { "enrol-dialogue" } else { "ask" }, 3),
+                    (word, report.as_str(), 0),
+                ] {
+                    let rule = program
+                        .document
+                        .rules
+                        .iter()
+                        .find(|rule| rule.key.rsplit('/').next() == Some(branch))
+                        .ok_or("Charos rule")?;
                     let request = NpcProgramRequest {
                         command: command()?,
-                        npc: npc.clone(),
+                        npc: rule.npc.clone(),
                         trigger: NpcRuleTrigger::Say,
                         message: message.into(),
-                        topic: previous,
-                        transition_key: plan.selected_rule_keys[0].clone(),
+                        topic,
+                        transition_key: rule.key.clone(),
                     };
                     let grant = slot
                         .commit_npc_program(
@@ -298,18 +278,47 @@ fn surveys_to_final_charos_report() -> TestResult {
                         )
                         .await
                         .map_err(debug)?;
-                    assert!(
-                        matches!(grant.transition, QuestTransitionOutcome::Committed(_)),
-                        "{message}: {:?}",
-                        grant.transition
-                    );
-                    assert_eq!(grant.next_topic, topic);
-                    stage += 1;
+                    topic = grant.next_topic;
+                    assert_eq!(topic, next_topic, "{branch}");
+                    assert!(!grant.reply.is_empty(), "{branch}");
+                    if branch == "enrol-dialogue" || (message == word && (1..=3).contains(&turn)) {
+                        assert!(
+                            matches!(grant.transition, QuestTransitionOutcome::Committed(_)),
+                            "{branch}: {:?}",
+                            grant.transition
+                        );
+                        stage += 1;
+                    } else {
+                        assert!(grant.read_only, "{branch}");
+                        if message == word {
+                            assert!(matches!(
+                                grant.transition,
+                                QuestTransitionOutcome::Refused(_)
+                            ));
+                            assert!(grant.reply.join(" ").contains(if turn == 0 {
+                                "not enough"
+                            } else {
+                                "already gained"
+                            }));
+                        }
+                    }
                 }
                 assert_eq!(stage, i64::try_from((turn + 1).min(4))?);
                 check_rewards(&h, surveyed, mains.len(), stage).await?;
-                let saved:(i64,bool)=sqlx::query_as("SELECT (SELECT count(*) FROM game_quest_npc_program_receipts WHERE transition_key LIKE 'oteryn:quest-npc/measuring-tibia/charos/%'),completed_character_revision IS NOT NULL FROM game_character_quest_states WHERE quest_key=$1").bind(quest).fetch_one(&h.pool).await?;
-                assert_eq!(saved, (stage, stage == 4));
+                let saved: (i64, i64, bool) = sqlx::query_as(
+                    "SELECT t.value,
+                       (SELECT count(*) FROM game_quest_npc_program_receipts
+                        WHERE character_id=s.character_id),
+                       s.completed_character_revision IS NOT NULL
+                     FROM game_character_quest_states s
+                     JOIN game_character_quest_tracks t USING (character_id, quest_key)
+                     WHERE s.quest_key=$1 AND t.track_key=$2",
+                )
+                .bind(quest)
+                .bind(&program.document.tracks[0].key)
+                .fetch_one(&h.pool)
+                .await?;
+                assert_eq!(saved, (stage, stage, stage == 4));
             }
             drop(slot);
             drop(owner);
