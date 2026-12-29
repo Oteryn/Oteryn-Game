@@ -21,6 +21,7 @@ use oteryn_session::{
 };
 
 mod batch32_right_click;
+mod menus;
 
 const NPC: EntityRef = EntityRef {
     identity: [9; 16],

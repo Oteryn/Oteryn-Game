@@ -4,7 +4,8 @@
 //! resize and the end of the session close it.
 use crate::bevy_shell::{gameplay_dialogs::popup, owner::HostOwner, ui::Skins};
 use bevy::{
-    picking::events::PointerPress, prelude::*, ui_widgets::Activate, window::WindowResized,
+    ecs::observer::IntoEntityObserver, picking::events::PointerPress, prelude::*,
+    ui_widgets::Activate, window::WindowResized,
 };
 
 /// The full-window layer of an open menu and the pointer it opened at.
@@ -56,6 +57,32 @@ pub(in crate::bevy_shell::game_ui) fn open<B: Bundle>(
         entries.push(entity);
     }
     Opened { layer, entries }
+}
+
+/// [`open`], with one observer for the choice of any entry. Returns the layer.
+pub(in crate::bevy_shell::game_ui) fn open_with<B: Bundle, M>(
+    commands: &mut Commands,
+    skins: &Skins,
+    place: (Vec2, Option<&UiScale>),
+    rows: Vec<(popup::Item, Option<B>)>,
+    action: impl IntoEntityObserver<M> + Copy,
+) -> Entity {
+    let opened = open(commands, skins, place, rows);
+    for entry in opened.entries {
+        commands.entity(entry).observe(action);
+    }
+    opened.layer
+}
+
+/// The point below a control, in the window coordinates that [`open`] takes.
+pub(in crate::bevy_shell::game_ui) fn below(
+    node: &ComputedNode,
+    place: &UiGlobalTransform,
+    scale: Option<&UiScale>,
+) -> Vec2 {
+    (place.translation + node.size() * Vec2::new(-0.5, 0.5))
+        * node.inverse_scale_factor
+        * scale.map_or(1., |scale| scale.0)
 }
 
 // Reserve the menu's intrinsic size first. The preceding track can then grow

@@ -26,6 +26,18 @@ fn fixture() -> std::result::Result<
     publish(&outbox, 7, 12);
     Ok((host, commands, outbox))
 }
+/// Opens the menu of the Options button, whose entries hold the orders and checks.
+fn open_options(app: &mut App) -> Result {
+    let button = app
+        .world_mut()
+        .query::<(Entity, &Action)>()
+        .iter(app.world())
+        .find_map(|(entity, action)| matches!(action.kind, Kind::Options).then_some(entity))
+        .ok_or("options")?;
+    app.world_mut().trigger(Activate { entity: button });
+    app.update();
+    Ok(())
+}
 fn publish(outbox: &crate::play::Outbox, revision: u64, price: u32) {
     outbox.push(vec![SessionEvent::NpcTradeWindow(AppliedDelta {
         server_sequence: revision,
@@ -201,6 +213,7 @@ fn test_large_buy_catalogue(
         );
         return Ok(());
     }
+    open_options(&mut app)?;
     let toggle = app
         .world_mut()
         .query::<(Entity, &Action)>()
@@ -464,6 +477,7 @@ fn floating_shop_remains_nonmodal_and_actual_controls_respect_higher_modal() -> 
         .query_filtered::<Entity, With<Panel>>()
         .single(app.world())?;
     assert!(app.world().get::<super::super::GameModal>(panel).is_none());
+    open_options(&mut app)?;
     let option = app
         .world_mut()
         .query::<(Entity, &Action)>()
@@ -484,9 +498,24 @@ fn floating_shop_remains_nonmodal_and_actual_controls_respect_higher_modal() -> 
             .options
             .ignore_capacity
     );
+    app.update();
+    let options = app
+        .world_mut()
+        .query::<(Entity, &Action)>()
+        .iter(app.world())
+        .find_map(|(entity, action)| matches!(action.kind, Kind::Options).then_some(entity))
+        .ok_or("options")?;
     app.world_mut()
         .spawn((super::super::GameModal, GlobalZIndex(180), Node::default()));
-    app.world_mut().trigger(Activate { entity: option });
+    app.world_mut().trigger(Activate { entity: options });
+    app.update();
+    assert!(
+        !app.world_mut()
+            .query::<&Action>()
+            .iter(app.world())
+            .any(|action| matches!(action.kind, Kind::IgnoreCapacity)),
+        "a higher modal keeps the menu closed"
+    );
     assert!(
         app.world()
             .non_send::<HostOwner>()
@@ -748,6 +777,7 @@ fn price_button_sorts_rows_without_changing_quote_identity() -> Result {
     install(&mut app);
     app.update();
     for (by_price, expected) in [(true, [1, 0]), (false, [0, 1])] {
+        open_options(&mut app)?;
         let button = app
             .world_mut()
             .query::<(Entity, &Action)>()
@@ -842,6 +872,7 @@ fn inspected_purchase(pays_with_coins: bool) -> Result {
         app.update();
         Ok(())
     };
+    open_options(&mut app)?;
     click(&mut app, |k| matches!(k, Kind::SortWeight))?;
     for (item, weight) in [(42, "4.20 oz"), (43, "1.12 oz")] {
         let PlayCommand::Feature(command) = commands.try_recv()? else {
@@ -935,6 +966,7 @@ fn inspected_purchase(pays_with_coins: bool) -> Result {
         ]);
         app.update();
     } else {
+        open_options(&mut app)?;
         click(&mut app, |k| matches!(k, Kind::IgnoreCapacity))?;
     }
     click(&mut app, |k| matches!(k, Kind::Trade))?;

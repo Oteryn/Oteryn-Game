@@ -11,6 +11,7 @@ mod amount;
 #[cfg(test)]
 mod batch10_options;
 mod conversation;
+mod menu;
 #[cfg(test)]
 mod player_click_tests;
 mod sales;
@@ -34,6 +35,11 @@ struct Action {
 enum Kind {
     Side(NpcTradeSide),
     Select(Quote),
+    /// The entries of an offer's right-click menu.
+    LookAt(Quote),
+    InspectAt(Quote),
+    /// Opens the menu of the orders and checks.
+    Options,
     Trade,
     Look,
     Cyclopedia,
@@ -159,8 +165,20 @@ fn perform(owner: &mut HostOwner, state: &mut State, action: Action, amount: &st
             }
             play.link.npc_shop_options(options)
         }
-        Kind::Cyclopedia => {
-            let Some(quote) = state.selection.filter(|q| panel.live.quotes().contains(q)) else {
+        Kind::LookAt(quote) => {
+            if !panel.selected || !panel.live.quotes().contains(&quote) {
+                return false;
+            }
+            play.link.npc_shop_look_request(quote);
+            state.feedback.clear();
+            true
+        }
+        Kind::Cyclopedia | Kind::InspectAt(_) => {
+            let quote = match action.kind {
+                Kind::InspectAt(quote) => Some(quote),
+                _ => state.selection,
+            };
+            let Some(quote) = quote.filter(|q| panel.live.quotes().contains(q)) else {
                 return false;
             };
             if !play
@@ -224,7 +242,7 @@ fn perform(owner: &mut HostOwner, state: &mut State, action: Action, amount: &st
             state.feedback.clear();
             true
         }
-        Kind::Close => false,
+        Kind::Close | Kind::Options => false,
     }
 }
 fn activate(
@@ -241,6 +259,9 @@ fn activate(
     let Ok(action) = actions.get(event.entity) else {
         return;
     };
+    if matches!(action.kind, Kind::Options) {
+        return;
+    }
     if matches!(action.kind, Kind::Trade | Kind::Look) {
         submission::request(&mut owner, &mut state, event.entity, *action, &editors);
         return;
@@ -294,8 +315,7 @@ fn project(
     panels: Query<Entity, With<Panel>>,
     mut focus: ResMut<InputFocus>,
     ancestry: Query<&ChildOf>,
-    mut text: Query<&mut Text, Without<widgets::OptionCaption>>,
-    mut options: Query<(&widgets::OptionCaption, &mut Text)>,
+    mut text: Query<&mut Text>,
     controls: Query<(Entity, &Action)>,
     mut quantity: amount::Projection,
 ) {
@@ -413,16 +433,6 @@ fn project(
         && state.selection.is_some_and(|quote| !rows.contains(&quote))
     {
         state.selection = None;
-    }
-    for (caption, mut text) in &mut options {
-        let checked = match caption.0 {
-            Kind::IgnoreCapacity => panel.live.options.ignore_capacity,
-            Kind::OnlyOwned => panel.live.options.only_owned,
-            Kind::BuyInBackpacks => panel.live.options.buy_in_backpacks,
-            Kind::IncludeEquipped => panel.live.includes_equipment(),
-            _ => false,
-        };
-        text.0 = if checked { "[x]" } else { "[ ]" }.into();
     }
     let replacing_rows = changed_rows.is_some();
     if let Some(rows) = changed_rows {

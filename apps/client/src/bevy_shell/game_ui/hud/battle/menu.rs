@@ -114,10 +114,7 @@ pub(in crate::bevy_shell::game_ui::hud) fn button(
         );
     }
     let scale = scale.as_deref();
-    // The menu takes logical window coordinates.
-    let at = (place.translation + node.size() * Vec2::new(-0.5, 0.5))
-        * node.inverse_scale_factor
-        * scale.map_or(1., |scale| scale.0);
+    let at = context_menu::below(node, place, scale);
     context_menu::open(&mut commands, &skins, (at, scale), rows);
 }
 

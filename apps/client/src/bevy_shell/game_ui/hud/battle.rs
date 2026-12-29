@@ -785,9 +785,6 @@ pub(super) fn project(
                 &lists[index].name,
                 156.,
             );
-            commands
-                .entity(header)
-                .observe(super::super::hud_panes::context_menu::left_only);
             order.push(header);
         }
         for (row, key) in group.iter().zip(keys) {
