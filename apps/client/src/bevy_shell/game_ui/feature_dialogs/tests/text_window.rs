@@ -93,6 +93,7 @@ fn text_window_writable_unchanged() -> TestResult {
     assert_eq!(editor.value().to_string(), "First\nSecond");
     assert!(editor.allow_newlines);
     assert_eq!(editor.max_characters, Some(120));
+    assert_eq!(editor.visible_lines, Some(20.));
     Ok(())
 }
 

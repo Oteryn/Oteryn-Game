@@ -147,7 +147,9 @@ pub(super) fn panel(
                 input.maximum as usize
             },
         );
-        editable.visible_lines = Some(if editable.allow_newlines { 4. } else { 1. });
+        // A letter, book or house list shows twenty lines, as the text window of OTClient does.
+        editable.visible_lines = Some(if editable.allow_newlines { 20. } else { 1. });
+        editable.queue_edit(bevy::text::TextEdit::TextEnd(false));
         let field = commands
             .spawn((
                 ValueField,

@@ -320,3 +320,53 @@ fn enter_on_remember_only_toggles_and_explicit_submit_keeps_consent() -> TestRes
     );
     Ok(())
 }
+
+#[test]
+fn enter_writes_a_line_in_a_letter_and_closes_a_text_to_read() -> TestResult {
+    use bevy::input::{
+        ButtonState,
+        keyboard::{Key, KeyboardInput},
+    };
+    for (editable, code, answers) in [
+        (true, KeyCode::Enter, false),
+        (false, KeyCode::Enter, true),
+        (false, KeyCode::NumpadEnter, true),
+        (false, KeyCode::Escape, true),
+    ] {
+        let (mut app, _, mut fixture) = app_with_choices(false)?;
+        fixture.with_text(editable);
+        app.update();
+        if !editable {
+            // A click on the text took the focus from the button.
+            app.world_mut().resource_mut::<InputFocus>().clear();
+        }
+        app.world_mut().write_message(KeyboardInput {
+            key_code: code,
+            logical_key: if code == KeyCode::Escape {
+                Key::Escape
+            } else {
+                Key::Enter
+            },
+            state: ButtonState::Pressed,
+            text: None,
+            repeat: false,
+            window: Entity::PLACEHOLDER,
+        });
+        app.update();
+        assert_eq!(
+            fixture.accepted_input()?.is_some(),
+            answers,
+            "editable {editable}, {code:?}"
+        );
+        if editable {
+            let send = button(&mut app)?;
+            app.world_mut().trigger(Activate { entity: send });
+            app.update();
+            let answer = fixture.accepted_input()?.ok_or("Ok sends the letter")?;
+            assert!(
+                matches!(answer.value, Some(InputValue::Text(text)) if text.starts_with("First"))
+            );
+        }
+    }
+    Ok(())
+}
