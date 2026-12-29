@@ -10,7 +10,7 @@ use crate::gameplay_transport::quest_callbacks::threatened_dreams::LIGHT_TEST_TI
 use oteryn_gameplay_quests::quest::world_callbacks::Position;
 use oteryn_protocol_oteryn::{
     npc_service::NpcIntentDisposition,
-    world_object::UseDisposition::{Committed, Rejected},
+    world_object::UseDisposition::{Committed, NothingToUse, Rejected},
     world_spatial::StepDirection::East,
 };
 
@@ -87,10 +87,20 @@ fn dedoras_high_and_dry_postgres() -> TestResult {
             assert_eq!(stage(j.h, isle).await?, Some(1));
             j.seat(beside(chest)).await?;
             assert_eq!(carried(j.h, 28650).await?, 0);
-            j.use_at(chest, ordinal, Committed).await?;
-            assert_eq!(carried(j.h, 28650).await?, 1);
-            j.use_at(chest, ordinal, Rejected).await?;
-            assert_eq!(carried(j.h, 28650).await?, 1);
+            // World skips provisional 28828. The alias must never mint from
+            // an absent target. No scroll is supplied to bypass the gap.
+            let tile = j
+                .owner
+                .bundle_map()
+                .ok_or("world")?
+                .overlay
+                .base()
+                .tile(chest.x, chest.y, chest.floor)
+                .ok_or("scroll tile")?;
+            assert_eq!(tile.appearance(ordinal), None);
+            j.use_at(chest, ordinal, NothingToUse).await?;
+            assert_eq!(carried(j.h, 28650).await?, 0);
+            assert_eq!(stage(j.h, isle).await?, Some(1));
             j.seat(beside(scope.position)).await?;
             LIGHT_TEST_TIME
                 .scope(0, j.use_at(scope.position, scope.ordinal, Rejected))
@@ -104,7 +114,10 @@ fn dedoras_high_and_dry_postgres() -> TestResult {
                 .tile(heap.x, heap.y, heap.floor)
                 .ok_or("rubbish")?;
             let index = super::qc_pinned_world::ordinal(tile, appearance, None)?;
+            assert_eq!(carried(j.h, 28707).await?, 0);
             j.use_at(heap, index, Committed).await?;
+            assert_eq!(carried(j.h, 28707).await?, 1);
+            j.use_at(heap, index, NothingToUse).await?;
             assert_eq!(carried(j.h, 28707).await?, 1);
             j.seat(beside(raft)).await?;
             j.step(East).await?;
