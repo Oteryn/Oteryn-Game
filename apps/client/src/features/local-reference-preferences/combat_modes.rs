@@ -1,10 +1,10 @@
 //! The fight, chase, secure and PvP mode a character last played with. They are asked from the
 //! server again when the character enters the game, as the reference client does.
 use super::*;
-use crate::combat_input::PlayCommand;
+use crate::combat_input::{CombatCommand, PlayCommand};
 use crate::play::feature_local_reference_preferences::settings::SavedCombatModes;
 use oteryn_client_runtime::pvp_expert::ExpertFightModes;
-use oteryn_session::{ChaseMode, CombatCommand, FightMode, FightModes};
+use oteryn_session::{ChaseMode, FightMode, FightModes};
 
 /// The play session (by its mailbox) whose modes were restored, and the modes last seen there.
 #[derive(Clone, Copy)]
