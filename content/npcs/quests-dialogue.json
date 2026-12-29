@@ -26,7 +26,7 @@
   "rathleton_refused": "The vote or promotion could not be recorded. Check your voting rights and rank.",
   "rathleton_unavailable": "The results are unavailable.",
   "rathleton_result": "{topic}: {choice}.",
-  "rathleton_menu": "Ask me about your amount, rank status, a voting topic, or the latest results.",
+  "rathleton_menu": "Ask me about your amount of voting rights, rank status, a voting topic, or the latest results. Once you have cast enough votes, ask me for a promotion.",
   "rathleton_rights": "You have {rights} voting rights.",
   "rathleton_topics": "You may vote on {topics}.",
   "rathleton_unranked": "Unranked",
