@@ -98,13 +98,28 @@ async fn after_holder_release<T>(
 fn s17_observer_postgres_busy_ban_read_preserves_admission_and_fail_closed_checks() -> TestResult {
     large_stack(|| {
         run(async |admin| {
-            let h = Harness::create(admin, "s17_observer_ban_busy", true).await?;
+            let h =
+                Harness::create_with_admission_seed(admin, "s17_observer_ban_busy", true, false)
+                    .await?;
             let result = async {
-                let target = facts(1, 1, 1);
-                let session = target.authority.current_game_session_id();
+                let session = super::prepare_current_session(&h)
+                    .await?
+                    .binding()
+                    .candidate_session;
+                let current = crate::durability::fresh_admission::FreshAdmissionStore::from_root(
+                    h.root.clone(),
+                )
+                .current_session_at(session)
+                .await?
+                .0;
+                let target = oteryn_gameplay_social::spectate::TargetFacts {
+                    authority: current,
+                    ..facts(1, 1, 1)
+                };
+                let account = super::fixture::id(40);
                 let mut cast = CastOwner::new(8)?;
                 let state = cast.start(target, Settings::default(), 0)?;
-                let accounts = std::collections::HashMap::from([(session, [1; 16])]);
+                let accounts = std::collections::HashMap::from([(session, account)]);
                 cast.persist_audit(&h.root, &h.node).await?;
                 let Reply::Observer(observer) = after_holder_release(
                     &h.root,
@@ -151,7 +166,7 @@ fn s17_observer_postgres_busy_ban_read_preserves_admission_and_fail_closed_check
                     ..Default::default()
                 };
                 h.root
-                    .ban_cast_account(&h.node, [1; 16], [3; 16], record)
+                    .ban_cast_account(&h.node, current, account, [3; 16], record)
                     .await?;
                 let banned = after_holder_release(
                     &h.root,

@@ -2,7 +2,7 @@
 //! neither world locks nor native actors are retained across storage/network IO.
 use super::*;
 use oteryn_gameplay_durability::durability::{
-    DurabilityRoot, runtime_scope_assignment::NodeIncarnationProof,
+    DurabilityError, DurabilityRoot, runtime_scope_assignment::NodeIncarnationProof,
 };
 use std::sync::Arc;
 use tokio::sync::{mpsc, oneshot};
@@ -703,20 +703,37 @@ async fn apply_durable_attempt(
                     subject_account: Some(subject.to_vec()),
                     ..Default::default()
                 };
-                match root.ban_cast_account(node, account, subject, record).await {
-                    Ok(()) => {}
+                let confirmed = match root
+                    .ban_cast_account(node, facts.authority, account, subject, record)
+                    .await
+                {
+                    Ok(()) => true,
                     Err(error) if error.is_holder_unavailable() => {
                         return Ok(DurablePreflight::Busy);
                     }
+                    Err(
+                        DurabilityError::CommitOutcomeUnknown
+                        | DurabilityError::RootPassDeadlineExceeded,
+                    ) => {
+                        // This task owns all delivery. If it cannot prove absence,
+                        // disconnect these viewers before processing another flush.
+                        match root.cast_account_banned(node, account, subject).await {
+                            Ok(true) => true,
+                            Ok(false) => return Err(Error::Unavailable),
+                            Err(_) => false,
+                        }
+                    }
                     Err(_) => return Err(Error::Unavailable),
-                }
+                };
                 for held in accounts
                     .iter()
                     .filter_map(|(held, held_account)| (*held_account == account).then_some(*held))
                 {
                     owner.remove_banned(held, subject)?;
                 }
-                return Ok(DurablePreflight::Applied);
+                return confirmed
+                    .then_some(DurablePreflight::Applied)
+                    .ok_or(Error::Unavailable);
             }
             _ => {}
         }
