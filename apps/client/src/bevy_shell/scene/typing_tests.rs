@@ -1,6 +1,9 @@
 use super::*;
 use oteryn_renderer::TileCoord;
 
+#[path = "batch22_typing.rs"]
+mod batch22_typing;
+
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 fn typing_app() -> Result<(App, crate::play::Outbox), Box<dyn std::error::Error>> {
