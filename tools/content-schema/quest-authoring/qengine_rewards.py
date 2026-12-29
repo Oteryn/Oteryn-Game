@@ -1449,9 +1449,9 @@ def build():
         trade["achievement"] = "oteryn:achievement/" + achievement
         trade["achievement_requires_full_outfit"] = True
 
-    for name, bit, item, word in [
-        ("crest", 1, 10199, "crest"),
-        ("tribal", 2, 10198, "tribal crest"),
+    for name, bit, item, kind in [
+        ("crest", 1, 10199, "serpent"),
+        ("tribal", 2, 10198, "tribal"),
     ]:
         add(
             "l1-warmaster-" + name,
@@ -1469,21 +1469,36 @@ def build():
             topic=60 + bit - 1,
         )
         callbacks[-1].update(
+            magic_effects=[{"effect": "CONST_ME_MAGIC_BLUE"}],
+            reply=[
+                "Thank you! Let me reward you with something I stumbled across recently "
+                "and which might fit your warmaster outfit perfectly."
+            ],
+            failure_reply=["You don't have a crest or already have this Outfitaddon."],
+            failure_topic=0,
             addon_only=True,
             requires_outfits=["oteryn:outfit.warmaster"],
             forbids_addons=[callbacks[-1]["outfit"]],
         )
+        callbacks[-1]["sources"].extend([
+            "https://tibia.fandom.com/wiki/Warmaster_Outfits_Quest/Spoiler",
+            "https://tibia.fandom.com/wiki/Warmaster_Outfits",
+            "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/cael.lua:341-375",
+        ])
+        # Cael asks for the serpent crest first when both are carried.
+        inventory = [{"item": f"oteryn:item.tibia.i{item}", "minimum": 1, "maximum": 2**32 - 1}]
+        if bit == 2:
+            inventory.append({"item": "oteryn:item.tibia.i10199", "minimum": 0, "maximum": 0})
         offers.append(
             {
                 "npc": "oteryn:npc.cael",
-                "keywords": [word],
+                "keywords": ["crest", kind + " crest"],
                 "topic": 0,
                 "next_topic": 60 + bit - 1,
                 "storage": callbacks[-1]["storage"],
+                "inventory": inventory,
                 "reply": [
-                    "Can I have that "
-                    + ("serpent" if bit == 1 else "tribal")
-                    + " crest?"
+                    f"Oh, wow! Now THAT is an interesting relic! Can I have that {kind} crest?"
                 ],
             }
         )
@@ -6480,6 +6495,16 @@ def build():
         )
         world["storage"] = states
         world["sources"] = [f"crystal:{PIN}:{path}:sha256:{sha(inputs[path])}"]
+        if outfit == "warmaster":
+            world["sources"].append(
+                f"crystal:201189f871d23597b82caf88fd611454a2ddefb8:{path}:5-18"
+            )
+            world["success_message"] = (
+                "You have gained your new outfit and may leave the reward room now!"
+            )
+            world["failure_message"] = (
+                "You already taken the outfit, ask about mission for Chrak."
+            )
         if outfit == "wayfarer":
             table = "data-global/startup/tables/item.lua"
             if not re.search(

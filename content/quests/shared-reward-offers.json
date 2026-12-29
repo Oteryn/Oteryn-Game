@@ -1336,7 +1336,8 @@
     {
       "npc": "oteryn:npc.cael",
       "keywords": [
-        "crest"
+        "crest",
+        "serpent crest"
       ],
       "topic": 0,
       "next_topic": 60,
@@ -1355,8 +1356,54 @@
           "set": 1
         }
       ],
+      "inventory": [
+        {
+          "item": "oteryn:item.tibia.i10199",
+          "minimum": 1,
+          "maximum": 4294967295
+        }
+      ],
       "reply": [
-        "Can I have that serpent crest?"
+        "Oh, wow! Now THAT is an interesting relic! Can I have that serpent crest?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.cael",
+      "keywords": [
+        "crest",
+        "tribal crest"
+      ],
+      "topic": 0,
+      "next_topic": 61,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/questline",
+          "minimum": 27,
+          "maximum": 29,
+          "set": 27,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/warmaster_addon_2",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "inventory": [
+        {
+          "item": "oteryn:item.tibia.i10198",
+          "minimum": 1,
+          "maximum": 4294967295
+        },
+        {
+          "item": "oteryn:item.tibia.i10199",
+          "minimum": 0,
+          "maximum": 0
+        }
+      ],
+      "reply": [
+        "Oh, wow! Now THAT is an interesting relic! Can I have that tribal crest?"
       ]
     },
     {
@@ -1829,32 +1876,6 @@
       ],
       "reply": [
         "Have you found a Tome of Knowledge for me to read?"
-      ]
-    },
-    {
-      "npc": "oteryn:npc.cael",
-      "keywords": [
-        "tribal crest"
-      ],
-      "topic": 0,
-      "next_topic": 61,
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/questline",
-          "minimum": 27,
-          "maximum": 29,
-          "set": 27,
-          "preserve": true
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/warmaster_addon_2",
-          "minimum": -1,
-          "maximum": 0,
-          "set": 1
-        }
-      ],
-      "reply": [
-        "Can I have that tribal crest?"
       ]
     },
     {

@@ -106,12 +106,24 @@
       },
       "achievement": "oteryn:achievement/master_of_war",
       "reply": [
-        "Thank you for your help."
+        "Thank you! Let me reward you with something I stumbled across recently and which might fit your warmaster outfit perfectly."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/cael.lua:sha256:4d4d0c4aa36722ebb85925c685b7631471889dd1f51e641711cee51568336dcd",
+        "https://tibia.fandom.com/wiki/Warmaster_Outfits_Quest/Spoiler",
+        "https://tibia.fandom.com/wiki/Warmaster_Outfits",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/cael.lua:341-375",
         "https://tibia.fandom.com/index.php?curid=42269&oldid=795619"
       ],
+      "magic_effects": [
+        {
+          "effect": "CONST_ME_MAGIC_BLUE"
+        }
+      ],
+      "failure_reply": [
+        "You don't have a crest or already have this Outfitaddon."
+      ],
+      "failure_topic": 0,
       "addon_only": true,
       "requires_outfits": [
         "oteryn:outfit.warmaster"
@@ -173,12 +185,24 @@
       },
       "achievement": "oteryn:achievement/master_of_war",
       "reply": [
-        "Thank you for your help."
+        "Thank you! Let me reward you with something I stumbled across recently and which might fit your warmaster outfit perfectly."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/cael.lua:sha256:4d4d0c4aa36722ebb85925c685b7631471889dd1f51e641711cee51568336dcd",
+        "https://tibia.fandom.com/wiki/Warmaster_Outfits_Quest/Spoiler",
+        "https://tibia.fandom.com/wiki/Warmaster_Outfits",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/cael.lua:341-375",
         "https://tibia.fandom.com/index.php?curid=42269&oldid=795619"
       ],
+      "magic_effects": [
+        {
+          "effect": "CONST_ME_MAGIC_BLUE"
+        }
+      ],
+      "failure_reply": [
+        "You don't have a crest or already have this Outfitaddon."
+      ],
+      "failure_topic": 0,
       "addon_only": true,
       "requires_outfits": [
         "oteryn:outfit.warmaster"
