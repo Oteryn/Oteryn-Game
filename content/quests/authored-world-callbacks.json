@@ -5053,6 +5053,224 @@
       }
     },
     {
+      "key": "oteryn:quest-callback/authored-life-ring-bridge-south",
+      "quest": "oteryn:quest.life_ring_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32414,
+          "y": 32252,
+          "floor": -10
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 2772,
+        "ordinal": 2
+      },
+      "lever": [
+        2772,
+        2773
+      ],
+      "reversible": true,
+      "passages": [],
+      "teleport": null,
+      "offerings": [],
+      "storage": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "oteryn-authored:retained-source-native-life-ring-bridge:r1",
+        "https://tibia.fandom.com/wiki/Life_Ring_Quest/Spoiler",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:241-246",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/thais_quest/actions_life_ring_lever.lua:1-37",
+        "content/world/placements/region-z10-x126-y125.b3",
+        "Southern switch 2772 above 351 and 6379 at ordinal 2, without AID 30007. Both levers use native water 4598."
+      ],
+      "effects": {
+        "scene": {
+          "open": [
+            {
+              "position": {
+                "x": 32410,
+                "y": 32231,
+                "floor": -10
+              },
+              "remove": 4598,
+              "create": 5770,
+              "passable": true,
+              "allow_missing": false
+            },
+            {
+              "position": {
+                "x": 32411,
+                "y": 32231,
+                "floor": -10
+              },
+              "remove": 4598,
+              "create": 5770,
+              "passable": true,
+              "allow_missing": false
+            },
+            {
+              "position": {
+                "x": 32412,
+                "y": 32231,
+                "floor": -10
+              },
+              "remove": 4598,
+              "create": 5770,
+              "passable": true,
+              "allow_missing": false
+            },
+            {
+              "position": {
+                "x": 32410,
+                "y": 32232,
+                "floor": -10
+              },
+              "remove": 4598,
+              "create": 5770,
+              "passable": true,
+              "allow_missing": false
+            },
+            {
+              "position": {
+                "x": 32411,
+                "y": 32232,
+                "floor": -10
+              },
+              "remove": 4598,
+              "create": 5770,
+              "passable": true,
+              "allow_missing": false
+            },
+            {
+              "position": {
+                "x": 32412,
+                "y": 32232,
+                "floor": -10
+              },
+              "remove": 4598,
+              "create": 5770,
+              "passable": true,
+              "allow_missing": false
+            }
+          ],
+          "close": [
+            {
+              "position": {
+                "x": 32410,
+                "y": 32231,
+                "floor": -10
+              },
+              "remove": 5770,
+              "create": 4598,
+              "passable": false,
+              "allow_missing": false
+            },
+            {
+              "position": {
+                "x": 32411,
+                "y": 32231,
+                "floor": -10
+              },
+              "remove": 5770,
+              "create": 4598,
+              "passable": false,
+              "allow_missing": false
+            },
+            {
+              "position": {
+                "x": 32412,
+                "y": 32231,
+                "floor": -10
+              },
+              "remove": 5770,
+              "create": 4598,
+              "passable": false,
+              "allow_missing": false
+            },
+            {
+              "position": {
+                "x": 32410,
+                "y": 32232,
+                "floor": -10
+              },
+              "remove": 5770,
+              "create": 4598,
+              "passable": false,
+              "allow_missing": false
+            },
+            {
+              "position": {
+                "x": 32411,
+                "y": 32232,
+                "floor": -10
+              },
+              "remove": 5770,
+              "create": 4598,
+              "passable": false,
+              "allow_missing": false
+            },
+            {
+              "position": {
+                "x": 32412,
+                "y": 32232,
+                "floor": -10
+              },
+              "remove": 5770,
+              "create": 4598,
+              "passable": false,
+              "allow_missing": false
+            }
+          ],
+          "remove_self": false,
+          "relocations": [
+            {
+              "from": [
+                {
+                  "x": 32410,
+                  "y": 32231,
+                  "floor": -10
+                },
+                {
+                  "x": 32411,
+                  "y": 32231,
+                  "floor": -10
+                },
+                {
+                  "x": 32412,
+                  "y": 32231,
+                  "floor": -10
+                },
+                {
+                  "x": 32410,
+                  "y": 32232,
+                  "floor": -10
+                },
+                {
+                  "x": 32411,
+                  "y": 32232,
+                  "floor": -10
+                },
+                {
+                  "x": 32412,
+                  "y": 32232,
+                  "floor": -10
+                }
+              ],
+              "to": {
+                "x": 32409,
+                "y": 32231,
+                "floor": -10
+              },
+              "occupants": "top"
+            }
+          ]
+        }
+      }
+    },
+    {
       "quest": "oteryn:quest.life_ring_quest",
       "lever": null,
       "reversible": false,
@@ -5105,7 +5323,9 @@
         "https://tibia.fandom.com/index.php?curid=2853&oldid=748882",
         "https://github.com/zimbadev/crystalserver/blob/9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d/data-global/startup/tables/tile_pick.lua",
         "https://github.com/zimbadev/crystalserver/blob/9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d/data-global/scripts/lib/register_actions.lua",
-        "Native pick ground355 ordinal0 at32437,32239,z10; cache2469 ordinal1 at32443,32238,z11; no fake action101 or UID6131. See CONTRACT-NOTES.md."
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile_pick.lua:20",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/lib/register_actions.lua:611-613",
+        "tools/content-schema/world-authoring/samples/classic-quest-startup.json applies action 101 to ground 355 at 32437,32239,z10 during map boot."
       ],
       "key": "oteryn:quest-callback/authored-life-ring-pick",
       "trigger": "use",
@@ -5118,7 +5338,7 @@
         "appearance": 355,
         "ordinal": 0,
         "unique": null,
-        "action": null
+        "action": 101
       },
       "storage": [
         {
