@@ -60,7 +60,9 @@ fn equip_unequip_and_drop_keep_the_handle_and_wait_for_server()
         assert_eq!(request.source, item.handle);
         assert_eq!(request.destination, destination);
         assert!(movement.pending);
-        assert!(!movement.begin(item));
+        // The next item can be taken before the answer, which stays outstanding.
+        assert!(movement.begin(item));
+        assert!(movement.pending);
     }
     Ok(())
 }

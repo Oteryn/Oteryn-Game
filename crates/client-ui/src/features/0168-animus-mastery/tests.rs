@@ -84,7 +84,7 @@ fn animus_empty_page_and_requested_offset_are_bounded() {
 }
 
 #[test]
-fn animus_hotkey_requires_the_exact_nonrepeating_control_a_chord()
+fn animus_hotkey_requires_the_exact_nonrepeating_registered_chord()
 -> Result<(), Box<dyn std::error::Error>> {
     let event = |code, state, repeat, modifiers| -> Result<_, Box<dyn std::error::Error>> {
         Ok(NormalizedInputEvent::Key {
@@ -94,35 +94,25 @@ fn animus_hotkey_requires_the_exact_nonrepeating_control_a_chord()
             repeat,
         })
     };
-    assert!(open_key(&[event(
-        4,
-        ButtonState::Pressed,
-        false,
-        Modifiers::one(Modifier::Control)
-    )?]));
-    assert!(!open_key(&[event(
-        4,
-        ButtonState::Pressed,
-        true,
-        Modifiers::one(Modifier::Control)
-    )?]));
-    assert!(!open_key(&[event(
-        4,
-        ButtonState::Released,
-        false,
-        Modifiers::one(Modifier::Control)
-    )?]));
-    assert!(!open_key(&[event(
-        5,
-        ButtonState::Pressed,
-        false,
-        Modifiers::one(Modifier::Control)
-    )?]));
+    let chord = Modifiers::one(Modifier::Control)
+        .with(Modifier::Alt)
+        .with(Modifier::Shift);
+    assert!(open_key(&[event(4, ButtonState::Pressed, false, chord)?]));
+    assert!(!open_key(&[event(4, ButtonState::Pressed, true, chord)?]));
+    assert!(!open_key(&[event(4, ButtonState::Released, false, chord)?]));
+    assert!(!open_key(&[event(5, ButtonState::Pressed, false, chord)?]));
     assert!(!open_key(&[event(
         4,
         ButtonState::Pressed,
         false,
         Modifiers::one(Modifier::Alt)
+    )?]));
+    // Ctrl+A alone selects the text of an input and does not open the page.
+    assert!(!open_key(&[event(
+        4,
+        ButtonState::Pressed,
+        false,
+        Modifiers::one(Modifier::Control)
     )?]));
     Ok(())
 }

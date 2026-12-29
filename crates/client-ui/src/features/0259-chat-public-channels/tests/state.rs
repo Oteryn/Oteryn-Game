@@ -15,6 +15,14 @@ fn server_room_projection_and_lines_replace_panel_state() {
     replace_state(&mut panel, rooms, lines);
     assert!(panel.rooms.contains(ChatRoom::AdvertisingRookgaard));
     assert!(panel.rooms.contains(ChatRoom::Tutor));
+    // OTClient prints no channel label; the display option adds it.
+    let text = panel_text(&panel);
+    assert!(
+        text.lines()
+            .any(|line| line == "Tutor One: Please ask here"),
+        "{text}"
+    );
+    panel.console.presentation.mode_labels = true;
     assert!(panel_text(&panel).contains("[Tutor] Tutor One: Please ask here"));
 }
 
