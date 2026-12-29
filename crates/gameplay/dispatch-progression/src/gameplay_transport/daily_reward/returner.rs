@@ -89,7 +89,7 @@ impl<H: ProgressionHost> ProgressionOwner<'_, '_, '_, '_, H> {
                 } else {
                     operator_event(&format!(
                         "event=daily_reward_refused phase=returner error={error:?} command_id={}",
-                        command.command_id,
+                        command.command_id(),
                     ));
                 }
                 fail(5)
