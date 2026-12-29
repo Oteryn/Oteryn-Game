@@ -16,6 +16,8 @@ use oteryn_client_ui::weapon_proficiency::Intent;
 use oteryn_session::CommandStatus;
 #[path = "batch17_perk.rs"]
 mod batch17_perk;
+#[path = "batch30_filters.rs"]
+mod batch30_filters;
 #[path = "batch26_shape.rs"]
 mod batch26_shape;
 #[path = "options_forget_tests.rs"]
