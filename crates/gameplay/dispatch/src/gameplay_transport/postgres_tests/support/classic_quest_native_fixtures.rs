@@ -2237,6 +2237,8 @@ async fn corpse(
     route: &str,
 ) -> TestResult {
     const QUEST: &str = "oteryn:quest.dragon_corpse_quest";
+    // The fire fields of the cave burn whoever crosses them; 185 health does not reach the chest.
+    super::questpc6_fibula_route_fixtures::level(owner, admitted, 25).await?;
     let fence = admitted.item_fence.ok_or("corpse tool fence")?;
     for (n, item) in [(901, 3457), (902, 3453)] {
         super::quest_world_callbacks_fixtures::input_item(
