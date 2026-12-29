@@ -342,11 +342,11 @@
       "selector": {
         "native": {
           "position": {
-            "x": 32344,
-            "y": 32359,
+            "x": 32349,
+            "y": 32361,
             "floor": -7
           },
-          "ordinal": 1,
+          "ordinal": 2,
           "appearance": 3656
         }
       },
@@ -378,7 +378,7 @@
         "item": "oteryn:item.tibia.i3469",
         "count": 1,
         "selected_instance": true,
-        "reusable": true
+        "reusable": false
       },
       "effects": {
         "item_reward": {
@@ -389,7 +389,9 @@
       },
       "return_on_failure": false,
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/lib/register_actions.lua:1148-1156",
+        "https://tibia.fandom.com/wiki/What_a_Foolish_Quest/Spoiler#Mission_1"
       ]
     },
     {
