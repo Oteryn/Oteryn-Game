@@ -49,8 +49,8 @@ struct RewardKeys {
     annihilator_ids: [u64; 4],
     annihilator_achievement: String,
     annihilator_storage: String,
-    child_text_id: u64,
-    written_texts: [(u64, String, String); 13],
+    child_text_ids: Vec<u64>,
+    written_texts: Vec<(u64, String, String)>,
     container_keys: Vec<String>,
     binding: String,
     unique_id: u64,
@@ -76,10 +76,11 @@ fn loads_reward_keys() {
             .all(|pair| pair[0].0 < pair[1].0)
     );
     assert!(
-        REWARD_KEYS
-            .written_texts
-            .iter()
-            .any(|row| row.0 == REWARD_KEYS.child_text_id)
+        !REWARD_KEYS.child_text_ids.is_empty()
+            && REWARD_KEYS
+                .child_text_ids
+                .iter()
+                .all(|uid| REWARD_KEYS.written_texts.iter().any(|row| row.0 == *uid))
     );
     assert!(
         REWARD_KEYS
@@ -978,7 +979,9 @@ fn candidate_container_placement(
                     return Ok(None);
                 };
                 if child.count != 1
-                    || result.crystal_unique_id != Some(REWARD_KEYS.child_text_id)
+                    || !result
+                        .crystal_unique_id
+                        .is_some_and(|uid| REWARD_KEYS.child_text_ids.contains(&uid))
                     || !authored_text_matches(
                         body,
                         reward.get("written_text"),
