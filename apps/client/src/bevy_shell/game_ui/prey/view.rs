@@ -1,4 +1,5 @@
 use super::*;
+use crate::bevy_shell::game_ui::window_focus::DefaultButton;
 
 pub(super) fn project(
     mut commands: Commands,
@@ -28,6 +29,21 @@ pub(super) fn project(
     {
         state.confirmation = None;
         state.wildcard = None;
+        let offers = |panel: &PreyPanel, id| {
+            let slot = panel.slot(id).filter(|slot| slot.state == 1);
+            slot.map(|slot| slot.creatures.clone())
+        };
+        let old = state.seen.as_ref().filter(|seen| seen.0 == generation);
+        let old = old.map(|seen| seen.1.clone());
+        if !state.candidate.is_some_and(|(id, _)| {
+            let now = offers(&panel, id);
+            now.is_some() && old.as_ref().is_some_and(|old| offers(old, id) == now)
+        }) {
+            state.candidate = None;
+        }
+        if old.is_none() || state.picker.is_some_and(|id| offers(&panel, id).is_none()) {
+            state.close_picker();
+        }
     }
     let play = owner.play.as_ref();
     let server_time = play.and_then(|play| clock.server_time(&play.link));
@@ -42,6 +58,7 @@ pub(super) fn project(
         state.candidate,
         reroll_price,
         polish(),
+        state.picker,
     );
     if state.seen.as_ref() == Some(&seen) {
         return;
@@ -253,32 +270,21 @@ pub(super) fn project(
                 ),
                 (Kind::Cancel, local("Cancel", "Anuluj")),
             ] {
-                button(&mut commands, &skin, root, generation, &panel, kind, text);
+                let answers = matches!(kind, Kind::Send(_));
+                let answer = button(&mut commands, &skin, root, generation, &panel, kind, text);
+                if answers {
+                    commands.entity(answer).try_insert(DefaultButton);
+                }
             }
         } else if let Some(intent) = &state.wildcard {
             let prompt = match intent {
-                Intent::SelectAny { slot, creature } if polish() => format!(
-                    "Użyć 5 kart zdobyczy, aby wybrać {} na miejscu {slot}?",
-                    creature_label(creature)
-                ),
-                Intent::SelectAny { slot, creature } => format!(
-                    "Use 5 Prey wildcard cards for {} in slot {slot}?",
-                    creature_label(creature)
-                ),
-                Intent::Select { slot } => {
-                    let creature = state
-                        .candidate
-                        .and_then(|(_, index)| {
-                            panel.slot(*slot)?.creatures.get(usize::from(index - 1))
-                        })
-                        .map_or_else(String::new, |key| creature_label(key));
+                Intent::SelectAny { .. } => {
+                    let left = panel.confirmed.as_ref().map_or(0, |r| r.wildcard_balance);
                     if polish() {
-                        format!(
-                            "Wybrać {creature} na miejscu {slot}? Wskaż inne stworzenie lub potwierdź przyciskiem „Wybierz”."
-                        )
+                        format!("Czy na pewno użyć 5 z pozostałych {left} kart zdobyczy?")
                     } else {
                         format!(
-                            "Choose {creature} in slot {slot}? Select another candidate or confirm Choose."
+                            "Are you sure you want to use 5 of your remaining {left} Prey Wildcards?"
                         )
                     }
                 }
@@ -318,21 +324,12 @@ pub(super) fn project(
                 root,
                 generation,
                 &panel,
-                match intent {
-                    Intent::Select { slot } => {
-                        Kind::Choose(*slot, state.candidate.map_or(0, |(_, i)| i))
-                    }
-                    _ => Kind::ConfirmAny(intent.clone()),
-                },
-                if matches!(intent, Intent::Select { .. }) {
-                    local("Choose", "Wybierz")
-                } else {
-                    local("Confirm wildcard selection", "Potwierdź użycie kart")
-                },
+                Kind::ConfirmAny(intent.clone()),
+                local("Confirm wildcard selection", "Potwierdź użycie kart"),
             );
             commands
                 .entity(confirm)
-                .try_insert(Name::new("prey.wildcard.confirm"));
+                .try_insert((Name::new("prey.wildcard.confirm"), DefaultButton));
             button(
                 &mut commands,
                 &skin,
@@ -342,27 +339,6 @@ pub(super) fn project(
                 Kind::Cancel,
                 local("Cancel", "Anuluj"),
             );
-            if let Intent::Select { slot } = intent
-                && let Some(data) = panel.slot(*slot)
-            {
-                for (index, creature) in data.creatures.iter().enumerate() {
-                    if let Ok(index) = u8::try_from(index + 1) {
-                        button(
-                            &mut commands,
-                            &skin,
-                            root,
-                            generation,
-                            &panel,
-                            Kind::Select(*slot, index),
-                            &format!(
-                                "{} {}",
-                                local("Select", "Wybierz"),
-                                creature_label(creature)
-                            ),
-                        );
-                    }
-                }
-            }
         } else if let (Some(slot), Some(price)) = (state.confirmation, reroll_price) {
             let price = match price {
                 RerollPrice::Free => local(
@@ -398,7 +374,7 @@ pub(super) fn project(
                     )
                 },
             );
-            button(
+            let confirm = button(
                 &mut commands,
                 &skin,
                 root,
@@ -407,6 +383,7 @@ pub(super) fn project(
                 Kind::Confirm,
                 local("Confirm reroll", "Potwierdź losowanie"),
             );
+            commands.entity(confirm).try_insert(DefaultButton);
             button(
                 &mut commands,
                 &skin,
@@ -447,6 +424,14 @@ pub(super) fn project(
                     ))
                     .id();
                 commands.entity(slots).add_child(card);
+                let picking = slot.state == 1 && state.picker == Some(id);
+                let chosen = state
+                    .candidate
+                    .filter(|(chosen, _)| slot.state == 1 && !picking && *chosen == id)
+                    .map(|(_, index)| index);
+                let chosen_name = chosen
+                    .and_then(|index| slot.creatures.get(usize::from(index).checked_sub(1)?))
+                    .map(|key| creature_label(key));
                 let title = label(
                     &mut commands,
                     &skin,
@@ -454,9 +439,14 @@ pub(super) fn project(
                     &format!(
                         "{} {id} · {}",
                         local("Slot", "Miejsce"),
-                        slot_title(slot.state)
+                        chosen_name.as_deref().unwrap_or(slot_title(slot.state))
                     ),
                 );
+                if picking {
+                    commands
+                        .entity(title)
+                        .try_insert(catalogue::Shown::Title(id));
+                }
 
                 commands
                     .entity(title)
@@ -600,7 +590,38 @@ pub(super) fn project(
                     commands.entity(track).add_child(progress);
                     commands.entity(face).add_child(track);
                 }
-                if slot.state == 1 {
+                if picking {
+                    catalogue::attach(&mut commands, &skin, face, id, &state.search);
+                    let send = button(
+                        &mut commands,
+                        &skin,
+                        root,
+                        generation,
+                        &panel,
+                        Kind::Pick(id),
+                        local("Choose", "Wybierz"),
+                    );
+                    commands.entity(send).try_insert((
+                        Name::new(format!("prey.choose.{id}")),
+                        catalogue::Shown::Send,
+                        InteractionDisabled,
+                    ));
+                } else if slot.state == 1 {
+                    let choose = button(
+                        &mut commands,
+                        &skin,
+                        root,
+                        generation,
+                        &panel,
+                        Kind::Choose(id, chosen.unwrap_or(0)),
+                        local("Choose", "Wybierz"),
+                    );
+                    commands
+                        .entity(choose)
+                        .try_insert(Name::new(format!("prey.choose.{id}")));
+                    if chosen.is_none() {
+                        commands.entity(choose).try_insert(InteractionDisabled);
+                    }
                     let grid = commands
                         .spawn((
                             Name::new(format!("prey.grid.{id}")),
@@ -644,6 +665,14 @@ pub(super) fn project(
                                 })
                                 .observe(activate)
                                 .id();
+                            if chosen == Some(index) {
+                                let mark = Color::srgb_u8(212, 164, 58);
+                                commands.entity(candidate).try_insert(Outline::new(
+                                    px(1.),
+                                    Val::ZERO,
+                                    mark,
+                                ));
+                            }
                             portraits::attach_sized(&mut commands, candidate, creature, 43.);
                             let short = if name.chars().count() > 7 {
                                 format!("{}…", name.chars().take(6).collect::<String>())
@@ -722,45 +751,7 @@ pub(super) fn project(
                         );
                     }
                 }
-                if slot.state == 1 {
-                    label(
-                        &mut commands,
-                        &skin,
-                        root,
-                        local("Wildcard creature name", "Nazwa stworzenia"),
-                    );
-                    let mut editor = EditableText::new("");
-                    editor.max_characters = Some(256);
-                    let field = commands
-                        .spawn((
-                            Wildcard(id),
-                            TextInput,
-                            editor,
-                            Name::new(format!("prey.wildcard.creature.{id}")),
-                            source::font(skin.font.clone(), false),
-                            TextColor(source::TEXT_COLOR),
-                            bevy::text::TextCursorStyle::default(),
-                            bevy::input_focus::tab_navigation::TabIndex(0),
-                            source::frame(skin.inset.clone(), [1.; 4]),
-                            Node {
-                                width: percent(100.),
-                                min_height: px(25.),
-                                flex_shrink: 0.,
-                                ..default()
-                            },
-                        ))
-                        .id();
-                    commands.entity(root).add_child(field);
-                    let results = commands
-                        .spawn((
-                            catalogue::Results::new(field),
-                            Node {
-                                flex_direction: FlexDirection::Column,
-                                flex_shrink: 0.,
-                                ..default()
-                            },
-                        ))
-                        .id();
+                if slot.state == 1 && !picking {
                     let choose = button(
                         &mut commands,
                         &skin,
@@ -768,12 +759,14 @@ pub(super) fn project(
                         generation,
                         &panel,
                         Kind::ChooseAny(id),
-                        local("Choose creature", "Wybierz stworzenie"),
+                        local(
+                            "Choose creature · 5 Wildcards",
+                            "Wybierz dowolne stworzenie · 5 kart",
+                        ),
                     );
                     commands
                         .entity(choose)
                         .try_insert(Name::new(format!("prey.wildcard.choose.{id}")));
-                    commands.entity(root).add_child(results);
                 }
             }
         } else {

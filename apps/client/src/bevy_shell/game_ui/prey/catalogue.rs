@@ -1,5 +1,7 @@
-//! The wildcard picker searches the shipped species list. The server validates selection.
+//! The list of every creature behind a specific pick: its names follow the typed letters, the
+//! chosen one is shown and the slot's Choose button sends it. The server checks the pick.
 use super::*;
+use crate::bevy_shell::game_ui::window_focus::KeepFocus;
 use bevy::ui_widgets::Button;
 
 pub(super) struct Species {
@@ -15,111 +17,188 @@ pub(super) fn species(key: &str) -> Option<&'static Species> {
         .ok()
         .map(|i| &SPECIES[i])
 }
+const MARK: Color = Color::srgb(0.345, 0.345, 0.345);
 #[derive(Component)]
 pub(super) struct Results {
     editor: Entity,
+    slot: u8,
     query: Option<String>,
-    page: usize,
-}
-impl Results {
-    pub fn new(editor: Entity) -> Self {
-        Self {
-            editor,
-            query: None,
-            page: 0,
-        }
-    }
 }
 #[derive(Component)]
-enum Choice {
-    Page(usize),
-    Creature(&'static str),
+pub(super) struct Row(&'static str);
+/// What shows the chosen creature: the slot's title, its picture and the button that sends it.
+#[derive(Component, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Shown {
+    Title(u8),
+    Picture,
+    Send,
 }
-const PAGE: usize = 8;
+
+/// The search field, the picture of the chosen creature and the list of names.
+pub(super) fn attach(commands: &mut Commands, skin: &Skins, face: Entity, slot: u8, search: &str) {
+    let mut editor = EditableText::new(search);
+    editor.max_characters = Some(256);
+    let field = commands
+        .spawn((
+            TextInput,
+            editor,
+            KeepFocus("prey.search"),
+            Name::new(format!("prey.wildcard.creature.{slot}")),
+            source::font(skin.font.clone(), false),
+            TextColor(source::TEXT_COLOR),
+            bevy::text::TextCursorStyle::default(),
+            bevy::input_focus::tab_navigation::TabIndex(0),
+            source::frame(skin.inset.clone(), [1.; 4]),
+            Node {
+                width: percent(100.),
+                min_height: px(25.),
+                flex_shrink: 0.,
+                ..default()
+            },
+        ))
+        .id();
+    let picture = commands
+        .spawn((
+            Shown::Picture,
+            Node {
+                width: px(48.),
+                height: px(48.),
+                flex_shrink: 0.,
+                ..default()
+            },
+        ))
+        .id();
+    let results = commands
+        .spawn((
+            Results {
+                editor: field,
+                slot,
+                query: None,
+            },
+            Name::new(format!("prey.catalogue.list.{slot}")),
+            bevy::ui_widgets::ScrollArea,
+            Node {
+                width: percent(100.),
+                flex_grow: 1.,
+                flex_basis: px(0.),
+                min_height: px(0.),
+                overflow: Overflow::scroll_y(),
+                flex_direction: FlexDirection::Column,
+                ..default()
+            },
+        ))
+        .id();
+    commands
+        .entity(face)
+        .add_children(&[field, picture, results]);
+}
+
 pub(super) fn project(
     mut commands: Commands,
     skin: Res<Skins>,
     fields: Query<&EditableText>,
-    mut results: Query<(Entity, &mut Results)>,
+    mut state: ResMut<State>,
+    mut results: Query<(Entity, &mut Results, &mut ScrollPosition)>,
 ) {
-    for (root, mut list) in &mut results {
+    for (root, mut list, mut scroll) in &mut results {
         let Ok(field) = fields.get(list.editor) else {
             continue;
         };
-        let query = field.value().to_string().trim().to_lowercase();
-        if list.query.as_ref() == Some(&query) && !list.is_changed() {
+        if super::super::super::pending_text::editing(field) {
             continue;
         }
-        if list.query.as_ref() != Some(&query) {
-            list.page = 0;
-            list.query = Some(query.clone());
+        let entered = field.value().to_string();
+        let query = entered.trim().to_lowercase();
+        if list.query.as_ref() == Some(&query) {
+            continue;
         }
+        scroll.0 = Vec2::ZERO;
         commands.entity(root).despawn_children();
-        let mut matches = SPECIES
+        for species in SPECIES
             .iter()
-            .filter(|s| s.name.to_lowercase().contains(&query) || s.key.contains(&query))
-            .skip(list.page * PAGE)
-            .peekable();
-        for species in matches.by_ref().take(PAGE) {
-            let opt = commands
+            .filter(|s| s.name.to_lowercase().contains(&query))
+        {
+            let row = commands
                 .spawn((
                     Button,
-                    Choice::Creature(species.key),
+                    Row(species.key),
                     Name::new(format!("prey.catalogue.{}", species.key)),
                     source::text(species.name, source::font(skin.font.clone(), false)),
+                    BackgroundColor(Color::NONE),
                 ))
-                .try_insert(Pickable::default())
+                .try_insert((
+                    Pickable::default(),
+                    Node {
+                        width: percent(100.),
+                        flex_shrink: 0.,
+                        ..default()
+                    },
+                ))
                 .observe(choose)
                 .id();
-            commands.entity(root).add_child(opt);
+            commands.entity(root).add_child(row);
         }
-        for (caption, page) in [
-            (
-                local("Previous creatures", "Poprzednie stworzenia"),
-                list.page.checked_sub(1),
-            ),
-            (
-                local("More creatures", "Więcej stworzeń"),
-                matches.peek().map(|_| list.page + 1),
-            ),
-        ] {
-            if let Some(page) = page {
-                let opt = commands
-                    .spawn((
-                        Button,
-                        Choice::Page(page),
-                        source::text(caption, source::font(skin.font.clone(), false)),
-                    ))
-                    .try_insert(Pickable::default())
-                    .observe(choose)
-                    .id();
-                commands.entity(root).add_child(opt);
-            }
-        }
+        state.search = entered;
+        list.query = Some(query);
     }
 }
 fn choose(
     event: On<Activate>,
     guard: ModalGuard,
-    controls: Query<(&Choice, &ChildOf)>,
-    mut results: Query<&mut Results>,
-    mut fields: Query<&mut EditableText>,
+    rows: Query<(&Row, &ChildOf)>,
+    results: Query<&Results>,
+    mut state: ResMut<State>,
 ) {
     if !guard.allows(event.entity) {
         return;
     }
-    let Ok((choice, parent)) = controls.get(event.entity) else {
+    if let Ok((row, parent)) = rows.get(event.entity)
+        && let Ok(list) = results.get(parent.parent())
+        && state.picker == Some(list.slot)
+    {
+        state.picked = Some(row.0);
+    }
+}
+/// Marks the chosen name and shows its creature on the slot.
+pub(super) fn mark(
+    mut commands: Commands,
+    state: Res<State>,
+    mut rows: Query<(&Row, &mut BackgroundColor)>,
+    shown: Query<(Entity, Ref<Shown>)>,
+    mut texts: Query<&mut Text>,
+    mut last: Local<Option<&'static str>>,
+) {
+    let changed = *last != state.picked;
+    *last = state.picked;
+    for (row, mut background) in &mut rows {
+        let colour = if Some(row.0) == state.picked {
+            MARK
+        } else {
+            Color::NONE
+        };
+        if background.0 != colour {
+            background.0 = colour;
+        }
+    }
+    let Some(picked) = state.picked.and_then(species) else {
         return;
     };
-    let Ok(mut list) = results.get_mut(parent.parent()) else {
-        return;
-    };
-    match choice {
-        Choice::Page(page) => list.page = *page,
-        Choice::Creature(key) => {
-            if let Ok(mut field) = fields.get_mut(list.editor) {
-                *field = EditableText::new(*key);
-                field.max_characters = Some(256);
+    for (entity, part) in &shown {
+        if !changed && !part.is_added() {
+            continue;
+        }
+        match *part {
+            Shown::Title(slot) => {
+                if let Ok(mut text) = texts.get_mut(entity) {
+                    text.0 = format!("{} {slot} · {}", local("Slot", "Miejsce"), picked.name);
+                }
+            }
+            Shown::Picture => {
+                commands.entity(entity).despawn_children();
+                portraits::attach_sized(&mut commands, entity, picked.key, 48.);
+            }
+            Shown::Send => {
+                commands.entity(entity).remove::<InteractionDisabled>();
             }
         }
     }

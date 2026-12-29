@@ -1,7 +1,7 @@
 //! The prey window opened, clicked and typed into over a real session.
 use super::{Action, Intent, Kind, prey_reply};
 use crate::bevy_shell::{
-    click_harness::{SIZES, TestResult, options_page::named, scenario},
+    click_harness::{SIZES, TestResult, options_page::named, player_keys::PlayerKey, scenario},
     game_ui::live_client_tests::Live,
 };
 use bevy::prelude::*;
@@ -111,9 +111,15 @@ fn the_fourth_monster_of_slot_two_is_chosen_and_then_hunted() -> TestResult {
             let mut live = open(size, &offering()?)?;
             live.client
                 .click_scrolled("the troll", |app| named(app, "prey.candidate.2.4"))?;
-            live.shows("Choose troll in slot 2?")?;
+            // The choice only marks the creature; another one can still be clicked.
+            live.shows("Slot 2 · troll")?;
             live.client
-                .click_scrolled("Choose", |app| named(app, "prey.wildcard.confirm"))?;
+                .click_scrolled("the rat", |app| named(app, "prey.candidate.2.1"))?;
+            live.shows("Slot 2 · rat")?;
+            live.client
+                .click_scrolled("the troll", |app| named(app, "prey.candidate.2.4"))?;
+            live.client
+                .click_scrolled("Choose", |app| named(app, "prey.choose.2"))?;
             let id = live.asks_for(
                 "the choice",
                 COMMAND_TYPE_PREY,
@@ -134,15 +140,23 @@ fn a_typed_creature_costs_five_wildcards_and_a_refusal_keeps_the_offer() -> Test
     scenario(|| {
         for size in SIZES {
             let mut live = open(size, &offering()?)?;
-            let field = |app: &mut App| named(app, "prey.wildcard.creature.2");
-            live.client.click_scrolled("the name", field)?;
-            live.client.option_type("the name", field, "Dragon Lord")?;
-            live.client.click_scrolled("Choose creature", |app| {
-                named(app, "prey.wildcard.choose.2")
-            })?;
-            live.shows("Use 5 Prey wildcard cards for dragon lord in slot 2?")?;
+            let pay = |app: &mut App| named(app, "prey.wildcard.choose.2");
+            let question = "Are you sure you want to use 5 of your remaining 5 Prey Wildcards?";
+            live.client.click_scrolled("any creature", pay)?;
+            live.shows(question)?;
+            live.client.player_key(PlayerKey::ESCAPE)?;
             live.client
-                .click_scrolled("Confirm", |app| named(app, "prey.wildcard.confirm"))?;
+                .wait("the offer again", |app| pay(app).is_some())?;
+            live.client.click_scrolled("any creature", pay)?;
+            live.shows(question)?;
+            live.client.player_key(PlayerKey::ENTER)?;
+            let field = |app: &mut App| named(app, "prey.wildcard.creature.2");
+            live.client.option_type("the name", field, "dragon lo")?;
+            live.client.click_scrolled("dragon lord", |app| {
+                named(app, "prey.catalogue.oteryn:creature.dragon_lord")
+            })?;
+            live.client
+                .click_scrolled("Choose", |app| named(app, "prey.choose.2"))?;
             let id = live.asks_for(
                 "the typed creature",
                 COMMAND_TYPE_PREY,

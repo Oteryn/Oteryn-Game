@@ -3,6 +3,7 @@ mod device_sign_out;
 mod local_saves;
 mod play_end;
 mod reconnect;
+mod remembered;
 #[cfg(test)]
 pub(crate) use play_end::offline_training_logout_status;
 mod options_draft;
@@ -76,6 +77,7 @@ pub(super) struct HostOwner {
     retired_minimaps: Vec<crate::play::MinimapSaves>,
     pub settings: SettingsState,
     preferences_path: Option<PathBuf>,
+    remembered: remembered::Remembered,
     draft: Option<Draft>,
     web_link: Option<(
         oteryn_foundation::CancellationToken,
@@ -133,6 +135,7 @@ impl HostOwner {
             retired_minimaps: Vec::new(),
             settings: SettingsState::new(path.clone()),
             preferences_path: path,
+            remembered: Default::default(),
             draft: None,
             web_link: None,
             forget_intent: None,

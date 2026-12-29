@@ -45,7 +45,7 @@ fn prey_toolbar_centres_three_cards_and_refreshes_once() -> TestResult {
 }
 
 #[test]
-fn prey_grid_opens_localized_confirmation_without_sending_selection() -> TestResult {
+fn prey_grid_marks_the_localized_choice_without_sending_it() -> TestResult {
     use oteryn_client_ui::localization::{Language, with_language};
     let (mut app, mut commands) = fixture()?;
     for language in [Language::En, Language::Pl] {
@@ -77,8 +77,9 @@ fn prey_grid_opens_localized_confirmation_without_sending_selection() -> TestRes
                             "Choose"
                         })
             );
-            click(&mut app, Kind::Cancel)?;
-            app.update();
+            assert!(named(&mut app, "prey.candidate.2.1").is_ok());
+            let choose = named(&mut app, "prey.choose.2")?;
+            assert!(app.world().get::<InteractionDisabled>(choose).is_none());
             assert!(commands.try_recv().is_err());
             Ok(())
         })?;
