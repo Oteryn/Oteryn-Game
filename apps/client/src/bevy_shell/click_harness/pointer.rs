@@ -75,6 +75,8 @@ impl Client {
 
     /// Turns the wheel over the sidebar column that holds the control until all of it shows.
     /// The pointer rests on the edge between two widgets: inside one, the wheel scrolls its rows.
+    /// While a widget taller than the column hides every such edge, it rests on the frame at the
+    /// widget's left side.
     pub fn scroll_sidebar_to(
         &mut self,
         what: &str,
@@ -112,16 +114,36 @@ impl Client {
                 .filter(|(_, name)| name.as_str() == "Resize widget")
                 .map(|(entity, _)| entity)
                 .collect();
-            let (edge, place) = edges
+            let edge = edges
                 .into_iter()
                 .filter_map(|edge| Some((edge, self.place(edge).ok()?)))
-                .find(|(_, place)| shown(*place) && area.contains(place.center()))
-                .ok_or_else(|| format!("{what}: no widget edge to turn the wheel on"))?;
-            self.move_to(place.center().round())?;
-            self.on_top("the widget edge", edge)?;
+                .find(|(_, place)| shown(*place) && area.contains(place.center()));
+            if let Some((edge, place)) = edge {
+                self.move_to(place.center().round())?;
+                self.on_top("the widget edge", edge)?;
+            } else {
+                let mut free = false;
+                for step in 1..40_u8 {
+                    let y = area.min.y + area.height() * f32::from(step) / 40.;
+                    self.move_to(Vec2::new(area.min.x + 1., y).round())?;
+                    if self.wheel_target() == Some(column) {
+                        free = true;
+                        break;
+                    }
+                }
+                if !free {
+                    return Err(format!(
+                        "{}: no place of the column {area:?} to turn the wheel on, {what}: {:?}",
+                        self.size,
+                        self.place(entity)
+                    )
+                    .into());
+                }
+            }
             self.wheel(if below { -1. } else { 1. })?;
         }
-        Err(format!("{}: the wheel does not reach {what}", self.size).into())
+        let state = find(&mut self.app).map(|entity| self.place(entity));
+        Err(format!("{}: the wheel does not reach {what}: {state:?}", self.size).into())
     }
 
     /// One left button change as the window backend reports it, then one frame.

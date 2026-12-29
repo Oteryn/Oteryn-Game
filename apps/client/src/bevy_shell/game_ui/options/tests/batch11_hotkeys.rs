@@ -227,19 +227,29 @@ fn window_mode(app: &mut App) -> Option<WindowMode> {
 }
 
 /// OTClient's "Toggle Fullscreen" is Ctrl+Shift+F and flips the option. The Exaltation Forge has
-/// that key here, so the player gives the forge another one first.
+/// that key here in both chat modes, so the player gives the forge another one in each first.
 #[test]
 fn the_fullscreen_key_changes_the_window_and_the_option() -> TestResult {
     const FULLSCREEN: (&str, &str) = ("fullscreen", "utility-toggle-fullscreen");
+    const FORGE: (&str, &str) = ("item forge", "0152-item-forge-open");
     const KEY: &str = "CTRL+SHIFT+F";
     scenario(|| {
         let mut client = Client::new(SIZES[0], |_, _| Ok(()))?;
         open_keys(&mut client)?;
         give_key(&mut client, FULLSCREEN, KEY)?;
         client.option_reads("conflicting key binding")?;
-        give_key(&mut client, ("item forge", "0152-item-forge-open"), "f9")?;
+        // A utility key works in both chat modes, so a free key in this one is not enough.
+        give_key(&mut client, FORGE, "f9")?;
         client.option_reads("Key binding changed")?;
         give_key(&mut client, FULLSCREEN, KEY)?;
+        client.option_reads("conflicting key binding")?;
+        let chat = client.link()?.preference_chat_open();
+        client.option_click(&format!("hotkeys.chat.{}", !chat))?;
+        give_key(&mut client, FORGE, "f9")?;
+        client.option_reads("Key binding changed")?;
+        client.option_click(&format!("hotkeys.chat.{chat}"))?;
+        give_key(&mut client, FULLSCREEN, KEY)?;
+        client.option_reads("Key binding changed")?;
         client.close_options()?;
 
         // The letter alone stays with the chat.

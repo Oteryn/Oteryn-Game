@@ -553,3 +553,50 @@ fn a_recovered_cue_clears_the_reported_stream_error() -> TestResult {
     }
     Ok(())
 }
+
+/// The options page shows the failure above its sliders, so a retry must not hide it for a moment.
+#[test]
+fn a_failure_stays_reported_while_the_device_is_tried_again() -> TestResult {
+    use std::{
+        sync::{Arc, Mutex, mpsc},
+        time::{Duration, Instant},
+    };
+    struct Silent;
+    impl Output for Silent {
+        fn update(&mut self, _: AudioSettings, _: Vec<SoundCue>, _: Vec<UiSound>) {}
+        fn stop(&mut self) {}
+    }
+    let mut play = Play::new()?;
+    let mut player = Player::default();
+    let (answer, answers) = mpsc::channel::<Result<(), String>>();
+    let answers = Arc::new(Mutex::new(answers));
+    let open = |device: &str| {
+        let answers = answers.clone();
+        super::worker::WorkerOutput::start(device.to_owned(), move |_, _| {
+            let answers = answers.lock().map_err(|error| error.to_string())?;
+            answers.recv().map_err(|error| error.to_string())??;
+            Ok(Silent)
+        })
+    };
+    let now = Instant::now();
+    let deadline = now + Duration::from_secs(5);
+    answer.send(Err("no device".into()))?;
+    while player.status().is_none() {
+        player.poll_at(Some((1, &mut play.view)), true, open, now);
+        assert!(Instant::now() < deadline, "the failure was not reported");
+        std::thread::yield_now();
+    }
+    // The second attempt waits for its answer.
+    let retry = now + Duration::from_secs(1);
+    for _ in 0..3 {
+        player.poll_at(Some((1, &mut play.view)), true, open, retry);
+        assert_eq!(player.status(), Some("no device"));
+    }
+    answer.send(Ok(()))?;
+    while player.status().is_some() {
+        player.poll_at(Some((1, &mut play.view)), true, open, retry);
+        assert!(Instant::now() < deadline, "the old failure stayed");
+        std::thread::yield_now();
+    }
+    Ok(())
+}

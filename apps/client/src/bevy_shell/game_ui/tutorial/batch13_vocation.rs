@@ -5,10 +5,22 @@ use crate::bevy_shell::{
     game_ui::live_client_tests::Live,
 };
 use bevy::prelude::*;
-use oteryn_session::tutorial_vocation::{COMMAND_TYPE_TUTORIAL_VOCATION, Observation};
+use oteryn_session::{
+    test_support::wire::{
+        DomainSnapshot,
+        tutorial_notices::{self, CAPABILITY_TUTORIAL_NOTICES_V1},
+    },
+    tutorial_vocation::{
+        CAPABILITY_TUTORIAL_VOCATION_V1, COMMAND_TYPE_TUTORIAL_VOCATION, Observation,
+    },
+};
 
-/// The world and the choice of a vocation in the tutorial.
-const CAPABILITIES: [u32; 2] = [6, 504];
+/// The world and the choice of a vocation, which needs the tutorial's notices.
+const CAPABILITIES: [u32; 3] = [
+    6,
+    CAPABILITY_TUTORIAL_NOTICES_V1,
+    CAPABILITY_TUTORIAL_VOCATION_V1,
+];
 /// The knight's card is the first one.
 const KNIGHT: u8 = 1;
 
@@ -21,7 +33,16 @@ fn cards(app: &mut App) -> usize {
 fn a_vocation_is_chosen_only_after_the_player_confirms_it() -> TestResult {
     scenario(|| {
         for size in SIZES {
-            let mut live = Live::new(size, &CAPABILITIES, &[])?;
+            let mut live = Live::new(
+                size,
+                &CAPABILITIES,
+                &[DomainSnapshot {
+                    domain_id: tutorial_notices::STATE_DOMAIN_TUTORIAL_NOTICES,
+                    revision: 0,
+                    snapshot_type: 1,
+                    payload: tutorial_notices::TUTORIAL_NOTICES_SNAPSHOT,
+                }],
+            )?;
             live.server
                 .command(1, COMMAND_TYPE_TUTORIAL_VOCATION, &[])?;
             let offer = Observation {

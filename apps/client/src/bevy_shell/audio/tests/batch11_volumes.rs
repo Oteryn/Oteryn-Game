@@ -2,6 +2,7 @@
 use super::*;
 use crate::{
     bevy_shell::{
+        audio::Playback,
         click_harness::{Client, SIZES, TestResult, scenario},
         owner::HostOwner,
     },
@@ -86,7 +87,11 @@ fn each_volume_slider_turns_down_its_own_sounds_only() -> TestResult {
         // The master slider goes to about a half; the number beside it says to how much.
         client.option_slide("sound.master", 0.5)?;
         let master = client.option_number("sound.master")?;
-        assert!((1..100).contains(&master), "master volume {master}");
+        let device = client.app.world().non_send::<Playback>().status();
+        assert!(
+            (1..100).contains(&master),
+            "master volume {master}, device {device:?}"
+        );
         let mut expected = [f32::from(master) / 100.; 6];
         let step = ("sound.master", expected);
         apply(&mut client, &mut player, &events, step)?;

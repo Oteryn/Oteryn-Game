@@ -153,7 +153,7 @@ impl Client {
     }
 
     /// The list, field or page that a wheel turn would scroll where the pointer is.
-    fn wheel_target(&self) -> Option<Entity> {
+    pub(super) fn wheel_target(&self) -> Option<Entity> {
         let world = self.app.world();
         let front = world
             .resource::<HoverMap>()

@@ -1,7 +1,10 @@
 //! The store inbox behind the button in the corner of the worn items, over the whole client.
 use super::super::view::WidgetButton;
 use crate::{
-    bevy_shell::click_harness::{Client, SIZES, TestResult, scenario},
+    bevy_shell::{
+        click_harness::{Client, SIZES, TestResult, scenario},
+        ui::window_layout::WindowLayer,
+    },
     combat_input::PlayCommand,
 };
 use bevy::prelude::*;
@@ -18,13 +21,32 @@ fn purse(app: &mut App) -> Option<Entity> {
         .find_map(|(entity, button)| (*button == WidgetButton::Purse).then_some(entity))
 }
 
-fn texts(app: &mut App) -> Vec<String> {
+/// The window of the store inbox; the toolbar has a "Store Inbox" caption of its own.
+fn window(app: &mut App) -> Option<Entity> {
     let world = app.world_mut();
     world
-        .query::<&Text>()
+        .query::<(Entity, &WindowLayer)>()
         .iter(world)
-        .map(|text| text.0.clone())
-        .collect()
+        .find_map(|(entity, layer)| (layer.0 == "store_inbox").then_some(entity))
+}
+
+/// The texts inside the window of the store inbox.
+fn texts(app: &mut App) -> Vec<String> {
+    let Some(window) = window(app) else {
+        return Vec::new();
+    };
+    let world = app.world();
+    let mut found = Vec::new();
+    let mut open = vec![window];
+    while let Some(entity) = open.pop() {
+        if let Some(text) = world.get::<Text>(entity) {
+            found.push(text.0.clone());
+        }
+        if let Some(children) = world.get::<Children>(entity) {
+            open.extend(children.iter());
+        }
+    }
+    found
 }
 
 #[test]
@@ -35,10 +57,10 @@ fn the_store_inbox_button_asks_for_the_items_and_shows_the_ones_in_the_inbox() -
                 outbox.bevy_cyclopedia_initialize(true, false, false);
                 Ok(())
             })?;
-            assert!(
-                !texts(&mut client.app)
-                    .iter()
-                    .any(|text| text == "Store Inbox")
+            assert_eq!(
+                window(&mut client.app),
+                None,
+                "{size:?}: open before the click"
             );
             client.click("the store inbox button", purse)?;
             client.wait("the window", |app| {

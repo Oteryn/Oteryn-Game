@@ -35,6 +35,8 @@ enum Did {
     Loot([u8; 16]),
     Look,
     Walk,
+    /// The corpse is the selected item of the map and no command went out.
+    Select,
     Menu,
 }
 
@@ -85,6 +87,13 @@ fn chosen(choice: usize) -> TestResult<Client> {
     Ok(client)
 }
 
+/// The tile of the selected thing on the map.
+fn selected(client: &Client) -> TestResult<Option<TileCoord>> {
+    let owner = client.app.world().non_send::<HostOwner>();
+    let play = owner.play.as_ref().ok_or("the session ended")?;
+    Ok(play.view.scene().target().map(|target| target.tile))
+}
+
 /// Clicks the corpse and waits for the first thing that the client does about it.
 fn does(client: &mut Client, click: Click) -> TestResult<Did> {
     match click {
@@ -96,7 +105,7 @@ fn does(client: &mut Client, click: Click) -> TestResult<Did> {
         }
     }
     let mut did = None;
-    for _ in 0..200 {
+    for frame in 0..200 {
         while let Ok(command) = client.commands.try_recv() {
             let seen = match command {
                 PlayCommand::ServerMechanic(command) if command.capability == QUICK_LOOT => {
@@ -117,16 +126,23 @@ fn does(client: &mut Client, click: Click) -> TestResult<Did> {
         if did.is_none() && entries.iter(world).next().is_some() {
             did = Some(Did::Menu);
         }
+        // The selection sends nothing, so the other effects get their frames first.
+        if did.is_none() && frame >= 20 && selected(client)? == Some(CORPSE_TILE) {
+            did = Some(Did::Select);
+        }
         if let Some(did) = did {
             return Ok(did);
         }
         client.app.update();
     }
-    Err(format!("the client did nothing about {click:?}").into())
+    let selected = selected(client)?;
+    Err(format!("the client did nothing about {click:?}; selected tile {selected:?}").into())
 }
 
 /// `gameinterface.lua`, `lootControlMode`: Right, SHIFT+Right or Left loots the corpse, and the
-/// other two clicks keep what they do without quick loot.
+/// other two clicks keep what they do without quick loot. OTClient's plain left click walks to
+/// the corpse; this client selects a ground item instead, which
+/// `live_ground_item_identity_reaches_click_and_is_removed_with_tile` holds.
 #[test]
 fn each_quick_loot_choice_loots_with_its_own_click_only() -> TestResult {
     scenario(|| {
@@ -134,7 +150,7 @@ fn each_quick_loot_choice_loots_with_its_own_click_only() -> TestResult {
             for (click, usual) in [
                 (Click::Right, Did::Menu),
                 (Click::ShiftRight, Did::Look),
-                (Click::Left, Did::Walk),
+                (Click::Left, Did::Select),
             ] {
                 let expected = if click == looting {
                     Did::Loot(CORPSE)

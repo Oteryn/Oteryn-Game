@@ -192,13 +192,22 @@ impl Client {
         find: impl Fn(&mut App) -> Option<Entity>,
     ) -> TestResult<Vec2> {
         // A control that waits for the server is disabled until its state arrives.
-        let (entity, place) = self.shown(what, |app| {
-            find(app).filter(|entity| app.world().get::<InteractionDisabled>(*entity).is_none())
-        })?;
-        let point = place.center().round();
-        self.move_to(point)?;
-        self.on_top(what, entity)?;
-        Ok(point)
+        let end = Instant::now() + DEADLINE;
+        loop {
+            let (entity, place) = self.shown(what, |app| {
+                find(app).filter(|entity| app.world().get::<InteractionDisabled>(*entity).is_none())
+            })?;
+            let point = place.center().round();
+            self.move_to(point)?;
+            // The frame of the move can lay the control out elsewhere, after its picking.
+            if self.place(entity) == Ok(place) {
+                self.on_top(what, entity)?;
+                return Ok(point);
+            }
+            if Instant::now() >= end {
+                return Err(format!("{}: {what} moves away from the pointer", self.size).into());
+            }
+        }
     }
 
     /// Clicks the control with a pointer press and release at its centre.

@@ -432,8 +432,9 @@ pub(super) fn container(
     } else {
         None
     };
+    // Up, Close, Sort and Move contents share the 162 px inside a docked container window.
     if let Some(up) = up {
-        button(commands, skins, row, "Up", up, 36.);
+        button(commands, skins, row, "Up", up, 16.);
     }
     button(
         commands,
@@ -445,12 +446,12 @@ pub(super) fn container(
             view: view.view_id,
             handle: view.container_handle,
         },
-        42.,
+        30.,
     );
     if view.browse.is_none() {
         let sort = commands
             .spawn((
-                source::button(skins.buttons.clone(), 45.),
+                source::button(skins.buttons.clone(), 24.),
                 super::super::ContainerToolLaunch {
                     generation: snapshot.generation,
                     view: view.view_id,
