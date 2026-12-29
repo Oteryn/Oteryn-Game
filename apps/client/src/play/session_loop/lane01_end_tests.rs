@@ -651,7 +651,11 @@ fn step_during_admission_is_refused_and_the_arrow_is_sent_afterwards() -> Result
             !view.in_flight,
             "a refused arrow must not wait for an answer"
         );
-        assert_eq!(view.inputs.len(), 1, "a refused arrow must stay queued");
+        assert_eq!(
+            view.steps.wanted,
+            Some(StepDir::East),
+            "a refused arrow must stay wanted"
+        );
 
         // Force a direct request into the window that a parallel worker can otherwise hit.
         let (answer, accepted) = std::sync::mpsc::channel();
@@ -702,7 +706,7 @@ fn step_during_admission_is_refused_and_the_arrow_is_sent_afterwards() -> Result
         })
         .await??;
         assert_eq!(view.own(), start);
-        assert!(view.inputs.is_empty(), "the arrow must be sent once");
+        assert_eq!(view.steps.wanted, None, "the arrow must be sent once");
         drop(peer);
         task.await?;
         Ok(())

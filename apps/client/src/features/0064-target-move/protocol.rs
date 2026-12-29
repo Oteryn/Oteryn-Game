@@ -2,6 +2,18 @@
 use crate::play::{Outbox, Stepper, mailbox::lock};
 use oteryn_client_runtime::server_mechanic::{CommandStatus, ServerMechanicResponse};
 use oteryn_session::{ActorPosition, SessionError};
+/// The facing a turn asks for; only the four straight ones exist.
+pub(super) fn faced(direction: oteryn_session::StepDirection) -> Option<crate::input::StepDir> {
+    use crate::input::StepDir;
+    use oteryn_session::StepDirection;
+    match direction {
+        StepDirection::North => Some(StepDir::North),
+        StepDirection::East => Some(StepDir::East),
+        StepDirection::South => Some(StepDir::South),
+        StepDirection::West => Some(StepDir::West),
+        _ => None,
+    }
+}
 impl Outbox {
     pub(in crate::play) fn target_move_initialize(&self, selected: bool) {
         lock(&self.0).target_move_selected = selected;
@@ -19,13 +31,10 @@ impl Outbox {
             && let Ok(oteryn_session::target_move::TargetMoveIntent::Turn(direction)) =
                 oteryn_session::target_move::decode_target_move_intent(&request.payload)
         {
-            mailbox.movement_turn = Some(match direction {
-                oteryn_session::StepDirection::North => crate::input::StepDir::North,
-                oteryn_session::StepDirection::East => crate::input::StepDir::East,
-                oteryn_session::StepDirection::South => crate::input::StepDir::South,
-                oteryn_session::StepDirection::West => crate::input::StepDir::West,
-                _ => return,
-            });
+            let Some(facing) = faced(direction) else {
+                return;
+            };
+            mailbox.movement_turn = Some(facing);
         }
         mailbox.movement_feedback = Some(match (response.status, response.payload.as_slice()) {
             (CommandStatus::Accepted | CommandStatus::DuplicateReplay, [8, 1]) => {
@@ -50,6 +59,12 @@ impl crate::play::PlayView {
         link: &crate::play::PlayLink,
     ) -> Result<(), oteryn_renderer::BatchError> {
         if let Some(facing) = lock(&link.mailbox).movement_turn.take() {
+            self.steps.turn = Some(facing);
+        }
+        // A turn answered in the middle of a step shows when the step ends.
+        if !self.own_walking(std::time::Instant::now())
+            && let Some(facing) = self.steps.turn.take()
+        {
             self.facing = facing;
             self.scene.set_facing(facing)?;
         }

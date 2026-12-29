@@ -590,7 +590,11 @@ fn exercise_failed_channel_entry() -> TestResult {
 fn arrow_chord_observes_modal_resets_and_consumed_releases() -> TestResult {
     use oteryn_input_actions::{ButtonState, KeyCode, Modifiers, NormalizedInputEvent};
     let mut host = HostOwner::new(None)?;
-    let (view, _) = admitted_view([9; 16])?;
+    let (mut view, _) = admitted_view([9; 16])?;
+    let mut preferences = view.preferences().clone();
+    preferences.controls.smart_walk = true;
+    view.set_preferences(preferences)
+        .map_err(|_| "preferences")?;
     let (link, _, outbox) = crate::play::play_channel();
     crate::play::feature_0013_paced_movement::protocol::bevy_diagonal_fixture(&outbox);
     host.install_play(view, link);
@@ -614,7 +618,11 @@ fn arrow_chord_observes_modal_resets_and_consumed_releases() -> TestResult {
 fn arrow_chord_observes_releases_consumed_by_chat() -> TestResult {
     use oteryn_input_actions::{ButtonState, KeyCode, Modifiers, NormalizedInputEvent};
     let mut host = HostOwner::new(None)?;
-    let (view, _) = admitted_view([9; 16])?;
+    let (mut view, _) = admitted_view([9; 16])?;
+    let mut preferences = view.preferences().clone();
+    preferences.controls.smart_walk = true;
+    view.set_preferences(preferences)
+        .map_err(|_| "preferences")?;
     let (link, _, outbox) = crate::play::play_channel();
     crate::play::feature_0013_paced_movement::protocol::bevy_diagonal_fixture(&outbox);
     host.install_play(view, link);

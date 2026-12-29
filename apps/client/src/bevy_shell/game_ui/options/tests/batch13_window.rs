@@ -102,13 +102,15 @@ fn a_list_at_the_lower_edge_of_the_page_lets_the_player_pick_its_last_entry() ->
     })
 }
 
-/// Ten options of two pages. A list is changed with the entry of this number, a check box with
+/// Twelve options of two pages. A list is changed with the entry of this number, a check box with
 /// a click on it.
-const TEN: [(&str, &str, Option<usize>); 10] = [
+const TWELVE: [(&str, &str, Option<usize>); 12] = [
     (CONTROLS[1], "controls.scheme", Some(1)),
     (CONTROLS[1], "controls.default_delay", None),
     (CONTROLS[1], "controls.rotation", Some(1)),
     (CONTROLS[1], "controls.turn_towards_move", None),
+    (CONTROLS[1], "controls.smart_walk", None),
+    (CONTROLS[1], "controls.talk_on_right_click", None),
     (CONTROLS[1], STACK, None),
     (CONTROLS[1], "controls.movement", Some(1)),
     (INTERFACE, "interface.highlight_mouse_target", None),
@@ -127,9 +129,9 @@ fn started(path: &Path) -> TestResult<Client> {
     Ok(client)
 }
 
-fn all_ten(client: &mut Client) -> TestResult<Vec<String>> {
+fn all_twelve(client: &mut Client) -> TestResult<Vec<String>> {
     let mut seen = Vec::new();
-    for (page, id, _) in TEN {
+    for (page, id, _) in TWELVE {
         client.option_click(page)?;
         seen.push(shows(client, id)?);
     }
@@ -137,21 +139,21 @@ fn all_ten(client: &mut Client) -> TestResult<Vec<String>> {
 }
 
 #[test]
-fn ten_changed_options_are_still_changed_after_a_restart() -> TestResult {
+fn twelve_changed_options_are_still_changed_after_a_restart() -> TestResult {
     scenario(|| {
         let folder = tempfile::tempdir()?;
         let path = folder.path().join("preferences.json");
         let mut client = started(&path)?;
-        let old = all_ten(&mut client)?;
-        for (page, id, entry) in TEN {
+        let old = all_twelve(&mut client)?;
+        for (page, id, entry) in TWELVE {
             client.option_click(page)?;
             client.option_click(id)?;
             if let Some(entry) = entry {
                 client.option_click(&format!("{id}.{entry}"))?;
             }
         }
-        let new = all_ten(&mut client)?;
-        for (((_, id, _), old), new) in TEN.iter().zip(&old).zip(&new) {
+        let new = all_twelve(&mut client)?;
+        for (((_, id, _), old), new) in TWELVE.iter().zip(&old).zip(&new) {
             assert_ne!(old, new, "{id} did not change");
         }
         client.option_click("options.ok")?;
@@ -162,7 +164,7 @@ fn ten_changed_options_are_still_changed_after_a_restart() -> TestResult {
         drop(client);
 
         let mut client = started(&path)?;
-        assert_eq!(all_ten(&mut client)?, new);
+        assert_eq!(all_twelve(&mut client)?, new);
         Ok(())
     })
 }

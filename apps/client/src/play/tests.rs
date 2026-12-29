@@ -70,7 +70,7 @@ pub(super) fn view() -> Result<PlayView, BatchError> {
 }
 
 #[test]
-fn inputs_keep_their_order_and_a_repeated_cast_is_one() -> Result<(), BatchError> {
+fn a_repeated_cast_is_one_and_no_action_holds_the_newest_step() -> Result<(), BatchError> {
     let mut view = view()?;
     let one = NonZeroU32::MIN;
     view.arrow(StepDir::North);
@@ -79,15 +79,9 @@ fn inputs_keep_their_order_and_a_repeated_cast_is_one() -> Result<(), BatchError
     view.arrow(StepDir::East);
     assert_eq!(
         view.inputs.iter().copied().collect::<Vec<_>>(),
-        vec![
-            Input::Arrow(StepDir::North),
-            Input::Cast(one),
-            Input::Arrow(StepDir::East)
-        ]
+        vec![Input::Cast(one)]
     );
-    // A cast waiting at the front holds the step behind it.
-    view.inputs.pop_front();
-    assert_eq!(view.next_step(), None);
+    assert_eq!(view.next_step(), Some(StepDir::East));
     Ok(())
 }
 

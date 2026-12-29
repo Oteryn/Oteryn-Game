@@ -555,16 +555,23 @@ fn mouse_over_panel(f: &mut Fixture) -> TestResult {
     f.app.update();
     Ok(())
 }
-fn next_step(f: &mut Fixture) -> Result<Option<crate::input::StepDir>, Box<dyn std::error::Error>> {
+/// The way the player walks now: the step the next tick sends turns the player.
+fn walks(f: &mut Fixture) -> Result<crate::input::StepDir, Box<dyn std::error::Error>> {
     let mut owner = f.app.world_mut().non_send_mut::<HostOwner>();
-    Ok(owner.play.as_mut().ok_or("play")?.view.next_step())
+    let play = owner.play.as_mut().ok_or("play")?;
+    play.view.tick(&play.link).map_err(|_| "the play ended")?;
+    Ok(play.view.facing())
 }
 fn diagonal(
     outbox: &crate::play::Outbox,
     _: &crate::play::PlayLink,
-    _: &mut PlayView,
+    view: &mut PlayView,
 ) -> TestResult {
     crate::play::feature_0013_paced_movement::protocol::bevy_diagonal_fixture(outbox);
+    let mut preferences = view.preferences().clone();
+    preferences.controls.smart_walk = true;
+    view.set_preferences(preferences)
+        .map_err(|_| "preferences")?;
     Ok(())
 }
 #[test]
@@ -576,7 +583,7 @@ fn moving_the_mouse_over_a_panel_keeps_a_held_diagonal() -> TestResult {
     press_key(&mut f, key(RIGHT, true, false))?;
     mouse_over_panel(&mut f)?;
     press_key(&mut f, key(RIGHT, true, true))?;
-    assert_eq!(next_step(&mut f)?, Some(crate::input::StepDir::NorthEast));
+    assert_eq!(walks(&mut f)?, crate::input::StepDir::NorthEast);
     Ok(())
 }
 #[test]
@@ -597,7 +604,7 @@ fn moving_the_mouse_over_a_panel_keeps_a_held_key_repeating_after_the_delay() ->
     mouse_over_panel(&mut f)?;
     std::thread::sleep(std::time::Duration::from_millis(5));
     press_key(&mut f, key(UP, true, true))?;
-    assert_eq!(next_step(&mut f)?, Some(crate::input::StepDir::North));
+    assert_eq!(walks(&mut f)?, crate::input::StepDir::North);
     Ok(())
 }
 #[test]

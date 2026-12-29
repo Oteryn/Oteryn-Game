@@ -37,6 +37,9 @@ pub struct World {
     pub(crate) minimap_colors: BTreeMap<(i16, i32, i32), u8>,
     center: (i32, i32, i16),
     pub(crate) covering_tiles: std::collections::BTreeSet<(i16, i32, i32)>,
+    /// Tiles with an item nobody walks through, and how many raised items lie on a tile.
+    pub(crate) blocked_tiles: std::collections::BTreeSet<(i16, i32, i32)>,
+    pub(crate) raised_items: BTreeMap<(i16, i32, i32), u8>,
     pub(crate) first_visible_floor: i16,
     // Phase updates share immutable pixels while replacing projected tile draws.
     atlas: std::sync::Arc<AtlasImage>,
@@ -70,6 +73,8 @@ impl World {
             minimap_colors: BTreeMap::new(),
             center: (START.0, START.1, i16::from(START_FLOOR)),
             covering_tiles: Default::default(),
+            blocked_tiles: Default::default(),
+            raised_items: BTreeMap::new(),
             first_visible_floor: i16::from(START_FLOOR),
             atlas: std::sync::Arc::new(atlas),
             animations: Default::default(),

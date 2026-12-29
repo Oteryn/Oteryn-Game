@@ -68,8 +68,7 @@ async fn enter(capture: &Capture) -> Result<(), ScopeError> {
     // Pinned Crystal source-room obelisk; exact placement/revision comes from captured Map17.
     assert!(view.use_with_click(TileCoord::new(32375, 31157), &link));
     view.in_flight = true;
-    view.inputs
-        .push_back(Input::Arrow(crate::input::StepDir::North));
+    view.arrow(crate::input::StepDir::North);
     let (destination, floor) = replay::position(&capture.value["destination_position"])?;
     render_until(
         &mut view,
@@ -79,7 +78,7 @@ async fn enter(capture: &Capture) -> Result<(), ScopeError> {
     )
     .await?;
     assert_eq!(view.floor, floor);
-    assert!(view.inputs.is_empty());
+    assert_eq!(view.steps.wanted, None);
     assert!(!view.in_flight);
     assert!(link.inventory_panel().selected_item().is_none());
     assert!(view.scene().sprites().len() > 1);

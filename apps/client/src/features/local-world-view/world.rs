@@ -97,6 +97,8 @@ impl World {
         #[cfg(test)]
         let mut native_resolved_items = Vec::new();
         let mut covering_tiles = std::collections::BTreeSet::new();
+        let mut blocked_tiles = std::collections::BTreeSet::new();
+        let mut raised_items = BTreeMap::new();
         let mut item_lights = Vec::new();
         let mut minimap_colors = BTreeMap::new();
         for tile in map
@@ -110,6 +112,14 @@ impl World {
                     let pos = tile.position;
                     if appearance.covers_tile {
                         covering_tiles.insert((pos.floor, pos.x, pos.y));
+                    }
+                    if appearance.unpassable {
+                        blocked_tiles.insert((pos.floor, pos.x, pos.y));
+                    }
+                    if appearance.elevation > 0 {
+                        let raised: &mut u8 =
+                            raised_items.entry((pos.floor, pos.x, pos.y)).or_default();
+                        *raised = raised.saturating_add(1);
                     }
                     if (appearance.ground || appearance.ground_border)
                         && appearance
@@ -287,6 +297,8 @@ impl World {
             minimap_colors,
             center: (origin.x, origin.y, origin.floor),
             covering_tiles,
+            blocked_tiles,
+            raised_items,
             first_visible_floor: map.header.first_visible_floor,
             tiles: HashMap::new(),
             layers: BTreeMap::new(),

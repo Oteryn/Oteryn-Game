@@ -45,8 +45,9 @@ impl Client {
         let cells: Vec<_> = (0..quads.len())
             .filter(|index| quads[*index].size == [side; 2])
             .collect();
-        let (ground, actors): (Vec<_>, Vec<_>) =
-            cells.into_iter().partition(|index| quads[*index].uv == black);
+        let (ground, actors): (Vec<_>, Vec<_>) = cells
+            .into_iter()
+            .partition(|index| quads[*index].uv == black);
         let grid: std::collections::BTreeSet<_> = ground
             .iter()
             .map(|index| quads[*index].position.map(|v| (v / side).round() as i32))
@@ -114,7 +115,11 @@ fn walkers_never_vanish_jump_or_turn_back_at_uneven_frames() -> TestResult {
         let mut gaps = [1, 7, 16, 33, 50, 16, 90, 120, 5].into_iter().cycle();
         for turn in 0..circle.len() * 2 {
             for (which, remote) in remotes.iter_mut().enumerate() {
-                remote.step(circle[(turn + which * 4) % 8], PACE_MS);
+                let step = circle[(turn + which * 4) % 8];
+                let [dx, dy] = step.1;
+                // A diagonal step takes three straight ones and is drawn as long as one.
+                let diagonal = dx != 0 && dy != 0;
+                remote.step(step, if diagonal { 3 * PACE_MS } else { PACE_MS });
                 client.receive(remote).await?;
             }
             for (remote, last) in remotes.iter().zip(&last) {
@@ -160,7 +165,10 @@ fn walkers_never_vanish_jump_or_turn_back_at_uneven_frames() -> TestResult {
                         );
                     }
                     if elapsed >= PACE_MS {
-                        assert!(near(at, to), "step {turn}: stopped at {at:?}, not at {to:?}");
+                        assert!(
+                            near(at, to),
+                            "step {turn}: stopped at {at:?}, not at {to:?}"
+                        );
                     }
                     *last = at;
                 }

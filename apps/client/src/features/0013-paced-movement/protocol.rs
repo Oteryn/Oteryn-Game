@@ -1,7 +1,6 @@
 use crate::input::StepDir;
 use crate::play::PlayView;
 use oteryn_client_simulation::movement::{DEFAULT_GROUND_SPEED, StepSpeedTable};
-use oteryn_client_simulation::walk::Glide;
 use oteryn_renderer::BatchError;
 use oteryn_session::{StepDirection, StepDisposition, StepOutcome};
 use std::time::{Duration, Instant};
@@ -39,6 +38,26 @@ impl StepReceipt {
             StepDisposition::Rejected => "rejected",
             StepDisposition::TooEarly => "too_early",
         }
+    }
+}
+
+/// How long the client sends no step after a refused one, as OTClient.
+const REFUSED_STEP_LOCK: Duration = Duration::from_millis(250);
+/// How long it sends none after stairs or a teleport.
+const RELOCATED_LOCK: Duration = Duration::from_millis(50);
+/// How long it sends none after the arrow of a turn goes up.
+const TURN_KEY_LOCK: Duration = Duration::from_millis(200);
+
+pub(in crate::play) const fn drawn_direction(direction: StepDirection) -> StepDir {
+    match direction {
+        StepDirection::North => StepDir::North,
+        StepDirection::East => StepDir::East,
+        StepDirection::South => StepDir::South,
+        StepDirection::West => StepDir::West,
+        StepDirection::NorthEast => StepDir::NorthEast,
+        StepDirection::SouthEast => StepDir::SouthEast,
+        StepDirection::SouthWest => StepDir::SouthWest,
+        StepDirection::NorthWest => StepDir::NorthWest,
     }
 }
 
@@ -93,6 +112,37 @@ impl PlayView {
         }
     }
 
+    /// After stairs or a jump from `before` a held key does not walk straight on.
+    pub(in crate::play) fn hold_after_relocation(
+        &mut self,
+        (tile, floor): (oteryn_renderer::TileCoord, i16),
+    ) {
+        if floor != self.floor || tile.x.abs_diff(self.own.x) > 1 || tile.y.abs_diff(self.own.y) > 1
+        {
+            self.steps.lock(Instant::now(), RELOCATED_LOCK);
+        }
+    }
+
+    /// A refused step ends the walk for a moment and turns the player back to where the server
+    /// has it looking.
+    fn refuse_step(&mut self, now: Instant) {
+        use oteryn_session::EntityDetail::{Actor, ActorWithIcons};
+        self.steps.wanted = None;
+        self.steps.lock(now, REFUSED_STEP_LOCK);
+        let own = self.scene.own_identity();
+        let looking = self
+            .appearances
+            .iter()
+            .find(|entry| Some(entry.entity.entity.identity) == own)
+            .and_then(|entry| match entry.entity.detail {
+                Actor { direction, .. } | ActorWithIcons { direction, .. } => Some(direction),
+                _ => None,
+            });
+        if let Some(direction) = looking {
+            self.facing = drawn_direction(direction);
+        }
+    }
+
     /// Applies one step outcome: the domain-1 delta moves the own actor, the domain-2 delta
     /// moves a marker. Target walking is owned by the server.
     pub fn apply(&mut self, outcome: &StepOutcome) -> Result<(), BatchError> {
@@ -106,10 +156,12 @@ impl PlayView {
         }
         if !moved {
             self.walk = None;
+            self.refuse_step(now);
         }
         if let Some(delta) = &outcome.world_spatial_delta {
             let (from, floor) = (self.own, self.floor);
             self.place(delta.value.actor_position);
+            self.hold_after_relocation((from, floor));
             if moved && floor == self.floor {
                 self.face_confirmed_step(from);
                 // Arrival gaps contain transport jitter, not the server's movement clock.
@@ -121,7 +173,7 @@ impl PlayView {
                 if let Some((origin, predicted)) = prediction {
                     self.walk = (predicted == self.own)
                         .then(|| {
-                            Glide::new(
+                            self.own_glide(
                                 oteryn_renderer::TileCoord::new(origin.x, origin.y),
                                 predicted,
                                 duration,
@@ -131,7 +183,8 @@ impl PlayView {
                         .flatten();
                 } else {
                     // The step's own visibility update may arrive first and start the walk.
-                    self.walk = Glide::new(from, self.own, duration)
+                    self.walk = self
+                        .own_glide(from, self.own, duration)
                         .map(|glide| {
                             let glide = previous.map_or(glide, |(old, start)| {
                                 glide.continuing(old, now.saturating_duration_since(start))
@@ -155,47 +208,58 @@ impl crate::play::Outbox {
     }
 }
 impl PlayView {
-    /// Releases and focus resets must arrive even when another handler consumes input.
+    /// Releases, focus resets and modifier keys must arrive even when another handler consumes
+    /// the input.
     pub fn observe_arrow_releases(
         &mut self,
         events: &[oteryn_input_actions::NormalizedInputEvent],
     ) {
         use oteryn_input_actions::{ButtonState, NormalizedInputEvent as Event};
+        self.steps.held.observe(events);
         for event in events {
-            if !matches!(
-                event,
-                Event::Key {
-                    state: ButtonState::Pressed,
-                    ..
-                }
-            ) {
-                self.chord.step(std::slice::from_ref(event));
+            if let Event::Key {
+                code,
+                state: ButtonState::Released,
+                ..
+            } = event
+                && self.steps.turn_key == Some(*code)
+            {
+                self.steps.turn_key = None;
+                self.steps.lock(Instant::now(), TURN_KEY_LOCK);
             }
         }
     }
 
-    pub fn diagonal_movement_input(
+    /// The arrow and keypad keys walk while no modifier is held.
+    pub fn walk_input(
         &mut self,
         link: &crate::play::PlayLink,
         events: &[oteryn_input_actions::NormalizedInputEvent],
     ) -> bool {
-        let selected = {
+        use oteryn_input_actions::{Modifiers, NormalizedInputEvent as Event};
+        let (blocked, diagonals) = {
             let mailbox = crate::play::mailbox::lock(&link.mailbox);
-            mailbox.diagonal_movement_selected && !mailbox.world_input_blocked()
+            (
+                mailbox.world_input_blocked(),
+                mailbox.diagonal_movement_selected || mailbox.diagonal_selected,
+            )
         };
-        // Held state follows every event, selected or not, so a release is never missed.
-        let chord = self.chord.step(events);
-        if !selected {
+        let now = Instant::now();
+        let mut pressed = false;
+        for event in events {
+            if matches!(event, Event::Key { modifiers, .. } if *modifiers == Modifiers::NONE) {
+                pressed |= self.steps.held.press(event, now);
+            }
+        }
+        if !pressed || blocked {
             return false;
         }
-        if let Some(direction) =
-            oteryn_client_ui::diagonal_movement::keypad_step(events, selected).or(chord)
-        {
-            self.arrow(direction);
-            true
-        } else {
-            false
-        }
+        let smart = self.preferences().controls.smart_walk;
+        let Some(direction) = self.steps.held.direction(smart, diagonals) else {
+            return false;
+        };
+        self.arrow(direction);
+        true
     }
 }
 

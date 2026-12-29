@@ -299,6 +299,7 @@ impl PlayView {
         };
         if state.deaths != self.death.deaths {
             self.inputs.clear();
+            self.steps.wanted = None;
             self.cursor_spell = None;
             self.in_flight = false;
             self.scene.clear_target()?;
@@ -589,10 +590,7 @@ pub(in crate::play) fn receive_command(
         if !blocked || !(world_input || movement_control || feature_input) {
             return Ok(command);
         }
-        mailbox.settle_unsent(
-            command,
-            crate::play::mailbox::logout::unsent::Fate::NotSent,
-        );
+        mailbox.settle_unsent(command, crate::play::mailbox::logout::unsent::Fate::NotSent);
         mailbox.cancel_world_gameplay_requests();
     }
 }

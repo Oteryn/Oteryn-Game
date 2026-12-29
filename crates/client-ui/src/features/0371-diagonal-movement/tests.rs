@@ -68,34 +68,38 @@ fn arrow(code: KeyCode, state: ButtonState) -> NormalizedInputEvent {
     }
 }
 
+fn down(chord: &mut ArrowChord, code: KeyCode, now: Instant) {
+    let event = arrow(code, ButtonState::Pressed);
+    chord.observe(std::slice::from_ref(&event));
+    assert!(chord.press(&event, now));
+}
+
 #[test]
-fn two_perpendicular_arrows_held_walk_diagonally() {
+fn two_perpendicular_arrows_held_walk_diagonally_only_with_smart_walking() {
+    let now = Instant::now();
     let mut chord = ArrowChord::default();
-    assert_eq!(
-        chord.step(&[arrow(KeyCode::ARROW_UP, ButtonState::Pressed)]),
-        Some(StepDir::North)
-    );
-    assert_eq!(
-        chord.step(&[arrow(KeyCode::ARROW_LEFT, ButtonState::Pressed)]),
-        Some(StepDir::NorthWest)
-    );
-    // An OS repeat of either held key keeps the diagonal.
+    down(&mut chord, KeyCode::ARROW_UP, now);
+    assert_eq!(chord.direction(true, true), Some(StepDir::North));
+    down(&mut chord, KeyCode::ARROW_LEFT, now);
+    assert_eq!(chord.direction(true, true), Some(StepDir::NorthWest));
+    // Without the option, or without diagonal movement, the newest key wins.
+    assert_eq!(chord.direction(false, true), Some(StepDir::West));
+    assert_eq!(chord.direction(true, false), Some(StepDir::West));
+    // An OS repeat of the older key does not make it the newest.
     let repeat = NormalizedInputEvent::Key {
         code: KeyCode::ARROW_UP,
         state: ButtonState::Pressed,
         modifiers: Modifiers::NONE,
         repeat: true,
     };
-    assert_eq!(chord.step(&[repeat]), Some(StepDir::NorthWest));
-    // Releasing one key falls back to the other.
-    assert_eq!(
-        chord.step(&[arrow(KeyCode::ARROW_UP, ButtonState::Released)]),
-        None
-    );
-    assert_eq!(
-        chord.step(&[arrow(KeyCode::ARROW_LEFT, ButtonState::Pressed)]),
-        Some(StepDir::West)
-    );
+    chord.observe(std::slice::from_ref(&repeat));
+    assert!(!chord.press(&repeat, now));
+    assert_eq!(chord.direction(false, true), Some(StepDir::West));
+    // Releasing the newest key falls back to the older one.
+    chord.observe(&[arrow(KeyCode::ARROW_LEFT, ButtonState::Released)]);
+    assert_eq!(chord.direction(false, true), Some(StepDir::North));
+    chord.observe(&[arrow(KeyCode::ARROW_UP, ButtonState::Released)]);
+    assert_eq!(chord.direction(false, true), None);
 }
 
 #[test]
@@ -111,41 +115,64 @@ fn every_perpendicular_pair_maps_to_its_diagonal() {
         (KeyCode::ARROW_RIGHT, KeyCode::ARROW_UP, StepDir::NorthEast),
     ] {
         let mut chord = ArrowChord::default();
-        chord.step(&[arrow(a, ButtonState::Pressed)]);
-        assert_eq!(
-            chord.step(&[arrow(b, ButtonState::Pressed)]),
-            Some(expected)
-        );
+        down(&mut chord, a, Instant::now());
+        down(&mut chord, b, Instant::now());
+        assert_eq!(chord.direction(true, true), Some(expected));
     }
 }
 
 #[test]
-fn opposing_arrows_do_not_cancel_into_a_diagonal_and_device_loss_releases_all() {
+fn opposing_arrows_do_not_cancel_into_a_diagonal() {
     let mut chord = ArrowChord::default();
-    chord.step(&[arrow(KeyCode::ARROW_UP, ButtonState::Pressed)]);
-    assert_eq!(
-        chord.step(&[arrow(KeyCode::ARROW_DOWN, ButtonState::Pressed)]),
-        Some(StepDir::South)
-    );
-    chord.step(&[NormalizedInputEvent::DeviceLost]);
-    assert_eq!(
-        chord.step(&[arrow(KeyCode::ARROW_LEFT, ButtonState::Pressed)]),
-        Some(StepDir::West)
-    );
+    down(&mut chord, KeyCode::ARROW_UP, Instant::now());
+    down(&mut chord, KeyCode::ARROW_DOWN, Instant::now());
+    assert_eq!(chord.direction(true, true), Some(StepDir::South));
 }
 
 #[test]
-fn focus_and_capture_loss_release_held_arrow_chords() {
+fn focus_capture_and_device_loss_release_held_arrow_chords() {
     for reset in [
         NormalizedInputEvent::FocusChanged { focused: false },
         NormalizedInputEvent::CaptureChanged { captured: false },
+        NormalizedInputEvent::DeviceLost,
     ] {
         let mut chord = ArrowChord::default();
-        chord.step(&[arrow(KeyCode::ARROW_UP, ButtonState::Pressed)]);
-        chord.step(&[reset]);
-        assert_eq!(
-            chord.step(&[arrow(KeyCode::ARROW_LEFT, ButtonState::Pressed)]),
-            Some(StepDir::West)
-        );
+        down(&mut chord, KeyCode::ARROW_UP, Instant::now());
+        chord.observe(&[reset]);
+        assert_eq!(chord.direction(true, true), None);
+        down(&mut chord, KeyCode::ARROW_LEFT, Instant::now());
+        assert_eq!(chord.direction(true, true), Some(StepDir::West));
     }
+}
+
+#[test]
+fn a_held_key_repeats_after_two_hundred_milliseconds() {
+    let now = Instant::now();
+    let mut chord = ArrowChord::default();
+    down(&mut chord, KeyCode::ARROW_UP, now);
+    assert!(!chord.repeats(now + Duration::from_millis(199)));
+    assert!(chord.repeats(now + Duration::from_millis(200)));
+}
+
+#[test]
+fn a_held_modifier_stops_the_walk_until_its_key_goes_up() -> Result<(), Box<dyn std::error::Error>>
+{
+    let now = Instant::now();
+    let control = Modifiers::one(Modifier::Control);
+    let key = |state, modifiers| -> Result<_, oteryn_input_actions::InputError> {
+        Ok(NormalizedInputEvent::Key {
+            code: KeyCode::new(224)?,
+            state,
+            modifiers,
+            repeat: false,
+        })
+    };
+    let mut chord = ArrowChord::default();
+    down(&mut chord, KeyCode::ARROW_UP, now);
+    // The platform reports the changed modifiers only after the key itself.
+    chord.observe(&[key(ButtonState::Pressed, Modifiers::NONE)?]);
+    assert_eq!(chord.direction(false, true), None);
+    chord.observe(&[key(ButtonState::Released, control)?]);
+    assert_eq!(chord.direction(false, true), Some(StepDir::North));
+    Ok(())
 }

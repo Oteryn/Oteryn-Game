@@ -175,10 +175,12 @@ pub(super) fn build(
         }
         Page::Controls => &[
             "controls.scheme",
+            "controls.talk_on_right_click",
             "controls.default_delay",
             "controls.keyboard_delay",
             "controls.rotation",
             "controls.turn_towards_move",
+            "controls.smart_walk",
             "controls.move_whole_stack",
         ],
         Page::Interface => &[

@@ -94,6 +94,7 @@ impl PlayView {
         }
         if link.logout_pending() {
             self.inputs.clear();
+            self.steps.wanted = None;
             self.cancel_touch_controls();
             return Ok(());
         }
@@ -201,12 +202,14 @@ impl PlayView {
         });
         self.movement = link.movement_status();
         self.pump_touch_step(link);
-        // One chronological queue: each input goes out in the order it was given. A step still
-        // in flight holds back the arrow and what was given after it.
+        // Hotkeys and clicks go out in the order they were given. The step of the direction keys
+        // goes after them when it is due, and holds none of them back.
         link.pump_bar_item_cooldowns(self.inputs.is_empty());
-        if self.inputs.is_empty() {
+        if self.inputs.is_empty() && self.steps.wanted.is_none() {
             self.chase_cancelled = false;
         }
+        // A walk target waits for the answer to the last one without holding the rest.
+        let mut waiting_walk = None;
         while let Some(&input) = self.inputs.front() {
             if link.bar_activation_pending()
                 || (matches!(input, Input::Cast(_)) && link.bar_item_read_pending())
@@ -223,37 +226,18 @@ impl PlayView {
                 }
                 Input::TargetWalk(position) => {
                     self.cancel_chase_for_walk(link);
-                    if !link.request_target_walk(position) {
-                        break;
-                    }
-                    self.chase_cancelled = false;
-                }
-                Input::Arrow(_) if link.death_reset_pending() => break,
-                Input::Arrow(_) => match self.send_step().map_err(|_| TickError::Render)? {
-                    Some(direction) => {
-                        self.cancel_chase_for_walk(link);
-                        if !link.try_ordered_step(direction) {
-                            self.cancel_logout_step().map_err(|_| TickError::Render)?;
-                            self.inputs.push_front(Input::Arrow(direction));
-                            break;
-                        }
+                    if link.request_target_walk(position) {
                         self.chase_cancelled = false;
+                    } else {
+                        waiting_walk = Some(input);
                     }
-                    None => break,
-                },
+                }
             }
-            if !matches!(input, Input::Arrow(_)) {
-                self.inputs.pop_front();
-            }
+            self.inputs.pop_front();
         }
-        if self.inputs.is_empty()
-            && let Some(direction) = self.send_step().map_err(|_| TickError::Render)?
-        {
-            self.cancel_chase_for_walk(link);
-            if !link.try_ordered_step(direction) {
-                self.cancel_logout_step().map_err(|_| TickError::Render)?;
-            }
+        if let Some(walk) = waiting_walk {
+            self.inputs.push_front(walk);
         }
-        Ok(())
+        self.pump_step(link).map_err(|_| TickError::Render)
     }
 }

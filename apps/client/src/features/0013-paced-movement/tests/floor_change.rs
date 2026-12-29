@@ -9,15 +9,15 @@ use oteryn_session::{
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
-const ME: u8 = 1;
-const OLD: u8 = 2;
+pub(super) const ME: u8 = 1;
+pub(super) const OLD: u8 = 2;
 const NEW: u8 = 3;
 
-fn at(x: i32, y: i32, floor: i16) -> ActorPosition {
+pub(super) fn at(x: i32, y: i32, floor: i16) -> ActorPosition {
     ActorPosition { x, y, floor }
 }
 
-fn actor(identity: u8, position: ActorPosition, moved: u64) -> VisibleAppearance {
+pub(super) fn actor(identity: u8, position: ActorPosition, moved: u64) -> VisibleAppearance {
     VisibleAppearance {
         entity: WorldSpatialEntity {
             // A relocation, not a step: a new position without a step duration.
@@ -50,7 +50,7 @@ fn actor(identity: u8, position: ActorPosition, moved: u64) -> VisibleAppearance
 
 /// The server's window around `own` with the `others` it lists. The surface stays in the window
 /// of the first floor below it, but is not visible from there.
-fn pushed(own: ActorPosition, moved: u64, others: &[VisibleAppearance]) -> Pushed {
+pub(super) fn pushed(own: ActorPosition, moved: u64, others: &[VisibleAppearance]) -> Pushed {
     let tiles = (7..=own.floor)
         .rev()
         .flat_map(|floor| {

@@ -85,8 +85,7 @@ fn srx3_soulpit_native_use_scope_and_return_render_source_scene() -> Result<(), 
                 assert!(link.inventory_use_with());
                 assert!(view.use_with_click(TileCoord::new(32375, 31157), &link));
                 view.in_flight = true;
-                view.inputs
-                    .push_back(Input::Arrow(crate::input::StepDir::North));
+                view.arrow(crate::input::StepDir::North);
                 render_until(
                     &mut view,
                     &link,
@@ -94,7 +93,7 @@ fn srx3_soulpit_native_use_scope_and_return_render_source_scene() -> Result<(), 
                     tr!("Entered activity instance. Use the exit to return."),
                 )
                 .await?;
-                assert!(view.inputs.is_empty());
+                assert_eq!(view.steps.wanted, None);
                 assert!(!view.in_flight);
                 assert!(view.scene().sprites().len() > 1);
                 assert!(link.inventory_panel().selected_item().is_none());

@@ -1,7 +1,7 @@
 use super::*;
 use crate::play::{MousePreset, MovementKeys, RotationModifier};
 
-pub(super) const ROWS: [Row; 8] = [
+pub(super) const ROWS: [Row; 10] = [
     Row {
         id: "controls.mouse",
         label: "Mouse Preset",
@@ -106,4 +106,14 @@ pub(super) const ROWS: [Row; 8] = [
             write: |p, v| p.controls.preserve_facing = !v,
         },
     },
+    check!(
+        "controls.smart_walk",
+        "Enable smart walking",
+        controls.smart_walk
+    ),
+    check!(
+        "controls.talk_on_right_click",
+        "Right-click talk to NPC",
+        controls.talk_on_right_click
+    ),
 ];

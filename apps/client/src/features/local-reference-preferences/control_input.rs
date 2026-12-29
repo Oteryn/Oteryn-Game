@@ -52,6 +52,10 @@ pub struct ControlPreferences {
     pub keyboard_delay_ms: u16,
     pub default_delay: bool,
     pub move_whole_stack: bool,
+    /// Two held arrows walk diagonally; off, the arrow pressed last wins.
+    pub smart_walk: bool,
+    /// Regular controls: a right click on a near NPC greets it, as the other schemes do.
+    pub talk_on_right_click: bool,
 }
 impl ControlPreferences {
     pub fn drag_button(&self, world_surface: bool) -> MouseButton {

@@ -1,6 +1,11 @@
 use crate::input::StepDir;
-use crate::play::{Input, PlayView};
+use crate::play::PlayView;
+use oteryn_client_simulation::walk::Glide;
 use oteryn_renderer::{BatchError, TileCoord};
+use std::time::{Duration, Instant};
+
+/// How many raised items a tile needs before a step from it can climb over what blocks the way.
+const CLIMB_ITEMS: u8 = 3;
 
 impl PlayView {
     fn own_forecast(&self) -> Option<&oteryn_session::WorldSpatialEntity> {
@@ -13,6 +18,17 @@ impl PlayView {
                     && entry.entity.position.floor == self.floor
             })
             .map(|entry| &entry.entity)
+    }
+
+    /// The glide of one own step whose next step may follow after `wait`.
+    pub(in crate::play) fn own_glide(
+        &mut self,
+        from: TileCoord,
+        to: TileCoord,
+        wait: Duration,
+    ) -> Option<Glide> {
+        self.steps.wait = wait;
+        Glide::step(from, to, wait)
     }
 
     fn begin_prewalk(&mut self, direction: StepDir) -> bool {
@@ -35,56 +51,88 @@ impl PlayView {
             floor: self.floor,
         });
         self.prewalk = Some((origin, destination));
-        self.walk = oteryn_client_simulation::walk::Glide::new(
-            from,
-            destination,
-            std::time::Duration::from_millis(u64::from(ms)),
-        )
-        .map(|glide| (glide, std::time::Instant::now()));
+        self.walk = self
+            .own_glide(from, destination, Duration::from_millis(u64::from(ms)))
+            .map(|glide| (glide, Instant::now()));
         true
     }
 
-    /// An arrow key: the latest press wins over an arrow still waiting at the end of the queue.
+    /// A direction key: the latest press replaces a step still waiting. While a turn, a refusal
+    /// or stairs hold the player, the press is lost.
     pub fn arrow(&mut self, direction: StepDir) {
-        if matches!(self.inputs.back(), Some(Input::Arrow(_))) {
-            self.inputs.pop_back();
+        if self.death.dead || crate::play::feature_0450_server_modal::view::active() {
+            return;
         }
-        self.queue(Input::Arrow(direction));
+        if self.steps.locked(Instant::now()) {
+            self.steps.wanted = None;
+            return;
+        }
+        self.steps.wanted = Some(direction);
+        self.inputs
+            .retain(|input| !matches!(input, crate::play::Input::TargetWalk(_)));
+    }
+
+    /// Whether the client itself sees that no step goes `direction`: the server forecasts none
+    /// and an object or a creature stands there. Raised items under the player may let it climb.
+    fn step_blocked(&self, direction: StepDir) -> bool {
+        let Some(own) = self.own_forecast() else {
+            return false;
+        };
+        if own
+            .motion
+            .is_none_or(|motion| motion.prewalk_ms.iter().all(|ms| *ms == 0))
+            || oteryn_client_ui::actor_motion::forecast(own, direction).is_some()
+        {
+            return false;
+        }
+        let to = direction.from(self.own);
+        let world = self.local.world();
+        let raised = world
+            .raised_items
+            .get(&(self.floor, self.own.x, self.own.y));
+        raised.is_none_or(|raised| *raised < CLIMB_ITEMS)
+            && (world.blocked_tiles.contains(&(self.floor, to.x, to.y)) || self.creature_on(to))
+    }
+
+    /// A monster or an NPC of the own floor on `tile`. Players may share a tile.
+    pub(in crate::play) fn creature_on(&self, tile: TileCoord) -> bool {
+        use oteryn_session::EntityKind::{Creature, Npc};
+        self.entities.iter().any(|entity| {
+            matches!(entity.kind, Creature | Npc)
+                && entity.position.floor == self.floor
+                && TileCoord::new(entity.position.x, entity.position.y) == tile
+        })
     }
 
     /// The arrow-key step to send now. Ground clicks use server target walking.
     pub fn next_step(&mut self) -> Option<StepDir> {
         if self.in_flight
+            || self.steps.locked(Instant::now())
             || (self.appearances.iter().any(|entry| {
                 Some(entry.entity.entity.identity) == self.scene.own_identity()
                     && entry.entity.motion.is_some()
             }) && self
                 .walk
-                .is_some_and(|(glide, start)| !glide.finished(start.elapsed())))
+                .is_some_and(|(_, start)| start.elapsed() < self.steps.wait))
         {
             return None;
         }
-        let direction = self.pending_step();
+        // A wall takes the key press without a turn or a message.
+        let direction = self
+            .steps
+            .wanted
+            .take()
+            .filter(|direction| !self.step_blocked(*direction));
         self.in_flight = direction.is_some();
+        if direction.is_some() {
+            self.steps.turn = None;
+        }
         if let Some(facing) = direction
             && !self.preferences().controls.preserve_facing
         {
             self.facing = facing;
         }
         direction
-    }
-
-    pub(in crate::play) fn pending_step(&mut self) -> Option<StepDir> {
-        match self.inputs.front() {
-            Some(&Input::Arrow(direction)) => {
-                self.inputs.pop_front();
-                return Some(direction);
-            }
-            // A hotkey or click goes out first, in `tick`.
-            Some(_) => return None,
-            None => {}
-        }
-        None
     }
 
     /// [`Self::next_step`], redrawing at once when the player turns, so the new facing shows
@@ -97,5 +145,42 @@ impl PlayView {
             self.rebuild()?;
         }
         Ok(direction)
+    }
+
+    /// Sends the step the direction keys ask for when it is due. No spell, attack or other
+    /// command waits behind it.
+    pub(in crate::play) fn pump_step(
+        &mut self,
+        link: &crate::play::PlayLink,
+    ) -> Result<(), BatchError> {
+        let (blocked, diagonals) = {
+            let mailbox = crate::play::mailbox::lock(&link.mailbox);
+            (
+                mailbox.world_input_blocked(),
+                mailbox.diagonal_movement_selected || mailbox.diagonal_selected,
+            )
+        };
+        if link.death_reset_pending() {
+            return Ok(());
+        }
+        let smart = self.preferences().controls.smart_walk;
+        if !blocked && let Some(direction) = self.steps.held.direction(smart, diagonals) {
+            // A step still waiting follows the keys held when it goes.
+            if self.steps.wanted.is_some() {
+                self.steps.wanted = Some(direction);
+            } else if self.steps.held.repeats(Instant::now()) {
+                self.arrow(direction);
+            }
+        }
+        if let Some(direction) = self.send_step()? {
+            self.cancel_chase_for_walk(link);
+            if link.try_ordered_step(direction) {
+                self.chase_cancelled = false;
+            } else {
+                self.cancel_logout_step()?;
+                self.steps.wanted = Some(direction);
+            }
+        }
+        Ok(())
     }
 }

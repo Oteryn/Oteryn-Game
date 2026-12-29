@@ -82,6 +82,8 @@ pub(crate) fn caption(source: &'static str) -> &'static str {
         "Classic controls" => "Klasyczne",
         "Left smart-click" => "Inteligentny lewy klik",
         "Always face the direction of movement" => "Zawsze obracaj postać w kierunku ruchu",
+        "Enable smart walking" => "Dwie strzałki naraz: krok na ukos",
+        "Right-click talk to NPC" => "Prawy klik rozpoczyna rozmowę z NPC",
         "Log Level" => "Poziom rejestrowania",
         "Warning" => "Ostrzeżenia",
         "Info" => "Informacje",

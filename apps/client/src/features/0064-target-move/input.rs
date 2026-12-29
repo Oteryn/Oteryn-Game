@@ -9,6 +9,13 @@ use oteryn_session::target_move::{
     CAPABILITY_TARGET_MOVE_V1, COMMAND_TYPE_TARGET_MOVE_INTENT, TargetMoveIntent,
     encode_target_move_intent,
 };
+use std::time::{Duration, Instant};
+
+/// The shortest time between two turns, and between two turns of a key that repeats.
+const TURN_PAUSE: Duration = Duration::from_millis(50);
+const REPEATED_TURN_PAUSE: Duration = Duration::from_millis(150);
+/// How long the client sends no step after a turn.
+const TURN_LOCK: Duration = Duration::from_millis(100);
 
 impl PlayView {
     pub fn target_move_input(&mut self, link: &PlayLink, events: &[NormalizedInputEvent]) -> bool {
@@ -52,7 +59,9 @@ impl PlayView {
                 } else {
                     continue;
                 }
-            } else if keypad_diagonal || crate::input::arrow_step(event, false).is_some() {
+            } else if *modifiers == Modifiers::NONE
+                && (keypad_diagonal || crate::input::arrow_step(event, false).is_some())
+            {
                 TargetMoveIntent::Stop
             } else {
                 continue;
@@ -60,6 +69,10 @@ impl PlayView {
             // Manual walking replaces autowalk without Escape's separate combat stop.
             let manual = intent == TargetMoveIntent::Stop && *code != KeyCode::ESCAPE;
             if lock(&link.mailbox).world_input_blocked() {
+                return true;
+            }
+            if let TargetMoveIntent::Turn(direction) = intent {
+                self.turn_input(link, &event[0], direction);
                 return true;
             }
             if *repeat && !keypad_diagonal {
@@ -70,7 +83,8 @@ impl PlayView {
             if keypad_diagonal {
                 return false;
             }
-            if !manual && intent == TargetMoveIntent::Stop
+            if !manual
+                && intent == TargetMoveIntent::Stop
                 && lock(&link.mailbox).battle.combat.is_some()
             {
                 // Domain 10 proves capability 17 is selected; its receipt clears the target.
@@ -82,17 +96,64 @@ impl PlayView {
         false
     }
 
+    /// The turn key and its repeats, paced as OTClient's `turn`. The arrow counts as held, so
+    /// that the player walks on when only the modifier goes up.
+    fn turn_input(
+        &mut self,
+        link: &PlayLink,
+        event: &NormalizedInputEvent,
+        direction: oteryn_session::StepDirection,
+    ) {
+        let NormalizedInputEvent::Key { code, repeat, .. } = event else {
+            return;
+        };
+        let now = Instant::now();
+        self.steps.turn_key = Some(*code);
+        let facing = super::protocol::faced(direction) == Some(self.facing);
+        if facing && (*repeat || self.own_walking(now)) {
+            return;
+        }
+        self.steps.wanted = None;
+        let pause = if *repeat {
+            REPEATED_TURN_PAUSE
+        } else {
+            TURN_PAUSE
+        };
+        if self
+            .steps
+            .turned_at
+            .is_some_and(|last| now.saturating_duration_since(last) <= pause)
+        {
+            return;
+        }
+        self.cancel_target_move_input(link, false);
+        link.send_target_move(TargetMoveIntent::Turn(direction));
+        self.steps.held.press(event, now);
+        self.steps.turned_at = Some(now);
+        self.steps.lock(now, TURN_LOCK);
+    }
+
+    /// Whether the own step is still drawn.
+    pub(in crate::play) fn own_walking(&self, now: Instant) -> bool {
+        self.walk
+            .is_some_and(|(glide, start)| !glide.finished(now.saturating_duration_since(start)))
+    }
+
     fn cancel_target_move_input(&mut self, link: &PlayLink, manual: bool) {
+        self.steps.wanted = None;
         oteryn_client_ui::target_move::cancel(&mut lock(&link.mailbox).target_walk);
         self.creature_drag.source = None;
         self.inputs.retain(|input| {
-            !matches!(input, Input::Arrow(_) | Input::TargetWalk(_))
-                && (manual || !matches!(input, Input::Attack(_)))
+            !matches!(input, Input::TargetWalk(_)) && (manual || !matches!(input, Input::Attack(_)))
         });
     }
 
     #[cfg(bevy_shell)]
-    pub(crate) fn can_follow_context(&self, link: &PlayLink, target: oteryn_session::EntityRef) -> bool {
+    pub(crate) fn can_follow_context(
+        &self,
+        link: &PlayLink,
+        target: oteryn_session::EntityRef,
+    ) -> bool {
         use oteryn_session::EntityKind;
         Some(target.identity) != self.scene.own_identity()
             && lock(&link.mailbox).target_move_selected
@@ -104,7 +165,11 @@ impl PlayView {
     }
 
     #[cfg(bevy_shell)]
-    pub(crate) fn follow_context(&mut self, link: &PlayLink, target: oteryn_session::EntityRef) -> bool {
+    pub(crate) fn follow_context(
+        &mut self,
+        link: &PlayLink,
+        target: oteryn_session::EntityRef,
+    ) -> bool {
         if self.gameplay_input_blocked(link) || !self.can_follow_context(link, target) {
             return false;
         }
@@ -130,6 +195,7 @@ impl PlayView {
 
 impl PlayView {
     pub(in crate::play) fn walk_to(&mut self, tile: TileCoord) {
+        self.steps.wanted = None;
         self.queue(Input::TargetWalk(ActorPosition {
             x: tile.x,
             y: tile.y,
@@ -191,7 +257,7 @@ impl PlayLink {
 
     /// Arrival ends a click or minimap walk; a blocked step or a dropped walk re-requests it.
     pub(in crate::play) fn target_walk_follow_up(&self, own: ActorPosition) {
-        let now = std::time::Instant::now();
+        let now = Instant::now();
         let mut mailbox = lock(&self.mailbox);
         let slowest_step =
             oteryn_client_ui::target_move::slowest_step(mailbox.bar_actions.own_actor.as_ref());

@@ -2,6 +2,8 @@ use super::*;
 
 #[path = "floor_change.rs"]
 mod floor_change;
+#[path = "held_keys.rs"]
+mod held_keys;
 
 #[cfg(bevy_shell)]
 impl crate::play::Outbox {
@@ -104,11 +106,17 @@ fn m40_keypad_diagonals_reach_wire_and_apply_only_authoritative_positions()
         );
         view.arrow(direction);
         assert_eq!(view.next_step(), None, "only one diagonal may be in flight");
+        assert_eq!(view.steps.wanted, Some(direction));
         let mut refused = moved_to(100, 200, 0);
         refused.disposition = StepDisposition::Blocked;
         refused.world_spatial_delta = None;
         view.apply(&refused)?;
         assert_eq!(view.own(), TileCoord::new(100, 200));
+        // The refusal ends the walk and holds the player for a moment.
+        view.arrow(direction);
+        assert_eq!(view.next_step(), None);
+        view.steps.unlock();
+        view.arrow(direction);
         assert_eq!(view.next_step(), Some(direction));
         view.apply(&moved_to(x, y, 0))?;
         assert_eq!(view.own(), TileCoord::new(x, y));
@@ -122,7 +130,8 @@ fn tile_px(view: &PlayView) -> f32 {
 }
 
 #[test]
-fn a_moved_step_scrolls_the_camera_from_the_old_tile_to_rest() -> Result<(), Box<dyn std::error::Error>> {
+fn a_moved_step_scrolls_the_camera_from_the_old_tile_to_rest()
+-> Result<(), Box<dyn std::error::Error>> {
     let mut view = view()?;
     view.arrow(StepDir::West);
     assert_eq!(view.next_step(), Some(StepDir::West));
@@ -131,7 +140,10 @@ fn a_moved_step_scrolls_the_camera_from_the_old_tile_to_rest() -> Result<(), Box
     // The view is already centred on the new tile; the map still sits one tile to the left.
     assert_eq!(view.camera_offset(start), Some([-tile_px(&view), 0.0]));
     let halfway = start + view.walk_duration().ok_or("a duration")? / 2;
-    assert_eq!(view.camera_offset(halfway), Some([-tile_px(&view) / 2.0, 0.0]));
+    assert_eq!(
+        view.camera_offset(halfway),
+        Some([-tile_px(&view) / 2.0, 0.0])
+    );
     let done = start + view.walk_duration().ok_or("a duration")?;
     assert_eq!(view.camera_offset(done), None);
     Ok(())
@@ -150,16 +162,19 @@ fn a_diagonal_step_scrolls_the_camera_diagonally() -> Result<(), Box<dyn std::er
 }
 
 #[test]
-fn a_jump_a_floor_change_and_a_refusal_snap_with_no_scroll() -> Result<(), Box<dyn std::error::Error>> {
+fn a_jump_a_floor_change_and_a_refusal_snap_with_no_scroll()
+-> Result<(), Box<dyn std::error::Error>> {
     let mut view = view()?;
     view.arrow(StepDir::West);
     assert_eq!(view.next_step(), Some(StepDir::West));
     view.apply(&moved_to(90, 200, 0))?;
     assert_eq!(view.walk_started(), None);
+    view.steps.unlock();
     view.arrow(StepDir::West);
     assert_eq!(view.next_step(), Some(StepDir::West));
     view.apply(&moved_to(89, 200, 1))?;
     assert_eq!(view.walk_started(), None);
+    view.steps.unlock();
     view.arrow(StepDir::West);
     assert_eq!(view.next_step(), Some(StepDir::West));
     view.apply(&moved_to(88, 200, 1))?;
@@ -308,11 +323,23 @@ fn tooltip_picks_the_displayed_creature_during_a_walk() -> Result<(), Box<dyn st
 fn committed_step_timing_controls_first_and_continuous_visual_glides()
 -> Result<(), Box<dyn std::error::Error>> {
     let mut view = view()?;
-    for (x, y, duration) in [(101, 200, 150), (102, 200, 900), (103, 201, 1350)] {
+    // The diagonal step waits for its whole time but is drawn as fast as a straight one.
+    for (x, y, duration, drawn) in [
+        (101, 200, 150, 150),
+        (102, 200, 900, 900),
+        (103, 201, 1350, 450),
+    ] {
         let mut outcome = moved_to(x, y, 0);
         outcome.step_wait_ms = duration;
         view.apply(&outcome)?;
-        assert_eq!(view.walk_duration(), Some(std::time::Duration::from_millis(u64::from(duration))));
+        assert_eq!(
+            view.walk_duration(),
+            Some(std::time::Duration::from_millis(drawn))
+        );
+        assert_eq!(
+            view.steps.wait,
+            std::time::Duration::from_millis(u64::from(duration))
+        );
     }
     Ok(())
 }
@@ -347,7 +374,8 @@ fn facing_choice_applies_to_confirmed_steps_without_a_keypress()
 
 #[test]
 fn cgap_0013_paced_movement() -> Result<(), Box<dyn std::error::Error>> {
-    m40_keypad_diagonals_reach_wire_and_apply_only_authoritative_positions().map_err(|error| format!("{error:?}"))?;
+    m40_keypad_diagonals_reach_wire_and_apply_only_authoritative_positions()
+        .map_err(|error| format!("{error:?}"))?;
     committed_step_timing_controls_first_and_continuous_visual_glides()
         .map_err(|error| format!("{error:?}"))?;
     crate::registration_tests::assert_handler("0013-paced-movement", "supported", &[])

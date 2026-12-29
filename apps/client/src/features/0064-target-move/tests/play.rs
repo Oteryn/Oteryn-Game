@@ -406,7 +406,11 @@ fn own_stepping(
             identity: [1; 16],
             generation: 1,
         },
-        position: ActorPosition { x, y: 200, floor: 0 },
+        position: ActorPosition {
+            x,
+            y: 200,
+            floor: 0,
+        },
         detail: wire::EntityDetail::Actor {
             direction: oteryn_session::StepDirection::East,
             appearance_ref: 1,
@@ -663,7 +667,7 @@ async fn keypad_diagonal_walk_scenario() -> Result<(), Box<dyn std::error::Error
             repeat: false,
         }];
         assert!(!view.target_move_input(&link, &keypad));
-        assert!(view.diagonal_movement_input(&link, &keypad));
+        assert!(view.walk_input(&link, &keypad));
         assert_eq!(
             link.target_walk_state().goal,
             None,
@@ -945,7 +949,8 @@ fn t14_an_action_that_walks_to_its_object_ends_the_click_walk()
         while {
             let mailbox = super::super::mailbox::lock(&link.mailbox);
             mailbox.scope_initialize || mailbox.target_walk.retries == u8::MAX
-        } && std::time::Instant::now() < deadline {
+        } && std::time::Instant::now() < deadline
+        {
             std::thread::sleep(std::time::Duration::from_millis(1));
         }
         {
@@ -963,12 +968,18 @@ fn t14_an_action_that_walks_to_its_object_ends_the_click_walk()
         assert_eq!(link.target_walk_state().goal, Some(GOAL));
         if index == 0 {
             link.commands.send(PlayCommand::WorldContext(Command {
-                target: Target::Item(oteryn_session::ItemHandle::MIN), action: Action::Use, selection: None,
+                target: Target::Item(oteryn_session::ItemHandle::MIN),
+                action: Action::Use,
+                selection: None,
             }))?;
         } else {
-            assert!(link.item_drag_begin(oteryn_client_ui::inventory::movement::DragItem {
-                handle: oteryn_session::ItemHandle::MIN, equipped: false, count: 1,
-            }));
+            assert!(
+                link.item_drag_begin(oteryn_client_ui::inventory::movement::DragItem {
+                    handle: oteryn_session::ItemHandle::MIN,
+                    equipped: false,
+                    count: 1,
+                })
+            );
             link.item_drag_drop(Some(oteryn_session::ItemMoveDestination::MainBackpack));
         }
         while link.target_walk_state().goal.is_some() && std::time::Instant::now() < deadline {

@@ -279,7 +279,12 @@ fn own_steps_in_a_row_flow_without_a_jump_or_a_stop() -> TestResult {
             let motion = own.motion.unwrap_or_default();
             own.motion = Some(ActorMotion {
                 translation_revision: motion.translation_revision + 1,
-                step_duration_ms: PACE_MS,
+                // A diagonal step takes three straight ones and is drawn as long as one.
+                step_duration_ms: if dx != 0 && dy != 0 {
+                    3 * PACE_MS
+                } else {
+                    PACE_MS
+                },
                 ..motion
             });
             client.push_own(own).await?;

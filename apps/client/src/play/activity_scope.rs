@@ -324,6 +324,7 @@ impl PlayView {
         scope: &ActivityScopeSnapshot,
     ) -> Result<(), oteryn_renderer::BatchError> {
         self.inputs.clear();
+        self.steps.wanted = None;
         self.in_flight = false;
         self.cursor_spell = None;
         self.creature_drag = Default::default();

@@ -74,6 +74,8 @@ fn a_held_key_walks_step_by_step_and_stops_on_release() -> TestResult {
     let mut f = walking_with_wasd()?;
     press_key(&mut f, key(W, true, false))?;
     assert_eq!(steps(&mut f)?, [StepDir::North]);
+    // A tap walks one tile: the key repeats only after OTClient's 200 ms.
+    std::thread::sleep(std::time::Duration::from_millis(210));
     for y in [99, 98] {
         press_key(&mut f, key(W, true, true))?;
         assert!(steps(&mut f)?.is_empty(), "one step waits for its answer");
@@ -84,6 +86,38 @@ fn a_held_key_walks_step_by_step_and_stops_on_release() -> TestResult {
     press_key(&mut f, key(W, false, false))?;
     assert!(steps(&mut f)?.is_empty(), "a step left after the release");
     walk_one_tile(&mut f, 96)
+}
+
+#[test]
+fn a_held_key_walks_on_without_platform_repeats_and_falls_back_to_the_older_key() -> TestResult {
+    const D: u16 = 7;
+    let mut f = walking_with_wasd()?;
+    press_key(&mut f, key(W, true, false))?;
+    assert_eq!(steps(&mut f)?, [StepDir::North]);
+    press_key(&mut f, key(D, true, false))?;
+    std::thread::sleep(std::time::Duration::from_millis(210));
+    f.outbox.bevy_step_moved(100, 99, FLOOR);
+    assert_eq!(steps(&mut f)?, [StepDir::East], "the newest key walks");
+    press_key(&mut f, key(D, false, false))?;
+    f.outbox.bevy_step_moved(101, 99, FLOOR);
+    assert_eq!(steps(&mut f)?, [StepDir::North], "the older key is held");
+    press_key(&mut f, key(W, false, false))?;
+    f.outbox.bevy_step_moved(101, 98, FLOOR);
+    assert!(steps(&mut f)?.is_empty(), "a step left after the release");
+    Ok(())
+}
+
+#[test]
+fn an_arrow_with_shift_or_alt_does_not_walk() -> TestResult {
+    use oteryn_input_actions::{Modifier, Modifiers};
+    let mut f = fixture_with(1., false, false, |_, _, _| Ok(()))?;
+    for modifier in [Modifier::Shift, Modifier::Alt] {
+        for (pressed, repeat) in [(true, false), (true, true), (false, false)] {
+            press_key(&mut f, chord(82, Modifiers::one(modifier), pressed, repeat))?;
+        }
+        assert!(steps(&mut f)?.is_empty(), "{modifier:?}+Up walked");
+    }
+    Ok(())
 }
 
 #[test]

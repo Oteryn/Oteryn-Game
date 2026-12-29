@@ -33,6 +33,20 @@ impl Glide {
         })
     }
 
+    /// The glide of a step whose next step may follow after `wait`. A diagonal step waits as
+    /// long as three straight ones, but is drawn as fast as one; then the walker stands.
+    #[must_use]
+    pub fn step(from: TileCoord, to: TileCoord, wait: Duration) -> Option<Self> {
+        let diagonal = from.x != to.x && from.y != to.y;
+        Self::new(from, to, if diagonal { wait / 3 } else { wait })
+    }
+
+    /// The tile this step left.
+    #[must_use]
+    pub const fn from(&self) -> TileCoord {
+        self.from
+    }
+
     /// Start this adjacent step from the previous glide's current visual position.
     #[must_use]
     pub fn continuing(mut self, previous: Self, elapsed: Duration) -> Self {
@@ -108,6 +122,15 @@ mod tests {
     fn a_diagonal_step_glides_diagonally() -> Result<(), &'static str> {
         let glide = Glide::new(t(5, 5), t(4, 6), ms(400)).ok_or("diagonal")?;
         assert_eq!(glide.offset(ms(100), 32.0), [24.0, -24.0]);
+        Ok(())
+    }
+
+    #[test]
+    fn a_diagonal_step_is_drawn_in_a_third_of_its_wait() -> Result<(), &'static str> {
+        let straight = Glide::step(t(5, 5), t(5, 6), ms(300)).ok_or("straight")?;
+        let diagonal = Glide::step(t(5, 5), t(4, 6), ms(900)).ok_or("diagonal")?;
+        assert_eq!(straight.duration(), ms(300));
+        assert_eq!(diagonal.duration(), ms(300));
         Ok(())
     }
 

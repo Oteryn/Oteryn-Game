@@ -38,6 +38,15 @@ fn arrival(
 /// A slow and a fast straight step, and a diagonal one, which costs three straight ones.
 type TimedStep = ((StepDirection, [i32; 2]), u32);
 
+/// How long the client draws a step of `duration`: a diagonal one as long as a straight one.
+fn drawn([dx, dy]: [i32; 2], duration: u32) -> u32 {
+    if dx != 0 && dy != 0 {
+        duration / 3
+    } else {
+        duration
+    }
+}
+
 fn timed_steps() -> Result<[TimedStep; 3], Failure> {
     let (slow, fast) = (server_duration(110)?, server_duration(400)?);
     assert!(slow > fast + FRAME_MS, "{slow} ms and {fast} ms");
@@ -81,6 +90,7 @@ fn another_actor_arrives_when_the_server_says() -> TestResult {
                 remote.step(step, duration);
                 client.receive(&remote).await?;
                 let to = client.tile(&remote);
+                let duration = drawn(step.1, duration);
                 let took = arrival(&mut client, now, |client, _| {
                     Ok(near(remote.drawn(&client.view)?.1, to))
                 })?;
@@ -131,6 +141,7 @@ fn the_player_arrives_when_the_server_says() -> TestResult {
             let took = arrival(&mut client, start, |client, now| {
                 Ok(near(client.own_on_map(&landmark, now)?, target))
             })?;
+            let duration = drawn([dx, dy], duration);
             assert!(
                 (duration..duration + FRAME_MS).contains(&took),
                 "the player needs {took} ms for a {duration} ms step {:?}",
@@ -179,6 +190,8 @@ fn a_refused_step_returns_to_the_tile_it_started_from() -> TestResult {
                 StepDisposition::Blocked,
             ),
         ] {
+            // The last refusal still holds the player for a moment.
+            client.view.steps.unlock();
             client.view.arrow(key);
             client.tick()?;
             let start = client
@@ -275,6 +288,7 @@ fn a_held_key_never_slides_a_paralysed_player() -> TestResult {
                 .await?;
             for waiting in [false, true] {
                 if waiting {
+                    client.view.steps.unlock();
                     client.view.arrow(StepDir::West);
                     client.tick()?;
                 }

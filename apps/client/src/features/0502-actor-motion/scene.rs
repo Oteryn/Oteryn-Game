@@ -52,6 +52,21 @@ impl Scene {
             .unwrap_or([0.; 2])
     }
 
+    /// The creature that still walks off `tile` in the drawn picture. Three quarters into the
+    /// step it counts for its new tile only, as in OTClient's `getTopCreature`.
+    pub(crate) fn actor_leaving(&self, tile: TileCoord) -> Option<EntityRef> {
+        self.actor_clocks
+            .entries
+            .iter()
+            .find_map(|(entity, clock)| {
+                let elapsed = self.actor_clocks.now.saturating_duration_since(clock.since);
+                clock
+                    .glide
+                    .filter(|glide| glide.from() == tile && elapsed < glide.duration() * 3 / 4)
+                    .map(|_| *entity)
+            })
+    }
+
     pub(crate) fn reset_actor_animation(&mut self) {
         self.actor_clocks = ActorClocks::default();
     }
@@ -114,7 +129,7 @@ impl ActorClocks {
             let to = TileCoord::new(entity.position.x, entity.position.y);
             let previous = clock.glide;
             clock.glide = (clock.position.floor == entity.position.floor)
-                .then(|| Glide::new(from, to, Duration::from_millis(u64::from(duration))))
+                .then(|| Glide::step(from, to, Duration::from_millis(u64::from(duration))))
                 .flatten()
                 .map(|glide| {
                     previous.map_or(glide, |previous| {

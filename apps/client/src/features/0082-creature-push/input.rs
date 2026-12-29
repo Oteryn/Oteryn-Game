@@ -115,11 +115,11 @@ impl PlayView {
                                     oteryn_client_ui::target_move::cancel(
                                         &mut lock(&link.mailbox).target_walk,
                                     );
+                                    self.steps.wanted = None;
                                     self.inputs.retain(|input| {
                                         !matches!(
                                             input,
-                                            crate::play::Input::Arrow(_)
-                                                | crate::play::Input::Attack(_)
+                                            crate::play::Input::Attack(_)
                                                 | crate::play::Input::TargetWalk(_)
                                         )
                                     });

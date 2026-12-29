@@ -395,14 +395,7 @@ impl HostOwner {
             return;
         }
         play.view.cursor_spell_input(&routed);
-        if !play.view.diagonal_movement_input(&play.link, &routed)
-            && let Some(direction) = play
-                .link
-                .diagonal_input(&routed)
-                .or_else(|| crate::input::arrow_step(&routed, false))
-        {
-            play.view.arrow(direction);
-        }
+        play.view.walk_input(&play.link, &routed);
         for spell in spells {
             play.view.cast(spell);
         }

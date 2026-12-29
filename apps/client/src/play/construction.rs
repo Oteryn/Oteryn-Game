@@ -65,7 +65,7 @@ impl PlayView {
             in_flight: false,
             walk: None,
             prewalk: None,
-            chord: Default::default(),
+            steps: Default::default(),
             inputs: VecDeque::new(),
             chase_cancelled: false,
             cursor_spell: None,

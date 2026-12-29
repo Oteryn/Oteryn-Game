@@ -101,7 +101,7 @@ impl PlayView {
         }
         // Never buffer a held step: release before the next receipt stops immediately.
         if !self.in_flight
-            && self.inputs.is_empty()
+            && self.steps.wanted.is_none()
             && let Some(direction) = self.touch.next_direction(diagonals)
         {
             self.arrow(direction);

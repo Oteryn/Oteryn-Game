@@ -75,13 +75,14 @@ impl PlayView {
 
     #[cfg(bevy_shell)]
     pub(crate) fn viewport_tile_position(&self, tile: TileCoord) -> oteryn_session::ActorPosition {
-        self.local.world().visible_tile_position(tile).unwrap_or(
-            oteryn_session::ActorPosition {
+        self.local
+            .world()
+            .visible_tile_position(tile)
+            .unwrap_or(oteryn_session::ActorPosition {
                 x: tile.x,
                 y: tile.y,
                 floor: self.floor,
-            },
-        )
+            })
     }
 
     /// The floor the camera shows.
@@ -216,13 +217,19 @@ impl PlayView {
         self.scene.target_frame = self.preferences().game_window.target_frame;
         let prefs = self.preferences();
         let [own, players, creatures] = prefs.hud_names;
-        let names = [own && prefs.player_hud_enabled, players && prefs.other_hud_enabled, creatures && prefs.other_hud_enabled];
+        let names = [
+            own && prefs.player_hud_enabled,
+            players && prefs.other_hud_enabled,
+            creatures && prefs.other_hud_enabled,
+        ];
         self.scene.set_name_visibility(names);
         self.scene.set_name_options(
             self.preferences().other_hud_enabled && self.preferences().hud_marks_other,
-            self.preferences().other_hud_enabled && self.preferences()
-                .hud_npc_names
-                .unwrap_or(self.preferences().hud_names[2]),
+            self.preferences().other_hud_enabled
+                && self
+                    .preferences()
+                    .hud_npc_names
+                    .unwrap_or(self.preferences().hud_names[2]),
         );
         self.scene
             .set_presentations(&self.appearances, self.floor)?;
@@ -260,6 +267,7 @@ impl PlayView {
             }
             self.guild_emblems.clear();
             self.inputs.clear();
+            self.steps.wanted = None;
             self.cursor_spell = None;
             self.in_flight = false;
             self.scene.clear_target()?;
@@ -293,7 +301,9 @@ impl PlayView {
                 Err(status) => {
                     map.quest_marks = Default::default();
                     map.quest_marks_status = Some(match status {
-                        oteryn_session::CommandStatus::DuplicateOutcomeExpired => "Marks read expired",
+                        oteryn_session::CommandStatus::DuplicateOutcomeExpired => {
+                            "Marks read expired"
+                        }
                         _ => "Marks unavailable",
                     });
                 }
@@ -359,25 +369,43 @@ impl PlayView {
                     self.face_confirmed_step(before.0);
                     // A step that arrives before the last one is drawn out goes on from there.
                     let now = std::time::Instant::now();
-                    self.walk = oteryn_client_simulation::walk::Glide::new(
-                        before.0,
-                        self.own,
-                        std::time::Duration::from_millis(u64::from(motion.step_duration_ms)),
-                    )
-                    .map(|glide| {
-                        let glide = previous.map_or(glide, |(old, start)| {
-                            glide.continuing(old, now.saturating_duration_since(start))
-                        });
-                        (glide, now)
-                    })
-                    .or(self.walk);
+                    self.walk = self
+                        .own_glide(
+                            before.0,
+                            self.own,
+                            std::time::Duration::from_millis(u64::from(motion.step_duration_ms)),
+                        )
+                        .map(|glide| {
+                            let glide = previous.map_or(glide, |(old, start)| {
+                                glide.continuing(old, now.saturating_duration_since(start))
+                            });
+                            (glide, now)
+                        })
+                        .or(self.walk);
                 }
             }
             self.appearances.clone_from(entries);
         }
         if let Some(entities) = &pushed.entities {
+            let was_free = self
+                .prewalk
+                .filter(|(_, predicted)| !self.creature_on(*predicted))
+                .filter(|(_, predicted)| {
+                    pushed
+                        .own
+                        .is_none_or(|own| (own.x, own.y) != (predicted.x, predicted.y))
+                });
             self.entities.clone_from(entities);
+            // A creature took the tile the player was drawn walking to. The answer of the step
+            // still decides.
+            if let Some((origin, predicted)) = was_free
+                && self.creature_on(predicted)
+            {
+                self.prewalk = None;
+                self.place(origin);
+            }
         }
+        self.hold_after_relocation(before);
         if pushed.markers_reset {
             self.markers.clear();
         }
