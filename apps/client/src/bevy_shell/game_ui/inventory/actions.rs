@@ -80,6 +80,19 @@ pub(super) fn click(
     if slot.current_item(&owner).is_none() {
         return;
     }
+    // OTClient: Shift alone with either button looks at the item, in every scheme.
+    let held = |wanted: [KeyCode; 2]| keys.as_ref().is_some_and(|keys| keys.any_pressed(wanted));
+    if matches!(
+        event.button,
+        PointerButton::Primary | PointerButton::Secondary
+    ) && held([KeyCode::ShiftLeft, KeyCode::ShiftRight])
+        && !held([KeyCode::ControlLeft, KeyCode::ControlRight])
+        && !held([KeyCode::AltLeft, KeyCode::AltRight])
+    {
+        let look = oteryn_client_ui::world_interaction::menu::Action::Look;
+        choose(Control::Context(*slot, look), &owner, &mut ui);
+        return;
+    }
     // As on the map, Classic opens the menu with Ctrl and either button.
     let classic_menu = owner.settings.preferences.controls.scheme
         == crate::play::MouseScheme::Classic
