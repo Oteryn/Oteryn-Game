@@ -6395,7 +6395,7 @@
         {
           "track": "oteryn:quest-progress/chosen/treasure-island/stage",
           "minimum": 1,
-          "maximum": 1,
+          "maximum": 2,
           "set": 2
         }
       ],
@@ -6407,6 +6407,10 @@
         "replacement": null,
         "target_replacement": 615
       },
+      "effects": {
+        "reset_after_ms": 20000,
+        "reset_to": 231
+      },
       "return_on_failure": false,
       "failure_message": null,
       "sources": [
@@ -6414,6 +6418,9 @@
         "https://tibia.fandom.com/index.php?curid=9859&oldid=742171",
         "https://github.com/opentibiabr/canary/blob/47dfd51f45280a59a1d3e50ba7edd573d7234446/data-otservbr-global/npc/captain_waverider.lua",
         "https://github.com/opentibiabr/canary/blob/47dfd51f45280a59a1d3e50ba7edd573d7234446/data-otservbr-global/scripts/lib/register_actions.lua",
+        "https://tibia.fandom.com/wiki/Treasure_Map_(Pirate)",
+        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/lib/register_actions.lua#L425-L429",
+        "Restore the sand after 20 seconds. Allow another dig at stage 2 if the opening closes before descent.",
         "Conservative selected spot: retained sand231 at32126,32934,z7 ordinal0 above native rope386 at z8; source action100 is absent, so literal position binds deterministic map-gated opening615 without fabricated AID. Selected no-item exploration programme."
       ],
       "premium_required": true,
