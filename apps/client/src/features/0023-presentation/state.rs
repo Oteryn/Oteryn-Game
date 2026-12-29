@@ -6,10 +6,11 @@ use std::collections::BTreeMap;
 use std::io::Read;
 use std::path::Path;
 
-/// The creature under attack.
+/// The creature under attack, or the one followed.
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct CombatTarget {
     pub(crate) current: Option<oteryn_session::EntityRef>,
+    pub(crate) follow: Option<oteryn_session::EntityRef>,
     /// A kill can clear the selection one network update before its damage arrives.
     pub(crate) cleared: Option<(oteryn_session::EntityRef, std::time::Instant)>,
 }

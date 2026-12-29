@@ -108,7 +108,9 @@ impl PlayView {
             .filter(|entity| entity.motion.is_some() || entity.kind == oteryn_session::EntityKind::Npc)
             .map(|entity| (entity.entity, self.scene.actor_offset(entity.entity)))
             .collect();
-        let opponent = self.combat_target.current.and_then(|target| self.entities.iter().find(|held| held.entity == target && held.position.floor == self.floor));
+        // Red marks the attack target; without one, green marks the followed creature.
+        let attacking = self.combat_target.current.is_some();
+        let opponent = self.combat_target.current.or(self.combat_target.follow).and_then(|target| self.entities.iter().find(|held| held.entity == target && held.position.floor == self.floor));
         let opponent = opponent.map(|e| (TileCoord::new(e.position.x, e.position.y), self.scene.actor_offset(e.entity)));
         let hit_flash = self.hit_flash;
         // The square around whoever hit the player glides with it, like the target frame.
@@ -139,14 +141,15 @@ impl PlayView {
             let [x, y] = view.tile_to_screen(tile);
             let [x, y] = [x + offset[0], y + offset[1]];
             let side = view.tile_px() as f32;
-            if game_window.target_highlight {
+            if attacking && game_window.target_highlight {
                 let first = batch.len();
                 pixel(batch, view, atlas, [x,y], [side,side], PresentationColor::Red)?;
                 batch.lighting.set_opacity(first..batch.len(), 20)?;
             }
             if game_window.combat_frames {
+                let color = if attacking { [5, 0, 0] } else { [0, 5, 0] };
                 for (at, size) in [([x,y], [side,2.]), ([x,y+side-2.], [side,2.]), ([x,y], [2.,side]), ([x+side-2.,y], [2.,side])] {
-                    pixel(batch, view, atlas, at, size, PresentationColor::Red)?;
+                    pixel_rgb(batch, view, atlas, at, size, color)?;
                 }
             }
         }
