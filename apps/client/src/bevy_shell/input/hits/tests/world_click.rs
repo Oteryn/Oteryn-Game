@@ -140,11 +140,11 @@ fn a_gliding_creature_is_attacked_on_both_tiles_of_its_step() -> TestResult {
 
 fn pushable(
     outbox: &crate::play::Outbox,
-    link: &crate::play::PlayLink,
+    _: &crate::play::PlayLink,
     view: &mut PlayView,
 ) -> TestResult {
     outbox.bevy_creature_push_selected();
-    monster(outbox, link, view)
+    place(view, actor(EntityKind::Creature, MONSTER.0, MONSTER.1))
 }
 
 #[test]

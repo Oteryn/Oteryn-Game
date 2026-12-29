@@ -84,8 +84,11 @@ fn a_held_key_walks_step_by_step_and_stops_on_release() -> TestResult {
     }
     f.outbox.bevy_step_moved(100, 97, FLOOR);
     press_key(&mut f, key(W, false, false))?;
+    // As in OTClient, the step the held key asked for during the last one still goes out.
+    assert_eq!(steps(&mut f)?, [StepDir::North]);
+    f.outbox.bevy_step_moved(100, 96, FLOOR);
     assert!(steps(&mut f)?.is_empty(), "a step left after the release");
-    walk_one_tile(&mut f, 96)
+    walk_one_tile(&mut f, 95)
 }
 
 #[test]
@@ -103,6 +106,9 @@ fn a_held_key_walks_on_without_platform_repeats_and_falls_back_to_the_older_key(
     assert_eq!(steps(&mut f)?, [StepDir::North], "the older key is held");
     press_key(&mut f, key(W, false, false))?;
     f.outbox.bevy_step_moved(101, 98, FLOOR);
+    // As in OTClient, the step the held key asked for during the last one still goes out.
+    assert_eq!(steps(&mut f)?, [StepDir::North]);
+    f.outbox.bevy_step_moved(101, 97, FLOOR);
     assert!(steps(&mut f)?.is_empty(), "a step left after the release");
     Ok(())
 }

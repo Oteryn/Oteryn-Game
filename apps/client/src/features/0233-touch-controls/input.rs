@@ -144,7 +144,20 @@ impl PlayView {
                     );
                 }
             }
-            _ => self.primary_click(tile, link)?,
+            _ => {
+                // A tap is a left click of the chosen mouse controls.
+                #[cfg(bevy_shell)]
+                {
+                    let scheme = self.preferences().controls.scheme;
+                    if self.loot_click(link, tile, false, None, scheme)
+                        || scheme == crate::play::MouseScheme::LeftSmart
+                            && self.direct_click(tile, link, scheme)
+                    {
+                        return Ok(());
+                    }
+                }
+                self.primary_click(tile, link)?;
+            }
         }
         Ok(())
     }

@@ -255,7 +255,8 @@ fn self_target_keeps_mode_and_inventory_destination_consumes_once()
     assert!(
         matches!(commands.try_recv()?,crate::combat_input::PlayCommand::WorldContext(command) if command.action==Action::UseOn(std::num::NonZeroU64::MIN) && command.target==Target::Item(2.try_into()?))
     );
-    assert!(!link.inventory_use_with());
+    // The next use does not wait for the answer.
+    assert!(link.inventory_use_with());
     assert!(commands.try_recv().is_err());
     Ok(())
 }

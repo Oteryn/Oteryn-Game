@@ -383,7 +383,8 @@ fn closed_rune_requires_a_handle_before_arming_or_dispatching()
     crate::play::mailbox::lock(&link.mailbox).bar_actions.cursor = Some((Target::Position(position), Selection { position, binding: None }));
     let action = CustomAction::Object { definition: 901, sub_type: 0, target: ObjectTarget::CursorPosition };
     assert!(link.custom_hotkey_action(&play, &action));
-    assert!(play.use_with_click(oteryn_renderer::TileCoord::new(101, 200), &link));
+    // The item is used at once; the next click is an ordinary one.
+    assert!(!play.use_with_click(oteryn_renderer::TileCoord::new(101, 200), &link));
     assert!(matches!(commands.try_recv()?, crate::combat_input::PlayCommand::WorldContext(command) if matches!(command.action, oteryn_client_runtime::world_interaction::Action::UseDefinitionOn(reference) if reference.get() == 901)));
     assert!(commands.try_recv().is_err());
     Ok(())
@@ -441,7 +442,7 @@ fn shortcut_targets(link: &crate::play::PlayLink) {
 }
 
 #[test]
-fn queued_targeted_shortcuts_consume_map_click_before_receiver_polls()
+fn a_map_click_after_a_targeted_shortcut_is_an_ordinary_click()
 -> Result<(), Box<dyn std::error::Error>> {
     use crate::play::{BarAction, CustomAction, ItemUseMode, ObjectTarget};
     use oteryn_client_runtime::world_interaction::Action;
@@ -479,7 +480,15 @@ fn queued_targeted_shortcuts_consume_map_click_before_receiver_polls()
             }
             assert!(!link.use_with_armed());
             play.primary_click(oteryn_renderer::TileCoord::new(98, 200), &link)?;
-            assert!(play.inputs.is_empty(), "{mode:?}, custom={custom}");
+            assert_eq!(
+                play.inputs,
+                [crate::play::Input::TargetWalk(oteryn_session::ActorPosition {
+                    x: 98,
+                    y: 200,
+                    floor: play.floor,
+                })],
+                "{mode:?}, custom={custom}"
+            );
             assert!(matches!(commands.try_recv()?,
                 crate::combat_input::PlayCommand::WorldContext(command)
                 if command.action == Action::UseDefinitionOn(definition)));

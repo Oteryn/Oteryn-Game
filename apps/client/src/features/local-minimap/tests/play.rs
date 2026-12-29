@@ -363,7 +363,7 @@ fn minimap_rectangle_captures_clicks_before_world_selection() -> Result<(), Batc
     assert_eq!(play.scene().target(), None);
     // Too far for one walk command: the client looks for the way itself.
     assert_eq!(
-        play.long_walk.as_ref().map(|walk| walk.goal()),
+        play.steps.long_walk.as_ref().map(|walk| walk.goal()),
         Some(ActorPosition {
             x: 86,
             y: 189,
@@ -560,7 +560,7 @@ fn minimap_edge_clicks_never_queue_out_of_world_navigation() -> Result<(), Batch
     assert!(play.minimap_click(66.0, 50.0));
     assert!(play.inputs.is_empty());
     assert_eq!(
-        play.long_walk.as_ref().map(|walk| walk.goal()),
+        play.steps.long_walk.as_ref().map(|walk| walk.goal()),
         Some(ActorPosition {
             x: 65_535,
             y: 65_535,

@@ -259,6 +259,8 @@ fn paced_retry_and_burst_share_one_marks_read() -> Result<(), Error> {
                 tick(&mut view, &link)?;
                 tokio::time::sleep(Duration::from_millis(20)).await;
             }
+            // OTClient lets no step go for 250 ms after a refused one.
+            view.steps.unlock();
             view.arrow(StepDir::North);
             tick(&mut view, &link)?;
             let command = read_type(&mut peer, 1).await?;

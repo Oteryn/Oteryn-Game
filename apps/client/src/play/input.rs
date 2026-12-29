@@ -30,6 +30,10 @@ pub(super) struct StepInput {
     pub turn_key: Option<oteryn_input_actions::KeyCode>,
     /// A turn answered while a step was drawn; it shows when the step ends.
     pub turn: Option<StepDir>,
+    /// A click walk that takes more than one walk command.
+    pub long_walk: Option<super::feature_0064_target_move::state::LongWalk>,
+    /// A new world was entered and its first own position has not arrived.
+    pub entering: bool,
 }
 
 impl StepInput {

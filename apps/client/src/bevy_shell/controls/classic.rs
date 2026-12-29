@@ -61,7 +61,8 @@ impl PlainClicks {
                     self.pointer = Some(point);
                     if self.down[0]
                         && self.start.is_some_and(|(x, y)| {
-                            (x - point.0).hypot(y - point.1) >= crate::play::DRAG_PX
+                            (x - point.0).hypot(y - point.1)
+                                >= crate::play::feature_0082_creature_push::state::DRAG_PX
                         })
                     {
                         self.armed = false;

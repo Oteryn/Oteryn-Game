@@ -76,8 +76,6 @@ pub struct PlayView {
     steps: input::StepInput,
     /// Hotkey and click input not yet sent, in the given order.
     inputs: VecDeque<Input>,
-    /// A click walk that takes more than one walk command.
-    long_walk: Option<feature_0064_target_move::state::LongWalk>,
     chase_cancelled: bool,
     cursor_spell: Option<NonZeroU32>,
     /// The other entities the server reports as visible.
@@ -152,8 +150,6 @@ pub(crate) use feature_0013_paced_movement::protocol::StepReceipt;
 use feature_0013_paced_movement::protocol::step_direction;
 pub use feature_0021_logout::protocol::logout_refusal_text;
 pub use feature_0031_tutorial_notices::protocol::run_session;
-#[cfg(bevy_shell)]
-pub(crate) use feature_0082_creature_push::state::DRAG_PX;
 pub use feature_0092_zones_nologout::state::ServerMessageInbox;
 pub use feature_0115_mail::view::form::{FeatureForm, FormView};
 #[cfg(bevy_shell)]

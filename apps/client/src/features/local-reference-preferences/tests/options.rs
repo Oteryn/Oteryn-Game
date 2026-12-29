@@ -423,11 +423,12 @@ fn duplicate_control_editors_share_mouse_and_rotation_through_real_dispatch()
     assert_eq!(routed.len(), 2);
     let (link, mut commands, outbox) = play_channel();
     outbox.target_move_initialize(true);
-    let mut play = view()?;
     for (legacy, rotation, modifier) in [
         ("ALT", RotationModifier::Alt, Modifier::Alt),
         ("SHIFT", RotationModifier::Shift, Modifier::Shift),
     ] {
+        // A player turns at most once in 50 ms, so each turn has its own.
+        let mut play = view()?;
         let mut preferences = state.preferences.clone();
         preferences.rotation_modifier = legacy.into();
         state.apply(preferences);

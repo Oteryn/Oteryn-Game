@@ -271,7 +271,7 @@ impl PlayView {
             }
             self.guild_emblems.clear();
             self.inputs.clear();
-            self.long_walk = None;
+            self.steps.long_walk = None;
             self.steps.wanted = None;
             self.cursor_spell = None;
             self.in_flight = false;
@@ -411,7 +411,11 @@ impl PlayView {
                 self.place(origin);
             }
         }
-        self.hold_after_relocation(before);
+        // Entering another world is a login, not a teleport: the keys work at once.
+        self.steps.entering |= pushed.scope_changed || pushed.activity_scope.is_some();
+        if pushed.own.is_none() || !std::mem::take(&mut self.steps.entering) {
+            self.hold_after_relocation(before);
+        }
         if pushed.markers_reset {
             self.markers.clear();
         }

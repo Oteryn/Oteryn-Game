@@ -88,7 +88,7 @@ fn a_long_walk_goes_out_in_pieces_before_the_last_one_ends() -> TestResult {
     walk.answer(WalkDisposition::Accepted);
     assert!(walk.walk(140)?.is_empty());
     assert!(walk.sent()?.is_empty());
-    assert!(walk.view.long_walk.is_none(), "the walk has arrived");
+    assert!(walk.view.steps.long_walk.is_none(), "the walk has arrived");
     Ok(())
 }
 
@@ -111,7 +111,7 @@ fn a_refused_piece_tries_a_nearer_tile_then_another_way_then_ends() -> TestResul
         walk.view.target_walk_feedback(),
         Some("No path to that tile")
     );
-    assert!(walk.view.long_walk.is_none());
+    assert!(walk.view.steps.long_walk.is_none());
     Ok(())
 }
 
@@ -181,7 +181,7 @@ fn an_unexplored_target_walks_as_far_as_the_ground_is_explored() -> TestResult {
     for _ in 0..10 {
         assert!(walk.sent()?.is_empty());
     }
-    assert!(walk.view.long_walk.is_none());
+    assert!(walk.view.steps.long_walk.is_none());
     Ok(())
 }
 

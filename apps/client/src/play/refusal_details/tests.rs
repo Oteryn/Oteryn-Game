@@ -225,6 +225,8 @@ fn native_arrow_displays_step_refusals_without_server_detail() -> Result<(), Err
                 let mut view = crate::play::tests::view()?;
                 let origin = view.own();
                 for (index, (_, expected)) in cases.into_iter().enumerate() {
+                    // OTClient lets no step go for 250 ms after a refused one.
+                    view.steps.unlock();
                     view.arrow(StepDir::North);
                     rendered(&mut view, &link, |view| {
                         view.step_receipt()
@@ -329,6 +331,8 @@ fn native_steps_replace_stop_and_follow_feedback_in_both_hud_layouts() -> Result
                     repeat: true,
                 };
                 assert!(!view.target_move_input(&link, &[repeat]));
+                // OTClient lets no step go for 250 ms after a refused one.
+                view.steps.unlock();
                 view.arrow(StepDir::North);
                 rendered(&mut view, &link, |view| {
                     !view.combat_status().contains("The way is blocked.")

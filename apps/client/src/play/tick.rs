@@ -94,7 +94,7 @@ impl PlayView {
         }
         if link.logout_pending() {
             self.inputs.clear();
-            self.long_walk = None;
+            self.steps.long_walk = None;
             self.steps.wanted = None;
             self.cancel_touch_controls();
             return Ok(());

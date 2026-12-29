@@ -68,7 +68,7 @@ impl PlayView {
             return;
         }
         self.steps.wanted = Some(direction);
-        self.long_walk = None;
+        self.steps.long_walk = None;
         self.inputs
             .retain(|input| !matches!(input, crate::play::Input::TargetWalk(_)));
     }

@@ -142,7 +142,7 @@ impl PlayView {
 
     fn cancel_target_move_input(&mut self, link: &PlayLink) {
         self.steps.wanted = None;
-        self.long_walk = None;
+        self.steps.long_walk = None;
         oteryn_client_ui::target_move::cancel(&mut lock(&link.mailbox).target_walk);
         self.creature_drag.source = None;
         self.inputs
@@ -197,7 +197,7 @@ impl PlayView {
 impl PlayView {
     pub(in crate::play) fn walk_to(&mut self, tile: TileCoord) {
         self.steps.wanted = None;
-        self.long_walk = None;
+        self.steps.long_walk = None;
         let own = self.own();
         if tile == own {
             return;
@@ -205,7 +205,8 @@ impl PlayView {
         if own.x.abs_diff(tile.x) > REACH || own.y.abs_diff(tile.y) > REACH {
             self.inputs
                 .retain(|input| !matches!(input, Input::TargetWalk(_)));
-            self.long_walk = Some(LongWalk::new((own.x, own.y), (tile.x, tile.y), self.floor));
+            self.steps.long_walk =
+                Some(LongWalk::new((own.x, own.y), (tile.x, tile.y), self.floor));
             return;
         }
         self.queue(Input::TargetWalk(ActorPosition {
@@ -224,7 +225,7 @@ impl PlayView {
         };
         let before = lock(&link.mailbox).target_walk.goal;
         link.target_walk_follow_up(own);
-        let Some(mut walk) = self.long_walk.take() else {
+        let Some(mut walk) = self.steps.long_walk.take() else {
             return;
         };
         let sent = {
@@ -257,7 +258,7 @@ impl PlayView {
             .iter()
             .any(|input| matches!(input, Input::TargetWalk(_)))
         {
-            self.long_walk = Some(walk);
+            self.steps.long_walk = Some(walk);
             return;
         }
         let next = walk.advance(
@@ -266,9 +267,9 @@ impl PlayView {
             &crate::play::feature_local_minimap::state::lock(&self.minimap),
         );
         match next {
-            Next::Wait => self.long_walk = Some(walk),
+            Next::Wait => self.steps.long_walk = Some(walk),
             Next::Send(position) => {
-                self.long_walk = Some(walk);
+                self.steps.long_walk = Some(walk);
                 self.queue(Input::TargetWalk(position));
             }
             Next::NoWay => {
