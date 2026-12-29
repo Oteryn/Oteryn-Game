@@ -237,15 +237,31 @@ async fn play(w: &mut Walk<'_, '_, '_, '_>) -> TestResult {
     )
     .map_err(debug)?
     .ok_or("August greeting")?;
-    assert_eq!(serde_json::to_value(greeting_plan.reply)?, august["reply"]);
+    assert_eq!(serde_json::to_value(&greeting_plan.reply)?, august["reply"]);
+    // Settle Premium delivery before the dialogue reads its in-memory view.
+    let session = w.admitted.game_session_id;
+    assert!(
+        w.owner
+            .session_premium_gate(session)
+            .await
+            .premium_current()
+    );
     let greeting = say!("hi");
     let month: i32 = sqlx::query_scalar("SELECT extract(month FROM now() AT TIME ZONE 'UTC')::int")
         .fetch_one(&w.h.pool)
         .await?;
-    assert_eq!(
-        serde_json::to_value(&greeting)? == august["reply"],
-        month == event_month
-    );
+    let speaker = w
+        .owner
+        .states
+        .chat
+        .speaker_name(session)
+        .ok_or("chef's guest")?;
+    let expected = greeting_plan
+        .reply
+        .iter()
+        .map(|line| oteryn_gameplay_npc::quest_greetings::render_player_name(line, &speaker))
+        .collect::<Vec<_>>();
+    assert_eq!(greeting == expected, month == event_month);
     for word in ["cook", "recipes", "apprentice", "yes"] {
         assert!(!say!(word).is_empty(), "{word}");
     }
