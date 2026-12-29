@@ -103,13 +103,29 @@ pub(super) fn click(
         && keys
             .as_ref()
             .is_some_and(|keys| keys.any_pressed([KeyCode::ControlLeft, KeyCode::ControlRight]));
-    let direct = !classic_menu
+    // OTClient: outside Classic, Ctrl alone with either button uses the item, and a container
+    // opens. Left Smart does so only with a container outside other containers; for any other
+    // item it opens the menu.
+    let ctrl_use = owner.settings.preferences.controls.scheme != crate::play::MouseScheme::Classic
         && matches!(
-            (owner.settings.preferences.controls.scheme, event.button),
-            (crate::play::MouseScheme::Classic, PointerButton::Secondary)
-                | (crate::play::MouseScheme::LeftSmart, PointerButton::Primary)
-        );
-    if classic_menu || !direct && event.button == PointerButton::Secondary {
+            event.button,
+            PointerButton::Primary | PointerButton::Secondary
+        )
+        && held([KeyCode::ControlLeft, KeyCode::ControlRight])
+        && !held([KeyCode::ShiftLeft, KeyCode::ShiftRight])
+        && !held([KeyCode::AltLeft, KeyCode::AltRight]);
+    let smart_menu = ctrl_use
+        && owner.settings.preferences.controls.scheme == crate::play::MouseScheme::LeftSmart
+        && !(matches!(slot.location, Location::Equipment(_)) && is_container(*slot, &owner));
+    let menu_click = classic_menu || smart_menu;
+    let direct = !menu_click
+        && (ctrl_use
+            || matches!(
+                (owner.settings.preferences.controls.scheme, event.button),
+                (crate::play::MouseScheme::Classic, PointerButton::Secondary)
+                    | (crate::play::MouseScheme::LeftSmart, PointerButton::Primary)
+            ));
+    if menu_click || !direct && event.button == PointerButton::Secondary {
         select_slot(*slot, &owner, &mut ui);
         let mut position = event.pointer.position;
         // The same capability flags decide which rows the menu shows (view::project).
@@ -186,6 +202,14 @@ pub(super) fn click(
         };
         choose(control, &owner, &mut ui);
     }
+}
+fn is_container(slot: Slot, owner: &HostOwner) -> bool {
+    use oteryn_client_ui::world_interaction::menu::Action;
+    slot.current_item(owner)
+        .zip(owner.play.as_ref())
+        .is_some_and(|(item, play)| {
+            play.view.scene().smart_item_action(item.appearance_id) == Some(Action::Open)
+        })
 }
 pub(super) fn drag_start(
     event: On<PointerDragStart>,

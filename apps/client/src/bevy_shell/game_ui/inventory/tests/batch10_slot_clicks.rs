@@ -140,6 +140,60 @@ fn shift_click_looks_at_the_item_in_a_bag_and_in_an_equipment_slot() -> TestResu
     })
 }
 
+/// OTClient's `processMouseAction` uses the item for Ctrl with either button, as its menu
+/// says with "Use (Ctrl)". With `smartLeftClick` the item menu opens instead.
+#[test]
+fn ctrl_click_uses_the_item_and_with_left_smart_opens_its_menu() -> TestResult {
+    scenario(|| {
+        for size in SIZES {
+            for (scheme, handle, right) in [
+                (MouseScheme::Regular, INNER, false),
+                (MouseScheme::Regular, WEAPON, true),
+                (MouseScheme::LeftSmart, INNER, false),
+                (MouseScheme::LeftSmart, WEAPON, true),
+            ] {
+                let mut client = client(size, scheme)?;
+                client.drain();
+                client.key(KeyCode::ControlLeft, Key::Control, ButtonState::Pressed)?;
+                if right {
+                    client.player_right_click("the item", |app| holding(app, handle))?;
+                } else {
+                    client.click("the item", |app| holding(app, handle))?;
+                }
+                client.key(KeyCode::ControlLeft, Key::Control, ButtonState::Released)?;
+                if scheme == MouseScheme::LeftSmart {
+                    client.shown("the item menu", |app| button_captioned(app, "Look"))?;
+                    while let Ok(command) = client.commands.try_recv() {
+                        assert!(
+                            !matches!(command, PlayCommand::WorldContext(_)),
+                            "the click also sent {command:?}"
+                        );
+                    }
+                    continue;
+                }
+                let asked = client.command("world context", |command| match command {
+                    PlayCommand::WorldContext(command) => Some(command),
+                    _ => None,
+                })?;
+                assert_eq!(
+                    asked,
+                    Command {
+                        target: Target::Item(handle.try_into()?),
+                        action: Action::Use,
+                        selection: None,
+                    },
+                    "{scheme:?}, right button: {right}"
+                );
+                assert!(
+                    button_captioned(&mut client.app, "Look").is_none(),
+                    "{scheme:?}: the item menu opened"
+                );
+            }
+        }
+        Ok(())
+    })
+}
+
 #[test]
 fn open_in_new_window_keeps_the_first_bag_window() -> TestResult {
     scenario(|| {
