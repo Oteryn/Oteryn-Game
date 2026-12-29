@@ -277,66 +277,6 @@
       ]
     },
     {
-      "key": "oteryn:quest-reward/pirates-tail/larry-queso",
-      "quest": "oteryn:quest.a_pirates_tail",
-      "npc": "oteryn:npc.larry",
-      "keywords": [
-        "queso"
-      ],
-      "topic": 0,
-      "next_topic": 0,
-      "requires_premium": true,
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/quest/u12_60/apirates_tail/ritas_letter",
-          "minimum": 1,
-          "maximum": 1,
-          "set": 1
-        }
-      ],
-      "take": [],
-      "give": null,
-      "outfit": null,
-      "achievement": null,
-      "reply": [
-        "Krah! Poor Queso! Krah!"
-      ],
-      "sources": [
-        "docs/reference/content-prep/wiki-br-positions-1/pages/A_Pirate_s_Tail_Quest.txt:425-462",
-        "content/world/npc-placements/placements-00500-00999.json:1#oteryn:npc_placement.larry.x32268_y32811_z11"
-      ]
-    },
-    {
-      "key": "oteryn:quest-reward/pirates-tail/larry-ra-clette",
-      "quest": "oteryn:quest.a_pirates_tail",
-      "npc": "oteryn:npc.larry",
-      "keywords": [
-        "ra'clette"
-      ],
-      "topic": 0,
-      "next_topic": 0,
-      "requires_premium": true,
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/quest/u12_60/apirates_tail/ritas_letter",
-          "minimum": 1,
-          "maximum": 1,
-          "set": 1
-        }
-      ],
-      "take": [],
-      "give": null,
-      "outfit": null,
-      "achievement": null,
-      "reply": [
-        "Witch! Powerful! Witch!"
-      ],
-      "sources": [
-        "docs/reference/content-prep/wiki-br-positions-1/pages/A_Pirate_s_Tail_Quest.txt:425-462",
-        "content/world/npc-placements/placements-00500-00999.json:1#oteryn:npc_placement.larry.x32268_y32811_z11"
-      ]
-    },
-    {
       "key": "oteryn:quest-reward/pirates-tail/larry-rita",
       "quest": "oteryn:quest.a_pirates_tail",
       "npc": "oteryn:npc.larry",
@@ -348,9 +288,9 @@
       "requires_premium": true,
       "storage": [
         {
-          "track": "oteryn:quest-progress/quest/u12_60/apirates_tail/ritas_letter",
-          "minimum": 1,
-          "maximum": 1,
+          "track": "oteryn:quest-progress/quest/u12_60/apirates_tail/first_verse",
+          "minimum": -1,
+          "maximum": -1,
           "set": 1
         }
       ],
@@ -364,36 +304,13 @@
       "sources": [
         "docs/reference/content-prep/wiki-br-positions-1/pages/A_Pirate_s_Tail_Quest.txt:425-462",
         "content/world/npc-placements/placements-00500-00999.json:1#oteryn:npc_placement.larry.x32268_y32811_z11"
-      ]
-    },
-    {
-      "key": "oteryn:quest-reward/pirates-tail/larry-sniff",
-      "quest": "oteryn:quest.a_pirates_tail",
-      "npc": "oteryn:npc.larry",
-      "keywords": [
-        "sniff"
       ],
-      "topic": 0,
-      "next_topic": 0,
-      "requires_premium": true,
-      "storage": [
+      "requires": [
         {
           "track": "oteryn:quest-progress/quest/u12_60/apirates_tail/ritas_letter",
           "minimum": 1,
-          "maximum": 1,
-          "set": 1
+          "maximum": 1
         }
-      ],
-      "take": [],
-      "give": null,
-      "outfit": null,
-      "achievement": null,
-      "reply": [
-        "Venore! Smuggler! Venore!"
-      ],
-      "sources": [
-        "docs/reference/content-prep/wiki-br-positions-1/pages/A_Pirate_s_Tail_Quest.txt:425-462",
-        "content/world/npc-placements/placements-00500-00999.json:1#oteryn:npc_placement.larry.x32268_y32811_z11"
       ]
     },
     {
@@ -465,36 +382,6 @@
       ]
     },
     {
-      "key": "oteryn:quest-reward/pirates-tail/ra-clette-queso",
-      "quest": "oteryn:quest.a_pirates_tail",
-      "npc": "oteryn:npc.ra_clette",
-      "keywords": [
-        "queso"
-      ],
-      "topic": 0,
-      "next_topic": 0,
-      "requires_premium": true,
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/quest/u12_60/apirates_tail/handkerchief",
-          "minimum": 2,
-          "maximum": 2,
-          "set": 2
-        }
-      ],
-      "take": [],
-      "give": null,
-      "outfit": null,
-      "achievement": null,
-      "reply": [
-        "You helped this pretty rat lady with the merchant. So listen: Little brother Queso, he got caught smuggling. Went to jail in Thais. You find him there, the poor boy."
-      ],
-      "sources": [
-        "docs/reference/content-prep/wiki-br-positions-1/pages/A_Pirate_s_Tail_Quest.txt:556-557",
-        "content/world/npc-placements/placements-00500-00999.json:1#oteryn:npc_placement.ra_clette.x33030_y32139_z5"
-      ]
-    },
-    {
       "key": "oteryn:quest-reward/pirates-tail/sniff-accept",
       "quest": "oteryn:quest.a_pirates_tail",
       "npc": "oteryn:npc.sniff",
@@ -561,36 +448,6 @@
         "docs/reference/content-prep/wiki-br-positions-1/pages/A_Pirate_s_Tail_Quest.txt:495-505",
         "content/world/npc-placements/placements-01000-01203.json:1#oteryn:npc_placement.sniff.x33001_y32096_z7",
         "content/items/definitions/items-21000-21499.json:1#oteryn:item.tibia.i35479"
-      ]
-    },
-    {
-      "key": "oteryn:quest-reward/pirates-tail/sniff-ra-clette",
-      "quest": "oteryn:quest.a_pirates_tail",
-      "npc": "oteryn:npc.sniff",
-      "keywords": [
-        "ra'clette"
-      ],
-      "topic": 0,
-      "next_topic": 0,
-      "requires_premium": true,
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/quest/u12_60/apirates_tail/smuggled_goods",
-          "minimum": 2,
-          "maximum": 2,
-          "set": 2
-        }
-      ],
-      "take": [],
-      "give": null,
-      "outfit": null,
-      "achievement": null,
-      "reply": [
-        "You brought back my goods. Perhaps me can trust you now. Listen, oldest sister, she a powerful witch. Works together with the charlatans now, the little ones. You find her above their camp."
-      ],
-      "sources": [
-        "docs/reference/content-prep/wiki-br-positions-1/pages/A_Pirate_s_Tail_Quest.txt:506-507",
-        "content/world/npc-placements/placements-01000-01203.json:1#oteryn:npc_placement.sniff.x33001_y32096_z7"
       ]
     }
   ]

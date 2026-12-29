@@ -2,6 +2,66 @@
   "schema": 1,
   "offers": [
     {
+      "npc": "oteryn:npc.larry",
+      "keywords": [
+        "queso"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_60/apirates_tail/ritas_letter",
+          "minimum": 1,
+          "maximum": 1
+        }
+      ],
+      "reply": [
+        "Krah! Poor Queso! Krah!"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.larry",
+      "keywords": [
+        "ra'clette"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_60/apirates_tail/ritas_letter",
+          "minimum": 1,
+          "maximum": 1
+        }
+      ],
+      "reply": [
+        "Witch! Powerful! Witch!"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.larry",
+      "keywords": [
+        "sniff"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_60/apirates_tail/ritas_letter",
+          "minimum": 1,
+          "maximum": 1
+        }
+      ],
+      "reply": [
+        "Venore! Smuggler! Venore!"
+      ]
+    },
+    {
       "npc": "oteryn:npc.ra_clette",
       "keywords": [
         "help"
@@ -42,6 +102,26 @@
       ]
     },
     {
+      "npc": "oteryn:npc.ra_clette",
+      "keywords": [
+        "queso"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_60/apirates_tail/handkerchief",
+          "minimum": 2,
+          "maximum": 2
+        }
+      ],
+      "reply": [
+        "You helped this pretty rat lady with the merchant. So listen: Little brother Queso, he got caught smuggling. Went to jail in Thais. You find him there, the poor boy."
+      ]
+    },
+    {
       "npc": "oteryn:npc.sniff",
       "keywords": [
         "help"
@@ -79,6 +159,26 @@
       ],
       "reply": [
         "Found my precious goods?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.sniff",
+      "keywords": [
+        "ra'clette"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_60/apirates_tail/smuggled_goods",
+          "minimum": 2,
+          "maximum": 2
+        }
+      ],
+      "reply": [
+        "You brought back my goods. Perhaps me can trust you now. Listen, oldest sister, she a powerful witch. Works together with the charlatans now, the little ones. You find her above their camp."
       ]
     }
   ]
