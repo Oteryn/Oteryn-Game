@@ -63,6 +63,18 @@ pub(in crate::bevy_shell) fn context_caption(en: &'static str, pl: &'static str)
 }
 
 impl Item {
+    /// Keeps the click hint that the control scheme gives: none in Classic, where Ctrl and a click
+    /// open the menu, and no Look in the smart left click scheme.
+    pub(in crate::bevy_shell) fn hint_for(&mut self, scheme: crate::play::MouseScheme) {
+        use crate::play::MouseScheme;
+        if let Self::Entry { shortcut, .. } = self
+            && (scheme == MouseScheme::Classic
+                || (scheme == MouseScheme::LeftSmart && *shortcut == Some("Shift")))
+        {
+            *shortcut = None;
+        }
+    }
+
     pub(in crate::bevy_shell) fn context_row(&self) -> Self {
         let Self::Entry {
             label,

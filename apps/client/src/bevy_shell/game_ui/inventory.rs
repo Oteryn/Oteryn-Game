@@ -184,6 +184,8 @@ struct InventoryUi {
     pending_amount_confirm: Option<Prompt>,
     dragged: Option<Slot>,
     prompt: Option<Prompt>,
+    /// The amount that the item menu's Stow asks for; its destination is not used.
+    stow: Option<Prompt>,
     ground_source: Option<world_drag::GroundSource>,
 }
 impl InventoryUi {
@@ -250,14 +252,17 @@ enum Control {
 }
 
 pub(super) fn install(app: &mut App) {
-    app.init_resource::<InventoryUi>().add_systems(
-        Update,
-        (
-            actions::escape.after(crate::bevy_shell::input::route),
-            view::project,
-        )
-            .chain(),
-    );
+    app.init_resource::<InventoryUi>()
+        .add_message::<bevy::window::WindowResized>()
+        .add_systems(
+            Update,
+            (
+                actions::escape.after(crate::bevy_shell::input::route),
+                dialogs::close_on_resize,
+                view::project,
+            )
+                .chain(),
+        );
     app.init_resource::<tooltips::HoverTarget>()
         .init_resource::<UiScale>()
         .add_systems(

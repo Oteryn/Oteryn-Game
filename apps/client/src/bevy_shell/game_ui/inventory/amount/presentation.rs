@@ -114,7 +114,12 @@ fn build(commands: &mut Commands, skins: &Skins, prompt: Prompt, ui: &InventoryU
         ))
         .id();
     commands.entity(root).add_child(panel);
-    source::dialog_caption(commands, panel, "Move stack", skins.font.clone());
+    let (title, confirm) = if ui.stow == Some(prompt) {
+        ("Stow stack", "Stow")
+    } else {
+        ("Move stack", "Move")
+    };
+    source::dialog_caption(commands, panel, title, skins.font.clone());
     let row = commands
         .spawn(Node {
             column_gap: px(8.),
@@ -222,7 +227,7 @@ fn build(commands: &mut Commands, skins: &Skins, prompt: Prompt, ui: &InventoryU
         ("All", Control::All(prompt), 30.),
         ("−", Control::Count(prompt, -1), 22.),
         ("+", Control::Count(prompt, 1), 22.),
-        ("Move", Control::Confirm(prompt), 50.),
+        (confirm, Control::Confirm(prompt), 50.),
         (
             "Cancel",
             Control::Cancel {

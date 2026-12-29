@@ -67,6 +67,23 @@ pub(super) fn source_entry(owner: &HostOwner, prompt: Prompt) -> Option<ItemEntr
         .find(|item| item.handle == prompt.item.handle)
         .copied()
 }
+/// Asks how many of the slot's stack the stash takes, as OTClient's `stashItem`.
+pub(super) fn ask_stow(owner: &HostOwner, ui: &mut InventoryUi, slot: Slot) {
+    ui.stow = slot.drag(owner).map(|item| Prompt {
+        generation: owner.generation(),
+        item,
+        destination: ItemMoveDestination::MainBackpack,
+    });
+}
+/// Drops a stow question whose stack the player carries no more.
+pub(super) fn retain_stow(ui: &mut InventoryUi, owner: &HostOwner) {
+    if ui
+        .stow
+        .is_some_and(|prompt| source_entry(owner, prompt).is_none())
+    {
+        ui.stow = None;
+    }
+}
 fn maximum(owner: &HostOwner, ui: &InventoryUi, prompt: Prompt) -> Option<u32> {
     if !super::actions::prompt_current(prompt, owner, ui) {
         return None;
@@ -166,7 +183,15 @@ pub(super) fn confirm(owner: &HostOwner, ui: &mut InventoryUi, prompt: Prompt) {
     match validate(owner, ui, prompt, &value(ui)) {
         Ok(count) => {
             if let Some(play) = &owner.play {
-                play.link.item_move_confirm(Some(count));
+                if ui.stow.take().is_some() {
+                    play.link
+                        .stash_request(oteryn_client_ui::stash::Intent::StowQuantity {
+                            handle: prompt.item.handle,
+                            amount: count,
+                        });
+                } else {
+                    play.link.item_move_confirm(Some(count));
+                }
                 ui.split_count = count;
                 ui.split_feedback.clear();
             }

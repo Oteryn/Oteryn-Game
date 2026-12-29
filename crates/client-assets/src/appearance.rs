@@ -131,6 +131,32 @@ struct FlagsMsg {
     height: Option<HeightMsg>,
     #[prost(bool, optional, tag = "39")]
     topeffect: Option<bool>,
+    #[prost(message, optional, tag = "10")]
+    write: Option<TextMsg>,
+    #[prost(message, optional, tag = "11")]
+    write_once: Option<TextMsg>,
+    #[prost(message, optional, tag = "31")]
+    lenshelp: Option<LenshelpMsg>,
+    #[prost(bool, optional, tag = "53")]
+    wearout: Option<bool>,
+    #[prost(bool, optional, tag = "54")]
+    clockexpire: Option<bool>,
+    #[prost(bool, optional, tag = "55")]
+    expire: Option<bool>,
+    #[prost(bool, optional, tag = "56")]
+    expirestop: Option<bool>,
+}
+
+/// The official help category of the items that carry a text.
+const LENSHELP_READABLE: u32 = 1112;
+
+#[derive(Clone, PartialEq, Message)]
+struct TextMsg {}
+
+#[derive(Clone, PartialEq, Message)]
+struct LenshelpMsg {
+    #[prost(uint32, optional, tag = "1")]
+    id: Option<u32>,
 }
 
 #[derive(Clone, PartialEq, Message)]
@@ -186,6 +212,10 @@ pub struct Appearance {
     pub unmoveable: bool,
     pub wrapable: bool,
     pub unwrapable: bool,
+    /// The item carries a text.
+    pub inscribed: bool,
+    /// The item wears out or expires.
+    pub timed: bool,
     pub unpassable: bool,
     pub pattern_width: u32,
     pub pattern_height: u32,
@@ -415,6 +445,16 @@ fn convert(id: u32, object: AppearanceMsg) -> Option<Appearance> {
         unmoveable: flags.unmove.unwrap_or(false),
         wrapable: flags.wrap.unwrap_or(false),
         unwrapable: flags.unwrap.unwrap_or(false),
+        inscribed: flags.write.is_some()
+            || flags.write_once.is_some()
+            || flags.lenshelp.and_then(|help| help.id) == Some(LENSHELP_READABLE),
+        timed: [
+            flags.wearout,
+            flags.clockexpire,
+            flags.expire,
+            flags.expirestop,
+        ]
+        .contains(&Some(true)),
         pattern_width: width,
         pattern_height: height,
         pattern_depth: depth,

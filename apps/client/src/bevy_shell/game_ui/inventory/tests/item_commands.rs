@@ -18,15 +18,21 @@ const BACKPACK: u64 = 40;
 const BAG: u64 = 50;
 /// The item the player clicks; another one lies before it.
 const ITEM: u64 = 8;
+/// The official appearance of a tool that is used with a target.
+const ROPE: u16 = 3003;
 
 fn bag() -> TestResult<ContainerViews> {
+    bag_with(entry(ITEM, 1)?)
+}
+
+fn bag_with(item: ItemEntry) -> TestResult<ContainerViews> {
     Ok(ContainerViews {
         views: vec![ContainerView {
             view_id: 0,
             container_handle: BAG.try_into()?,
             parent_handle: Some(BACKPACK.try_into()?),
             capacity: 8,
-            entries: vec![entry(7, 1)?, entry(ITEM, 1)?],
+            entries: vec![entry(7, 1)?, item],
             browse: None,
         }],
     })
@@ -34,7 +40,14 @@ fn bag() -> TestResult<ContainerViews> {
 
 /// A bag inside the backpack, with two items; the server allows Use, Use with, Look and Stow.
 fn client(size: [u32; 2], scheme: crate::play::MouseScheme) -> TestResult<Client> {
-    let bag = bag()?;
+    client_with(size, scheme, bag()?)
+}
+
+fn client_with(
+    size: [u32; 2],
+    scheme: crate::play::MouseScheme,
+    bag: ContainerViews,
+) -> TestResult<Client> {
     let clicked = ITEM.try_into()?;
     Client::new(size, move |owner, outbox| {
         let preferences = &mut owner.settings.preferences;
@@ -54,7 +67,7 @@ fn client(size: [u32; 2], scheme: crate::play::MouseScheme) -> TestResult<Client
         );
         outbox.bevy_stash_initialize(true);
         outbox.bevy_stash_carried(clicked, false);
-        Ok(())
+        super::item_menu::prime(owner)
     })
 }
 
@@ -73,7 +86,12 @@ fn item(app: &mut App) -> Option<Entity> {
 
 /// A client on which the player opened the item's menu and clicked the entry.
 fn chosen(caption: &'static str) -> TestResult<Client> {
-    let mut client = client(SIZES[0], crate::play::MouseScheme::Regular)?;
+    chosen_of(caption, entry(ITEM, 1)?)
+}
+
+fn chosen_of(caption: &'static str, clicked: ItemEntry) -> TestResult<Client> {
+    let scheme = crate::play::MouseScheme::Regular;
+    let mut client = client_with(SIZES[0], scheme, bag_with(clicked)?)?;
     client.drain();
     client.player_right_click("the item", item)?;
     client.click(caption, |app| button_captioned(app, caption))?;
@@ -233,7 +251,13 @@ fn item_menu_trade_with_offers_the_clicked_item_to_the_clicked_player() -> TestR
 #[test]
 fn item_menu_use_with_sends_the_clicked_item_and_the_clicked_creature() -> TestResult {
     scenario(|| {
-        let mut client = chosen("Use with ...")?;
+        let mut client = chosen_of(
+            "Use with ...",
+            ItemEntry {
+                appearance_id: ROPE,
+                ..entry(ITEM, 1)?
+            },
+        )?;
         let target = creature(5, 102, 99);
         {
             let mut owner = client.app.world_mut().non_send_mut::<HostOwner>();

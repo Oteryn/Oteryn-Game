@@ -24,11 +24,11 @@ const FRIEND_TILE: TileCoord = TileCoord { x: 101, y: 100 };
 const MOVED_TILE: TileCoord = TileCoord { x: 102, y: 101 };
 const ITEM_TILE: TileCoord = TileCoord { x: 99, y: 100 };
 /// Appearances of the pinned client: a sword and a rope are used on something, a backpack and a
-/// rat's corpse open, a gold coin is only used.
+/// rat's corpse open, a magical watch is only used.
 const SWORD: u16 = 3264;
 const BACKPACK: u16 = 2854;
 const CORPSE: u16 = 3994;
-const COIN: u16 = 3031;
+const WATCH: u16 = 112;
 
 const fn entity(identity: u8) -> EntityRef {
     EntityRef {
@@ -141,7 +141,7 @@ fn an_item_on_the_map_offers_exactly_one_use_entry() -> TestResult {
             (EntityKind::GroundItem, SWORD, "Use with ..."),
             (EntityKind::GroundItem, BACKPACK, "Open"),
             (EntityKind::Corpse, CORPSE, "Open"),
-            (EntityKind::GroundItem, COIN, "Use"),
+            (EntityKind::GroundItem, WATCH, "Use"),
         ] {
             let mut client = client(SIZES[0], vec![thing(kind, look)?], |_, _| Ok(()))?;
             client.right_click_tile(ITEM_TILE)?;
@@ -432,8 +432,8 @@ fn a_battle_row_menu_is_about_that_creature_and_not_its_tile() -> TestResult {
 #[test]
 fn the_menu_keeps_its_entries_while_the_last_use_waits_for_the_server() -> TestResult {
     scenario(|| {
-        let coin = thing(EntityKind::GroundItem, COIN)?;
-        let mut client = client(SIZES[0], vec![coin], |_, outbox| {
+        let watch = thing(EntityKind::GroundItem, WATCH)?;
+        let mut client = client(SIZES[0], vec![watch], |_, outbox| {
             outbox.bevy_browse_field_supported();
             Ok(())
         })?;

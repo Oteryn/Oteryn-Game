@@ -455,9 +455,10 @@ fn modal_fence_context_menu_blocks_background_and_keeps_its_own_open_command() -
                 &skins,
                 slot,
                 Vec2::ZERO,
-                (false, false, false),
-                None,
-                (false, Default::default()),
+                extras::ItemExtras {
+                    kind: extras::MenuKind::Container,
+                    ..Default::default()
+                },
             )
         })
         .map_err(|error| format!("context menu fixture: {error:?}"))?;
@@ -529,6 +530,8 @@ mod container_sort_menu;
 mod extras;
 #[path = "tests/item_commands.rs"]
 mod item_commands;
+#[path = "tests/item_menu.rs"]
+mod item_menu;
 #[path = "tests/pointer_bags.rs"]
 mod pointer_bags;
 #[path = "tests/pointer_moves.rs"]

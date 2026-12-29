@@ -102,7 +102,9 @@ pub(super) fn project(
             );
         }
         request.items.apply(&mut entries);
-        scheme_hints(&mut entries, owner.settings.preferences.controls.scheme);
+        for (item, _) in &mut entries {
+            item.hint_for(owner.settings.preferences.controls.scheme);
+        }
         let items: Vec<_> = entries.iter().map(|(item, _)| item.context_row()).collect();
         let look = super::popup::Look {
             font: skin.font.clone(),
@@ -249,20 +251,6 @@ fn dismiss(
 const LOOK: &str = "Shift";
 const USE: &str = "Ctrl";
 const ATTACK: &str = "Alt";
-
-/// The click hints that the control scheme gives: none in Classic, where Ctrl and a click open this
-/// menu, and no Look in the smart left click scheme.
-fn scheme_hints(entries: &mut [(super::popup::Item, Choice)], scheme: crate::play::MouseScheme) {
-    use crate::play::MouseScheme;
-    for (item, _) in entries {
-        if let super::popup::Item::Entry { shortcut, .. } = item
-            && (scheme == MouseScheme::Classic
-                || (scheme == MouseScheme::LeftSmart && *shortcut == Some(LOOK)))
-        {
-            *shortcut = None;
-        }
-    }
-}
 
 /// The popup rows of a context menu in Tibia Global order, each with the choice it makes.
 /// Items and ground: Look, Use, Use with, Open, then Rotate, Wrap, Browse Field and

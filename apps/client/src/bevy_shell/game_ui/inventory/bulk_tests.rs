@@ -914,11 +914,11 @@ fn item_context_menu_near_the_bottom_keeps_every_row_inside_the_viewport() -> Re
         })
         .count();
     assert_eq!(
-        rows, 7,
-        "Write ... and Timed item ... are shown; Tibia has no Cancel row"
+        rows, 5,
+        "Look, Use, Open, Write ... and Timed item ...; Tibia has no Cancel row"
     );
-    // Seven 16-pixel entries, six 3-pixel gaps and 4-pixel popup padding on both edges.
-    let bottom = position.y + 7. * 16. + 6. * 3. + 8.;
+    // With Open in New Window six 16-pixel entries, a line, six 3-pixel gaps and the padding.
+    let bottom = position.y + 6. * 16. + 1. + 6. * 3. + 8.;
     assert!(bottom <= height, "menu ends at {bottom}, viewport {height}");
     Ok(())
 }

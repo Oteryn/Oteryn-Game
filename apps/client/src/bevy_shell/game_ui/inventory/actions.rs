@@ -18,6 +18,7 @@ pub(super) fn escape(
     let allowed = guard.allows_focus(None) || overlays.iter().any(|entity| guard.allows(entity));
     if keys.just_pressed(KeyCode::Escape) && !server_modal && allowed {
         ui.menu = None;
+        ui.stow = None;
         if let Some(play) = &owner.play {
             if play.link.item_movement().prompt.is_some() {
                 play.link.item_move_confirm(None);
@@ -128,20 +129,6 @@ pub(super) fn click(
     if menu_click || !direct && event.button == PointerButton::Secondary {
         select_slot(*slot, &owner, &mut ui);
         let mut position = event.pointer.position;
-        // The same capability flags decide which rows the menu shows (view::project).
-        let extra = owner.play.as_ref().map_or((false, false, false), |play| {
-            (
-                play.link.mail_panel().selected,
-                play.link.timed_item_panel().selected,
-                slot.offers_quick_loot(play),
-            )
-        });
-        use crate::bevy_shell::gameplay_dialogs::popup::{ENTRY_HEIGHT, ENTRY_SPACING};
-        let rotate_height = if can_rotate(*slot, &owner) {
-            ENTRY_HEIGHT + ENTRY_SPACING
-        } else {
-            0.
-        };
         if let Ok(window) = windows.single() {
             position.x = position
                 .x
@@ -149,16 +136,7 @@ pub(super) fn click(
             position.y = position.y.clamp(
                 0.,
                 (window.height()
-                    - (rotate_height
-                        + super::dialogs::menu_height(
-                            *slot,
-                            extra,
-                            owner.play.as_ref().and_then(|play| {
-                                slot.parent_container(&play.link.container_panel())
-                            }),
-                            ItemExtras::of(*slot, &owner),
-                        ))
-                        * scale.0)
+                    - super::dialogs::menu_height(*slot, ItemExtras::of(*slot, &owner)) * scale.0)
                     .max(0.),
             );
         }
@@ -354,7 +332,12 @@ pub(super) fn choose(control: Control, owner: &HostOwner, ui: &mut InventoryUi) 
                 use oteryn_client_ui::stash::Intent;
                 match control {
                     Control::Stow(_) if offered.stow => {
-                        play.link.stash_request(Intent::Stow(item.handle));
+                        // The server takes a part of a stack only with the stash actions.
+                        if offered.stow_matching && item.count.get() > 1 {
+                            super::amount::ask_stow(owner, ui, slot);
+                        } else {
+                            play.link.stash_request(Intent::Stow(item.handle));
+                        }
                     }
                     Control::StowMatching(_) if offered.stow_matching => {
                         play.link.stash_request(Intent::StowMatching(item.handle));
@@ -371,31 +354,28 @@ pub(super) fn choose(control: Control, owner: &HostOwner, ui: &mut InventoryUi) 
             ui.menu = None;
         }
         Control::LootList(slot, offered) => {
-            if let Some((mode, listed)) = ItemExtras::of(slot, owner).loot
-                && listed == offered
-                && let Some(item) = slot.current_item(owner)
-                && let Some(play) = &owner.play
+            if let Some(listing) = ItemExtras::of(slot, owner).loot
+                && listing.1 == offered
+                && let Some((item, play)) = slot.current_item(owner).zip(owner.play.as_ref())
             {
-                use oteryn_client_ui::quick_loot::Action;
-                let definition = item.item_definition_ref.get();
-                play.link.quick_loot_action(if listed {
-                    Action::Remove { mode, definition }
-                } else {
-                    Action::Add { mode, definition }
-                });
+                crate::bevy_shell::gameplay_dialogs::item_rows::toggle_loot(
+                    &play.link,
+                    item.item_definition_ref.get(),
+                    listing,
+                );
             }
             ui.menu = None;
         }
         Control::InspectItem(slot) | Control::ManageContainers(slot) => {
             let offered = ItemExtras::of(slot, owner);
-            if offered.backpack
-                && let Some(item) = slot.current_item(owner)
+            if let Some(item) = slot.current_item(owner)
                 && let Some(play) = &owner.play
             {
                 match control {
                     Control::InspectItem(_) if offered.cyclopedia => {
                         play.link
                             .inspect(oteryn_client_ui::inspection::Request::Item(item.handle));
+                        play.link.inspection_set_open(true);
                     }
                     Control::ManageContainers(_) if offered.manage => {
                         play.link.discovery_open(98);
@@ -491,6 +471,7 @@ pub(super) fn choose(control: Control, owner: &HostOwner, ui: &mut InventoryUi) 
             if let Some(prompt) = prompt {
                 if prompt_current(prompt, owner, ui)
                     && let Some(play) = &owner.play
+                    && ui.stow.take().is_none()
                 {
                     play.link.item_move_confirm(None);
                 }
@@ -506,7 +487,8 @@ pub(super) fn prompt_current(prompt: Prompt, owner: &HostOwner, ui: &InventoryUi
         && ui.prompt == Some(prompt)
         && !owner.modal_active()
         && owner.play.as_ref().is_some_and(|play| {
-            play.link.item_movement().prompt == Some((prompt.item, prompt.destination))
+            ui.stow == Some(prompt)
+                || play.link.item_movement().prompt == Some((prompt.item, prompt.destination))
         })
 }
 fn select_slot(slot: Slot, owner: &HostOwner, ui: &mut InventoryUi) {

@@ -9,6 +9,10 @@ pub(crate) struct ItemFlags {
     pub(crate) unwrap: bool,
     /// The item can be picked up and moved.
     pub(crate) carriable: bool,
+    /// The item carries a text.
+    pub(crate) inscribed: bool,
+    /// The item wears out or expires.
+    pub(crate) timed: bool,
 }
 
 impl PresentationCache {
@@ -31,6 +35,8 @@ impl PresentationCache {
             wrap: item.wrapable,
             unwrap: item.unwrapable,
             carriable: item.pickupable && !item.unmoveable,
+            inscribed: item.inscribed,
+            timed: item.timed,
         })
     }
 
