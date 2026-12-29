@@ -247,12 +247,25 @@ async fn remote_case(
     }
     sqlx::raw_sql("DROP TRIGGER remote_claim_fail ON game_character_daily_reward_lines; DROP FUNCTION remote_claim_fail()")
         .execute(&harness.pool).await?;
-    let (_, output) = serve(
-        owner,
-        admitted,
-        &[(6322, &[]), (6321, &[]), (6321, &[]), (6322, &[])],
+    let command = crate::foundation::CommandRef::new(
+        admitted.game_session_id,
+        crate::foundation::CommandId::new(admitted.continuity.next_command_id + 1)
+            .map_err(debug)?,
+    );
+    let (output, lost) = crate::durability::with_store_commit_ack_loss(
+        crate::durability::observe_store_command_commit(
+            command,
+            |_| {},
+            serve(
+                owner,
+                admitted,
+                &[(6322, &[]), (6321, &[]), (6321, &[]), (6322, &[])],
+            ),
+        ),
     )
-    .await?;
+    .await;
+    let (_, output) = output?;
+    assert!(lost, "the daily claim committed before losing its reply");
     let values = results(&output)?;
     assert!(values[0].2.ends_with(&[56, 1, 64, 2]));
     assert_eq!(values[1].1, CommandStatus::Accepted);

@@ -428,6 +428,39 @@ impl<H: ProgressionHost> ProgressionOwner<'_, '_, '_, '_, H> {
                 &crate::gameplay_transport::host::DailyRewardPremium(self.premium_coordinator),
             )
             .await;
+        let claimed = if matches!(
+            claimed,
+            Err(DailyRewardClaimError::Durability(
+                crate::durability::DurabilityError::CommitOutcomeUnknown
+            ))
+        ) {
+            match budget
+                .retry_refused_pass(
+                    |error| {
+                        matches!(error, DailyRewardClaimError::Durability(error)
+                        if crate::gameplay_transport::host::transient_preparation(error))
+                    },
+                    async || {
+                        self.root
+                            .read_daily_reward_view(self.character, self.holder, fence, command_ref)
+                            .await
+                    },
+                )
+                .await
+                .ok()
+                .and_then(|view| view.settled)
+                .filter(|receipt| {
+                    receipt.request_binding == binding && receipt.transaction_id == transaction_id
+                }) {
+                Some(receipt) => Ok(DailyRewardClaimOutcome::Committed(receipt)),
+                None => {
+                    crate::gameplay_transport::host::record_unresolved();
+                    claimed
+                }
+            }
+        } else {
+            claimed
+        };
         slot.observe_committed_action();
         drop(slot);
         match claimed {

@@ -126,12 +126,24 @@ pub(super) async fn case(
     sqlx::raw_sql("DROP TRIGGER returner_fixture_fail ON game_returner_reward_claims")
         .execute(&h.pool)
         .await?;
-    let (_, bytes) = serve(
-        owner,
-        admitted,
-        &[(CLAIM, &offer), (CLAIM, &offer), (QUERY, &[])],
+    let command = crate::foundation::CommandRef::new(
+        admitted.game_session_id,
+        crate::foundation::CommandId::new(admitted.continuity.next_command_id).map_err(debug)?,
+    );
+    let (bytes, lost) = crate::durability::with_store_commit_ack_loss(
+        crate::durability::observe_store_command_commit(
+            command,
+            |_| {},
+            serve(
+                owner,
+                admitted,
+                &[(CLAIM, &offer), (CLAIM, &offer), (QUERY, &[])],
+            ),
+        ),
     )
-    .await?;
+    .await;
+    let (_, bytes) = bytes?;
+    assert!(lost, "the returner claim committed before losing its reply");
     let values = results(&bytes)?;
     assert_eq!(values.len(), 3);
     assert_eq!(
