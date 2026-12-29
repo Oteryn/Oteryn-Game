@@ -8,6 +8,9 @@ use crate::play::feature_0011_world_interaction::protocol::use_receipts::{
 use oteryn_session::{ActorPosition, EntityKind, world_map::tile_order};
 use std::time::{Duration, Instant};
 
+#[path = "batch22_fade.rs"]
+mod batch22_fade;
+
 const GROUND: &[(u8, u16)] = &[(0, 101)];
 /// The columns and rows under the roof, and a tile that never has one.
 const HOUSE: ([i32; 3], [i32; 3]) = ([101, 102, 103], [99, 100, 101]);
