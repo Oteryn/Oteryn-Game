@@ -327,6 +327,7 @@ fn the_premium_button_consumes_the_click_and_opens_the_overview() -> TestResult 
         let mut client = Client::new(SIZES[1], |owner, outbox| {
             owner.settings.preferences.toolbar_order = Some(vec!["premium".into()]);
             outbox.premium_game_initialize(true);
+            outbox.scope_initialized();
             Ok(())
         })?;
         client.app.init_resource::<Clicked>().add_observer(

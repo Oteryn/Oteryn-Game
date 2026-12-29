@@ -88,9 +88,15 @@ fn quest_server(kind: u32, payload: &[u8], revision: &mut u64) -> Result<Answer,
     ))
 }
 
+/// The next query of the player; the open log also reads its list again every five seconds.
 fn asked(played: &mut Played, query: &QuestLogQuery) -> TestResult {
     let expected = encode_quest_log_query(query).map_err(fault)?;
-    assert_eq!(played.sent(COMMAND_TYPE_QUEST_LOG_QUERY)?, expected);
+    let refresh = encode_quest_log_query(&QuestLogQuery::ListOnly).map_err(fault)?;
+    let mut sent = refresh.clone();
+    while sent == refresh {
+        sent = played.sent(COMMAND_TYPE_QUEST_LOG_QUERY)?;
+    }
+    assert_eq!(sent, expected);
     Ok(())
 }
 

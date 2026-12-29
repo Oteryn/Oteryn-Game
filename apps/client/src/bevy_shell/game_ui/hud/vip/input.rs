@@ -237,11 +237,15 @@ fn prepare(state: &mut State, fields: &Query<(Entity, &Field)>, serial: u64) {
         field,
     });
 }
+type DialogParts<'w, 's> = (
+    Query<'w, 's, (Entity, &'static Field)>,
+    Query<'w, 's, (Entity, &'static Dialog)>,
+);
 pub(super) fn keyboard(
     mut keys: MessageReader<KeyboardInput>,
     focus: Res<InputFocus>,
     guard: ModalGuard,
-    (fields, dialogs): (Query<(Entity, &Field)>, Query<(Entity, &Dialog)>),
+    (fields, dialogs): DialogParts,
     owner: NonSend<HostOwner>,
     mut state: ResMut<State>,
     mut opened: Local<Option<u64>>,
