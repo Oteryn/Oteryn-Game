@@ -1,16 +1,14 @@
 //! Fandom Koshei the Deathless Quest/Spoiler, including the successful sundial
 //! before the upper box. Prepare a Premium Monk, wallet, supplies and travel.
 //! As in the original journey, age the paid order through a fenced transition.
+use super::classic_quest_native_fixtures::{use_object, walkable};
 use super::fixture::{Harness, debug, id};
 use super::m01b_explore_fixtures::koshei::{POINTS, TRACK, relocate, step};
-use super::quest_world_callbacks_fixtures::{input_item, wire};
+use super::quest_world_callbacks_fixtures::input_item;
 use super::{AdmittedSession, ComposedFreshAdmission, TestResult};
 use crate::gameplay_transport::connection::FreshAdmissionAuthority;
 use oteryn_gameplay_quests::quest::world_callbacks::{Offering, Position};
-use oteryn_gameplay_world::map::view::MapFacts;
-use oteryn_protocol_oteryn::world_object::{
-    self as use_wire, MapUseTarget, UseDisposition, UseIntent, UseTarget, WorldObjectTarget,
-};
+use oteryn_protocol_oteryn::world_object::{UseDisposition, decode_use_result};
 use oteryn_protocol_oteryn::world_spatial::StepDirection;
 
 use super::Dependencies;
@@ -82,6 +80,12 @@ async fn journey(admin: String) -> TestResult {
         crate::spell::cast::v1_spell_book().map_err(debug)?,
         16,
     )?;
+    // As in the shared Koshei crop, this room has no native onDeath task.
+    deps.runtime
+        .lock()
+        .await
+        .use_classic_creature_deaths()
+        .map_err(debug)?;
     let h = Harness::create_quest_reward(admin, "koshei_route", true).await?;
     let evidence = super::house_transfer_fixtures::RecoverySource::start(&h).await?;
     super::house_transfer_fixtures::prepare_owned_session(&h).await?;
@@ -103,6 +107,12 @@ async fn journey(admin: String) -> TestResult {
     owner.quest_catalogue = Some(std::sync::Arc::new(catalogue.catalogue().clone()));
 
     let journal = oteryn_gameplay_quests::quest::log::loader::load_embedded_quest_log(&catalogue)?;
+    let index = journal
+        .content
+        .active()
+        .quests()
+        .iter()
+        .position(|q| q.key == QUEST);
     owner.quest_log_content = Some(
         crate::gameplay_transport::quest_log::QuestLogLines::new(journal.content)
             .ok_or("journal")?,
@@ -127,7 +137,8 @@ async fn journey(admin: String) -> TestResult {
     owner.premium_coordinator = Some(&premium);
     owner.admit_premium(id(40), admitted.game_session_id);
     owner.admit_quest_session(&admitted).await;
-    let result = play(&mut owner, &mut admitted, &h, &world).await;
+    eprintln!("POSTGRES_DATABASE_READY koshei_catacombs_and_rewards");
+    let result = play(&mut owner, &mut admitted, &h, &world, index).await;
     drop(owner);
     drop(authority);
     drop(seal);
@@ -151,6 +162,7 @@ fn cyclops() -> TestResult<Position> {
         -serde_json::from_value::<i8>(cell["floor"].clone())?,
     ))
 }
+
 fn chests() -> TestResult<[Position; 7]> {
     let rows: Value = serde_json::from_str(include_str!(
         "../../../../../../content/interactions/reward_claims/reward-claims-00100-00199.json"
@@ -185,6 +197,7 @@ fn chests() -> TestResult<[Position; 7]> {
     }
     result.try_into().map_err(|_| "seven chests".into())
 }
+
 fn doors() -> TestResult<(Position, Position)> {
     let movement: Value = serde_json::from_str(include_str!(
         "../../../../../../content/movement/source-bindings.json"
@@ -202,6 +215,7 @@ fn doors() -> TestResult<(Position, Position)> {
     let (a, b, c): (u16, u16, i8) = serde_json::from_value(door["position"].clone())?;
     Ok((at(x, y, z), at(a, b, -c)))
 }
+
 const FORGE: &str = "oteryn:quest-progress/qnpcfx/koshei/amulet";
 const FORGE_STARTED_AT: &str = "oteryn:quest-progress/qnpcfx/koshei/amulet_started_at";
 const AGE_FORGE: &str = "oteryn:quest-transition/koshei/fixture-age-forge-order";
@@ -273,44 +287,6 @@ impl State {
     }
 }
 
-fn target(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
-    p: Position,
-    ordinal: u8,
-) -> TestResult<WorldObjectTarget> {
-    let map = owner.bundle_map().ok_or("Koshei map")?;
-    let key = oteryn_world_bundle::bundle::placement_key(p.floor, p.x, p.y, ordinal)
-        .ok_or("Koshei placement")?;
-    let mut placement = map.overlay.base().digest().to_vec();
-    placement.extend_from_slice(&key.to_be_bytes());
-    Ok(WorldObjectTarget {
-        placement,
-        expected_revision: map.facts.object_revision(key),
-    })
-}
-
-async fn use_object(
-    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
-    admitted: &mut AdmittedSession,
-    command: u64,
-    object: &WorldObjectTarget,
-) -> TestResult<UseDisposition> {
-    owner.clock_origin = owner
-        .clock_origin
-        .checked_sub(std::time::Duration::from_secs(2))
-        .ok_or("world USE pacing")?;
-    let payload = use_wire::encode_use_intent(object).map_err(debug)?;
-    let reply = wire(
-        owner,
-        admitted,
-        command,
-        use_wire::COMMAND_TYPE_USE_INTENT,
-        payload,
-    )
-    .await?;
-    use_wire::decode_use_result(&reply).map_err(debug)
-}
-
 async fn move_to(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: &AdmittedSession,
@@ -323,15 +299,6 @@ async fn move_to(
         p,
     )
     .await
-}
-
-async fn use_next(
-    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
-    admitted: &mut AdmittedSession,
-    object: &WorldObjectTarget,
-) -> TestResult<UseDisposition> {
-    let command = admitted.continuity.next_command_id;
-    use_object(owner, admitted, command, object).await
 }
 
 async fn commission(
@@ -415,9 +382,8 @@ async fn commission(
 async fn seal(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
-    spatial_corpse: bool,
-) -> TestResult<[u8; 16]> {
-    use crate::gameplay_transport::connection::{ConnectionEnd, IDLE_LIVENESS, serve_admitted};
+) -> TestResult {
+    use super::pressure_plate_sewer_fixtures::{VisibleMapUse, use_visible_map_target};
     let body = owner
         .runtime
         .lock()
@@ -434,141 +400,28 @@ async fn seal(
     let amulet = index
         .definition_ref("Item", "oteryn:item.tibia.i7532", "definition-r1")
         .ok_or("amulet definition ref")?;
-    let (mut server, client) = tokio::io::duplex(1 << 20);
-    let current = *admitted;
-    let (end, result) = tokio::join!(
-        async move { serve_admitted(&mut server, current, owner, IDLE_LIVENESS).await },
-        seal_client(
-            client,
-            amulet,
-            (body.position, body.identity),
-            current,
-            spatial_corpse,
-        ),
-    );
-    match end {
-        ConnectionEnd::AdmittedThenDisconnected(next) => *admitted = next,
-        other => return Err(format!("seal connection ended: {other:?}").into()),
-    }
-    assert_eq!(result?, UseDisposition::Committed);
-    Ok(body.item.item_instance_id)
-}
-
-async fn seal_client(
-    mut client: tokio::io::DuplexStream,
-    amulet: std::num::NonZeroU32,
-    (position, identity): (crate::foundation::MovementLocalPosition, [u8; 16]),
-    admitted: AdmittedSession,
-    spatial_corpse: bool,
-) -> TestResult<UseDisposition> {
-    use oteryn_protocol_oteryn::{self as wire, MessageType, item_view, world_map};
-    use tokio::io::AsyncWriteExt;
     let command = admitted.continuity.next_command_id;
-    let capabilities = admitted.continuity.selected_capabilities.as_slice();
-    let (mut source, mut target, mut spatial_target) = (None, None, None);
-    loop {
-        let raw = crate::gameplay_transport::tcp_tls::read_frame(&mut client).await?;
-        let frame = wire::decode_wire_envelope(&raw)?;
-        match frame.message_type() {
-            MessageType::SnapshotChunk => {
-                let (_, domains) = wire::decode_snapshot_chunk(frame.payload())?;
-                for domain in domains {
-                    if domain.domain_id == item_view::STATE_DOMAIN_CHARACTER_INVENTORY {
-                        let inventory =
-                            item_view::decode_character_inventory(domain.payload).map_err(debug)?;
-                        source = inventory
-                            .entries
-                            .iter()
-                            .find(|entry| entry.item_definition_ref == amulet)
-                            .map(|entry| entry.handle);
-                    } else if domain.domain_id
-                        == wire::world_spatial::STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY
-                    {
-                        use wire::world_spatial_entities::{
-                            EntityDetail, EntityFields,
-                            decode_world_spatial_entities_snapshot_with_fields,
-                        };
-                        let (snapshot, _) = decode_world_spatial_entities_snapshot_with_fields(
-                            domain.payload,
-                            EntityFields::selected(capabilities),
-                        )
-                        .map_err(debug)?;
-                        spatial_target = snapshot
-                            .entities
-                            .iter()
-                            .find(|entity| entity.entity.identity == identity)
-                            .and_then(|entity| match entity.detail {
-                                EntityDetail::Object { item_handle, .. }
-                                | EntityDetail::ObjectWithAppearance { item_handle, .. } => {
-                                    item_handle
-                                }
-                                _ => None,
-                            })
-                            .or(spatial_target);
-                    } else if domain.domain_id == world_map::STATE_DOMAIN_WORLD_MAP_VIEW {
-                        let map =
-                            world_map::decode_world_map_snapshot(domain.payload).map_err(debug)?;
-                        target = map
-                            .tiles
-                            .iter()
-                            .filter(|tile| {
-                                (tile.position.x, tile.position.y, tile.position.floor)
-                                    == (position.x, position.y, position.floor)
-                            })
-                            .flat_map(|tile| &tile.items)
-                            .find_map(|item| match item.origin {
-                                world_map::MapOrigin::Handle(handle)
-                                    if item.appearance_id == 7535 =>
-                                {
-                                    Some(handle)
-                                }
-                                _ => None,
-                            })
-                            .or(target);
-                    }
-                }
-            }
-            MessageType::SnapshotCommit => break,
-            _ => continue,
-        }
-    }
-    let map_handle = target.ok_or("projected map corpse handle")?;
-    let spatial_handle = spatial_target.ok_or("projected spatial corpse handle")?;
-    assert_ne!(map_handle, spatial_handle);
-    let payload = use_wire::encode_item_use_intent(&UseIntent {
-        target: UseTarget::Item(source.ok_or("projected amulet handle")?),
-        use_with: None,
-        use_with_map_item: Some(MapUseTarget::Item(if spatial_corpse {
-            spatial_handle
-        } else {
-            map_handle
-        })),
-        use_with_position: None,
-    })
-    .map_err(debug)?;
-    let frame = wire::encode_client_command(
-        admitted.continuity.connection_generation,
-        &wire::ClientCommandValue {
-            command_id: command,
-            command_type: use_wire::COMMAND_TYPE_USE_INTENT,
-            payload: &payload,
+    let (result, _) = use_visible_map_target(
+        owner,
+        admitted,
+        command,
+        VisibleMapUse {
+            position: crate::map::overlay::TilePos {
+                x: u16::try_from(body.position.x)?,
+                y: u16::try_from(body.position.y)?,
+                floor: i8::try_from(-body.position.floor)?,
+            },
+            appearance: 7535,
+            require_handle: true,
+            tool: Some(amulet),
         },
     )
-    .map_err(debug)?;
-    client
-        .write_all(&u32::try_from(frame.len())?.to_be_bytes())
-        .await?;
-    client.write_all(&frame).await?;
-    loop {
-        let raw = crate::gameplay_transport::tcp_tls::read_frame(&mut client).await?;
-        let frame = wire::decode_wire_envelope(&raw)?;
-        if frame.message_type() == MessageType::CommandResult {
-            let result = wire::decode_command_result(frame.payload())?;
-            assert_eq!(result.command_id, command);
-            client.shutdown().await?;
-            return use_wire::decode_use_result(result.payload).map_err(debug);
-        }
-    }
+    .await?;
+    assert_eq!(
+        decode_use_result(&result).map_err(debug)?,
+        UseDisposition::Committed
+    );
+    Ok(())
 }
 
 async fn puzzle(
@@ -585,11 +438,11 @@ async fn puzzle(
     let p = native.position;
     let stand = at(p.x - 1, p.y, p.floor);
     move_to(owner, admitted, stand).await?;
-    let object = target(owner, p, native.ordinal)?;
     assert_ne!(
-        use_next(owner, admitted, &object).await?,
+        use_object(owner, admitted, p, native.ordinal).await?,
         UseDisposition::Committed
     );
+    // All five start at 2063. Turn the three that must be dark.
     let mut changed = 0;
     for requirement in &dial.world_requirements {
         let Some(statue) = callbacks
@@ -611,12 +464,11 @@ async fn puzzle(
             at(pos.x, pos.y - 1, pos.floor),
         ]
         .into_iter()
-        .find(|p| super::classic_quest_native_fixtures::walkable(owner, *p))
+        .find(|p| walkable(owner, *p))
         .ok_or("statue approach")?;
         move_to(owner, admitted, near).await?;
-        let object = target(owner, pos, statue.ordinal)?;
         assert_eq!(
-            use_next(owner, admitted, &object).await?,
+            use_object(owner, admitted, pos, statue.ordinal).await?,
             UseDisposition::Committed,
             "statue {pos:?}"
         );
@@ -624,24 +476,49 @@ async fn puzzle(
     }
     assert_eq!(changed, 3);
     move_to(owner, admitted, stand).await?;
-    let object = target(owner, p, native.ordinal)?;
     assert_eq!(
-        use_next(owner, admitted, &object).await?,
+        use_object(owner, admitted, p, native.ordinal).await?,
         UseDisposition::Committed,
         "solved sundial"
     );
-    let object = target(owner, p, native.ordinal)?;
     assert_ne!(
-        use_next(owner, admitted, &object).await?,
+        use_object(owner, admitted, p, native.ordinal).await?,
         UseDisposition::Committed
     );
+    // Descend the revealed staircase with a real STEP while the coffin is open.
+    let [passage] = dial.passages.as_slice() else {
+        return Err("one coffin".into());
+    };
+    let c = passage.position;
+    let (approach, direction) = [
+        (at(c.x - 1, c.y, c.floor), StepDirection::East),
+        (at(c.x + 1, c.y, c.floor), StepDirection::West),
+        (at(c.x, c.y + 1, c.floor), StepDirection::North),
+        (at(c.x, c.y - 1, c.floor), StepDirection::South),
+    ]
+    .into_iter()
+    .find(|(p, _)| walkable(owner, *p))
+    .ok_or("coffin approach")?;
+    move_to(owner, admitted, approach).await?;
+    step(
+        owner,
+        admitted,
+        admitted.continuity.next_command_id,
+        direction,
+    )
+    .await?;
+    let landed =
+        super::full_world_support::position(owner, admitted.runtime_actor.ok_or("player")?).await?;
+    assert_eq!(landed.floor, 1 - i16::from(c.floor), "coffin stairs");
     Ok(stand)
 }
+
 async fn play(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
     h: &Harness,
     world: &crate::map::boot::BundleWorld,
+    journal_index: Option<usize>,
 ) -> TestResult {
     use crate::gameplay_transport::capabilities::SelectedCapabilities;
     use oteryn_gameplay_quests::quest::{
@@ -682,15 +559,6 @@ async fn play(
     owner
         .refresh_quest_session(admitted.game_session_id, false)
         .await;
-    let lowered = oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
-        .map_err(debug)?;
-    let log = oteryn_gameplay_quests::quest::log::loader::load_embedded_quest_log(&lowered)?;
-    let listed = log.content.active().quests();
-    assert!(
-        listed
-            .iter()
-            .all(|quest| quest.key != QUEST || !quest.shown_in_quest_log)
-    );
     assert!(
         owner
             .session_premium_gate(admitted.game_session_id)
@@ -699,7 +567,7 @@ async fn play(
     );
     let mut expected = State::default();
     assert_eq!(State::read(h).await?, expected);
-    assert_hidden_log(owner, admitted, listed).await?;
+    super::reward_journey_fixtures::assert_hidden_journal(owner, admitted, journal_index).await?;
 
     let fence = owner
         .current_quest_fence(admitted.game_session_id)
@@ -748,25 +616,24 @@ async fn play(
         step(owner, admitted, command, direction).await?;
         expected.mission[0] += 1;
         assert_eq!(State::read(h).await?, expected);
-        let chest = target(owner, position, ordinal)?;
         assert_eq!(
-            use_next(owner, admitted, &chest).await?,
+            use_object(owner, admitted, position, ordinal).await?,
             UseDisposition::Committed
         );
         expected.items[index] = 1;
         assert_eq!(State::read(h).await?, expected);
-        assert_hidden_log(owner, admitted, listed).await?;
+        super::reward_journey_fixtures::assert_hidden_journal(owner, admitted, journal_index)
+            .await?;
     }
 
     commission(owner, admitted, h, &mut expected).await?;
-    assert_hidden_log(owner, admitted, listed).await?;
+    super::reward_journey_fixtures::assert_hidden_journal(owner, admitted, journal_index).await?;
 
     let stand = puzzle(owner, admitted).await?;
     assert_eq!(State::read(h).await?, expected);
     move_to(owner, admitted, at(gold.x - 1, gold.y, gold.floor)).await?;
-    let chest = target(owner, gold, 1)?;
     assert_eq!(
-        use_next(owner, admitted, &chest).await?,
+        use_object(owner, admitted, gold, 1).await?,
         UseDisposition::Committed
     );
     expected.gold = 100;
@@ -778,9 +645,8 @@ async fn play(
         at(level_door.x, level_door.y + 1, level_door.floor),
     )
     .await?;
-    let door = target(owner, level_door, 1)?;
     assert_eq!(
-        use_next(owner, admitted, &door).await?,
+        use_object(owner, admitted, level_door, 1).await?,
         UseDisposition::Committed
     );
     move_to(
@@ -789,9 +655,8 @@ async fn play(
         at(door_position.x + 1, door_position.y, door_position.floor),
     )
     .await?;
-    let door = target(owner, door_position, 1)?;
     assert_eq!(
-        use_next(owner, admitted, &door).await?,
+        use_object(owner, admitted, door_position, 1).await?,
         UseDisposition::Locked
     );
     assert_eq!(State::read(h).await?, expected);
@@ -845,9 +710,8 @@ async fn play(
     }
 
     move_to(owner, admitted, STAGING).await?;
-    let gate = target(owner, TOMB_STATUE, 1)?;
     assert_eq!(
-        use_next(owner, admitted, &gate).await?,
+        use_object(owner, admitted, TOMB_STATUE, 1).await?,
         UseDisposition::Committed
     );
     expected.mission[2] = 1;
@@ -887,7 +751,7 @@ async fn play(
     expected.mission[3] = 1;
     assert_eq!(State::read(h).await?, expected);
 
-    seal(owner, admitted, true).await?;
+    seal(owner, admitted).await?;
     expected.mission[4] = 1;
     expected.items[4] = 0;
     assert_eq!(State::read(h).await?, expected);
@@ -898,9 +762,8 @@ async fn play(
         at(door_position.x + 1, door_position.y, door_position.floor),
     )
     .await?;
-    let door = target(owner, door_position, 1)?;
     assert_eq!(
-        use_next(owner, admitted, &door).await?,
+        use_object(owner, admitted, door_position, 1).await?,
         UseDisposition::Committed
     );
     assert_eq!(State::read(h).await?, expected);
@@ -911,16 +774,15 @@ async fn play(
             at(position.x + 1, position.y, position.floor),
         )
         .await?;
-        let chest = target(owner, position, 1)?;
-        let command = admitted.continuity.next_command_id;
         assert_eq!(
-            use_object(owner, admitted, command, &chest).await?,
+            use_object(owner, admitted, position, 1).await?,
             UseDisposition::Committed
         );
         expected.items[item] = quantity;
         expected.completed = item == 6;
         assert_eq!(State::read(h).await?, expected);
-        assert_hidden_log(owner, admitted, listed).await?;
+        super::reward_journey_fixtures::assert_hidden_journal(owner, admitted, journal_index)
+            .await?;
     }
 
     let previous = *admitted;
@@ -943,14 +805,13 @@ async fn play(
         admitted.continuity.connection_generation,
         previous.continuity.connection_generation + 1
     );
-    let chest = target(owner, platinum, 1)?;
     assert_eq!(
-        use_next(owner, admitted, &chest).await?,
+        use_object(owner, admitted, platinum, 1).await?,
         UseDisposition::NothingToUse
     );
     assert_eq!(State::read(h).await?, expected);
 
-    assert_hidden_log(owner, admitted, listed).await?;
+    super::reward_journey_fixtures::assert_hidden_journal(owner, admitted, journal_index).await?;
     assert_eq!(State::read(h).await?, expected);
     assert_claims(h).await?;
     let xp = super::rottin_rewards_fixtures::experience(h).await?;
@@ -977,47 +838,15 @@ async fn play(
         super::full_world_support::position(owner, actor).await?,
         parked
     );
-    assert_hidden_log(owner, admitted, listed).await?;
+    super::reward_journey_fixtures::assert_hidden_journal(owner, admitted, journal_index).await?;
     assert_eq!(State::read(h).await?, expected);
-    let chest = target(owner, platinum, 1)?;
     assert_eq!(
-        use_next(owner, admitted, &chest).await?,
+        use_object(owner, admitted, platinum, 1).await?,
         UseDisposition::NothingToUse
     );
     assert_claims(h).await?;
     assert_eq!(State::read(h).await?, expected);
     assert_eq!(super::rottin_rewards_fixtures::experience(h).await?, xp);
-    Ok(())
-}
-
-async fn assert_hidden_log(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
-    admitted: &mut AdmittedSession,
-    listed: &[oteryn_gameplay_quests::quest::log::QuestLogQuest],
-) -> TestResult {
-    use oteryn_protocol_oteryn::quest_log::{
-        COMMAND_TYPE_QUEST_LOG_QUERY, QuestLogQuery, QuestLogView, decode_quest_log,
-        encode_quest_log_query,
-    };
-    super::reward_journey_fixtures::wait_for_journal_query(admitted).await?;
-    let command = admitted.continuity.next_command_id;
-    let reply = wire(
-        owner,
-        admitted,
-        command,
-        COMMAND_TYPE_QUEST_LOG_QUERY,
-        encode_quest_log_query(&QuestLogQuery::ListOnly).map_err(debug)?,
-    )
-    .await?;
-    let log = decode_quest_log(&reply).map_err(debug)?;
-    let Some(QuestLogView::List(entries)) = log.view else {
-        return Err("quest log list".into());
-    };
-    assert!(entries.iter().all(|entry| {
-        listed
-            .get(entry.quest_index as usize)
-            .is_some_and(|quest| quest.key != QUEST)
-    }));
     Ok(())
 }
 
