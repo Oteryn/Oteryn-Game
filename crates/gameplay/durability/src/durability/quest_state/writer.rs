@@ -1065,12 +1065,25 @@ impl DurabilityRoot {
         {
             return Err(CharacterProgressionError::InvalidInput);
         }
-        // Ownership survives a caller removing or renaming a bound effect.
+        let script_credit =
+            oteryn_gameplay_quests::quest::quest_scripts::credits(&request.transition_key);
+        let nearby_credit = context.is_none()
+            && source_action.is_none()
+            && matches!(request.cause, QuestCause::NearbyUse(_))
+            && world_callbacks.iter().any(|callback| {
+                callback.key == request.transition_key
+                    && (script_credit
+                        || callback.effects.credit_radius.is_some()
+                        || callback.effects.gathering.is_some()
+                        || callback.effects.blast_room.is_some())
+            });
+        // A registered script credit carries its own occurrence instead of a physical interaction.
+        // The exact canonical transition must still match the registered owner.
         if let Some(transition) = catalogue.transition(&request.transition_key) {
             oteryn_gameplay_quests::quest::admission_binding::validate_resolved_world(
                 &catalogue,
                 transition,
-                context.is_some(),
+                context.is_some() || (script_credit && nearby_credit),
                 world_callbacks,
             )
             .map_err(|_| CharacterProgressionError::InvalidInput)?;
@@ -1188,17 +1201,6 @@ impl DurabilityRoot {
             &source_action,
             Some(super::QuestSourceAction::RottenArea(_))
         );
-        // Another player's committed Use or step credits this Character without a World context.
-        let nearby_credit = context.is_none()
-            && source_action.is_none()
-            && matches!(request.cause, QuestCause::NearbyUse(_))
-            && world_callbacks.iter().any(|callback| {
-                callback.key == request.transition_key
-                    && (callback.effects.credit_radius.is_some()
-                        || callback.effects.gathering.is_some()
-                        || callback.effects.blast_room.is_some()
-                        || oteryn_gameplay_quests::quest::quest_scripts::credits(&callback.key))
-            });
         if source_key != soul_input
             || area_key != area_input
             || source_action
