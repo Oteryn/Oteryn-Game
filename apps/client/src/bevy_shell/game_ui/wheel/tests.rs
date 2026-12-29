@@ -16,6 +16,8 @@ use oteryn_client_ui::wheel_allocation::{atelier, wheel};
 mod batch16_clicks;
 #[path = "tests/batch17_atelier.rs"]
 mod batch17_atelier;
+#[path = "tests/batch26_workshop.rs"]
+mod batch26_workshop;
 #[path = "tests/reshape.rs"]
 mod reshape;
 
