@@ -16,7 +16,7 @@ use super::{
     quest_world_callbacks_fixtures::local,
 };
 use crate::foundation::{ChannelContentPin, ChannelRuntimeV1};
-use crate::gameplay_transport::connection::FirstEntryOutcome;
+use crate::gameplay_transport::connection::{FirstEntryOutcome, FreshAdmissionAuthority};
 use oteryn_gameplay_quests::quest::{
     QuestComparison, QuestEffect, QuestEffectKind, QuestStateCatalogue, QuestTransition, loader,
     reward_callbacks::{self, RewardCallback, StateCondition},
