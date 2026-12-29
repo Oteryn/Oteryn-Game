@@ -75,6 +75,7 @@ struct Item {
     /// What the worn form adds, by the name of its modifier.
     bonuses: BTreeMap<&'static str, i64>,
     invisible: bool,
+    mana_shield: bool,
     /// Health and mana that the worn form gives back in one tick, and its ticks.
     regeneration: [Option<(u64, u64)>; 2],
     charges: u64,
@@ -170,6 +171,7 @@ const SKILL_BONUSES: [&str; 7] = [
 const SPEED: &str = "SPEED";
 /// Status bar entries of the condition catalogue: invisible, and regeneration.
 const INVISIBLE: u8 = 9;
+const MANA_SHIELD: u8 = 17;
 const REGENERATING: u8 = 21;
 const PERFECT_SHOT_RANGE: &str = "PERFECT_SHOT_RANGE";
 
@@ -290,6 +292,7 @@ fn item(id: u32, semantics: &Value, uses: &BTreeMap<u32, &str>) -> Option<Item> 
         absorb,
         bonuses: bonuses(semantics),
         invisible: modifier(semantics, "INVISIBILITY").is_some(),
+        mana_shield: modifier(semantics, "MANA_SHIELD").is_some(),
         regeneration: [["HEALTH_GAIN", "HEALTH_TICKS"], ["MANA_GAIN", "MANA_TICKS"]]
             .map(|[gain, ticks]| modifier(semantics, gain).zip(modifier(semantics, ticks))),
         charges: size(&["charges", "count"]),
@@ -977,7 +980,9 @@ async fn worn_status(client: &mut DevClientSession) -> TestResult<BTreeMap<u8, i
     Ok(status
         .conditions
         .into_iter()
-        .filter(|entry| matches!(entry.icon, INVISIBLE | REGENERATING) && entry.sub_id == 0)
+        .filter(|entry| {
+            matches!(entry.icon, INVISIBLE | MANA_SHIELD | REGENERATING) && entry.sub_id == 0
+        })
         .map(|entry| (entry.icon, entry.remaining_ms))
         .collect())
 }
@@ -1065,6 +1070,14 @@ async fn wear(
     let after = combat(client).await?;
     full_row_a17::require(after == bare, ("stats stay after taking off", bare, after))?;
     let mut expected = BTreeSet::new();
+    if form.mana_shield {
+        expected.insert(MANA_SHIELD);
+        let removed = worn_status(client).await?;
+        full_row_a17::require(
+            !removed.contains_key(&MANA_SHIELD),
+            ("mana shield after removal", removed),
+        )?;
+    }
     if form.invisible {
         expected.insert(INVISIBLE);
     }
@@ -1211,6 +1224,7 @@ mod tests {
         // The worn forms of the ring of healing and of the stealth ring.
         assert_eq!(items[&3100].regeneration[0], Some((6, 6_000)));
         assert!(items[&3086].invisible && items[&3086].duration != 0);
+        assert!(items[&3088].mana_shield);
         Ok(())
     }
 
