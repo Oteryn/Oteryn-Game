@@ -451,3 +451,28 @@ fn raids_global_house_handoff_preserves_idle_and_message_continuity() -> TestRes
     assert_eq!(next.selected_capabilities, previous.selected_capabilities);
     Ok(())
 }
+
+/// Leaving a House, by foot or thrown out, joins the Channel with a full snapshot, which must
+/// hold the achievement notices of a client that selected them.
+#[test]
+fn house_exit_restarts_selected_achievement_notices() -> TestResult {
+    use oteryn_protocol_oteryn::achievement_notices::CAPABILITY_ACHIEVEMENT_NOTICES_V1;
+    for (requested, revision) in [
+        (&[CAPABILITY_ACHIEVEMENT_NOTICES_V1][..], Some(0)),
+        (&[][..], None),
+    ] {
+        let selected = SelectedCapabilities::select(PRODUCTION_OFFERED_CAPABILITIES, requested)
+            .ok_or("House capability selection")?;
+        let handed_off = crate::gameplay_transport::house_transfer::handoff_continuity(
+            SessionContinuity::FRESH,
+            selected,
+            7,
+        );
+        assert_eq!(handed_off.achievement_notice_revision, None);
+        let next = crate::gameplay_transport::house_transfer::channel_entry_continuity(handed_off);
+        assert_eq!(next.achievement_notice_revision, revision);
+        assert_eq!(next.connection_generation, 7);
+        assert_eq!(next.selected_capabilities, selected);
+    }
+    Ok(())
+}

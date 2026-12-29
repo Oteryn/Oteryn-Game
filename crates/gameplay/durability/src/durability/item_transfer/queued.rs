@@ -375,7 +375,7 @@ impl std::fmt::Debug for QueuedLoot {
 fn refused(error: ItemTransferError) -> QueuedItemError {
     match error {
         ItemTransferError::Unavailable(error) => QueuedItemError::Unavailable(error),
-        _ => QueuedItemError::Refused,
+        other => QueuedItemError::because(format!("{other:?}")),
     }
 }
 

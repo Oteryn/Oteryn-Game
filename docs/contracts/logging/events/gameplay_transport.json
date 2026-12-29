@@ -143,6 +143,14 @@
       "note": "A periodic appearance refresh ran out of its window with a late read, or could not be composed, so the last sent view stays. Count is the number in a row; at the limit the session ends as for a lost read. No player identity."
     },
     {
+      "event": "arena_match_waits",
+      "level": "info",
+      "span": false,
+      "fields": [],
+      "codes": [],
+      "note": "An arena command ended before it wrote its answer, for example while the pit could not be prepared; the client is told Busy and the session stays."
+    },
+    {
       "event": "arena_portal_gate_busy",
       "level": "info",
       "span": false,

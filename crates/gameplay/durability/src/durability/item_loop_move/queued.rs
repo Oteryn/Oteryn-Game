@@ -773,10 +773,21 @@ impl<C: ItemLoopContent + Send + Sync + 'static> QueuedItemWrite for QueuedMove<
         Box::pin(async move {
             match self.run(tx, context).await {
                 Ok(()) => Ok(()),
-                Err(error) => Err(match loop_error(error) {
-                    Ok(_) => QueuedItemError::Refused,
-                    Err(error) => QueuedItemError::Unavailable(error),
-                }),
+                Err(error) => {
+                    let constraint = match &error {
+                        LoopError::Database(sqlx::Error::Database(database)) => Some(format!(
+                            "constraint:{}",
+                            database.constraint().unwrap_or("none")
+                        )),
+                        _ => None,
+                    };
+                    Err(match loop_error(error) {
+                        Ok(refusal) => QueuedItemError::because(
+                            constraint.unwrap_or_else(|| super::refused_at(refusal)),
+                        ),
+                        Err(error) => QueuedItemError::Unavailable(error),
+                    })
+                }
             }
         })
     }

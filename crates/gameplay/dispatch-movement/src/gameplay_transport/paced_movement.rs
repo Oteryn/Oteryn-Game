@@ -1157,18 +1157,21 @@ impl<H: MovementHost> MovementOwner<'_, '_, '_, '_, H> {
         {
             step_ground = None;
             if field_pass.is_err() {
-                field_pass = match self.take_field_step_pass(&runtime, actor, false) {
-                    CheckoutOutcome::Acquired(pass) => Ok(pass),
-                    CheckoutOutcome::Failed(refusal) => Err(refusal),
-                    CheckoutOutcome::Busy(_) => {
-                        // The repeat waits for the connection without any guard.
-                        drop((objects, states, runtime, permit));
-                        tile_read.asks_store = true;
-                        *recollect_from = Some((origin, generation));
-                        operator_event("event=step_rejected_tile_read_waits");
-                        return (StepOutcome::rejected(), None);
-                    }
+                let taken = match self.take_field_step_pass(&runtime, actor, false) {
+                    CheckoutOutcome::Acquired(pass) => Some(Ok(pass)),
+                    CheckoutOutcome::Failed(refusal) => Some(Err(refusal)),
+                    CheckoutOutcome::Busy(_) => None,
                 };
+                let Some(taken) = taken else {
+                    // The repeat waits for the connection without any guard, and parks the
+                    // command when none comes free. This answer is not the last one.
+                    drop((objects, states, runtime, permit));
+                    tile_read.asks_store = true;
+                    *recollect_from = Some((origin, generation));
+                    operator_event("event=step_rejected_tile_read_waits");
+                    return (StepOutcome::rejected(), None);
+                };
+                field_pass = taken;
             }
         }
         let ordinary_step = step_ground.is_some()

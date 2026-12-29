@@ -7,7 +7,7 @@ use crate::durability::channel_batch::SaveSession;
 use crate::gameplay_transport::{
     ComposedFreshAdmission,
     channel_journal::{ChannelJournal, Timing},
-    connection::AdmittedSession,
+    connection::{AdmittedSession, FreshAdmissionAuthority as _},
     item_view::ItemKey,
     session_ingress::{CommandAction, SessionCommandStream},
 };

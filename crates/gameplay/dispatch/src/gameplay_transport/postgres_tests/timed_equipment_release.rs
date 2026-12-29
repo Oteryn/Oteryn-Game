@@ -203,7 +203,7 @@ fn exercise() -> TestResult {
         let full = i64::try_from(timed.full.remaining_ms().ok_or("life ring duration")?)?;
         // A pass that ends just before the stop still has the write connection. The stop waits for
         // it without the lane, instead of failing at once on every attempt of the release.
-        let held = crate::gameplay_transport::fixture_checkout(owner.root.checkout_ready())
+        let mut held = crate::gameplay_transport::fixture_checkout(owner.root.checkout_ready())
             .map_err(debug)?;
         let (stopped, ()) = tokio::join!(owner.stop_timed_actor(deps.actor, session), async {
             tokio::time::sleep(std::time::Duration::from_millis(100)).await;

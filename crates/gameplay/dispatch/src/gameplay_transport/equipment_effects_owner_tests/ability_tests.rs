@@ -1687,6 +1687,34 @@ fn equipment_effects_owner_inactive_skill_rings_take_worn_skill_only_in_ring_slo
     Ok(())
 }
 
+/// The stored and the worn form state the same bonuses; each counts once, also for the leech.
+#[test]
+fn equipment_effects_owner_worn_form_replaces_the_stored_form() -> TestResult {
+    use oteryn_gameplay_content::content::item_abilities::AbilitySkill;
+    let content = native(&input()?)?;
+    for (base, slot, skills, life_leech) in [
+        (
+            50147,
+            8,
+            vec![(AbilitySkill::Fist, 3), (AbilitySkill::MagicLevel, 2)],
+            200,
+        ),
+        (
+            50154,
+            2,
+            vec![(AbilitySkill::Fist, 3), (AbilitySkill::MagicLevel, 1)],
+            0,
+        ),
+    ] {
+        let equipment = snapshot(&content, &format!("oteryn:item.tibia.i{base}"), slot);
+        let effects = equipment_effects(&equipment, &content).ok_or("effects")?;
+        assert_eq!(effects.skills, skills.into_iter().collect(), "{base}");
+        let offence = equipped_offence(&equipment, &content).ok_or("offence")?;
+        assert_eq!(offence.life_leech, life_leech, "{base}");
+    }
+    Ok(())
+}
+
 #[test]
 fn equipment_effects_owner_staff_preserves_monk_equipping_and_reads_crystal_stats() -> TestResult {
     let content = native(&input()?)?;

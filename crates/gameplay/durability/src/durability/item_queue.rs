@@ -31,6 +31,25 @@ pub enum QueuedItemError {
     Refused,
 }
 
+thread_local! {
+    /// Why the writer that is just answering refused. The answer goes from the writer to the
+    /// saver without a wait, so both see the same thread.
+    static REASON: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+}
+
+impl QueuedItemError {
+    /// A refusal with its reason, for the log line of the saver. Names only, no player values.
+    pub(super) fn because(reason: impl Into<String>) -> Self {
+        REASON.set(Some(reason.into()));
+        Self::Refused
+    }
+
+    /// The reason of the refusal that a writer just answered.
+    pub(super) fn last_reason() -> Option<String> {
+        REASON.take()
+    }
+}
+
 impl From<DurabilityError> for QueuedItemError {
     fn from(error: DurabilityError) -> Self {
         Self::Unavailable(error)

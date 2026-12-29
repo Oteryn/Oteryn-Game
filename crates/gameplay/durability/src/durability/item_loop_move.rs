@@ -397,8 +397,24 @@ impl From<EquipmentError> for LoopError {
 
 type LoopResult<T> = std::result::Result<T, LoopError>;
 
+thread_local! {
+    /// Where the last refusal of this thread was given, for [`refused_at`].
+    static REFUSED_AT: std::cell::Cell<Option<(LoopMoveRefusal, u32)>> =
+        const { std::cell::Cell::new(None) };
+}
+
+#[track_caller]
 fn refuse<T>(refusal: LoopMoveRefusal) -> LoopResult<T> {
+    REFUSED_AT.set(Some((refusal, std::panic::Location::caller().line())));
     Err(LoopError::Refused(refusal))
+}
+
+/// The refusal that a queued move just answered with, and its line when it is known.
+fn refused_at(refusal: LoopMoveRefusal) -> String {
+    match REFUSED_AT.take() {
+        Some((last, line)) if last == refusal => format!("{refusal:?}:{line}"),
+        _ => format!("{refusal:?}"),
+    }
 }
 
 /// A refusal or an integrity violation wrote nothing; any other database error leaves the

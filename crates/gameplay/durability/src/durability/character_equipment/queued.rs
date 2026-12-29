@@ -555,11 +555,14 @@ impl<C: EquipmentMoveContent + Send + Sync + 'static> QueuedItemWrite for Queued
     ) -> QueuedFuture<'t> {
         Box::pin(async move {
             self.run(tx, context).await.map_err(|error| match error {
-                EquipmentError::Rejected(_) => QueuedItemError::Refused,
+                EquipmentError::Rejected(reason) => QueuedItemError::because(reason),
                 EquipmentError::Database(sqlx::Error::Database(database))
                     if database.code().is_some_and(|code| code.starts_with("23")) =>
                 {
-                    QueuedItemError::Refused
+                    QueuedItemError::because(format!(
+                        "constraint:{}",
+                        database.constraint().unwrap_or("none")
+                    ))
                 }
                 EquipmentError::Database(error) => error.into(),
                 EquipmentError::Durability(error) => error.into(),
