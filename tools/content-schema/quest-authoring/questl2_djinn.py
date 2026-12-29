@@ -22,6 +22,23 @@ def append(add, state, callbacks, offers, inputs, pin):
                     return value, f'crystal:{pin}:{path(npc)}:{number}:sha256:{hashlib.sha256(inputs[path(npc)]).hexdigest()}'
         raise ValueError('Djinn source speech changed: ' + npc + ':' + needle)
 
+    def marid_reply(npc, needle):
+        # Keep the whole speech. The matching line alone can omit the next contact.
+        raw = inputs[path(npc)]
+        rows = raw.decode().splitlines()
+        for index, line in enumerate(rows):
+            if needle not in line or not line.strip().startswith('"'):
+                continue
+            first = last = index
+            while first and rows[first - 1].strip().startswith('"'):
+                first -= 1
+            while last + 1 < len(rows) and rows[last + 1].strip().startswith('"'):
+                last += 1
+            reply = [json.loads(row.strip().removesuffix(',')) for row in rows[first:last + 1]]
+            source = f'crystal:{pin}:{path(npc)}:{first + 1}-{last + 1}:sha256:{hashlib.sha256(raw).hexdigest()}'
+            return reply, source
+        raise ValueError('Missing Marid speech: ' + npc + ':' + needle)
+
     def s(faction, suffix, before, after=None):
         return state(ROOT + faction + '_faction/' + suffix, before,
                      before if after is None else after, preserve=after is None)
@@ -31,10 +48,14 @@ def append(add, state, callbacks, offers, inputs, pin):
                 'minimum': value, 'maximum': value}
 
     def grant(key, faction, npc, words, states, needle, topic=0, requires=(), **values):
-        reply, witness = text(npc, needle)
+        if faction == 'marid' and key not in ('lamp-issue', 'spy-report-issue'):
+            replies, witness = marid_reply(npc, needle)
+        else:
+            reply, witness = text(npc, needle)
+            replies = [reply]
         add('l2-' + faction + '-' + key, 'the_djinn_war_' + faction + '_faction',
             npc, words, states, topic=topic, requires=requires, **values)
-        callbacks[-1].update(reply=[reply], sources=[witness])
+        callbacks[-1].update(reply=replies, sources=[witness])
 
     def offer(faction, npc, words, topic, states, needle, requires=(), before=0):
         reply, _ = text(npc, needle)
@@ -146,6 +167,21 @@ def world_callbacks(inputs, pin):
             'effects': {},
             'sources': [f'crystalserver:{pin}:{path}:2-484:sha256:{hashlib.sha256(inputs[path]).hexdigest()}'],
         })
+        if faction == 'marid':
+            root = Path(__file__).resolve().parents[3]
+            bindings = json.loads((root / 'tools/content-schema/world-authoring/samples/'
+                                   'quest-chest-bindings/classic-quests.json').read_bytes())
+            lamp = bindings['marid_lamp']
+            if lamp['unique'] != unique:
+                raise ValueError('Marid lamp UID changed')
+            x, y, z = lamp['position']
+            cues = json.loads((root / 'content/presentations/bindings/client-ids.json').read_bytes())
+            red = next(c['client_id'] for c in cues['records']
+                       if c.get('source_member') == 'CONST_ME_MAGIC_RED')
+            rows[-1]['effects']['magic'] = {'position': {'x': x, 'y': y, 'floor': -z}, 'effect': red}
+            rows[-1]['sources'].append(
+                f"crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:"
+                f"{lamp['source_line']}-4218:sha256:{bindings['lamp_source_sha256']}")
     rows.append({
         'key': 'oteryn:quest-callback/l2-djinn-tear-fountain',
         'quest': 'oteryn:quest.the_djinn_war_efreet_faction', 'trigger': 'use',
