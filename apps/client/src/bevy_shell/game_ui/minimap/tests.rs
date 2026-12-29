@@ -8,6 +8,8 @@ use bevy::{asset::AssetPlugin, ui_widgets::Activate};
 mod batch15_out_of_range;
 #[path = "tests/batch20_navigation.rs"]
 mod batch20_navigation;
+#[path = "tests/batch31_personal_marks.rs"]
+mod batch31_personal_marks;
 #[path = "tests/batch31_subarea.rs"]
 mod batch31_subarea;
 #[path = "tests/drag_then_click.rs"]
