@@ -2652,7 +2652,7 @@
           "outfit": null,
           "quest": "oteryn:quest.authored.noodles_is_gone_mini_world_change",
           "reply": [
-            "Take this collar. Use it on Noodles and bring him back to me."
+            "Well, here's a leash. If you see Noodles, just use it on him to help him find his way home."
           ],
           "sources": [
             "oteryn-native:world-change-journal:v1",
@@ -2723,7 +2723,8 @@
           },
           "key": "oteryn:quest-reward/worldchg-m31/noodles_is_gone/return",
           "keywords": [
-            "noodles"
+            "noodles",
+            "reward"
           ],
           "next_topic": 0,
           "npc": "oteryn:npc.king_tibianus",
@@ -2736,7 +2737,7 @@
           ],
           "quest": "oteryn:quest.authored.noodles_is_gone_mini_world_change",
           "reply": [
-            "Thank you for bringing Noodles home. Please accept this reward."
+            "Take some gold from my treasury. Here you are."
           ],
           "sources": [
             "oteryn-native:world-change-journal:v1",
