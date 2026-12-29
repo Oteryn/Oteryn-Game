@@ -1,0 +1,77 @@
+{
+  "schema": 1,
+  "offers": [
+    {
+      "npc": "oteryn:npc.lubo",
+      "keywords": [
+        "accident"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "As far as I can remember the story, a pet escaped its stable behind the inn. It got somehow involved with powerful magic at a ritual and was transformed in some way."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.lubo",
+      "keywords": [
+        "crunor's cottage"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "Ah yes, I remember my grandfather talking about that name. This house used to be an inn a long time ago. My family bought it from some of these flower guys."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.lubo",
+      "keywords": [
+        "flower guys"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "Oh, I mean druids of course. They sold the cottage to my family after some of them died in an accident or something like that."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.oldrak",
+      "keywords": [
+        "myth"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "There are many tales about the fearsome Hugo. It's said it's an abnormality, accidentally created by Yenny the Gentle. It's half demon, half something else and people say it's still alive after all these years."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.padreia",
+      "keywords": [
+        "crunor's caress"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "Don't ask. They were only an unimportant footnote of history."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.zoltan",
+      "keywords": [
+        "yenny the gentle"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "Ah, Yenny the Gentle was one of the founders of the druid order called Crunor's Caress, that has been originated in her hometown Carlin."
+      ]
+    }
+  ]
+}
