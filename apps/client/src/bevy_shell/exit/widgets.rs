@@ -207,7 +207,8 @@ Choose Logout to leave the world safely."
             source::button_caption(caption, skins.font.clone()),
             ChildOf(button),
         ));
-        if index == 0 {
+        // Enter answers with Logout in the game and with Exit outside of it.
+        if index == if playing { 1 } else { 2 } {
             focus.set(button, FocusCause::Navigated);
         }
     }

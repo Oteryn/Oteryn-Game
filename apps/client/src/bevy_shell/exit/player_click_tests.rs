@@ -2,7 +2,9 @@
 use super::*;
 use crate::{
     bevy_shell::{
-        click_harness::{Client, SIZES, TestResult, actor, scenario, show_actors},
+        click_harness::{
+            Client, SIZES, TestResult, actor, player_keys::PlayerKey, scenario, show_actors,
+        },
         owner::Phase,
     },
     combat_input::PlayCommand,
@@ -83,11 +85,39 @@ fn closing_the_window_in_a_fight_asks_first_and_exit_ends_the_app() -> TestResul
 
             close_window(&mut client)?;
             client.click("exit", |app| named(app, "exit.yes"))?;
+            // The client asks the server for the logout before it closes.
+            client.command("logout", |command| {
+                matches!(command, PlayCommand::Logout).then_some(())
+            })?;
             client.wait("the end of the app", |app| app.should_exit().is_some())?;
             assert_eq!(client.app.should_exit(), Some(AppExit::Success));
             let owner = client.app.world().non_send::<HostOwner>();
             assert_eq!(owner.phase, Phase::Closed);
             assert!(owner.play.is_none(), "the session is gone");
+        }
+        Ok(())
+    })
+}
+
+/// Enter answers the question with Logout and Escape with Cancel.
+#[test]
+fn enter_logs_out_and_escape_plays_on_in_the_exit_question() -> TestResult {
+    scenario(|| {
+        let mut client = fighting(SIZES[0])?;
+        for (key, logout) in [(PlayerKey::ESCAPE, false), (PlayerKey::ENTER, true)] {
+            close_window(&mut client)?;
+            client.player_key(key)?;
+            client.wait("the closed question", |app| {
+                named(app, "exit.panel").is_none()
+            })?;
+            assert_eq!(client.app.should_exit(), None);
+            if logout {
+                client.command("logout", |command| {
+                    matches!(command, PlayCommand::Logout).then_some(())
+                })?;
+            } else {
+                no_logout(&mut client);
+            }
         }
         Ok(())
     })

@@ -25,7 +25,8 @@ impl Default for MiscellaneousPreferences {
             remember_device: false,
             quick_login: false,
             startup_engine: None,
-            confirm_logout: true,
+            // OTClient's logout key logs out at once; its button asks.
+            confirm_logout: false,
             confirm_exit: true,
         }
     }

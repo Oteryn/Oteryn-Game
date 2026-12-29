@@ -10,6 +10,7 @@ use bevy::{
     ui_widgets::Activate,
     window::{PrimaryWindow, WindowCloseRequested},
 };
+use std::time::{Duration, Instant};
 
 #[cfg(test)]
 mod player_click_tests;
@@ -18,11 +19,16 @@ mod template;
 mod tests;
 mod widgets;
 
+/// How long Force Exit waits for the server to end the session before the client closes.
+const LOGOUT_WAIT: Duration = Duration::from_millis(500);
+
 #[derive(Resource, Default)]
 struct State {
     next: u64,
     pending: Option<u64>,
     closing: bool,
+    /// Force Exit asked the server for the logout and closes the client then at the latest.
+    leaving: Option<Instant>,
     rendered: Option<u64>,
     panel: Option<Entity>,
 }
@@ -45,7 +51,7 @@ pub(super) fn install(app: &mut App) {
         .add_systems(PreUpdate, (close_requests, widgets::project).chain())
         .add_systems(
             Update,
-            (keyboard, widgets::project)
+            (keyboard, leave, widgets::project)
                 .chain()
                 .before(super::input::route),
         );
@@ -58,7 +64,7 @@ fn close_requests(
     mut exit: MessageWriter<AppExit>,
 ) {
     for request in requests.read() {
-        if !primary.contains(request.window) || state.closing {
+        if !primary.contains(request.window) || state.closing || state.leaving.is_some() {
             continue;
         }
         if !owner.settings.preferences.miscellaneous.confirm_exit
@@ -96,8 +102,29 @@ fn respond(
         return;
     }
     state.pending = None;
-    if reply.confirm {
-        finish(state, owner, exit);
+    if !reply.confirm {
+        return;
+    }
+    if owner.phase == super::owner::Phase::Playing
+        && let Some(play) = &owner.play
+    {
+        // As OTClient: a safe logout, which the server may refuse in a fight, then the end.
+        play.link.request_logout();
+        state.leaving = Some(Instant::now() + LOGOUT_WAIT);
+        return;
+    }
+    finish(state, owner, exit);
+}
+fn leave(
+    mut state: ResMut<State>,
+    mut owner: NonSendMut<HostOwner>,
+    mut exit: MessageWriter<AppExit>,
+) {
+    if let Some(deadline) = state.leaving
+        && (owner.phase != super::owner::Phase::Playing || Instant::now() >= deadline)
+    {
+        state.leaving = None;
+        finish(&mut state, &mut owner, &mut exit);
     }
 }
 fn activate(

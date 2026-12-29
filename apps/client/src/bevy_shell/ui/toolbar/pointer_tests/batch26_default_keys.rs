@@ -26,6 +26,8 @@ const NO_WINDOW: &[&str] = &[
     // `controls/tests.rs` opens the selected container of the ground with this key.
     "0014-container-tree-ground-open",
     // `hud/tests/pvp_pointer.rs` follows the expert controls of a session that has them.
+    // Logs out at once, as OTClient's key does; `pointer_tests.rs` follows the command.
+    "0021-logout-logout-",
     "0087-pvp-expert-open",
     "0098-quick-loot-nearby",
     "0371-diagonal-movement-",
@@ -44,7 +46,6 @@ fn window_of(id: &str) -> Option<&'static str> {
         "0016-quest-log-open" => "shell.quests",
         "0016-quest-log-tracker-open" => "tibia.quest_tracker",
         "0017-battle-toggle" => "battle",
-        "0021-logout-logout-l" | "0021-logout-logout-q" => "logout",
         "0025-appearance-open" => "outfit",
         "0031-tutorial-notices-open" => "shell.notices",
         "0037-depot-open" => "shell.depot",

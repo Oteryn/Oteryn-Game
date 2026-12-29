@@ -407,7 +407,8 @@ impl HostOwner {
             play.view.cast(spell);
         }
         if crate::input::logout_key(&routed) {
-            // A stalled logout opens the dialog, which offers the local disconnect.
+            // Without the player's own option the key does not ask. A stalled logout opens the
+            // dialog, which offers the local disconnect.
             if self.settings.preferences.miscellaneous.confirm_logout
                 || play
                     .link
