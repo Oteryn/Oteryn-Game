@@ -29,7 +29,11 @@ impl Client {
     }
 
     /// Presses on a control and keeps the button down there.
-    pub fn hold(&mut self, what: &str, find: impl Fn(&mut App) -> Option<Entity>) -> TestResult {
+    pub fn hold_down(
+        &mut self,
+        what: &str,
+        find: impl Fn(&mut App) -> Option<Entity>,
+    ) -> TestResult {
         self.reach(what, find)?;
         self.button(ButtonState::Pressed)
     }

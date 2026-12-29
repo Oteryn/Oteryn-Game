@@ -60,7 +60,6 @@ pub(in crate::bevy_shell) fn install(app: &mut App) {
     hotkeys::install(app);
     hud::install(app);
     hud_panes::install(app);
-    super::regions::install_guide(app);
     imbuement_tracker::install(app);
     imbuing::install(app);
     inventory::install(app);
@@ -68,6 +67,7 @@ pub(in crate::bevy_shell) fn install(app: &mut App) {
     journal::install(app);
     super::spell_dock::install(app);
     layout::install(app);
+    map_zoom::install(app);
     market::install(app);
     minimap::install(app);
     modal::install(app);

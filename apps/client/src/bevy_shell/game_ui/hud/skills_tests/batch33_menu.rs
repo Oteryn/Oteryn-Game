@@ -271,7 +271,7 @@ fn a_held_scroll_arrow_keeps_scrolling() -> TestResult {
         let at = |app: &App| app.world().get::<ScrollPosition>(list).map(|place| place.y);
         let start = at(&client.app).ok_or("the place")?;
         let pressed = std::time::Instant::now();
-        client.hold("the arrow", arrow)?;
+        client.hold_down("the arrow", arrow)?;
         let first = at(&client.app).ok_or("the place")?;
         assert!(first > start, "the press did not scroll");
         client.wait("the next step", |app| at(app).is_some_and(|y| y > first))?;

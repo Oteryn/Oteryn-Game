@@ -18,6 +18,7 @@ mod batch13_scale;
 mod batch26_default_keys;
 mod batch26_every_button;
 mod batch33_manage;
+mod batch36_right_click;
 
 /// The fixed column's buttons, always beside the configurable grid.
 const FIXED: [&str; 4] = ["Store", "Options", "Logout", "Manage"];

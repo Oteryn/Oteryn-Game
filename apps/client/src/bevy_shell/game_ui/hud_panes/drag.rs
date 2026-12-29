@@ -3,7 +3,9 @@ use super::*;
 
 pub(super) fn move_start(
     mut event: On<PointerDragStart>,
+    mut commands: Commands,
     mut bars: Query<&mut TitleBar>,
+    layout: carry::Layout,
     state: Res<SidebarWidgets>,
     guard: ModalGuard,
 ) {
@@ -15,65 +17,75 @@ pub(super) fn move_start(
         // A floating module's title also moves its window; a drop on a pane docks it.
         if !state.entry(bar.widget).is_some_and(|entry| entry.floating) {
             event.propagate(false);
+            let at = event.pointer.location().position;
+            carry::lift(&mut commands, &layout, bar.widget, at);
         }
     }
 }
 
-/// Drops a dragged widget into the widget pane under the pointer, before the first widget
-/// whose middle lies below it.
+/// A dropped widget goes into the widget pane under the pointer, before the first widget whose
+/// middle lies below it. Dropped anywhere else it floats there, as in OTClient.
 // Bevy injects the independent ECS queries and resources a drop needs.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn move_end(
     event: On<PointerDragEnd>,
+    mut commands: Commands,
     mut bars: Query<&mut TitleBar>,
     guard: ModalGuard,
-    sidebar: Res<super::super::Sidebar>,
-    frames: Query<(&WidgetFrame, &ChildOf, &ComputedNode, &UiGlobalTransform)>,
-    panes: Query<(Entity, &ComputedNode, &UiGlobalTransform), With<WidgetPane>>,
-    scale: Res<UiScale>,
+    layout: carry::Layout,
+    carried: Query<(Entity, &carry::Carried)>,
+    mut nodes: Query<&mut Node, With<WidgetFrame>>,
     mut state: ResMut<SidebarWidgets>,
+    mut layouts: Option<ResMut<WindowLayouts>>,
 ) {
     let Ok(mut bar) = bars.get_mut(event.entity) else {
         return;
     };
-    if bar.pointer.take() != Some(event.pointer.id)
-        || event.button != PointerButton::Primary
-        || !guard.allows(event.entity)
-    {
+    if bar.pointer != Some(event.pointer.id) || event.button != PointerButton::Primary {
         return;
     }
+    bar.pointer = None;
     let at = event.pointer.location().position;
-    let logical = |node: &ComputedNode, transform: &UiGlobalTransform| {
-        let factor = node.inverse_scale_factor * scale.0;
-        Rect::from_center_size(transform.translation * factor, node.size() * factor)
-    };
-    let Some(pane) = panes
+    let place = layout.place(&state, bar.widget, at);
+    let held = carried
         .iter()
-        .find(|(_, node, transform)| logical(node, transform).contains(at))
-        .map(|(entity, _, _)| entity)
-    else {
+        .find(|(_, carried)| carried.widget == bar.widget)
+        .map(|(entity, carried)| (entity, carried.grab));
+    carry::put_down(&mut commands, held.map(|(entity, _)| entity), &mut nodes);
+    if !guard.allows(event.entity) {
         return;
-    };
-    let dock = if pane == sidebar.left_widgets {
-        Dock::Left
-    } else if pane == sidebar.extra_widgets {
-        Dock::Extra
-    } else {
-        Dock::Right
-    };
-    let before = state
-        .entries
-        .iter()
-        .filter(|entry| entry.dock == dock && entry.widget != bar.widget)
-        .find(|entry| {
-            frames.iter().any(|(frame, parent, node, transform)| {
-                frame.0 == entry.widget
-                    && parent.parent() == pane
-                    && logical(node, transform).center().y > at.y
-            })
-        })
-        .map(|entry| entry.widget);
-    state.place(bar.widget, dock, before);
+    }
+    if let Some((_, dock, before)) = place {
+        state.place(bar.widget, dock, before);
+    } else if let Some((_, grab)) = held {
+        let corner = layout.logical(at) - grab;
+        if let Some(entry) = layouts
+            .as_deref_mut()
+            .and_then(|layouts| layouts.0.get_mut(bar.widget.window_id()))
+        {
+            entry.offset = corner - float::default_origin(bar.widget.window_id());
+        }
+        if let Some(entry) = state.entry_mut(bar.widget) {
+            entry.floating = true;
+        }
+    }
+}
+
+impl Widget {
+    /// The least and the greatest content height a player can drag to
+    /// (`setContentMinimumHeight` and `setContentMaximumHeight`): the skills end with their last
+    /// row.
+    fn limits(self, content: Option<f32>) -> (f32, f32) {
+        let low = match self {
+            Self::BattleList | Self::Skills => 80.,
+            Self::Containers | Self::Vip | Self::AnalyticsSelector => MIN_CONTENT,
+        };
+        let high = match (self, content) {
+            (Self::Skills, Some(content)) if content > 0. => content.clamp(low, MAX_CONTENT),
+            _ => MAX_CONTENT,
+        };
+        (low, high)
+    }
 }
 
 pub(super) fn resize_start(
@@ -106,6 +118,7 @@ pub(super) fn resize_start(
 pub(super) fn resize(
     mut event: On<PointerDrag>,
     handles: Query<&Resize>,
+    bodies: Query<(&Body, &ComputedNode)>,
     scale: Res<UiScale>,
     layouts: Option<Res<WindowLayouts>>,
     mut state: ResMut<SidebarWidgets>,
@@ -125,8 +138,12 @@ pub(super) fn resize(
     }
     if let Some(entry) = state.entry_mut(handle.widget) {
         let zoom = dock::zoom(layouts.as_deref(), handle.widget);
-        entry.height =
-            Some((start + event.distance.y / (scale.0 * zoom)).clamp(MIN_CONTENT, MAX_CONTENT));
+        let content = bodies
+            .iter()
+            .find(|(body, _)| body.0 == handle.widget)
+            .map(|(_, node)| node.content_size().y * node.inverse_scale_factor / zoom);
+        let (low, high) = handle.widget.limits(content);
+        entry.height = Some((start + event.distance.y / (scale.0 * zoom)).clamp(low, high));
     }
     event.propagate(false);
 }
@@ -143,6 +160,9 @@ pub(super) fn resize_end(event: On<PointerDragEnd>, mut handles: Query<&mut Resi
 
 pub(super) fn cancel(
     event: On<PointerCancel>,
+    mut commands: Commands,
+    carried: Query<(Entity, &carry::Carried)>,
+    mut nodes: Query<&mut Node, With<WidgetFrame>>,
     mut handles: Query<&mut Resize>,
     mut bars: Query<&mut TitleBar>,
 ) {
@@ -157,6 +177,11 @@ pub(super) fn cancel(
     for mut bar in &mut bars {
         if bar.pointer == Some(event.pointer.id) {
             bar.pointer = None;
+            let held = carried
+                .iter()
+                .find(|(_, carried)| carried.widget == bar.widget)
+                .map(|(entity, _)| entity);
+            carry::put_down(&mut commands, held, &mut nodes);
         }
     }
 }

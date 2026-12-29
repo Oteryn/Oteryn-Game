@@ -486,7 +486,7 @@ fn a_filter_held_down_while_the_details_arrive_still_counts() -> TestResult {
         refuses.store(false, Ordering::SeqCst);
         played
             .client
-            .hold("Premium", |app| choice(app, Choice::Premium(Some(true))))?;
+            .hold_down("Premium", |app| choice(app, Choice::Premium(Some(true))))?;
         assert!(
             played
                 .client

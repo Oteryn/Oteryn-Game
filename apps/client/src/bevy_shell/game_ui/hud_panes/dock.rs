@@ -382,23 +382,54 @@ impl Persistence {
     }
 }
 
+/// `showLeftPanel` of OTClient: the left sidebar is there from the start, here on a screen that
+/// has room for it. The second right sidebar, which such a screen used to start with, goes when
+/// the player left it empty and changed nothing else.
 fn wide_layout(mut snapshot: SidebarWidgets, width: f32) -> SidebarWidgets {
-    if width >= 1600. && snapshot.saved_revision.is_none() && snapshot == SidebarWidgets::default()
-    {
-        snapshot.extra = true;
+    let first = snapshot.saved_revision.is_none() && snapshot == SidebarWidgets::default();
+    let former = snapshot
+        == SidebarWidgets {
+            extra: true,
+            ..default()
+        };
+    if width >= 1600. && (first || former) {
+        snapshot.left = true;
+        snapshot.extra = false;
     }
     snapshot
 }
 
 #[test]
 fn wide_dock_preserves_explicit_single_column() {
-    assert!(!wide_layout(SidebarWidgets::default(), 1280.).extra);
-    assert!(wide_layout(SidebarWidgets::default(), 1920.).extra);
+    let sides = |layout: SidebarWidgets| (layout.left, layout.extra);
+    assert_eq!(
+        sides(wide_layout(SidebarWidgets::default(), 1280.)),
+        (false, false)
+    );
+    assert_eq!(
+        sides(wide_layout(SidebarWidgets::default(), 1920.)),
+        (true, false)
+    );
     let saved = SidebarWidgets {
         saved_revision: Some(Vec::new().into()),
         ..default()
     };
-    assert!(!wide_layout(saved, 1920.).extra);
+    assert_eq!(sides(wide_layout(saved, 1920.)), (false, false));
+}
+
+#[test]
+fn a_saved_copy_of_the_former_wide_default_gets_the_left_sidebar() {
+    let mut former = SidebarWidgets {
+        extra: true,
+        saved_revision: Some(Vec::new().into()),
+        ..default()
+    };
+    let shown = wide_layout(former.clone(), 1920.);
+    assert_eq!((shown.left, shown.extra), (true, false));
+    // A sidebar that the player uses stays.
+    former.place(Widget::Skills, Dock::Extra, None);
+    let shown = wide_layout(former, 1920.);
+    assert_eq!((shown.left, shown.extra), (false, true));
 }
 
 pub(super) fn persist(
@@ -413,14 +444,14 @@ pub(super) fn persist(
     // Re-evaluate only pristine layouts while the window settles.
     if state.path.is_some()
         && widgets.saved_revision.is_none()
-        && !widgets.extra
+        && !widgets.left
         && windows
             .single()
             .is_ok_and(|w| w.width() / scale.as_deref().map_or(1., |s| s.0.max(0.01)) >= 1600.)
         && !state.user_layout
         && *widgets == SidebarWidgets::default()
     {
-        widgets.extra = true;
+        widgets.left = true;
     }
     if widgets.extra || widgets.left || widgets.saved_revision.is_some() {
         state.user_layout = true;

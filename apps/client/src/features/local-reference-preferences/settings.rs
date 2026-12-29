@@ -196,6 +196,9 @@ pub struct ReferencePreferences {
     pub chat_context_hotkeys: bool,
     #[serde(default)]
     pub chat_drag_locked: bool,
+    /// The control buttons under the Store button are folded away.
+    #[serde(default)]
+    pub toolbar_folded: bool,
     /// The chat mode the character last chose; `None` keeps the console default.
     #[serde(default)]
     pub chat_mode: Option<ChatMode>,
@@ -418,6 +421,7 @@ impl Default for ReferencePreferences {
             arc_opacity: 100,
             chat_context_hotkeys: false,
             chat_drag_locked: false,
+            toolbar_folded: false,
             chat_mode: None,
             manual_hotkey_profile: false,
             confirm_store_purchase: true,

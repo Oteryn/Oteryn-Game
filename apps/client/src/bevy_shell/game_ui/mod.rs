@@ -44,6 +44,7 @@ mod journal;
 pub(super) mod layout;
 #[cfg(test)]
 pub(super) mod live_client_tests;
+mod map_zoom;
 mod market;
 pub(super) mod minimap;
 pub(super) mod modal;
