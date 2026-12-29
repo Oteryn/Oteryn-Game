@@ -358,22 +358,32 @@ async fn pull_lever(
         .ok_or("step-2-lever:observed=no-placement-key")?;
     let mut key = world.base().digest().to_vec();
     key.extend_from_slice(&placement.to_be_bytes());
-    client.take_events();
-    let expected_revision = character_prep::published_revision(client, &key)?;
-    let payload = oteryn_protocol_oteryn::world_object::encode_use_intent(
-        &oteryn_protocol_oteryn::world_object::WorldObjectTarget {
-            placement: key,
-            expected_revision,
-        },
-    )
-    .map_err(|error| format!("step-2-lever:encode={error:?}"))?;
-    let reply = character_prep::use_payload_unless_busy(client, &payload).await?;
-    let used = crate::qualification::decode_use_reply(&reply.payload)
-        .map_err(|error| format!("step-2-lever:reply={reply:?} decode={error}"))?;
-    evidence(&format!(
-        "W02_CHECK lever revision={expected_revision} status={:?} disposition={used:?} payload={:?}",
-        reply.status, reply.payload
-    ));
+    let mut attempt = 1;
+    let used = loop {
+        client.take_events();
+        let expected_revision = character_prep::published_revision(client, &key)?;
+        let payload = oteryn_protocol_oteryn::world_object::encode_use_intent(
+            &oteryn_protocol_oteryn::world_object::WorldObjectTarget {
+                placement: key,
+                expected_revision,
+            },
+        )
+        .map_err(|error| format!("step-2-lever:encode={error:?}"))?;
+        let reply = character_prep::use_payload_unless_busy(client, &payload).await?;
+        let used = crate::qualification::decode_use_reply(&reply.payload)
+            .map_err(|error| format!("step-2-lever:reply={reply:?} decode={error}"))?;
+        evidence(&format!(
+            "W02_CHECK lever revision={expected_revision} status={:?} disposition={used:?} payload={:?}",
+            reply.status, reply.payload
+        ));
+        // The lever changed after the client saw it: a player looks again and pulls again.
+        if used != oteryn_protocol_oteryn::world_object::UseDisposition::StaleState || attempt == 3
+        {
+            break used;
+        }
+        attempt += 1;
+        client.service_liveness(Duration::from_secs(1)).await?;
+    };
     Ok(used)
 }
 
@@ -439,6 +449,7 @@ pub(super) async fn defeat_faceless_bane(
         if tokio::time::Instant::now() >= limit {
             return Err(fight.report(client, "the room time ran out").into());
         }
+        fight.clear_spectres(client, world, limit).await?;
         fight.press_tiles(client, world, limit).await?;
         if !fight.killed {
             fight.strike(client, world).await?;
@@ -604,6 +615,77 @@ impl Fight {
         Ok(())
     }
 
+    /// Take the first step of `path` and heal while it lasts. The general walk would fight a
+    /// monster in the way for up to a minute, and nobody would heal the fighter meanwhile.
+    async fn step(
+        &mut self,
+        client: &mut DevClientSession,
+        world: &BundleWorld,
+        path: &[StepDirection],
+    ) -> TestResult {
+        let Some(&direction) = path.first() else {
+            return Ok(());
+        };
+        let wait = match harness_support::route_step(client, world, direction).await {
+            Ok(wait_ms) => Duration::from_millis(u64::from(wait_ms)),
+            Err(error) => {
+                self.last_walk = Some(error.to_string());
+                Duration::from_millis(250)
+            }
+        };
+        self.observe(client, wait).await
+    }
+
+    /// Kill the spectres that the boss calls when it heals itself; they hit the fighter and
+    /// stand on the way to the tiles.
+    async fn clear_spectres(
+        &mut self,
+        client: &mut DevClientSession,
+        world: &BundleWorld,
+        limit: tokio::time::Instant,
+    ) -> TestResult {
+        let end = limit.min(tokio::time::Instant::now() + Duration::from_secs(90));
+        while !self.killed && tokio::time::Instant::now() < end {
+            self.observe(client, Duration::from_millis(200)).await?;
+            let here = tile(client.world_spatial().actor_position)?;
+            let distance = |at: TilePos| here.x.abs_diff(at.x).max(here.y.abs_diff(at.y));
+            let nearest = client
+                .world_entities()
+                .into_iter()
+                .flat_map(|entities| entities.others())
+                .filter(|entry| {
+                    entry.kind == oteryn_dev_client::EntityKind::Creature
+                        && entry.entity != self.boss
+                })
+                .filter_map(|entry| Some((entry.entity, tile(entry.position).ok()?)))
+                .filter(|(_, at)| at.floor == here.floor)
+                .min_by_key(|(_, at)| distance(*at));
+            let Some((spectre, at)) = nearest else {
+                return Ok(());
+            };
+            if distance(at) > 1 {
+                let taken = visible_blocking_tiles(client);
+                let beside = |tile: TilePos| {
+                    tile != at && tile.x.abs_diff(at.x).max(tile.y.abs_diff(at.y)) <= 1
+                };
+                let Some(path) = route_avoiding(world, here, beside, |at| !taken.contains(&at))
+                else {
+                    continue;
+                };
+                self.step(client, world, &path).await?;
+            }
+            let target = client
+                .session_mut()
+                .combat_state()
+                .and_then(|state| state.target);
+            if target != Some(spectre) {
+                full_row_a18::attack(client, Some(&spectre)).await?;
+            }
+            self.speak_attack(client).await?;
+        }
+        Ok(())
+    }
+
     /// Step onto six tiles that count again.
     async fn press_tiles(
         &mut self,
@@ -633,9 +715,7 @@ impl Fight {
             };
             // One step at a time: the fighter also heals on the way. A monster can step into the
             // way; then the next round picks another tile.
-            if let Err(error) = walk(client, world, &path[..path.len().min(1)]).await {
-                self.last_walk = Some(error.to_string());
-            }
+            self.step(client, world, &path).await?;
             let reached = tile(client.world_spatial().actor_position)?;
             if ready(reached) {
                 self.pressed.insert(reached, tokio::time::Instant::now());
@@ -663,9 +743,8 @@ impl Fight {
                     here,
                     |at| at.x.abs_diff(ARRIVAL.x) <= 1 && at.y.abs_diff(32562) <= 1,
                     |at| !taken.contains(&at),
-                ) && let Err(error) = walk(client, world, &path).await
-                {
-                    self.last_walk = Some(error.to_string());
+                ) {
+                    self.step(client, world, &path).await?;
                 }
                 continue;
             };
@@ -673,10 +752,8 @@ impl Fight {
                 |here: TilePos| here != at && here.x.abs_diff(at.x).max(here.y.abs_diff(at.y)) <= 1;
             if !beside(here) {
                 let taken = visible_blocking_tiles(client);
-                if let Some(path) = route_avoiding(world, here, beside, |at| !taken.contains(&at))
-                    && let Err(error) = walk(client, world, &path).await
-                {
-                    self.last_walk = Some(error.to_string());
+                if let Some(path) = route_avoiding(world, here, beside, |at| !taken.contains(&at)) {
+                    self.step(client, world, &path).await?;
                 }
             }
             let target = client

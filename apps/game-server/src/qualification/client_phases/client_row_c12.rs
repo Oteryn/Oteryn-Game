@@ -688,11 +688,9 @@ pub(super) fn collect_hits(
     spell: NonZeroU32,
     hits: &mut Vec<u64>,
 ) -> TestResult {
-    for event in events {
-        if let SessionEvent::Presentation(delta) = event {
-            frame_capture::attributed_hits(&delta.value, own, target, spell.get(), hits)?;
-        }
-    }
+    let mut sequenced = Vec::new();
+    collect_authored_hits(events, own, target, spell, &mut sequenced)?;
+    hits.extend(sequenced.into_iter().map(|(_, hit)| hit));
     Ok(())
 }
 
