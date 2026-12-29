@@ -50,7 +50,7 @@ pub(in super::super) fn client_entry(capacity: usize, client: ClientEntry) -> Te
 }
 
 pub(in super::super) fn exit_scenario(block_write: bool) -> TestResult {
-    scenario_inner(false, 3, None, None, false, Some(block_write))
+    scenario_inner(false, 32, None, None, false, Some(block_write))
 }
 
 fn scenario_inner(
@@ -286,6 +286,7 @@ fn scenario_inner(
                 .map_err(|_| "Soulpit USE failed")?
                 .ok_or("Soulpit USE not routed")?;
             if capacity < 12 {
+                assert!(exit_check.is_none(), "an exit regression must enter the Instance");
                 assert_eq!(result.disposition, UseDisposition::Rejected);
                 assert_eq!(entry_counts(&h).await?, (2, 0, 0, 0));
                 assert_eq!(
@@ -394,10 +395,11 @@ fn scenario_inner(
                     .activity_runtimes
                     .finish_switch(admitted, switch.destination)
                     .map_err(|_| "deliver entry barrier")?;
-                if block_write {
+                let occupant = if block_write {
                     sqlx::query("ALTER TABLE game_activity_runtime_returns ADD CHECK (false)")
                         .execute(&h.pool)
                         .await?;
+                    None
                 } else {
                     let placement = crate::durability::activity_handoff::ActivityHandoffOwner::new(
                         h.root.clone(),
@@ -415,19 +417,16 @@ fn scenario_inner(
                         .map_err(debug)?;
                     let at = runtime.read_actor_position(occupant).map_err(debug)?;
                     let cell = placement.exit_position.cell;
+                    let exit = MovementLocalPosition {
+                        x: cell.x,
+                        y: cell.y,
+                        floor: cell.floor,
+                    };
                     runtime
-                        .relocate_arena_player(
-                            occupant,
-                            session,
-                            at,
-                            MovementLocalPosition {
-                                x: cell.x,
-                                y: cell.y,
-                                floor: cell.floor,
-                            },
-                        )
+                        .relocate_arena_player(occupant, session, at, exit)
                         .map_err(debug)?;
-                }
+                    Some((occupant, exit))
+                };
                 let result = crate::gameplay_transport::BossActivityHandoff
                     .return_from_soulpit(
                         &destination.activities(),
@@ -456,13 +455,20 @@ fn scenario_inner(
                     );
                 } else {
                     result.map_err(|_| "authenticated return to an occupied Soulpit exit")?;
-                    assert!(
-                        owner
-                            .activity_runtimes
-                            .pending_switch(switch.destination)
-                            .map_err(|_| "return barrier")?
-                            .is_some()
-                    );
+                    let back = owner
+                        .activity_runtimes
+                        .pending_switch(switch.destination)
+                        .map_err(|_| "return barrier")?
+                        .ok_or("return scope switch")?;
+                    let (occupant, exit) = occupant.ok_or("stationary exit occupant")?;
+                    let returned = back.destination.runtime_actor.ok_or("Channel successor")?;
+                    let runtime = owner.runtime.lock().await;
+                    for actor in [occupant, returned] {
+                        assert_eq!(
+                            runtime.read_actor_position(actor).map_err(debug)?.position(),
+                            exit
+                        );
+                    }
                 }
                 drop(destination);
                 drop(owner);
