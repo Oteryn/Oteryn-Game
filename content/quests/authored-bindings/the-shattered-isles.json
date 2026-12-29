@@ -1141,9 +1141,11 @@
               "outfit": null,
               "achievement": null,
               "reply": [
-                "Read all three plans in the Nargor tavern."
+                "Wear a pirate hat, shirt, knee breeches and boots. Ask Vulturenose to let you enter the tavern on Nargor, then read all three plans and report back."
               ],
               "sources": [
+                "https://tibia.fandom.com/wiki/The_Shattered_Isles_Quest/Spoiler",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/vulturenose.lua:56-68",
                 "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/raymond_striker.lua:100-109"
               ],
               "requires": [
