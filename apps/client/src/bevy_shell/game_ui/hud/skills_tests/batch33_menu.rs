@@ -252,3 +252,36 @@ fn low_hit_points_mana_and_capacity_are_red() -> TestResult {
         client.wait("red mana and capacity", |app| red(app) == [3, 5])
     })
 }
+
+/// `bindAutoPress` of OTClient's scrollbar: a held arrow steps at the press, again after 250 ms
+/// and then every 30 ms; the release adds nothing.
+#[test]
+fn a_held_scroll_arrow_keeps_scrolling() -> TestResult {
+    scenario(|| {
+        let folder = tempfile::tempdir()?;
+        let mut client = started(&folder.path().join("preferences.json"))?;
+        let list = {
+            let world = client.app.world();
+            let mut current = world.resource::<GameRegions>().skills;
+            while world.get::<bevy::ui_widgets::ScrollArea>(current).is_none() {
+                current = world.get::<ChildOf>(current).ok_or("the list")?.parent();
+            }
+            current
+        };
+        let at = |app: &App| app.world().get::<ScrollPosition>(list).map(|place| place.y);
+        let start = at(&client.app).ok_or("the place")?;
+        let pressed = std::time::Instant::now();
+        client.hold("the arrow", arrow)?;
+        let first = at(&client.app).ok_or("the place")?;
+        assert!(first > start, "the press did not scroll");
+        client.wait("the next step", |app| at(app).is_some_and(|y| y > first))?;
+        assert!(pressed.elapsed() >= std::time::Duration::from_millis(250));
+        client.drop_held()?;
+        let last = at(&client.app);
+        for _ in 0..3 {
+            client.app.update();
+        }
+        assert_eq!(at(&client.app), last, "the arrow scrolls after the release");
+        Ok(())
+    })
+}

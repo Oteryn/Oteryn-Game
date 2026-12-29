@@ -145,35 +145,71 @@ fn header_press_drag_and_bounds_use_real_pointer_observers() -> Result {
     Ok(())
 }
 #[test]
-fn body_press_cannot_become_a_header_drag_after_crossing_the_caption() -> Result {
+fn the_free_background_moves_the_dialog_as_its_caption_does() -> Result {
     let (mut app, window, panel) = app(1., 1.);
     let body = Vec2::new(320., 290.);
-    press_at(
-        &mut app,
-        panel,
-        window,
-        body,
-        PointerId::Mouse,
-        PointerButton::Primary,
-    )?;
-    move_to(
-        &mut app,
-        panel,
-        window,
-        body,
-        Vec2::new(50., -35.),
-        PointerId::Mouse,
-        PointerButton::Primary,
-        true,
-    )?;
-    assert_eq!(translation(&app, panel)?, Vec2::ZERO);
-    assert!(
-        app.world()
-            .get::<DragState>(panel)
-            .ok_or("state")?
-            .gesture
-            .is_none()
-    );
+    let text = app
+        .world_mut()
+        .spawn((Node::default(), ChildOf(panel)))
+        .id();
+    for (origin, moved) in [(panel, Vec2::new(50., -35.)), (text, Vec2::new(100., -70.))] {
+        press_at(
+            &mut app,
+            origin,
+            window,
+            body,
+            PointerId::Mouse,
+            PointerButton::Primary,
+        )?;
+        move_to(
+            &mut app,
+            origin,
+            window,
+            body,
+            Vec2::new(50., -35.),
+            PointerId::Mouse,
+            PointerButton::Primary,
+            true,
+        )?;
+        assert_eq!(translation(&app, panel)?, moved);
+        app.world_mut().trigger(PointerRelease {
+            entity: origin,
+            pointer: pointer(window, body, PointerId::Mouse)?,
+            button: PointerButton::Primary,
+            hit: HitData::new(Entity::PLACEHOLDER, 0., None, None),
+        });
+    }
+    Ok(())
+}
+#[test]
+fn a_list_or_an_answering_part_of_the_body_does_not_move_the_dialog() -> Result {
+    let (mut app, window, panel) = app(1., 1.);
+    let body = Vec2::new(320., 290.);
+    let list = app.world_mut().spawn((ScrollArea, ChildOf(panel))).id();
+    let row = app.world_mut().spawn((Node::default(), ChildOf(list))).id();
+    let map = app
+        .world_mut()
+        .spawn((Node::default(), ChildOf(panel)))
+        .observe(|_: On<PointerDrag>| {})
+        .id();
+    for (origin, button) in [
+        (row, PointerButton::Primary),
+        (map, PointerButton::Primary),
+        (panel, PointerButton::Secondary),
+    ] {
+        press_at(&mut app, origin, window, body, PointerId::Mouse, button)?;
+        move_to(
+            &mut app,
+            origin,
+            window,
+            body,
+            Vec2::splat(40.),
+            PointerId::Mouse,
+            button,
+            true,
+        )?;
+        assert_eq!(translation(&app, panel)?, Vec2::ZERO);
+    }
     Ok(())
 }
 #[test]

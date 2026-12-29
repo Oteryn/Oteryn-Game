@@ -324,6 +324,7 @@ pub(super) fn install(app: &mut App) {
             Update,
             (
                 context_menu::layout,
+                scroll::repeat,
                 scroll::shade,
                 (project, float::project).chain(),
                 float::escape,
