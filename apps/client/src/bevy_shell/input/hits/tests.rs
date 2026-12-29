@@ -21,6 +21,7 @@ use winit::{
 };
 mod batch15_chase;
 mod batch15_mount;
+mod batch31_touch;
 mod battle_keys;
 mod click_walk;
 mod crosshair;

@@ -17,6 +17,7 @@ use tokio::sync::mpsc::UnboundedReceiver;
 
 mod batch10_wheel;
 mod batch19_pointer;
+mod batch31_touch;
 mod checks;
 pub(in crate::bevy_shell) mod options_page;
 mod player_input;
