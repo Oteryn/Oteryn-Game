@@ -1085,7 +1085,7 @@
         {
           "creates_canonical_identities": false,
           "path": "content/items/definitions/spell-native-profiles.json",
-          "record_count": 12652,
+          "record_count": 12660,
           "representation": "native_profile_overlay",
           "runtime_activation": false,
           "schema": "OTERYN_NATIVE_ITEM_PROFILES/v1",
@@ -1093,7 +1093,7 @@
             "kind": "rust_serde",
             "path": "apps/game-server/src/content/native_gameplay.rs#ItemProfilesDocument"
           },
-          "sha256": "3feb257a7cfae0acd149799f9513d36968dd7e5d088a6281c97726ddf5bdfa3b"
+          "sha256": "481f441cfff2f66c9ef99a0745fd2d667f39c2d69466a26637bdc051cb1cc242"
         },
         {
           "creates_canonical_identities": false,

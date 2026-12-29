@@ -280,7 +280,14 @@ def generate(
             objects,
             capture,
         )
-    eligibility = equipment_eligibility.load_facts(root)
+    # The decay projection admits its own Items after this point.
+    present = {
+        row["production_definition"]["production_key"]
+        for row in original_document["records"]
+    }
+    facts = equipment_eligibility.load_facts(root)
+    eligibility = [fact for fact in facts if fact["key"] in present]
+    late = [fact for fact in facts if fact["key"] not in present]
     equipment_eligibility.complete(original_document, eligibility)
     equipment_eligibility.complete(enriched, eligibility)
     for provider in (original_document, enriched):
@@ -316,6 +323,18 @@ def generate(
     # Project xdecay after the specialized owners so their existing records
     # keep their non-temporal facts, including those in the SRX-1 supplement.
     crystal_item_decay.apply_to_providers(root, original_document, updates, order)
+    late_keys = {fact["key"] for fact in late}
+    client_item_admissions.apply_audit(
+        root,
+        {
+            row["production_definition"]["production_key"]: row["semantics"]
+            for row in original_document["records"]
+            if row["production_definition"]["production_key"] in late_keys
+        },
+        objects,
+        capture,
+    )
+    equipment_eligibility.complete(original_document, late)
     # Ground-only decoration records can omit unknown field conditions.
     # Keep the separate source records used by exact policy witnesses intact.
     decoration_keys = {
