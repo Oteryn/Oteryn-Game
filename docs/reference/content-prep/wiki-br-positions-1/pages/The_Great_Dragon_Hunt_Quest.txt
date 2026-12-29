@@ -1,0 +1,186 @@
+Source: tibiawiki.com.br page source, read 2026-12-29. Text by the TibiaWiki BR contributors.
+￼
+￼
+￼
+￼
+￼
+￼
+￼
+￼
+I Smell a Rat Quest
+￼
+Há algo de podre sob Thais, e não é só o esgoto! Infiltre-se na cidade dos ratos, liberte um rei esquecido e enfrente o poder da ganância. Nosso spoiler mostra o caminho!
+Saiba mais ➔
+￼
+Winter Update 2026
+￼
+Explore as novas quests, bosses, criaturas e equipamentos. Confira nossos spoilers e guias e prepare-se para o lançamento oficial do Update de Inverno 2026!
+Saiba mais ➔
+￼
+Banner's Return Quest
+￼
+Desvende a traição contra Banner e conquiste seu Omega Knight Outfit! Confira mapas e estratégias do boss em nosso guia com Modo História e Modo Expresso.
+Saiba mais ➔
+￼
+Exibir código-fonte para The Great Dragon Hunt Quest
+← The Great Dragon Hunt Quest
+￼
+￼
+Ir para navegação
+Ir para pesquisar
+Você não possui permissão para editar esta página, pelo seguinte motivo:
+A ação que você tentou executar está limitada a usuários de um dos seguintes grupos: Usuários, Membros_Honorários, Ajudantes, Editores, Revisores, Burocratas, Administradores.
+￼
+Você pode ver e copiar o código desta página.
+{{Infobox_Quest|List={{{1|}}}|GetValue={{{GetValue|}}}
+| name        = The Great Dragon Hunt Quest
+| reward      = [[Achievement]] e aleatoriamente: [[Life Ring]], [[Platinum Coin]]s, [[Red Gem]], [[Small Sapphire]], [[Small Emerald]], [[Small Ruby]], [[Strong Health Potion]] ou [[Strong Mana Potion]].
+| location    = [[Adventurers' Guild]], [[Port Hope]].
+| premium     = sim
+| lvl         = 0
+| lvlreq      = 40
+| duration    = Curta
+| team        = 1 jogador
+| dif         = 1
+| imgleg      = Hoard of Dragon Gold
+| quests      = 
+| dangers     = [[Dragon]]s, [[Dragon Hatchling]]s, [[Dragon Lord]]s e [[Dragon Lord Hatchling]]s.
+| legend      = Nas profundezas de Kha'zeel, descansa o tentador tesouro dos dragões. Riquezas aguardam aqueles que ousarem derrotar seus guardiões.
+| implemented = 10.80
+| spoiler     = 
+{{TOC_left}}
+{{Aviso Questline|questline=Adventurers Guild}}
+= Método =
+Para começar essa quest, siga para o covil dos dragões ao nordeste de [[Port Hope]], ({{mapa|32983,32646,7:4|aqui}}).
+
+[[Arquivo:The Great Dragon Hunt Quest Mapa 1.png]]
+
+Ao entrar nesta caverna pela primeira vez, você pode pegar uma [[Red Dragon Scale]] em um cadáver e aparecerá uma mensagens dizendo que você encontrou restos de um falecido guerreiro que falhou em uma missão de caçar os terríveis dragões. Assim, a quest automaticamente se iniciará. 
+
+[[Arquivo:The Great Dragon Hunt Quest Imagem 1.png]]
+
+== O Tesouro dos Dragões ==
+Sua missão é matar 50 [[Dragon]]s e [[Dragon Lord]]s.
+
+[[Arquivo:The Great Dragon Hunt Quest Imagem 2.png]]
+
+Após matar os 50 dragões, você poderá pegar a sua recompensa.
+
+'''Notas''':
+* Apenas as Dragon Lairs de [[Dragon Lair (Kha'zeel)|Kha'zeel]] contam para essa quest.
+* Os [[Dragon Hatchling]]s e [[Dragon Lord Hatchling]]s não contam.
+* Você pode verificar no [[Quest Log]] a quantidade necessária e o quanto você já matou.
+* A cada 50 dragões mortos, você poderá abrir o [[Hoard of Dragon Gold]], então mesmo que você mate mais criaturas que o necessário, a contagem irá se reiniciar em zero ao clicar nesse baú de tesouro.
+
+== Recompensa ==
+Existem alguns [[Hoard of Dragon Gold|tesouros de dragões]] espalhados nestas cavernas e um outro nas [[Kha'zeel Mountains]], ({{mapa|33154,32546,6:4|aqui}}).
+
+[[Arquivo:The Great Dragon Hunt Quest Imagem 3.png]]
+
+Ao matar a quantidade exigida, você poderá abrir os [[Hoard of Dragon Gold]] e obter alguns dos seguintes tesouros:
+
+* [[Life Ring]]
+* 5 [[Platinum Coin]]s
+* [[Red Gem]]
+* [[Small Sapphire]], [[Small Emerald]] e [[Small Ruby]]
+* 08 [[Strong Health Potion]]
+* 10 [[Strong Mana Potion]]
+
+{{DASH|[[Arquivo:Achievement.gif]] Ao repetir a quest 10 vezes, você receberá o achievement '''"{{Achievement|Hoard of the Dragon}}"'''.}}
+}}
+
+Predefinições usadas nesta página:
+￼
+Predefinição:Achievement (ver código-fonte) (protegida)
+￼
+Predefinição:Aviso Questline (ver código-fonte) (protegida)
+￼
+Predefinição:DASH (ver código-fonte) (protegida)
+￼
+Predefinição:Infobox Criatura/Categoria Boss Quest (ver código-fonte)
+￼
+Predefinição:Infobox Quest (ver código-fonte) (protegida)
+￼
+Predefinição:Mapa (ver código-fonte) (protegida)
+￼
+Predefinição:TOC left (ver código-fonte) (protegida)
+￼
+Predefinição:Tip2 (ver código-fonte) (protegida)
+￼
+Predefinição:Version Date (ver código-fonte) (protegida)
+￼
+Predefinição:Vídeos (ver código-fonte) (protegida)
+Retornar para The Great Dragon Hunt Quest.
+Menu de navegação
+Crie uma conta
+Entrar
+Página
+Discussão
+Ler
+Ver código-fonte
+Ver histórico
+Pesquisa
+Pesquisar em Tibia Wiki - A Enciclopédia do Tibia
+Pesquisar
+Ir
+￼
+Home
+Mudanças recentes
+Página aleatória
+Rank Editores
+Contato
+Sobre Tibia
+O que é Tibia
+Guia Rapido
+Manual
+Dicas de Segurança
+Cyclopedia
+Itens
+Bestiary
+Charms
+Mapa
+Casas
+Guildhalls
+Bosstiary
+Store
+Magical Archive
+Utilidades
+Calculadoras
+Imbuement Tool
+Outfitter
+Menu
+Achievements
+Bibliotecas
+Cidades
+Construções
+Criaturas
+Locais de Caça
+Magias
+Mini World Changes
+Montarias
+NPCs
+Objetos
+Outfits
+Quests
+Runas
+Servidores
+Tasks Diárias
+Tibiadrome
+Updates
+World Changes
+World Quests
+Ferramentas
+Páginas afluentes
+Mudanças relacionadas
+Páginas especiais
+Informações da página
+
+
+
+
+￼
+Nossa política
+Sobre o Tibia Wiki - A Enciclopédia do Tibia
+Alerta de conteúdo
+￼
+￼
