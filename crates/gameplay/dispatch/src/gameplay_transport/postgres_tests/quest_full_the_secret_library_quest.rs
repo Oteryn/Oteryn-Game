@@ -6,6 +6,7 @@ use super::{
     quest_world_callbacks_fixtures::callback,
     the_way_of_the_monk_journey_fixtures as journey,
 };
+use crate::gameplay_transport::quest_callbacks::threatened_dreams::LIGHT_TEST_TIME;
 use oteryn_gameplay_quests::quest::world_callbacks::Position;
 use oteryn_protocol_oteryn::{
     npc_service::NpcIntentDisposition,
@@ -91,7 +92,9 @@ fn dedoras_high_and_dry_postgres() -> TestResult {
             j.use_at(chest, ordinal, Rejected).await?;
             assert_eq!(carried(j.h, 28650).await?, 1);
             j.seat(beside(scope.position)).await?;
-            j.use_at(scope.position, scope.ordinal, Rejected).await?;
+            LIGHT_TEST_TIME
+                .scope(0, j.use_at(scope.position, scope.ordinal, Rejected))
+                .await?;
             assert_eq!(stage(j.h, navigation).await?, None);
             j.seat(beside(heap)).await?;
             let map = j.owner.bundle_map().ok_or("world")?;
@@ -108,7 +111,14 @@ fn dedoras_high_and_dry_postgres() -> TestResult {
             assert_eq!(stage(j.h, navigation).await?, Some(2));
             assert_eq!(carried(j.h, 28707).await?, 0);
             j.seat(beside(scope.position)).await?;
-            j.use_at(scope.position, scope.ordinal, Committed).await?;
+            let noon = 720 * crate::world_clock::TIBIAN_MINUTE_MS;
+            LIGHT_TEST_TIME
+                .scope(noon, j.use_at(scope.position, scope.ordinal, Rejected))
+                .await?;
+            assert_eq!(stage(j.h, navigation).await?, Some(2));
+            LIGHT_TEST_TIME
+                .scope(0, j.use_at(scope.position, scope.ordinal, Committed))
+                .await?;
             assert_eq!(stage(j.h, navigation).await?, Some(3));
             j.seat(beside(raft)).await?;
             j.step(East).await?;
