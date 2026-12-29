@@ -73,7 +73,6 @@ async fn journey(admin: String) -> TestResult {
         world.map_revision_digest(),
         (origin.x, origin.y, origin.floor),
     );
-    let entry_pin = baseline.into_channel_pin();
     let deps = Dependencies::with_content_and_capacity(
         pin.clone(),
         world_room.clone(),
@@ -118,7 +117,7 @@ async fn journey(admin: String) -> TestResult {
     );
     super::boss_activity_fixtures::issue_content_and_reset_with_runtime_pin(
         &h,
-        &entry_pin,
+        &pin,
         &pin,
         world.map_revision(),
     )
