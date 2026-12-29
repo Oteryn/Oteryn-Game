@@ -25,6 +25,7 @@ use oteryn_gameplay_quests::quest::{
 };
 use oteryn_protocol_oteryn::{npc_service::NpcIntentDisposition, world_object::UseDisposition};
 use std::time::Instant;
+
 #[test]
 fn druid_outfits_journey() -> TestResult {
     let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
@@ -111,12 +112,13 @@ fn scenario() -> TestResult {
             let cells = world
                 .movement_cells(activated.qualified_room().movement_cells())
                 .map_err(debug)?;
+            let frame = world.frame_binding_digest(deps.admitted.world_id);
             let pin = ChannelContentPin::from_activation(
                 deps.admitted.world_id,
                 1,
                 generation.identity().server_artifact_digest(),
                 generation.identity().client_artifact_digest(),
-                activated.frame_binding().digest(),
+                frame,
                 world.map_revision_digest(),
                 (
                     i32::from(trigger.x),
@@ -128,7 +130,7 @@ fn scenario() -> TestResult {
                 .qualified_room()
                 .bundle_view(
                     cells.clone(),
-                    activated.frame_binding().digest(),
+                    frame,
                     world.map_revision_digest(),
                     crate::content::NativeEntryStart {
                         x: i32::from(trigger.x),
@@ -187,6 +189,7 @@ fn scenario() -> TestResult {
                 .await
                 .map_err(|()| "fence")?
                 .ok_or("fence")?;
+            deps.bind_lease(fence.item_fence()).await?;
             admitted.item_fence = Some(fence.item_fence());
             sqlx::query("INSERT INTO game_control_scope_grants VALUES (session_user, encode($1,'hex')::uuid, encode($2,'hex')::uuid, 4)")
                     .bind(id(42).as_slice()).bind(id(43).as_slice())
@@ -194,7 +197,7 @@ fn scenario() -> TestResult {
             sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid, encode($2,'hex')::uuid, 1, NULL, $3, $4, $5)")
                     .bind(id(42).as_slice()).bind(id(43).as_slice())
                     .bind(generation.identity().server_artifact_digest().as_slice())
-                    .bind(generation.identity().client_artifact_digest().as_slice()).bind(activated.frame_binding().digest().as_slice()).execute(&h.pool).await?;
+                    .bind(generation.identity().client_artifact_digest().as_slice()).bind(frame.as_slice()).execute(&h.pool).await?;
             let fresh = super::fresh_fixture::fresh::Source::new(0)?.request()?;
             h.root
                 .initialize_admission_equipment(
@@ -249,6 +252,7 @@ fn scenario() -> TestResult {
         h.cleanup().await
     })
 }
+
 fn step<'a>(callbacks: &'a [RewardCallback], suffix: &str) -> TestResult<&'a RewardCallback> {
     let key = format!("oteryn:quest-reward/l7-druid-{suffix}");
     callbacks
@@ -329,6 +333,10 @@ async fn collect(
     assert_eq!(quantity(h, &tool.item).await?, 0);
     assert_eq!(quantity(h, sample).await?, 1);
     assert_eq!(stage(h, &row.storage[0].track).await?, 1);
+    if row.effects.startup_transform.is_some() {
+        let timer = row.state_operations.first().ok_or("harvest timer")?;
+        assert!(stage(h, &timer.track).await? > 0);
+    }
     Ok(())
 }
 
@@ -341,6 +349,28 @@ async fn play(
     [flower, water, chest]: [&Callback; 3],
 ) -> TestResult {
     let site = binding(chest)?;
+    for (suffix, expected) in [
+        (
+            "body",
+            &[
+                ("oteryn:item.tibia.i5896", 50),
+                ("oteryn:item.tibia.i5897", 50),
+            ][..],
+        ),
+        ("griffinclaw", &[("oteryn:item.tibia.i5937", 1)]),
+        ("water", &[("oteryn:item.tibia.i5939", 1)]),
+        ("dust", &[("oteryn:item.tibia.i5906", 100)]),
+        ("chain", &[("oteryn:item.tibia.i5940", 1)]),
+    ] {
+        let inputs = &step(callbacks, suffix)?.take;
+        assert!(
+            inputs
+                .iter()
+                .map(|item| (item.item.as_str(), item.count))
+                .eq(expected.iter().copied()),
+            "{suffix}"
+        );
+    }
     let door = Position {
         y: site.position.y - 1,
         ..site.position
