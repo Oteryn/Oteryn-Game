@@ -3,6 +3,8 @@
 use super::*;
 use std::collections::BTreeSet;
 
+#[path = "batch22_phases.rs"]
+mod batch22_phases;
 #[path = "batch8_effects.rs"]
 mod batch8_effects;
 #[path = "batch8_emblems.rs"]
