@@ -10397,10 +10397,15 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "As I was just saying to the others, 'this brave fellow will bring me my mining helmet back' and here you are with it!! Here take my spare helmet, I don't need it anymore!"
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/budrik.lua:sha256:0bad10f01b039dfb0a8f0460b36a0429c1eb498cb504b378ef4aaba005056aa5"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/budrik.lua:sha256:0bad10f01b039dfb0a8f0460b36a0429c1eb498cb504b378ef4aaba005056aa5",
+        "https://tibia.fandom.com/wiki/To_Outfox_a_Fox_Quest/Spoiler#Transcripts",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/budrik.lua:67-74"
+      ],
+      "failure_reply": [
+        "We presume the hideout of The Horned Fox is somewhere in the south-west near the coast, good luck finding my mining helmet!"
       ]
     },
     {

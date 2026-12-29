@@ -1335,6 +1335,16 @@ def build():
         take=[(139, 1)],
         give=(875, 1),
     )
+    callbacks[-1]["reply"] = [
+        "As I was just saying to the others, 'this brave fellow will bring me my mining helmet back' and here you are with it!! Here take my spare helmet, I don't need it anymore!"
+    ]
+    callbacks[-1]["failure_reply"] = [
+        "We presume the hideout of The Horned Fox is somewhere in the south-west near the coast, good luck finding my mining helmet!"
+    ]
+    callbacks[-1]["sources"].extend([
+        "https://tibia.fandom.com/wiki/To_Outfox_a_Fox_Quest/Spoiler#Transcripts",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/budrik.lua:67-74",
+    ])
     add(
         "sam-backpack",
         "sam_s_old_backpack_quest",
