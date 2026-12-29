@@ -47,7 +47,7 @@ pub(super) fn world(
 }
 
 pub(super) async fn exercise(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
     h: &Harness,
     callback: &Callback,
@@ -163,6 +163,11 @@ pub(super) async fn exercise(
     assert!(matches(map, callback, key));
     let task = callback.storage.get(1).ok_or("Ceiron task")?;
     super::rottin_rewards_fixtures::seed_tracks(h, owner, admitted, &[(&task.track, 1)]).await?;
+    owner.clock_origin = owner
+        .clock_origin
+        .checked_sub(std::time::Duration::from_secs(1))
+        .ok_or("semantic clock")?;
+    let map = owner.bundle_map().ok_or("map after task")?;
     let command = admitted.continuity.next_command_id;
     let (next, result, actual) = super::item_craft_fixtures::exchange(
         owner,

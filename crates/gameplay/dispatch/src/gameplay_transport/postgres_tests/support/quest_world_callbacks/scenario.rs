@@ -4177,7 +4177,7 @@ fn scenario_case(
             ))
             .await?;
         } else if griffinclaw {
-            Box::pin(q115_druid_griffinclaw::exercise(&owner, &mut admitted, &h, &callback, fence)).await?;
+            Box::pin(q115_druid_griffinclaw::exercise(&mut owner, &mut admitted, &h, &callback, fence)).await?;
         } else if m44_flower {
             pin_scenario_future!(super::super::m44_flower_lifecycle_fixtures::exercise(
                 &owner,
