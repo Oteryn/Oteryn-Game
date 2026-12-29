@@ -42,6 +42,9 @@ const STEP: Duration = Duration::from_secs(60);
 /// Crystal's Item list with the ids that an Action script or a rune spell registers.
 const CRYSTAL: &str =
     include_str!("../../../../../tools/qualification/item_audit/crystal_items.tsv");
+/// The Items among them that a client always uses on a target. A USE without one does nothing.
+const USE_WITH: &str =
+    include_str!("../../../../../tools/qualification/item_audit/client_use_with.txt");
 
 /// The fixture profile of each vocation, all of them at `LEVEL`.
 const PROFILES: [(&str, &str); 5] = [
@@ -389,6 +392,10 @@ impl Item {
 }
 
 fn crystal_uses() -> BTreeMap<u32, &'static str> {
+    let use_with: BTreeSet<u32> = USE_WITH
+        .lines()
+        .filter_map(|line| line.parse().ok())
+        .collect();
     CRYSTAL
         .lines()
         .filter(|line| !line.starts_with('#'))
@@ -398,6 +405,7 @@ fn crystal_uses() -> BTreeMap<u32, &'static str> {
             fields.next()?;
             Some((id, fields.next()?))
         })
+        .filter(|(id, kind)| *kind != "action" || !use_with.contains(id))
         .collect()
 }
 
@@ -1428,7 +1436,7 @@ mod tests {
         assert_eq!(potion.potion, Some([Some((125, 175)), None]));
         assert_eq!(potion.flask, Some(285));
         assert_eq!(items[&3577].food_seconds, Some(180));
-        assert!(potion.action && potion.stackable);
+        assert!(potion.stackable);
         assert_eq!(items[&3412].slot, Some(EquipmentSlot::LeftHand));
         assert_eq!(items[&2920].slot, Some(EquipmentSlot::Ammo));
         assert!(items[&2920].action, "Crystal lights a torch on USE");
@@ -1438,6 +1446,8 @@ mod tests {
         assert_eq!(items[&3100].regeneration[0], Some((6, 6_000)));
         assert!(items[&3086].invisible && items[&3086].duration != 0);
         assert!(items[&3088].mana_shield);
+        // A torch is lit without a target, a rope needs one.
+        assert!(items[&2920].action && !items[&3003].action);
         assert!(items[&2992].armed && !items[&2920].armed);
         assert!(items[&12_669].for_none_only() && !items[&11_686].for_none_only());
         let teeth = items[&10_311].look_parts(2);
