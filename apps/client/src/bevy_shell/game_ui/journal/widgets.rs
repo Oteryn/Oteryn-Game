@@ -238,6 +238,9 @@ pub(super) fn build(
         let options = row(commands, left);
         for kind in [Kind::Sort, Kind::Completed] {
             let button = action(commands, skin, options, key, kind, "", 154.);
+            if matches!(kind, Kind::Sort) {
+                commands.entity(button).observe(sort_menu);
+            }
             let label = commands
                 .spawn((
                     source::button_caption("", skin.font.clone()),
@@ -368,8 +371,10 @@ pub(super) fn build(
         commands.entity(root).add_child(validation);
     }
     let footer = row(commands, root);
-    action(commands, skin, footer, key, Kind::Previous, "Previous", 90.);
-    action(commands, skin, footer, key, Kind::Next, "Next", 90.);
+    if key.tab == Tab::Spells {
+        action(commands, skin, footer, key, Kind::Previous, "Previous", 90.);
+        action(commands, skin, footer, key, Kind::Next, "Next", 90.);
+    }
     action(commands, skin, footer, key, Kind::Close, "Close", 80.);
     Widgets {
         root,

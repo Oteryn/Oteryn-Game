@@ -19,13 +19,12 @@ fn questlog_sort_and_completed_filter() -> Result {
     };
     let mut state = State {
         key: Some(key),
-        quest_page: 7,
         ..default()
     };
     let values = actions::Values::default();
     let link = &host.play.as_ref().ok_or("play")?.link;
     assert_eq!(
-        model::quests(&link.quest_panel(), 0, false)
+        model::quests(&link.quest_panel(), false)
             .rows
             .iter()
             .map(|r| r.id)
@@ -42,10 +41,9 @@ fn questlog_sort_and_completed_filter() -> Result {
         &values
     ));
     assert!(state.hide_completed);
-    assert_eq!(state.quest_page, 0);
     let link = &host.play.as_ref().ok_or("play")?.link;
     assert_eq!(
-        model::quests(&link.quest_panel(), 0, state.hide_completed)
+        model::quests(&link.quest_panel(), state.hide_completed)
             .rows
             .iter()
             .map(|r| r.id)
@@ -66,12 +64,12 @@ fn questlog_sort_and_completed_filter() -> Result {
         &mut state,
         Action {
             key,
-            kind: Kind::Sort
+            kind: Kind::SortBy(QuestSort::ReverseAlphabetical)
         },
         &values
     ));
     let link = &host.play.as_ref().ok_or("play")?.link;
-    let rows = model::quests(&link.quest_panel(), 0, state.hide_completed).rows;
+    let rows = model::quests(&link.quest_panel(), state.hide_completed).rows;
     assert_eq!(
         rows.iter().map(|r| r.id).collect::<Vec<_>>(),
         vec![model::RowId::Quest(73), model::RowId::Quest(2)]
@@ -98,7 +96,6 @@ fn questlog_search() -> Result {
     };
     let mut state = State {
         key: Some(key),
-        quest_page: 4,
         ..default()
     };
     for (search, expected) in [
@@ -120,14 +117,13 @@ fn questlog_search() -> Result {
         ));
         let link = &host.play.as_ref().ok_or("play")?.link;
         assert_eq!(
-            model::quests(&link.quest_panel(), 0, false)
+            model::quests(&link.quest_panel(), false)
                 .rows
                 .iter()
                 .map(|r| r.id)
                 .collect::<Vec<_>>(),
             expected
         );
-        assert_eq!(state.quest_page, 0);
     }
     assert!(commands.try_recv().is_err());
     Ok(())
@@ -182,7 +178,7 @@ fn questlog_track_toggle() -> Result {
         );
         let link = &host.play.as_ref().ok_or("play")?.link;
         assert_eq!(
-            model::quests(&link.quest_panel(), 0, false)
+            model::quests(&link.quest_panel(), false)
                 .tracker
                 .contains("Find the guide"),
             !tracked,
@@ -197,26 +193,14 @@ fn questlog_track_toggle() -> Result {
         let link = &host.play.as_ref().ok_or("play")?.link;
         assert!(link.update_quest_snapshot(&mut snapshot));
         assert!(!link.update_quest_snapshot(&mut snapshot));
-        let projection = model::quests(&snapshot, 0, false);
+        let projection = model::quests(&snapshot, false);
         assert_eq!(projection.tracker.contains("Find the guide"), tracked);
     }
     Ok(())
 }
 
 #[test]
-fn hiding_completed_quests_returns_the_window_to_the_first_page() -> Result {
-    fn press(app: &mut App, wanted: fn(&Kind) -> bool) -> Result {
-        let entity = app
-            .world_mut()
-            .query::<(Entity, &Action)>()
-            .iter(app.world())
-            .find_map(|(entity, action)| wanted(&action.kind).then_some(entity))
-            .ok_or("quest log control")?;
-        app.world_mut().trigger(Activate { entity });
-        app.update();
-        app.update();
-        Ok(())
-    }
+fn the_quest_list_scrolls_and_hides_the_completed_ones() -> Result {
     fn shown(app: &mut App) -> std::collections::BTreeSet<u32> {
         app.world_mut()
             .query::<&Action>()
@@ -227,19 +211,14 @@ fn hiding_completed_quests_returns_the_window_to_the_first_page() -> Result {
             })
             .collect()
     }
-    fn completed(id: &u32) -> bool {
-        *id > 1000
-    }
-    let page = model::QUEST_PAGE_SIZE;
     let (mut owner, mut commands, outbox) = host()?;
     let mut quests = quest_state();
-    // Two open quests more than a page, and six completed ones.
     quests.list.extend(
-        (100..=100 + u32::try_from(page)?)
+        (100..=132)
             .chain(1001..=1006)
             .map(|quest_index| QuestListEntry {
                 quest_index,
-                completed: completed(&quest_index),
+                completed: quest_index > 1000,
             }),
     );
     outbox.bevy_journal_quest_state(quests);
@@ -256,18 +235,19 @@ fn hiding_completed_quests_returns_the_window_to_the_first_page() -> Result {
         .add_systems(Startup, crate::bevy_shell::ui::setup);
     install(&mut app);
     app.update();
-    let first = shown(&mut app);
-    assert_eq!(first.len(), page);
-    press(&mut app, |kind| matches!(kind, Kind::Next))?;
-    let second = shown(&mut app);
-    assert_eq!(second.len(), 8);
-    assert!(first.is_disjoint(&second));
-    assert_eq!(first.union(&second).filter(|id| completed(id)).count(), 6);
-
-    press(&mut app, |kind| matches!(kind, Kind::Completed))?;
+    assert_eq!(shown(&mut app).len(), 40);
+    let button = app
+        .world_mut()
+        .query::<(Entity, &Action)>()
+        .iter(app.world())
+        .find_map(|(entity, action)| matches!(action.kind, Kind::Completed).then_some(entity))
+        .ok_or("quest log control")?;
+    app.world_mut().trigger(Activate { entity: button });
+    app.update();
+    app.update();
     let open = shown(&mut app);
-    assert_eq!(open.len(), page, "the last page would show two quests");
-    assert!(!open.iter().any(completed));
+    assert_eq!(open.len(), 34);
+    assert!(open.iter().all(|id| *id < 1000));
     assert!(
         app.world_mut()
             .query::<&Text>()

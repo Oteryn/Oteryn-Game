@@ -117,8 +117,7 @@ fn journal_quest_launcher_selection_and_tracking_reach_existing_owner() -> Resul
             &link.quest_panel(),
             &link.spellbook_state(),
             &link.spell_catalog_panel(),
-            None,
-            0
+            None
         )
         .detail
         .contains("Return to the island guide.")
@@ -251,7 +250,6 @@ fn spell_list_filters() -> Result {
         &link.spellbook_state(),
         &link.spell_catalog_panel(),
         None,
-        0,
     );
     assert!(projection.rows[0].label.contains("Mending"));
     assert!(projection.detail.contains("mend"));
@@ -264,7 +262,6 @@ fn spell_list_filters() -> Result {
                 &link.spellbook_state(),
                 &link.spell_catalog_panel(),
                 None,
-                0,
             )
             .detail;
             assert!(detail.contains("Mending / mend"));
@@ -352,8 +349,8 @@ fn spell_list_filters() -> Result {
     Ok(())
 }
 #[test]
-fn journal_paging_bounds_large_confirmed_quest_lists_without_sending_commands() -> Result {
-    let (mut host, mut commands, outbox) = host()?;
+fn a_long_quest_list_is_one_scrolling_list() -> Result {
+    let (host, mut commands, outbox) = host()?;
     let mut quests = quest_state();
     quests.list = (1..=1024)
         .map(|id| QuestListEntry {
@@ -362,29 +359,6 @@ fn journal_paging_bounds_large_confirmed_quest_lists_without_sending_commands() 
         })
         .collect();
     outbox.bevy_journal_quest_state(quests);
-    open_quests(&mut host);
-    let _ = commands.try_recv()?;
-    outbox.bevy_journal_quest_result(&result(vec![]));
-    let key = Key {
-        generation: host.generation(),
-        tab: Tab::Quests,
-    };
-    let mut state = State {
-        key: Some(key),
-        quest_page: 31,
-        displayed_quest_page: Some((31, 32)),
-        ..default()
-    };
-    assert!(actions::perform(
-        &mut host,
-        &mut state,
-        Action {
-            key,
-            kind: Kind::Next
-        },
-        &actions::Values::default()
-    ));
-    assert_eq!(state.quest_page, 31);
     let link = &host.play.as_ref().ok_or("play")?.link;
     let projection = model::project(
         Tab::Quests,
@@ -392,10 +366,10 @@ fn journal_paging_bounds_large_confirmed_quest_lists_without_sending_commands() 
         &link.spellbook_state(),
         &link.spell_catalog_panel(),
         None,
-        state.quest_page,
     );
-    assert_eq!(projection.rows.len(), 32);
-    assert_eq!(projection.rows[0].id, model::RowId::Quest(993));
+    assert_eq!(projection.rows.len(), 1024);
+    assert_eq!(projection.rows[0].id, model::RowId::Quest(1));
+    assert_eq!(projection.rows[1].id, model::RowId::Quest(10));
     assert!(commands.try_recv().is_err());
     Ok(())
 }
@@ -495,7 +469,6 @@ fn journal_refusal_keeps_the_error_footer_bounded() -> Result {
         &link.spellbook_state(),
         &link.spell_catalog_panel(),
         None,
-        0,
     );
     assert_eq!(
         projection.status.lines().count(),
@@ -672,7 +645,6 @@ fn spell_list_cast_sends_intent() -> Result {
         &link.spellbook_state(),
         &link.spell_catalog_panel(),
         None,
-        0,
     );
     assert!(projection.rows[0].label.contains("Mending"));
     assert!(projection.detail.contains("mend"));
@@ -790,7 +762,6 @@ fn spell_detail_fields() -> Result {
         &link.spellbook_state(),
         &link.spell_catalog_panel(),
         None,
-        0,
     );
     assert!(projection.rows[0].label.contains("Mending"));
     assert!(projection.detail.contains("mend"));

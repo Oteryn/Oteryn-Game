@@ -16,6 +16,10 @@ pub struct QuestPanel {
     pub pending_query: Option<QuestLogQuery>,
     pub pending_missions: Option<Vec<TrackedMission>>,
     pub mission_removals: std::collections::BTreeSet<TrackedMission>,
+    /// What the player clicked while a request was still on its way: whether each mission is
+    /// to be tracked, and the quest to open. It is sent once the server takes the next request.
+    pub wishes: std::collections::BTreeMap<TrackedMission, bool>,
+    pub wished_quest: Option<u32>,
     pub tracker: QuestTracker,
 }
 
@@ -59,6 +63,23 @@ impl QuestPanel {
                 mission_index: mission.mission_index,
             })
         })
+    }
+
+    /// Turns the tracking of the mission around, counting the request on its way and an
+    /// earlier wish as done.
+    pub fn wish_turned(&mut self, pair: TrackedMission) {
+        let tracked = self.wishes.get(&pair).copied().unwrap_or_else(|| {
+            self.pending_missions.as_ref().map_or_else(
+                || self.confirmed_missions().any(|tracked| tracked == pair),
+                |pending| pending.contains(&pair),
+            )
+        });
+        self.wishes.insert(pair, !tracked);
+    }
+
+    pub fn clear_wishes(&mut self) {
+        self.wishes.clear();
+        self.wished_quest = None;
     }
 
     pub fn title(&self, index: u32) -> String {

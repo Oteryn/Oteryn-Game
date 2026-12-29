@@ -18,6 +18,7 @@ use bevy::{
     ui_widgets::Activate,
 };
 use oteryn_client_ui::cyclopedia_character::{OwnStatisticsRefusal, OwnStatisticsStatus};
+use oteryn_client_ui::quest_log::{QUEST_SORT_LABELS, QuestSort};
 use oteryn_client_ui_bevy as source;
 
 const WAITING_FOR_VOCATION: &str =
@@ -56,7 +57,9 @@ enum Kind {
     Completed,
     Refresh,
     Search,
+    /// Opens the menu of the list's orders.
     Sort,
+    SortBy(QuestSort),
     Track,
     Quest(u32),
     Mission(u32, u32),
@@ -119,7 +122,7 @@ impl ValidationError {
 struct Tracker;
 #[derive(Component)]
 struct FilterCaption(Kind);
-type QuestFilters = (usize, bool, oteryn_client_ui::localization::Language);
+type QuestFilters = (bool, oteryn_client_ui::localization::Language);
 
 #[derive(Default)]
 struct QuestCache {
@@ -138,8 +141,6 @@ struct State {
     rows: Vec<model::Row>,
     missions: Vec<model::Row>,
     validation_error: Option<ValidationError>,
-    quest_page: usize,
-    displayed_quest_page: Option<(usize, usize)>,
     displayed_spellbook_page: Option<(
         crate::play::feature_0287_actor_spell_catalog::view::SpellbookFilter,
         u16,
@@ -174,7 +175,7 @@ pub(super) fn install(app: &mut App) {
         .add_systems(Update, (keyboard, project, refresh_labels).chain())
         .add_systems(
             PostUpdate,
-            (submission::finish, sync_levels)
+            (submission::finish, search_while_typing, sync_levels)
                 .chain()
                 .after(bevy::text::EditableTextSystems),
         );
@@ -282,7 +283,6 @@ fn project(
         state.selected_spell = None;
         state.rows.clear();
         state.missions.clear();
-        state.quest_page = 0;
         state.validation_error = None;
         let built = widgets::build(
             &mut commands,
@@ -307,7 +307,6 @@ fn project(
     let spells;
     let projection = if tab == Tab::Quests {
         let filters = (
-            state.quest_page,
             state.hide_completed,
             oteryn_client_ui::localization::current(),
         );
@@ -318,20 +317,12 @@ fn project(
             *cached_quests = None;
         }
         &cached_quests
-            .get_or_insert_with(|| (filters, model::quests(quests, filters.0, filters.1)))
+            .get_or_insert_with(|| (filters, model::quests(quests, filters.0)))
             .1
     } else {
-        spells = model::project(
-            tab,
-            quests,
-            &book,
-            &catalogue,
-            state.selected_spell,
-            state.quest_page,
-        );
+        spells = model::project(tab, quests, &book, &catalogue, state.selected_spell);
         &spells
     };
-    state.displayed_quest_page = projection.quest_page;
     state.displayed_spellbook_page = if tab == Tab::Spells && book.selected {
         book.confirmed_filter
             .as_ref()
@@ -443,6 +434,89 @@ fn hide(
     state.rows.clear();
     state.missions.clear();
 }
+/// The quest list follows every typed letter; the spell pages come from the server and wait
+/// for the Search button.
+fn search_while_typing(
+    fields: Query<(Entity, &Field, &EditableText)>,
+    changed: Query<(), (With<Field>, Changed<EditableText>)>,
+    mut owner: NonSendMut<HostOwner>,
+    mut state: ResMut<State>,
+    mut applied: Local<Option<(u64, String)>>,
+) {
+    let Some(key) = state.key.filter(|key| key.tab == Tab::Quests) else {
+        *applied = None;
+        return;
+    };
+    if changed.is_empty() {
+        return;
+    }
+    let Some((_, _, text)) = fields.iter().find(|(_, field, _)| **field == Field::Search) else {
+        return;
+    };
+    let next = (key.generation, text.value().to_string());
+    if crate::bevy_shell::pending_text::editing(text) || applied.as_ref() == Some(&next) {
+        return;
+    }
+    let kind = Kind::Search;
+    if actions::perform(
+        &mut owner,
+        &mut state,
+        Action { key, kind },
+        &actions::values(&fields),
+    ) {
+        *applied = Some(next);
+    }
+}
+/// The orders of the quest list, below the button that shows the chosen one.
+fn sort_menu(
+    event: On<Activate>,
+    guard: ModalGuard,
+    buttons: Query<(&Action, &ComputedNode, &bevy::ui::UiGlobalTransform)>,
+    owner: NonSend<HostOwner>,
+    skins: Res<Skins>,
+    scale: Option<Res<UiScale>>,
+    mut commands: Commands,
+) {
+    let source = event.entity;
+    let Ok((action, node, place)) = buttons.get(source) else {
+        return;
+    };
+    if !matches!(action.kind, Kind::Sort) || owner.modal_active() || !guard.allows(source) {
+        return;
+    }
+    let below = (place.translation + Vec2::new(-node.size().x, node.size().y) / 2.)
+        * node.inverse_scale_factor()
+        * scale.as_ref().map_or(1., |scale| scale.0);
+    let key = action.key;
+    // The orders of the reference client stand first.
+    let orders = [4, 5, 3, 2, 0, 1].map(QuestSort::from_selection);
+    let labels = orders.map(|order| labels::caption(QUEST_SORT_LABELS[order.selection()]));
+    let entries = super::row_menu::open(
+        &mut commands,
+        &skins,
+        scale.as_deref(),
+        below,
+        key.generation,
+        &labels,
+    );
+    for (entry, order) in entries.into_iter().zip(orders) {
+        commands.entity(entry).observe(
+            move |_: On<Activate>,
+                  fields: Query<(Entity, &Field, &EditableText)>,
+                  mut owner: NonSendMut<HostOwner>,
+                  mut state: ResMut<State>| {
+                let kind = Kind::SortBy(order);
+                submission::request(
+                    &mut owner,
+                    &mut state,
+                    Action { key, kind },
+                    &fields,
+                    source,
+                );
+            },
+        );
+    }
+}
 fn activate(
     event: On<Activate>,
     guard: ModalGuard,
@@ -523,7 +597,7 @@ fn refresh_labels(
                 "Show completed: on"
             }
             .into(),
-            Kind::Sort => oteryn_client_ui::quest_log::QUEST_SORT_LABELS[sort].into(),
+            Kind::Sort => labels::caption(QUEST_SORT_LABELS[sort]).into(),
             Kind::Castable => "Only castable level".into(),
             Kind::MyVocation => "My vocation".into(),
             Kind::Vocation if !book.selected => catalogue

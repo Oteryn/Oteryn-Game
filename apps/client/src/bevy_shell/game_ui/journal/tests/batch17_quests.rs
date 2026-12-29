@@ -1,8 +1,10 @@
 //! The quest log read by the player's mouse over a real session.
+use super::Field;
 use crate::bevy_shell::{
-    click_harness::{SIZES, TestResult, scenario},
+    click_harness::{SIZES, TestResult, button_captioned, scenario},
     game_ui::live_client_tests::batch17_script::{Answer, Played, fault},
 };
+use bevy::{prelude::*, ui::UiGlobalTransform};
 use oteryn_client_runtime::quest_log::{
     QuestLine, QuestListEntry, QuestLog, QuestLogQuery, QuestLogView, QuestMission,
     decode_quest_log_query,
@@ -149,6 +151,67 @@ fn a_clicked_mission_shows_its_own_journal_entry() -> TestResult {
             )?;
             played.reads("Quest request refused; refresh the list")?;
             entry(&mut played, QUESTS[1].1[0])?;
+        }
+        Ok(())
+    })
+}
+
+/// Waits until exactly these quests are listed, from top to bottom.
+fn listed(played: &mut Played, wanted: &[&str]) -> TestResult {
+    const ALL: [&str; 3] = ["Quest 3 (completed)", "Quest 7", "Quest 12"];
+    played.wait(&format!("the list {wanted:?}"), |app| {
+        let mut rows: Vec<(f32, &str)> = ALL
+            .iter()
+            .filter_map(|caption| {
+                let row = button_captioned(app, caption)?;
+                let place = app.world().get::<UiGlobalTransform>(row)?;
+                Some((place.translation.y, *caption))
+            })
+            .collect();
+        rows.sort_by(|a, b| a.0.total_cmp(&b.0));
+        rows.iter()
+            .map(|(_, caption)| *caption)
+            .eq(wanted.iter().copied())
+    })
+}
+
+/// OTClient sorts the quests by name, offers the orders in a list and filters with each letter
+/// (game_questlog.lua, `sortQuestList` and `onSearchTextChange`).
+#[test]
+fn the_quest_list_follows_each_letter_and_the_chosen_order() -> TestResult {
+    scenario(|| {
+        let empty = encode_quest_log(&QuestLog::default()).map_err(fault)?;
+        for size in SIZES {
+            let mut revision = 1;
+            let mut played = Played::new(
+                size,
+                &[6, CAPABILITY_QUEST_LOG_V1],
+                &[DomainSnapshot {
+                    domain_id: STATE_DOMAIN_QUEST_LOG,
+                    revision,
+                    snapshot_type: SNAPSHOT_TYPE_QUEST_LOG_V1,
+                    payload: &empty,
+                }],
+                move |kind, payload| quest_server(kind, payload, &mut revision),
+            )?;
+            played.open("shell.quests")?;
+            asked(&mut played, &QuestLogQuery::List)?;
+            listed(&mut played, &["Quest 12", "Quest 3 (completed)", "Quest 7"])?;
+            played.press("Quest name A–Z")?;
+            played.client.choose("Quest name Z–A")?;
+            listed(&mut played, &["Quest 7", "Quest 3 (completed)", "Quest 12"])?;
+            played.client.option_type(
+                "the search",
+                |app| {
+                    let world = app.world_mut();
+                    world
+                        .query::<(Entity, &Field)>()
+                        .iter(world)
+                        .find_map(|(entity, field)| (*field == Field::Search).then_some(entity))
+                },
+                "12",
+            )?;
+            listed(&mut played, &["Quest 12"])?;
         }
         Ok(())
     })

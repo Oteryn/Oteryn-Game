@@ -20,7 +20,6 @@ pub(super) struct Projection {
     pub tracker: String,
     pub status: String,
     pub selected_spell: Option<u32>,
-    pub quest_page: Option<(usize, usize)>,
 }
 fn page_caption() -> &'static str {
     if labels::polish() {
@@ -35,10 +34,9 @@ pub(super) fn project(
     book: &SpellbookState,
     catalogue: &oteryn_client_ui::spell_catalog::Panel,
     selected: Option<u32>,
-    quest_page: usize,
 ) -> Projection {
     if tab == Tab::Quests {
-        return quests(quest, quest_page, false);
+        return quests(quest, false);
     }
     if !book.selected {
         return catalogue_rows(catalogue);
@@ -96,12 +94,9 @@ pub(super) fn project(
         tracker: String::new(),
         status,
         selected_spell,
-        quest_page: None,
     }
 }
-pub(super) const QUEST_PAGE_SIZE: usize = 32;
-
-pub(super) fn visible_quests(
+fn visible_quests(
     panel: &QuestPanel,
     hide_completed: bool,
 ) -> impl Iterator<Item = &quest_log::QuestListEntry> {
@@ -110,15 +105,11 @@ pub(super) fn visible_quests(
         .filter(move |entry| !hide_completed || !entry.completed)
 }
 
-pub(super) fn quests(panel: &QuestPanel, page: usize, hide_completed: bool) -> Projection {
+pub(super) fn quests(panel: &QuestPanel, hide_completed: bool) -> Projection {
     let visible: Vec<_> = visible_quests(panel, hide_completed).collect();
-    let pages = visible.len().div_ceil(QUEST_PAGE_SIZE).max(1);
-    let page = page.min(pages - 1);
     let line = panel.journal_line();
     let rows = visible
         .iter()
-        .skip(page * QUEST_PAGE_SIZE)
-        .take(QUEST_PAGE_SIZE)
         .map(|entry| Row {
             id: RowId::Quest(entry.quest_index),
             label: format!(
@@ -198,7 +189,10 @@ pub(super) fn quests(panel: &QuestPanel, page: usize, hide_completed: bool) -> P
             .nth(1)
             .unwrap_or("Quest request refused; refresh the list.")
             .to_owned()
-    } else if panel.pending_query.is_some() || panel.pending_missions.is_some() {
+    } else if panel.pending_query.is_some()
+        || panel.pending_missions.is_some()
+        || !panel.wishes.is_empty()
+    {
         labels::caption("Waiting for server confirmation…").into()
     } else if let Some(cap) = panel
         .tracker
@@ -229,10 +223,9 @@ pub(super) fn quests(panel: &QuestPanel, page: usize, hide_completed: bool) -> P
             .filter(|q| panel.hidden.contains(&q.quest_index))
             .count();
         format!(
-            "Zadania: {}   •   Ukończone: {completed}   •   Ukryte: {hidden}   •   Śledzone: {}   •   Strona {} / {pages}",
+            "Zadania: {}   •   Ukończone: {completed}   •   Ukryte: {hidden}   •   Śledzone: {}",
             visible.len(),
-            panel.state.log.tracked.len(),
-            page + 1
+            panel.state.log.tracked.len()
         )
     } else {
         let tracked = if panel.state.mission_tracking {
@@ -241,7 +234,7 @@ pub(super) fn quests(panel: &QuestPanel, page: usize, hide_completed: bool) -> P
             format!("{} tracked / 10", panel.state.log.tracked.len())
         };
         format!(
-            "{} quests · {} completed · {} hidden · {} · Page {} / {}",
+            "{} quests · {} completed · {} hidden · {}",
             visible.len(),
             panel.state.list.iter().filter(|q| q.completed).count(),
             panel
@@ -250,9 +243,7 @@ pub(super) fn quests(panel: &QuestPanel, page: usize, hide_completed: bool) -> P
                 .iter()
                 .filter(|q| panel.hidden.contains(&q.quest_index))
                 .count(),
-            tracked,
-            page + 1,
-            pages
+            tracked
         )
     };
     Projection {
@@ -262,7 +253,6 @@ pub(super) fn quests(panel: &QuestPanel, page: usize, hide_completed: bool) -> P
         tracker: labels::tracker_text(panel),
         status,
         selected_spell: None,
-        quest_page: Some((page, pages)),
     }
 }
 fn catalogue_rows(panel: &oteryn_client_ui::spell_catalog::Panel) -> Projection {
@@ -333,6 +323,5 @@ fn catalogue_rows(panel: &oteryn_client_ui::spell_catalog::Panel) -> Projection 
         tracker: String::new(),
         status,
         selected_spell,
-        quest_page: None,
     }
 }

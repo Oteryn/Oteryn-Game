@@ -12,12 +12,16 @@ impl PlayLink {
     pub fn quest_set_open(&self, open: bool) {
         let mut mailbox = lock(&self.mailbox);
         if open && !mailbox.quest.open {
-            mailbox.quest.tracker.defer_list_poll(std::time::Instant::now());
+            mailbox
+                .quest
+                .tracker
+                .defer_list_poll(std::time::Instant::now());
         }
         mailbox.quest.open = open;
         if !open {
             mailbox.quest.tracker_selection = None;
             mailbox.quest.mission_removals.clear();
+            mailbox.quest.wished_quest = None;
         }
     }
     /// Mission selection is accepted only against the currently confirmed quest line.
@@ -88,6 +92,27 @@ impl PlayLink {
     pub fn quest_tracker_visible(&self) -> bool {
         lock(&self.mailbox).quest.tracker_open
     }
+    /// The tracker as the character left it at the end of its last session.
+    #[cfg(bevy_shell)]
+    pub(crate) fn quest_restore_tracker(&self, auto_add: bool, auto_remove: bool) {
+        {
+            let mut mailbox = lock(&self.mailbox);
+            mailbox.quest.tracker.set_auto_add(auto_add);
+            mailbox.quest.tracker.auto_remove = auto_remove;
+        }
+        self.open_quest_tracker();
+    }
+    /// Whether the tracker is open and its two automatic settings.
+    #[cfg(bevy_shell)]
+    pub(crate) fn quest_tracker_settings(&self) -> (bool, bool, bool) {
+        let mailbox = lock(&self.mailbox);
+        let quest = &mailbox.quest;
+        (
+            quest.tracker_open,
+            quest.tracker.auto_add,
+            quest.tracker.auto_remove,
+        )
+    }
     pub fn quest_close_tracker(&self) {
         lock(&self.mailbox).quest.tracker_open = false;
     }
@@ -112,8 +137,12 @@ impl PlayLink {
             crate::play::activity_scope::PanelRead::QuestTracker,
             &self.commands,
             |mailbox, commands| {
-                Self::enqueue_quest_request(commands, mailbox,
-                    &oteryn_client_ui::quest_log::QuestLogQuery::ListOnly, std::time::Instant::now());
+                Self::enqueue_quest_request(
+                    commands,
+                    mailbox,
+                    &oteryn_client_ui::quest_log::QuestLogQuery::ListOnly,
+                    std::time::Instant::now(),
+                );
             },
         );
     }
@@ -171,7 +200,8 @@ impl crate::play::Outbox {
         });
         panel.tracker.observe(&list);
         panel.state.list = list;
-        let request = oteryn_client_ui::quest_log::tracker_request(panel, std::time::Instant::now());
+        let request =
+            oteryn_client_ui::quest_log::tracker_request(panel, std::time::Instant::now());
         if let Some(oteryn_client_ui::quest_log::TrackerRequest::Query(query)) = &request {
             oteryn_client_ui::quest_log::request(panel, query).ok()?;
         }

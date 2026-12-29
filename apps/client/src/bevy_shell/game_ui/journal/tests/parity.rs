@@ -72,7 +72,7 @@ fn journal_pin_hide_restore_and_order_quests() -> Result {
             &actions::Values::default()
         ));
         let panel = host.play.as_ref().ok_or("play")?.link.quest_panel();
-        let view = model::quests(&panel, 0, false);
+        let view = model::quests(&panel, false);
         assert_eq!(
             view.rows.iter().map(|r| r.id).collect::<Vec<_>>(),
             expected
@@ -86,7 +86,7 @@ fn journal_pin_hide_restore_and_order_quests() -> Result {
 }
 
 #[test]
-fn journal_sort_cycles_through_both_alphabetical_orders() -> Result {
+fn journal_sorts_by_the_chosen_order() -> Result {
     let (mut host, _, outbox) = host()?;
     let mut snapshot = quest_state();
     snapshot.list.push(QuestListEntry {
@@ -103,20 +103,22 @@ fn journal_sort_cycles_through_both_alphabetical_orders() -> Result {
         key: Some(key),
         ..default()
     };
-    for index in 1..=5 {
+    let first = host.play.as_ref().ok_or("play")?.link.quest_panel();
+    assert_eq!(first.list_sort, QuestSort::Alphabetical);
+    for index in 0..=5 {
         assert!(actions::perform(
             &mut host,
             &mut state,
             Action {
                 key,
-                kind: Kind::Sort
+                kind: Kind::SortBy(QuestSort::from_selection(index))
             },
             &actions::Values::default()
         ));
         let panel = host.play.as_ref().ok_or("play")?.link.quest_panel();
-        assert_eq!(panel.list_sort.selection(), index);
+        assert_eq!(panel.list_sort.selection() as isize, index);
         if index >= 4 {
-            let rows = model::quests(&panel, 0, false).rows;
+            let rows = model::quests(&panel, false).rows;
             assert_eq!(
                 rows[0].id,
                 model::RowId::Quest(if index == 4 { 100 } else { 73 })
@@ -424,7 +426,7 @@ fn independent_tracker_opens_the_clicked_mission_and_adds_a_window() -> Result {
     assert!(panel.open && panel.tracker_open);
     assert_eq!(panel.mission, Some(1));
     assert_eq!(
-        model::quests(&panel, 0, false).detail,
+        model::quests(&panel, false).detail,
         "Find the guide\n\nReturn to the island guide."
     );
     Ok(())
@@ -579,19 +581,19 @@ fn most_recent_pin_stays_first_after_sorting() -> Result {
             &default()
         ));
     }
-    for _ in 0..6 {
+    for index in 0..6 {
         assert!(actions::perform(
             &mut host,
             &mut state,
             Action {
                 key,
-                kind: Kind::Sort
+                kind: Kind::SortBy(QuestSort::from_selection(index))
             },
             &default()
         ));
         let panel = host.play.as_ref().ok_or("play")?.link.quest_panel();
         assert_eq!(
-            model::quests(&panel, 0, false).rows[0].id,
+            model::quests(&panel, false).rows[0].id,
             model::RowId::Quest(73)
         );
     }
