@@ -3,7 +3,7 @@ mod expiry;
 use super::*;
 use crate::content::native_gameplay::NativeGameplayState;
 use crate::durability::item_mint_audit::Type2Transaction;
-pub(in crate::durability) use expiry::{drain_due, has_deadline};
+pub(in crate::durability) use expiry::drain_due;
 use oteryn_gameplay_items::floor_assembly::FloorTransformRecipe;
 
 #[allow(clippy::too_many_arguments)]

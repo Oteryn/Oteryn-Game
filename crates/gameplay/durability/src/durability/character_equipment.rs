@@ -2738,11 +2738,13 @@ async fn unhosted_timed_item<C: EquipmentMoveContent>(
     if !content.supports_absolute_deadline(key, revision) {
         return Ok(true);
     }
-    if super::item_loop_move::floor_transform::has_deadline(tx, item, key, revision).await? {
-        return Ok(false);
-    }
-    let hosted: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_spell_item_temporal_schedules p WHERE p.item_instance_id=encode($1,'hex')::uuid AND p.definition_production_key=$2 AND p.definition_revision=$3 AND NOT EXISTS(SELECT 1 FROM game_spell_item_temporal_receipts done WHERE done.item_instance_id=p.item_instance_id))")
-        .bind(item.as_slice()).bind(key).bind(revision).fetch_one(&mut **tx).await?;
+    let recipes: Vec<&str> = oteryn_gameplay_items::floor_assembly::TRANSFORMS
+        .iter()
+        .filter(|recipe| recipe.output == key && revision == "definition-r1")
+        .map(|recipe| recipe.key)
+        .collect();
+    let hosted: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_floor_transform_deadlines d JOIN game_floor_transform_receipts r ON r.transaction_id=d.source_transaction_id WHERE d.item_instance_id=encode($1,'hex')::uuid AND r.recipe=ANY($4)) OR EXISTS(SELECT 1 FROM game_spell_item_temporal_schedules p WHERE p.item_instance_id=encode($1,'hex')::uuid AND p.definition_production_key=$2 AND p.definition_revision=$3 AND NOT EXISTS(SELECT 1 FROM game_spell_item_temporal_receipts done WHERE done.item_instance_id=p.item_instance_id))")
+        .bind(item.as_slice()).bind(key).bind(revision).bind(&recipes).fetch_one(&mut **tx).await?;
     Ok(!hosted)
 }
 
