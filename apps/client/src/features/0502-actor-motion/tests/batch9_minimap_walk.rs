@@ -3,6 +3,9 @@
 use super::*;
 use std::collections::BTreeSet;
 
+#[path = "batch21_minimap_marks.rs"]
+mod batch21_minimap_marks;
+
 /// Ground with map colours 24, 207, 121, 210 and 114 in the asset files.
 const GROUNDS: [u16; 5] = [106, 231, 351, 369, 356];
 /// A wall, whose map colour covers that of the ground.

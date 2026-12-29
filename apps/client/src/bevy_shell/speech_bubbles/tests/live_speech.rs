@@ -9,6 +9,8 @@ use bevy::{prelude::*, text::TextLayoutInfo};
 use oteryn_session::test_support::wire::{DomainSnapshot, chat, presentation};
 use std::time::{Duration, Instant};
 
+mod batch21_expiry;
+
 /// Runs frames until exactly one text is over the map with this wording.
 fn bubble(app: &mut App, wording: &str) -> TestResult<Entity> {
     let end = Instant::now() + Duration::from_secs(5);

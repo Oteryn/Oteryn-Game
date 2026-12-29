@@ -11,6 +11,8 @@ use oteryn_session::test_support::wire::{
 };
 use std::time::{Duration, Instant};
 
+mod batch21_area_music;
+
 const POSITION: oteryn_session::ActorPosition = oteryn_session::ActorPosition {
     x: 101,
     y: 100,

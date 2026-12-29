@@ -1,6 +1,8 @@
 use super::*;
 use oteryn_renderer::{SpriteBatch, TileCoord, TileView};
 
+#[path = "tests/batch21_weather.rs"]
+mod batch21_weather;
 #[path = "tests/palette.rs"]
 mod palette;
 #[path = "tests/roof.rs"]
