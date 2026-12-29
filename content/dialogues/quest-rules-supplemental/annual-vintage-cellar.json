@@ -114,6 +114,29 @@
       ]
     },
     {
+      "key": "oteryn:quest-npc/annual-vintage/emilie-mission",
+      "quest": "oteryn:quest.authored.annual_autumn_vintage",
+      "npc": "oteryn:npc.emilie",
+      "trigger": "say",
+      "keywords": [
+        "mission"
+      ],
+      "keyword_mode": "exact",
+      "topics": [
+        0
+      ],
+      "guards": [],
+      "reply": [
+        "Ask me for a 'cellar assignment' before you go hunting. Gather ten bunches of winterberries for your daily batch.",
+        "Show me at least three bunches and say 'cellar' when you're ready to travel."
+      ],
+      "effects": [],
+      "sources": [
+        "oteryn-authored:chosen-recipe:annual-autumn-vintage:authored-r1",
+        "https://tibia.fandom.com/index.php?curid=50858&oldid=1079774"
+      ]
+    },
+    {
       "key": "oteryn:quest-npc/annual-vintage/emilie-needs-berries",
       "quest": "oteryn:quest.authored.annual_autumn_vintage",
       "npc": "oteryn:npc.emilie",
@@ -215,6 +238,29 @@
           "value": 0
         }
       ],
+      "sources": [
+        "oteryn-authored:chosen-recipe:annual-autumn-vintage:authored-r1",
+        "https://tibia.fandom.com/index.php?curid=50858&oldid=1079774"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/annual-vintage/gruffy-mission",
+      "quest": "oteryn:quest.authored.annual_autumn_vintage",
+      "npc": "oteryn:npc.gruffy",
+      "trigger": "say",
+      "keywords": [
+        "mission"
+      ],
+      "keyword_mode": "exact",
+      "topics": [
+        0
+      ],
+      "guards": [],
+      "reply": [
+        "Use ten bunches of winterberries on the moulds at the north end of the cellar, one bunch at a time. Then step into the vat to tread the berries.",
+        "Say 'vintage' to collect your potions. After 24 hours, ask for the 'next vintage' to start another batch. Say 'Thais' for a ride home."
+      ],
+      "effects": [],
       "sources": [
         "oteryn-authored:chosen-recipe:annual-autumn-vintage:authored-r1",
         "https://tibia.fandom.com/index.php?curid=50858&oldid=1079774"
