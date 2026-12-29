@@ -169,6 +169,30 @@ async fn use_native_object(
     use_target(owner, admitted, command, &object).await
 }
 
+async fn cross_red_door(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    door: Position,
+    side: i16,
+) -> TestResult {
+    assert_eq!(
+        use_native_object(owner, admitted, door, offset(door, 0, side)).await?,
+        UseDisposition::Committed
+    );
+    let actor = admitted.runtime_actor.ok_or("Citadel player")?;
+    assert_eq!(
+        owner
+            .runtime
+            .lock()
+            .await
+            .read_actor_position(actor)
+            .map_err(debug)?
+            .position(),
+        local(offset(door, 0, -side))
+    );
+    Ok(())
+}
+
 async fn play(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
@@ -364,12 +388,15 @@ async fn play(
         UseDisposition::Committed
     );
     assert_eq!(stage().await?, 8);
+    let passage = site("javala-passage")?;
+    cross_red_door(owner, admitted, passage, 1).await?;
     let audience = offset(npc("javala-alliance")?, 0, 1);
     travel(owner, admitted, audience).await?;
     talk(owner, admitted, javala, 3518, "hi").await?;
     talk(owner, admitted, javala, 3519, "moon").await?;
     assert_eq!(stage().await?, 9);
     assert_eq!(quantity(h, owner, 54262).await?, 1);
+    cross_red_door(owner, admitted, passage, -1).await?;
     assert_eq!(
         interact_from(owner, admitted, 54262, offset(door, 0, 1), door, 1).await?,
         UseDisposition::Committed
@@ -403,10 +430,12 @@ async fn play(
             UseDisposition::Committed
         );
     }
+    cross_red_door(owner, admitted, passage, 1).await?;
     travel(owner, admitted, audience).await?;
     talk(owner, admitted, javala, 3520, "hi").await?;
     talk(owner, admitted, javala, 3521, "moon").await?;
     assert_eq!(stage().await?, 11);
+    cross_red_door(owner, admitted, passage, -1).await?;
     let niral_at = offset(npc("niral-moonfang")?, 0, 1);
     let lair = row("rakesh-lair")?;
     let spawn: Position =
@@ -451,6 +480,14 @@ async fn play(
         assert_eq!(runtime.live_creature_health(target), Some(25_500));
         target
     };
+    let cooldown = lair["state_operations"][0]["track"]
+        .as_str()
+        .ok_or("Rakesh cooldown")?;
+    assert!(
+        super::m39_bone_journey_fixtures::stage(h, cooldown)
+            .await?
+            .is_some_and(|value| value > 0)
+    );
     super::questpc7_native_deaths_fixtures::lethal_creature(owner, admitted, target, 3532, rakesh)
         .await?;
     assert_eq!(stage().await?, 13);

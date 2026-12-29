@@ -2,6 +2,16 @@
   "schema": 1,
   "rows": [
     {
+      "kind": "side_passage",
+      "callback": "oteryn:quest-callback/authored-shards/javala-passage",
+      "axis": "y",
+      "shift": 1,
+      "sources": [
+        "https://tibia.fandom.com/wiki/Shards_of_a_Broken_Moon_Quest/Spoiler#Mission_3:_Investigating_the_Asuri",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/15.30/asura_sanctuary_1530.otbm"
+      ]
+    },
+    {
       "kind": "callback_gate",
       "callback": "oteryn:quest-callback/authored-shards/volcano-blue-lava",
       "sources": [
