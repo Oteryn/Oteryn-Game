@@ -4104,13 +4104,17 @@
       },
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Receive the base outfit, |PLAYERNAME|."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/avar_tar.lua:sha256:2262a6867b3a8260696ca9e08cc556ebb6362bfa28a601eede7cc7e9a89aeea3",
         "crystal:201189f8:data-global/npc/avar_tar.lua:57-129",
         "https://tibia.fandom.com/wiki/Demon_Outfits_Quest/Spoiler"
       ],
+      "failure_reply": [
+        "You need to complete annihilator quest first, |PLAYERNAME|."
+      ],
+      "failure_topic": 2,
       "participants": [
         {
           "quest": "oteryn:quest.demon_outfits_quest",

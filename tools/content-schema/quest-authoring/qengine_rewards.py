@@ -2037,6 +2037,11 @@ def build():
         (line,) = re.findall(r'"([^"]+)"', avar[number - 1])
         return line
 
+    callbacks[-1].update(
+        reply=[avar_line(105)],
+        failure_reply=[avar_line(107)],
+        failure_topic=2,
+    )
     demon_progress([1, 2])
     demon_helmet = prefix + "u6_4/demon_helmet/rewards/demon_helmet"
     demon_oak = prefix + "u8_2/the_demon_oak/done"
