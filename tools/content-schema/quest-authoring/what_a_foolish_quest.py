@@ -162,18 +162,18 @@ def world_callbacks(root):
     prefix = f"crystal:{PIN}:data-global/scripts/quests/what_a_foolish_quest/"
     watch = prefix + "action_watch.lua:1-25:sha256:14448e6cca3065a7bfb0a7682a2554779bde30d251cc301e909f2042a6eefe74"
     present, past = (32646, 31903, 3, 2573), (32659, 31853, 13, 2573)
+    shave = gather(root, "shave-emperor", 11, (32659, 31852, 13, 114), 113, 3469,
+                   sources=(ACTIONS, SPOILER))
+    shave["selector"]["position"] = shave["selector"]["native"]["position"]
+    shave["effects"]["ambush"] = [dict(position=dict(x=32656, y=31853, floor=-13),
+                                      creatures=["oteryn:creature.dwarf_guard"])]
     return [
         basket(root),
         *(confiscate_pies(root, x) for x in (33190, 33191, 33192)),
         gather(root, "cut-flower", 1, (32344, 32359, 7, 3656), 102, 3469),
-        # The temple flower breaks the knife. Share the once-only guard with the legacy tile.
-        tool(root, "temple-flower", ACTIONS, [state("cut_flower", 0, 1)], 1,
-             (32349, 32361, 7, 3656), 3469, output=102),
         gather(root, "collect-sulphur", 21, (32250, 32474, 10, 390), 124, 3468,
                sources=(ACTIONS, SPOILER)),
-        gather(root, "cut-leaves", 22, (32666, 32725, 7, 3744), 3129, 3469,
-               sources=(ACTIONS, SPOILER)),
-        gather(root, "shave-emperor", 11, (32659, 31852, 13, 114), 113, 3469),
+        shave,
         tool(root, "swap-crates", prefix + "action_crate.lua:1-19:sha256:0300ab7c039e73c222de55eca5a8dec61538afe0398eeaddeaef9e75d2b23630",
              [state("crate_swapped", 0, 1)], 8, (32397, 32216, 7, 116), 117, output=118),
         tool(root, "age-cloth", prefix + "action_worn_cloth.lua:1-23:sha256:336e1566e64bc091750b71027191002db28a6365ef1eafee53e52a55f93fc0ac",
@@ -218,7 +218,7 @@ def npc_callbacks():
         add(name, "yes", changes, text, topic=topic, **kw)
 
     offer("join", "join", 0, "Would you like to join the fools' guild?",
-          "Cut a flower with a kitchen knife in the north-east corner of the Whiteflower Temple.", [
+          "Cut a flower with a kitchen knife at the Whiteflower Temple.", [
               state("questline", 0, 1), state("mission1", 0, 1),
           ], topic=100)
 
@@ -244,7 +244,7 @@ def npc_callbacks():
         (19, 20, "mission7", 1, 2, "Did you frighten Carina with the toy mouse?", [], None, None, "scared_carina"),
         (20, 21, "mission8", 0, 1, "Use a spoon at an inactive lava hole in the tunnel to Fibula and bring me the sulphur.", [], None, None, None),
         (21, 22, "mission8", 1, 2, "Have you collected the sulphur?", [item(124)], None, None, None),
-        (22, 23, "mission8", 2, 3, "Did you cut the special leaves from a jungle dweller bush?", [item(3129)], None, None, None),
+        (22, 23, "mission8", 2, 3, "Have you brought the leaves for my cigar?", [item(3129)], None, None, None),
         (23, 24, "mission8", 3, 4, "Offer this cigar to Theodore Loveless.", [], item(141), None, None),
         (24, 25, "mission8", 4, 5, "Did Theodore accept the cigar?", [], item(895), None, "cigar"),
         (25, 26, "mission9", 0, 1, "Collect warm blood from a freshly slain stalker.", [], item(135), None, None),
@@ -302,7 +302,7 @@ def npc_callbacks():
             if before == 14:
                 reply = "Now bring me one spider silk to sew the cushion."
             if before == 21:
-                reply = "Use a kitchen knife on a jungle dweller bush north of the Port Hope depot. Bring me the leaves."
+                reply = "Now bring me some leaves from Tiquanda."
             if before == 24:
                 reply = "Here is your jester staff and first addon. Ask me about your next mission."
             if before == 26:

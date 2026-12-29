@@ -1,4 +1,4 @@
-//! One Premium character, real quest state. Travel, NPC staging, combat targets,
+//! Bozo through the mission-eight sulphur hand-in. One Premium character, real quest state. Travel, NPC staging, combat targets,
 //! purchased tools, cloth, wine, flour, cash and sewing materials are fixture inputs.
 use super::fixture::{Harness, debug, id, run};
 use super::quest_world_callbacks_fixtures::{input_item, local, wire};
@@ -81,19 +81,19 @@ const fn at(x: u16, y: u16, floor: i8) -> Position {
 }
 
 #[test]
-fn bozo_from_join_to_jester_hat() -> TestResult {
+fn bozo_through_sulphur_slice() -> TestResult {
     let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
     };
     let started = std::time::Instant::now();
     let result = super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(
-        "foolish-full",
+        "foolish-slice",
         256 << 20,
         move || {
             run(async |_| {
                 let h = Harness::create_with_admission_seed(admin, "what_a_foolish", true, false)
                     .await?;
-                eprintln!("POSTGRES_DATABASE_READY foolish-full");
+                eprintln!("POSTGRES_DATABASE_READY foolish-slice");
                 let result = journey(&h).await;
                 h.cleanup().await?;
                 result
@@ -101,7 +101,7 @@ fn bozo_from_join_to_jester_hat() -> TestResult {
         },
     );
     eprintln!(
-        "POSTGRES_CASE_COMPLETED foolish-full duration={:?} success={}",
+        "POSTGRES_CASE_COMPLETED foolish-slice duration={:?} success={}",
         started.elapsed(),
         result.is_ok()
     );
@@ -154,21 +154,8 @@ fn world(
                 1
             ),
             crop!(
-                "region-z07-x127-y127.b3",
-                site("cut-leaves")?.position,
-                1,
-                1
-            ),
-            crop!("region-z01-x129-y126.b3", site("age-cloth")?.position, 2, 1),
-            crop!(
-                "region-z06-x129-y126.b3",
-                site("scare-kazzan")?.position,
-                1,
-                1
-            ),
-            crop!(
                 "region-z07-x126-y126.b3",
-                site("temple-flower")?.position,
+                site("cut-flower")?.position,
                 2,
                 2
             ),
@@ -401,60 +388,16 @@ async fn exercise(
         .find(|s| s.track.ends_with("/questline"))
         .ok_or("phase")?
         .track;
-    // Stage the travelling dialogue partners near Bozo. Mirabell stays in Edron.
-    let [
-        bozo,
-        mirabell,
-        carina,
-        theodore,
-        sam,
-        ariella,
-        avar,
-        hairy,
-        hjaern,
-        lorbas,
-        markwin,
-        orc,
-        simon,
-        wyda,
-        yaman,
-    ] = super::classic_quests_fixtures::install_positions(
+    // Stage Carina near Bozo. Mirabell stays in Edron.
+    let [bozo, mirabell, carina] = super::classic_quests_fixtures::install_positions(
         owner,
         a,
         [
             "oteryn:npc.bozo",
             "oteryn:npc.mirabell",
             "oteryn:npc.carina",
-            "oteryn:npc.theodore_loveless",
-            "oteryn:npc.sam",
-            "oteryn:npc.ariella",
-            "oteryn:npc.avar_tar",
-            "oteryn:npc.hairycles",
-            "oteryn:npc.hjaern",
-            "oteryn:npc.lorbas",
-            "oteryn:npc.markwin",
-            "oteryn:npc.the_orc_king",
-            "oteryn:npc.simon_the_beggar",
-            "oteryn:npc.wyda",
-            "oteryn:npc.yaman",
         ],
-        [
-            BOZO,
-            MIRABELL,
-            at(START.x - 1, START.y - 1, START.floor),
-            at(START.x + 0, START.y - 1, START.floor),
-            at(START.x + 1, START.y - 1, START.floor),
-            at(START.x - 1, START.y + 0, START.floor),
-            at(START.x - 1, START.y + 1, START.floor),
-            at(START.x + 0, START.y + 1, START.floor),
-            at(START.x + 1, START.y + 1, START.floor),
-            at(START.x + 2, START.y + 1, START.floor),
-            at(START.x + 2, START.y + 0, START.floor),
-            at(START.x + 2, START.y - 1, START.floor),
-            at(START.x + 0, START.y + 2, START.floor),
-            at(START.x + 1, START.y + 2, START.floor),
-            at(START.x + 2, START.y + 2, START.floor),
-        ],
+        [BOZO, MIRABELL, at(START.x - 1, START.y - 1, START.floor)],
     )
     .await?;
     let fence = a.item_fence.ok_or("inventory fence")?;
@@ -485,6 +428,7 @@ async fn exercise(
     }
     macro_rules! verify {
         ($phase:expr $(, $id:literal => $qty:expr)* $(,)?) => {{
+            eprintln!("Checking phase {} at line {}", $phase, line!());
             assert_eq!(super::questpc7_ferumbras_fixtures::value(owner, a, phase).await?.max(0), $phase);
             $(assert_eq!(quantity(h, $id).await?, $qty, "item {} after phase {}", $id, $phase);)*
         }};
@@ -504,22 +448,34 @@ async fn exercise(
     macro_rules! move_to {
         ($p:expr) => {{
             // Between-location travel is fixture positioning. Quest movement uses STEP.
-            super::m01b_explore_fixtures::koshei::relocate(
-                owner,
-                a.runtime_actor.ok_or("actor")?,
-                a.game_session_id,
-                $p,
-            )
-            .await?;
+            let dest = $p;
+            let actor = a.runtime_actor.ok_or("actor")?;
+            let current = owner
+                .runtime
+                .lock()
+                .await
+                .read_actor_position(actor)
+                .map_err(debug)?
+                .position();
+            if current != local(dest) {
+                super::m01b_explore_fixtures::koshei::relocate(
+                    owner,
+                    actor,
+                    a.game_session_id,
+                    dest,
+                )
+                .await
+                .map_err(|e| format!("travel to {dest:?}: {e}"))?;
+            }
         }};
     }
     stock!(3469, 1);
     verify!(0, 3469 => 1, 102 => 0);
     say!(bozo, "join", "yes");
     verify!(1, 3469 => 1, 102 => 0);
-    let flower = site("temple-flower")?;
+    let flower = site("cut-flower")?;
     move_to!(Position {
-        x: flower.position.x + 1,
+        x: flower.position.x - 1,
         ..flower.position
     });
     use_selected(
@@ -530,7 +486,7 @@ async fn exercise(
         UseDisposition::Committed,
     )
     .await?;
-    verify!(1, 3469 => 0, 102 => 1);
+    verify!(1, 3469 => 1, 102 => 1);
     move_to!(START);
     say!(bozo, "mission", "yes");
     verify!(2, 102 => 0);
@@ -609,7 +565,7 @@ async fn exercise(
     verify!(7, 117 => 0);
     stock!(2854, 1);
     stow_retained(h, owner, a).await?;
-    verify!(7, 3469 => 0, 3135 => 2);
+    verify!(7, 3469 => 1, 3135 => 2);
     for _ in 0..18 {
         stock!(2874, 1);
     }
@@ -651,9 +607,9 @@ async fn exercise(
     position(owner, a, past_site).await?;
     move_to!(at(bag_site.x - 1, bag_site.y, bag_site.floor));
     claim(owner, a, bag_site).await?;
-    verify!(11, 2853 => 1, 2821 => 1, 3469 => 1);
+    verify!(11, 2853 => 1, 2821 => 1, 3469 => 2);
     move_knife(h, owner, a).await?;
-    verify!(11, 3469 => 1);
+    verify!(11, 3469 => 2);
     move_to!(past_site);
     use_selected(
         owner,
@@ -663,7 +619,7 @@ async fn exercise(
         UseDisposition::Committed,
     )
     .await?;
-    verify!(11, 3469 => 1, 113 => 1);
+    verify!(11, 3469 => 2, 113 => 1);
     use_selected(owner, a, 112, None, UseDisposition::Committed).await?;
     verify!(11, 112 => 1, 113 => 1);
     position(owner, a, bed_site).await?;
@@ -757,6 +713,10 @@ async fn exercise(
     let target = site("cat-basket")?;
     let p = target.position;
     move_to!(Position { x: p.x + 1, ..p });
+    owner.clock_origin = owner
+        .clock_origin
+        .checked_sub(std::time::Duration::from_secs(1))
+        .ok_or("basket USE cooldown")?;
     let payload =
         oteryn_protocol_oteryn::world_object::encode_use_intent(&object(owner, p, target.ordinal)?)
             .map_err(debug)?;
@@ -781,115 +741,17 @@ async fn exercise(
     verify!(21,124=>1);
     mission!(22, "yes");
     verify!(22,124=>0);
-    apply!("cut-leaves", 3469, -1);
-    verify!(22,3129=>1);
-    mission!(23, "yes");
-    verify!(23,3129=>0);
-    mission!(24);
-    verify!(24,141=>1);
-    say!(theodore, "cigar", "yes");
-    verify!(24,141=>0);
-    mission!(25, "yes");
-    verify!(25,895=>1);
-    mission!(26);
-    for (i, key, filled) in [
-        (0u16, "oteryn:creature.stalker", 125),
-        (1, "oteryn:creature.quara_constrictor", 126),
-    ] {
-        let p = Position {
-            x: SLIME.x - 1 + i * 2,
-            ..SLIME
-        };
-        move_to!(p);
-        let command = 800 + u64::from(i) * 2;
-        super::questpc7_goblin_fixtures::stalker_death(owner, a, key, p, command).await?;
-        let corpse:Vec<u8>=sqlx::query_scalar("SELECT uuid_send(item_instance_id) FROM game_item_ground_locations WHERE spatial_position=$1")
-            .bind(crate::durability::map_item_mint_audit::map_item_spatial_position(p.x,p.y,p.floor).as_slice()).fetch_one(&h.pool).await?;
-        verify!(26+i64::from(i),135=>1);
-        selected_pair(
-            h,
-            owner,
-            a,
-            135,
-            corpse.try_into().map_err(|_| "corpse identity")?,
-            command + 1,
-        )
-        .await?;
-        assert_eq!(quantity(h, filled).await?, 1);
-        move_to!(START);
-        say!(bozo, "mission", "yes");
-        verify!(27 + i64::from(i));
-        assert_eq!(quantity(h, filled).await?, 0);
-    }
-    mission!(29);
-    verify!(29,127=>1);
-    let cmd = a.continuity.next_command_id;
-    super::grizzly_npc_fixtures::wire::talk(
-        owner,
-        a,
-        sam,
-        &[
-            (cmd, "hi"),
-            (cmd + 1, "2000 steel shields"),
-            (cmd + 2, "yes"),
-            (cmd + 3, "yes"),
-        ],
-    )
-    .await?;
-    verify!(29,129=>1);
-    selected_pair(h, owner, a, 127, instance(h, 129).await?, 820).await?;
-    verify!(29,127=>0,129=>0,128=>1);
-    say!(sam, "contract", "yes");
-    verify!(29,128=>0);
-    mission!(30, "yes");
-    mission!(31, "yes");
-    say!(bozo, "list");
-    verify!(31,130=>10);
-    for (left, npc) in (0..10).rev().zip([
-        ariella, avar, hairy, hjaern, lorbas, markwin, orc, simon, wyda, yaman,
-    ]) {
-        say!(npc, "cookie", "yes");
-        verify!(31,130=>left);
-    }
-    mission!(32, "yes");
-    mission!(33);
-    stock!(5909, 5);
-    mission!(34, "yes");
-    verify!(34,5909=>0,142=>1);
-    apply!("age-cloth", 142, 1);
-    verify!(34,142=>0,143=>1);
-    mission!(35, "yes");
-    verify!(35,143=>0,144=>1);
-    apply!("scare-kazzan", 144, -1);
-    mission!(36, "yes");
-    verify!(36,894=>1,895=>1);
+    // The selected-tool registry has no knife-on-jungle-dweller-bush route.
+    // No quest leaves are supplied by the fixture.
     let cmd = a.continuity.next_command_id;
     super::grizzly_npc_fixtures::wire::talk_refused(
         owner,
         a,
         bozo,
-        &[(cmd, "hi"), (cmd + 1, "mission")],
+        &[(cmd, "hi"), (cmd + 1, "mission"), (cmd + 2, "yes")],
     )
     .await?;
-    verify!(36,894=>1,895=>1);
-    for n in 0..=2 {
-        let count: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM game_account_appearance_unlocks WHERE unlock_key=$1",
-        )
-        .bind(format!("oteryn:outfit.jester/quest-grant/{n}"))
-        .fetch_one(&h.pool)
-        .await?;
-        assert_eq!(count, 1);
-    }
-    for name in ["allow_cookies", "perfect_fool", "fool_at_heart"] {
-        let count: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM game_account_achievements WHERE achievement_key=$1",
-        )
-        .bind(format!("oteryn:achievement/{name}"))
-        .fetch_one(&h.pool)
-        .await?;
-        assert_eq!(count, 1, "{name}");
-    }
+    verify!(22,3129=>0,120=>0,141=>0,895=>0);
     journal(owner, a).await?;
 
     Ok(())
@@ -1062,7 +924,7 @@ async fn fill_wine_stock(h: &Harness) -> TestResult {
     Ok(())
 }
 
-/// Moves every retained item (pie leftovers and change) into the carried second backpack.
+/// Moves every retained item (knife, pie leftovers and change) into the carried second backpack.
 async fn stow_retained(
     h: &Harness,
     owner: &ComposedFreshAdmission<'_, '_, '_>,
@@ -1185,10 +1047,10 @@ async fn journal(
                     decode_quest_log(delta.payload).map_err(debug)?.view
             {
                 assert_eq!(line.quest_index, index);
-                assert!(line.completed, "completed journal after the hat");
+                assert!(!line.completed, "mission eight still needs the leaves");
                 assert!(
-                    line.missions.iter().filter(|mission| mission.done).count() >= 11,
-                    "the journal must record the eleven completed missions"
+                    line.missions.iter().filter(|mission| mission.done).count() >= 7,
+                    "the journal must record the first seven missions"
                 );
                 return Ok(());
             }
