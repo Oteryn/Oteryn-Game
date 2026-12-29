@@ -25,6 +25,8 @@ use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
 
 #[path = "questpc8_trader/world.rs"]
 mod fixture_world;
+#[path = "questpc8_trader/vase.rs"]
+mod vase;
 
 const STAGE: &str = "oteryn:quest-progress/chosen/travelling-trader/stage";
 
@@ -870,6 +872,7 @@ pub(super) async fn exercise(
         assert_eq!(stage(h).await?, 8);
         assert_eq!(quantity(h, 227).await?, 1, "Briasol can replace a broken vase");
         assert_eq!(gold(h).await?, 800, "the replacement costs another 1000 gold");
+        vase::rearrange(owner, admitted, h, side_next).await?;
         return Ok(());
     }
     let rashid = weekday(owner, admitted, 3).await?;
