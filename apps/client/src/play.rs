@@ -131,9 +131,9 @@ mod preferences;
 pub use preferences::*;
 
 pub use feature_0004_item_view_move::state::GroundItem;
-pub use feature_0017_attack::view::GuildFilter;
 #[cfg(bevy_shell)]
 pub(crate) use feature_0011_world_interaction::input::PointerAction;
+pub use feature_0017_attack::view::GuildFilter;
 #[cfg(bevy_shell)]
 pub(crate) use feature_0017_attack::view::health as battle_row_health;
 #[cfg(bevy_shell)]
