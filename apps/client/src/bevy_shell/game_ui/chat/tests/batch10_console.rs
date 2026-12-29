@@ -1,6 +1,9 @@
 //! The console options for messages and lines, and the scrolled history, over the whole client.
 use super::super::*;
-use super::batch9_channels::{open, ready, shows};
+use super::{
+    batch9_channels::{open, ready, shows},
+    batch9_server_log::{self, look, party_loot},
+};
 use crate::bevy_shell::{
     click_harness::{SIZES, TestResult, scenario},
     game_ui::live_client_tests::Live,
@@ -17,15 +20,25 @@ use std::{num::NonZeroU64, ops::RangeInclusive};
 
 const SERVER_LOG: Tab = Tab::Channel(ChannelTab::ServerLog);
 const LOOT: Tab = Tab::Channel(ChannelTab::Loot);
-/// Each option and the only text it hides. OTClient's `displayMessage` files a loot text
-/// under `showInfoMessagesInConsole`.
-const FILTERED: [(&str, &str); 3] = [
-    ("console.status", "Your depot is full."),
-    ("console.events", "You advanced from level 8 to level 9."),
+const STATUS: &str = "Your depot is full.";
+const EVENT: &str = "You advanced from level 8 to level 9.";
+const OWN_LOOT: &str = "Loot of a rat: 3 gold coins, a cheese.";
+const PARTY_LOOT: &str = "Loot of a dragon: a dragon ham, 60 gold coins.";
+const LOOKED: &str = "You see Ally (Level 100). He is an elite knight.";
+const WARNING: &str = "Orcs are attacking the town!";
+/// The page and name of each option, and the only texts it hides from the console. In
+/// OTClient's `MessageTypes` loot and look texts belong to `showInfoMessagesInConsole` and a
+/// warning to no option; its `displayMessage` keeps party loot in the console when only the
+/// text on the screen is off.
+const FILTERED: [(&str, &str, &[&str]); 4] = [
+    ("Console", "console.status", &[STATUS]),
+    ("Console", "console.events", &[EVENT]),
     (
+        "Console",
         "console.information",
-        "Loot of a rat: 3 gold coins, a cheese.",
+        &[OWN_LOOT, PARTY_LOOT, LOOKED],
     ),
+    ("GameWindow", "game_window.loot", &[]),
 ];
 
 fn console(size: [u32; 2]) -> TestResult<Live> {
@@ -68,38 +81,37 @@ fn send(live: &mut Live, base: u64, message: &ServerMessage) -> TestResult {
 fn each_console_option_hides_its_own_messages_only() -> TestResult {
     scenario(|| {
         for size in SIZES {
-            for (option, hidden) in FILTERED {
-                let mut live = console(size)?;
-                live.client.change_options("Console", &[option])?;
+            for (page, option, hidden) in FILTERED {
+                let mut live = batch9_server_log::console(size)?;
+                live.client.change_options(page, &[option])?;
 
-                // The hidden text goes first: a later text on the console proves it arrived.
-                let mut texts = FILTERED.map(|(_, text)| text);
-                texts.sort_by_key(|text| *text != hidden);
-                for (base, text) in (0..).zip(texts) {
-                    let message = if text.starts_with("You advanced") {
-                        ServerMessage::Advance(text.into())
-                    } else {
-                        ServerMessage::StatusText(text.into())
-                    };
+                look(&mut live, LOOKED)?;
+                party_loot(&mut live, 0, PARTY_LOOT)?;
+                // No option hides the warning, so its line proves that the others arrived.
+                for (base, message) in (1..).zip([
+                    ServerMessage::StatusText(STATUS.into()),
+                    ServerMessage::Advance(EVENT.into()),
+                    ServerMessage::StatusText(OWN_LOOT.into()),
+                    ServerMessage::Warning(WARNING.into()),
+                ]) {
                     send(&mut live, base, &message)?;
                 }
 
-                let [status, event, loot] = FILTERED.map(|(_, text)| text);
-                open(&mut live, &SERVER_LOG)?;
-                live.client
-                    .wait(&format!("the Server Log without {hidden:?}"), |app| {
-                        [status, event]
-                            .into_iter()
-                            .all(|text| shows(app, text) == (text != hidden))
-                    })?;
-                open(&mut live, &LOOT)?;
-                live.client.wait("the lines of the Loot tab", |app| {
-                    !shows(app, status) && !shows(app, event)
-                })?;
-                if hidden == loot {
-                    assert!(!shows(&live.client.app, loot), "{option} shows {loot:?}");
-                } else {
-                    live.client.wait("the loot text", |app| shows(app, loot))?;
+                for (tab, listed) in [
+                    (&SERVER_LOG, &[STATUS, EVENT, LOOKED, WARNING][..]),
+                    (&LOOT, &[OWN_LOOT, PARTY_LOOT][..]),
+                ] {
+                    open(&mut live, tab)?;
+                    live.client
+                        .wait(&format!("{tab:?} with {option} off"), |app| {
+                            [STATUS, EVENT, LOOKED, WARNING, OWN_LOOT, PARTY_LOOT]
+                                .into_iter()
+                                .all(|text| {
+                                    let expected =
+                                        listed.contains(&text) && !hidden.contains(&text);
+                                    shows(app, text) == expected
+                                })
+                        })?;
                 }
             }
         }
