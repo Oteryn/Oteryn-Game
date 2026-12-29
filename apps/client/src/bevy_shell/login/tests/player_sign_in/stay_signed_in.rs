@@ -3,6 +3,8 @@
 use super::*;
 use crate::{native_entry::test_support::device_sessions::CLIENT, play::SettingsState};
 
+mod batch27_reconnect;
+
 /// The certificate of the local Platform, in place of the system's certificates.
 const CERTIFICATE: &str = "platform.pem";
 /// The key ring's `secret-tool`: one file for each kind and target, empty when cleared.
@@ -50,6 +52,32 @@ fn start(root: &Path) -> TestResult<Client> {
     })
 }
 
+/// The settings for the Platform's HTTPS address, whose certificate the system now trusts.
+fn https_settings(root: &Path, stack: &Stack) -> TestResult<LoginSettings> {
+    let (url, certificate) = stack.serve_https()?;
+    std::fs::write(root.join(CERTIFICATE), certificate)?;
+    Ok(LoginSettings {
+        platform_url: url.clone(),
+        gateway_url: url,
+        oauth_client_id: CLIENT.into(),
+        ..settings(stack, stack)
+    })
+}
+
+/// Ticks "Remember this device after restart", which also keeps the player signed in.
+fn remember_device(client: &mut Client) -> TestResult {
+    client.open_options(&[
+        "options.advanced",
+        "options.page.Misc",
+        "misc.remember_device",
+    ])?;
+    client.close_options()?;
+    client.wait("the saved options", |app| {
+        let owner = app.world().non_send::<HostOwner>();
+        !owner.settings.preference_save_pending()
+    })
+}
+
 fn device_requests(stack: &Stack) -> Vec<String> {
     let mut requests = stack.requests();
     requests.retain(|line| line.starts_with(DEVICES));
@@ -60,26 +88,10 @@ fn device_requests(stack: &Stack) -> Vec<String> {
 fn a_remembered_device_signs_in_after_a_restart_without_the_browser() -> TestResult {
     with_player_system(with_key_ring, |root| {
         let stack = Stack::start_training()?;
-        let (url, certificate) = stack.serve_https()?;
-        std::fs::write(root.join(CERTIFICATE), certificate)?;
-        let saved = LoginSettings {
-            platform_url: url.clone(),
-            gateway_url: url,
-            oauth_client_id: CLIENT.into(),
-            ..settings(&stack, &stack)
-        };
+        let saved = https_settings(root, &stack)?;
 
         let mut client = start(root)?;
-        client.open_options(&[
-            "options.advanced",
-            "options.page.Misc",
-            "misc.remember_device",
-        ])?;
-        client.close_options()?;
-        client.wait("the saved options", |app| {
-            let owner = app.world().non_send::<HostOwner>();
-            !owner.settings.preference_save_pending()
-        })?;
+        remember_device(&mut client)?;
         show_login(&mut client, root, &saved)?;
         click_login(&mut client)?;
         let page = sign_in_page(&mut client, root)?;
