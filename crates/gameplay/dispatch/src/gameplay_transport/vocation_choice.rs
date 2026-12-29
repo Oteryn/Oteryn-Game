@@ -7,25 +7,8 @@
 //! Dawnport caps remain specifically unqualified; no cap,
 //! departure destination or world-start coordinate is inferred here.
 
-#[cfg(test)]
-use crate::durability::character_build::BuildFormula;
-#[cfg(test)]
-use crate::durability::character_build::{
-    BuildCause, BuildChangeRequest, BuildOccurrence, DurableBuildState,
-};
-#[cfg(test)]
-use crate::durability::character_progression::CharacterProgressionError;
-
 // D1103 native owner composition in gameplay_transport.
-#[cfg(test)]
-use crate::domain::CharacterId;
 use crate::durability::DurabilityError;
-#[cfg(test)]
-use crate::durability::DurabilityRoot;
-#[cfg(test)]
-use crate::durability::character_build::BuildCommitOutcome;
-#[cfg(test)]
-use crate::durability::character_build::NO_VOCATION;
 use crate::durability::character_progression::CurrentCharacterGameplayFence;
 use crate::foundation::{ExactActorRef, GameSessionId};
 use crate::gameplay_transport::ComposedFreshAdmission;

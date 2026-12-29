@@ -24,7 +24,7 @@ use std::sync::Arc;
 #[allow(unused_imports)]
 use oteryn_protocol_oteryn::chat::ChatLine;
 #[cfg(test)]
-use oteryn_protocol_oteryn::chat::{ChatDisposition, ChatRoom, ChatSpeechMode};
+use oteryn_protocol_oteryn::chat::{ChatDisposition, ChatSpeechMode};
 use oteryn_protocol_oteryn::chat::{ChatIntent, ChatIntentResult};
 use oteryn_protocol_oteryn::npc_service::NpcIntentDisposition;
 #[cfg(test)]
@@ -59,11 +59,9 @@ pub use oteryn_gameplay_dispatch_core::gameplay_transport::chat_intent::ChatRunt
 use oteryn_gameplay_dispatch_core::gameplay_transport::chat_intent::result;
 pub use oteryn_gameplay_dispatch_social::gameplay_transport::chat_intent::CHAT_REFRESH;
 #[cfg(test)]
-use oteryn_gameplay_dispatch_social::gameplay_transport::chat_intent::chat_with_quest_greetings;
+pub use oteryn_gameplay_dispatch_social::gameplay_transport::chat_intent::chat_in_channel;
 #[cfg(test)]
-pub use oteryn_gameplay_dispatch_social::gameplay_transport::chat_intent::{
-    chat_in_channel, chat_in_premium_channel,
-};
+use oteryn_gameplay_dispatch_social::gameplay_transport::chat_intent::chat_with_quest_greetings;
 
 /// What a local line needs from the NPC talk.
 impl ComposedFreshAdmission<'_, '_, '_> {

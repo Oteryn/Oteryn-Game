@@ -11,7 +11,6 @@ use super::{
 use crate::content::channel_content_pin::ChannelContentPin;
 use crate::foundation::ChannelRuntimeV1;
 use crate::gameplay_transport::connection::FirstEntryOutcome;
-use crate::map::view::MapFacts;
 use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 use oteryn_gameplay_quests::quest::world_callbacks::{self, Callback, Position};
 use oteryn_gameplay_world_change::counter::CounterKind;

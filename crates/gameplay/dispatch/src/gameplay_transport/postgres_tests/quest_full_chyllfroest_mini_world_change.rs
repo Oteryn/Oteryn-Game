@@ -17,7 +17,6 @@ use crate::gameplay_transport::{
     connection::{FirstEntryOutcome, FreshAdmissionAuthority},
 };
 use crate::map::{overlay::TilePos, view::MapFacts};
-use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 use oteryn_gameplay_quests::quest::{
     loader::load_embedded_quest_state,
     world_callbacks::{self, Callback, Offering, Position},

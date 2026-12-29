@@ -11,8 +11,6 @@ use crate::durability::character_equipment::EquipmentSnapshot;
 use crate::durability::character_progression::CurrentCharacterGameplayFence;
 use crate::durability::item_mint::TypedDefinitionRef;
 use crate::durability::item_timed_runtime::{TimedOperation, TimedRequest};
-#[cfg(test)]
-use crate::durability::item_timed_state::TimedDefinitionFacts;
 use crate::durability::item_timed_state::TimedWriteError;
 use crate::durability::item_transfer::{CharacterBackpack, ItemTransferError};
 use crate::foundation::ExactActorRef;
