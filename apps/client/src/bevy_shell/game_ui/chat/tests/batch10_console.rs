@@ -48,8 +48,8 @@ fn console(size: [u32; 2]) -> TestResult<Live> {
         &[
             6,
             chat::CAPABILITY_CHAT_V1,
-            line_extended::CAPABILITY_CHAT_LINE_SEQUENCE_V1,
             zones_nologout::CAPABILITY_ZONES_NOLOGOUT_V1,
+            line_extended::CAPABILITY_CHAT_LINE_SEQUENCE_V1,
         ],
         &[
             DomainSnapshot {
@@ -255,9 +255,14 @@ fn the_first_wheel_notch_after_a_new_line_scrolls_the_history_back() -> TestResu
                 view(app).is_some_and(|(above, below)| above > 0. && below <= 3.)
             })?;
             live.client.wheel_over("the history", history, 1.)?;
-            live.client.wait("the history scrolled back", |app| {
-                view(app).is_some_and(|(_, below)| below > 3.)
-            })?;
+            let mut back = None;
+            let scrolled = live.client.wait("the history scrolled back", |app| {
+                back = view(app);
+                back.is_some_and(|(_, below)| below > 3.)
+            });
+            if let Err(error) = scrolled {
+                return Err(format!("{error}: above and below {back:?}").into());
+            }
         }
         Ok(())
     })

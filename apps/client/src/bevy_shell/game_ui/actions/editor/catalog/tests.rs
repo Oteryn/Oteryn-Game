@@ -283,11 +283,31 @@ fn gap_0608_native_parameter_control_sends_the_typed_cast_on_activation()
         .iter(app.world())
         .next()
         .ok_or("catalogue choice")?;
-    app.world_mut().trigger(Activate { entity: choice });
-    assert_eq!(
-        app.world().resource::<EditorState>().message,
-        "Assigned Find Person"
-    );
+    // The text widget queues the clear when the press moves the focus to the spell; a letter
+    // that is still queued refuses the choice.
+    for (edit, message) in [
+        (
+            bevy::text::TextEdit::Insert("a".into()),
+            "Finish entering the parameter, then choose the spell.",
+        ),
+        (
+            bevy::text::TextEdit::clear_ime_compose(),
+            "Assigned Find Person",
+        ),
+    ] {
+        for (field, mut text) in app
+            .world_mut()
+            .query::<(&Field, &mut EditableText)>()
+            .iter_mut(app.world_mut())
+        {
+            if field.0 == PARAMETER_FIELD {
+                text.pending_edits.clear();
+                text.queue_edit(edit.clone());
+            }
+        }
+        app.world_mut().trigger(Activate { entity: choice });
+        assert_eq!(app.world().resource::<EditorState>().message, message);
+    }
     assert!(commands.try_recv().is_err(), "assigning must not cast");
     app.world_mut().resource_mut::<EditorState>().selected = None;
     app.update();

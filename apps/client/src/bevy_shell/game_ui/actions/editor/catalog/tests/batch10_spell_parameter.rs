@@ -80,25 +80,36 @@ fn typed_parameter_is_shown_on_the_slot_and_sent_with_the_cast() -> TestResult {
         client.wait("the typed name", |app| {
             parameter_field(app)
                 .and_then(|field| app.world().get::<EditableText>(field))
-                .is_some_and(|text| text.value().to_string() == "Bob")
+                .is_some_and(|text| text.value() == "Bob")
         })?;
         client.drain();
         client.click("the Heal Friend row", |app| {
             button_captioned(app, "Heal Friend")
         })?;
+        assert_eq!(
+            client.app.world().resource::<EditorState>().message,
+            "Assigned Heal Friend"
+        );
         client.click("Close", |app| button_captioned(app, "Close"))?;
         client.wait("the editor closed", |app| {
             !app.world().resource::<EditorState>().active()
         })?;
-        client.wait("the parameter on the slot", |app| {
+        let mut captions = Vec::new();
+        let shown = client.wait("the parameter on the slot", |app| {
             let world = app.world_mut();
-            world
+            captions = world
                 .query::<(&SlotCaption, &Text)>()
                 .iter(world)
-                .any(|(caption, text)| {
-                    caption.0 == 1 && text.0.lines().any(|line| line.contains("Bob"))
-                })
-        })?;
+                .filter(|(caption, _)| caption.0 == 1)
+                .map(|(_, text)| text.0.clone())
+                .collect();
+            captions
+                .iter()
+                .any(|text| text.lines().any(|line| line.contains("Bob")))
+        });
+        if let Err(error) = shown {
+            return Err(format!("{error}: the slot shows {captions:?}").into());
+        }
         while let Ok(command) = client.commands.try_recv() {
             assert!(
                 !matches!(command, PlayCommand::Combat(_) | PlayCommand::Feature(_)),

@@ -20,9 +20,9 @@ fn in_game(size: [u32; 2]) -> TestResult<Live> {
         &[
             6,
             chat::CAPABILITY_CHAT_V1,
+            zones_nologout::CAPABILITY_ZONES_NOLOGOUT_V1,
             line_extended::CAPABILITY_CHAT_PRIVATE_ECHO_V1,
             line_extended::CAPABILITY_CHAT_LINE_SEQUENCE_V1,
-            zones_nologout::CAPABILITY_ZONES_NOLOGOUT_V1,
         ],
         &[
             DomainSnapshot {

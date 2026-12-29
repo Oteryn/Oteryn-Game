@@ -107,12 +107,14 @@ struct Pending {
     fields: Vec<(Entity, usize)>,
     assignment: SlotSnapshot,
 }
+/// Whether typed text is still queued. A field that loses the focus queues an IME clear; that
+/// is no typed text, so it must not hold back the button that took the focus.
 fn editing(text: &EditableText) -> bool {
     text.pending_paste.is_some()
         || text
             .pending_edits
             .iter()
-            .any(bevy::text::TextEdit::is_destructive)
+            .any(|edit| edit.is_destructive() && *edit != bevy::text::TextEdit::clear_ime_compose())
 }
 
 pub(super) fn setup(mut commands: Commands, skins: Res<Skins>) {
