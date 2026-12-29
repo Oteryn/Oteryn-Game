@@ -79,13 +79,13 @@
         "name": "Find the treasure chest",
         "track": "oteryn:quest-progress/chosen-source/skeleton_decoration_quest/s2",
         "goal": 1,
-        "text": "Approach the treasure chest on the north side of the chamber."
+        "text": "Look for a barrel on a table at the north end of the chamber."
       },
       {
         "name": "Claim the Skeleton Decoration",
         "track": "oteryn:quest-progress/quest/u8_0/shardsof_ancient_winters/tyrsung/claimed",
         "goal": 1,
-        "text": "Retrieve the Skeleton Decoration, shard and gold from the chest."
+        "text": "Search the barrel for a bag containing the Skeleton Decoration, a shard and 89 gold coins."
       }
     ]
   },
