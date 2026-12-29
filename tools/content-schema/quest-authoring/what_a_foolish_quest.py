@@ -126,7 +126,7 @@ def tool(root, slug, source, changed, stage, location, operand, *, output=None, 
     return callback
 
 
-def gather(root, name, stage, location, output, required_tool, *, sources=(BOZO,)):
+def gather(root, name, stage, location, output, required_tool, *, sources=(BOZO,), reusable=True):
     return dict(
         key="oteryn:quest-callback/foolish-" + name, quest=QUEST, trigger="use",
         selector=dict(native=native_cell(root, *location)), requires_world_admission=True,
@@ -134,7 +134,7 @@ def gather(root, name, stage, location, output, required_tool, *, sources=(BOZO,
         storage=[state("questline", stage, stage), state(name.replace("-", "_"), 0, 1)],
         track_initials={TRACK + name.replace("-", "_"): 0},
         item_on_target=dict(item=item(required_tool)["item"], count=1, selected_instance=True,
-                            reusable=True),
+                            reusable=reusable),
         effects={"item_reward": dict(item(output), contents=[])},
         return_on_failure=False, sources=list(sources),
     )
@@ -170,7 +170,9 @@ def world_callbacks(root):
     return [
         basket(root),
         *(confiscate_pies(root, x) for x in (33190, 33191, 33192)),
-        gather(root, "cut-flower", 1, (32344, 32359, 7, 3656), 102, 3469),
+        gather(root, "cut-flower", 1, (32349, 32361, 7, 3656), 102, 3469, reusable=False,
+               sources=(BOZO, f"crystal:{PIN}:data-global/scripts/lib/register_actions.lua:1148-1156",
+                        "https://tibia.fandom.com/wiki/What_a_Foolish_Quest/Spoiler#Mission_1")),
         gather(root, "collect-sulphur", 21, (32250, 32474, 10, 390), 124, 3468,
                sources=(ACTIONS, SPOILER)),
         shave,
