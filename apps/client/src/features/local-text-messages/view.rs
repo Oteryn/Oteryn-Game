@@ -287,14 +287,18 @@ impl crate::play::PlayLink {
     }
 }
 
+/// The source and the items of a personal loot report ("Loot of a rat: 3 gold coins.").
+pub(in crate::play) fn loot_report(text: &str) -> Option<(&str, &str)> {
+    text.strip_prefix("Loot of ")?
+        .split_once(": ")
+        .filter(|(source, items)| !source.is_empty() && !items.is_empty())
+}
+
 /// Match only the personal server report grammar. Player speech and unknown
 /// canonical item names must not be rewritten by generic substring matches.
 #[cfg(bevy_shell)]
 pub(crate) fn localized_loot(text: &str) -> Option<String> {
-    let (source, items) = text.strip_prefix("Loot of ")?.split_once(": ")?;
-    if source.is_empty() || items.is_empty() {
-        return None;
-    }
+    let (source, items) = loot_report(text)?;
     if oteryn_client_ui::localization::current() != oteryn_client_ui::localization::Language::Pl {
         return Some(text.to_owned());
     }

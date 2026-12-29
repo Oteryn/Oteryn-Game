@@ -225,28 +225,40 @@ fn keyword_click(
     }
 }
 
+// OTClient's `SpeakTypesSettings` in `game_console/console.lua`.
+/// `say`, `whisper`, `yell` and `channelYellow`.
+const SPEECH: Color = Color::srgb_u8(255, 255, 0);
+/// `private` and `privateNpcToPlayer`.
+const PRIVATE_RECEIVED: Color = Color::srgb_u8(95, 247, 247);
+/// `privatePlayerToPlayer`.
+const PRIVATE_SENT: Color = Color::srgb_u8(159, 157, 253);
+/// `channelOrange`.
+const CHANNEL_HIGHLIGHT: Color = Color::srgb_u8(246, 167, 49);
+/// `channelRed`.
+const CHANNEL_RED: Color = Color::srgb_u8(245, 94, 94);
+/// `monsterSay`; OTClient keeps these lines out of the console, this client shows them.
+const MONSTER: Color = Color::srgb_u8(255, 154, 87);
+
 pub(super) fn speech_color(line: Option<&oteryn_session::ChatLine>) -> Color {
     use oteryn_session::{ChatLine, ChatRoom, ChatSpeechMode};
     match line {
-        Some(ChatLine::Private { .. } | ChatLine::PrivateChannel(_)) => {
-            Color::srgb_u8(95, 195, 195)
-        }
-        // Crystal uses orange channel speech for the leader and vice-leaders.
-        Some(ChatLine::Guild(line)) if matches!(line.rank, 1 | 2) => Color::srgb_u8(255, 165, 0),
+        Some(ChatLine::Private { .. } | ChatLine::PrivateChannel(_)) => PRIVATE_RECEIVED,
+        // Crystal uses highlighted channel speech for the leader and vice-leaders.
+        Some(ChatLine::Guild(line)) if matches!(line.rank, 1 | 2) => CHANNEL_HIGHLIGHT,
         Some(ChatLine::Local {
             mode: ChatSpeechMode::MonsterSay,
             ..
-        }) => Color::srgb_u8(255, 154, 0),
+        }) => MONSTER,
         Some(ChatLine::Room {
             room: ChatRoom::Gamemaster,
             ..
-        }) => Color::srgb_u8(250, 96, 96),
+        }) => CHANNEL_RED,
         Some(
             ChatLine::Local { .. }
             | ChatLine::Room { .. }
             | ChatLine::Party { .. }
             | ChatLine::Guild(_),
-        ) => Color::srgb_u8(255, 255, 0),
+        ) => SPEECH,
         Some(ChatLine::Dropped) => Color::srgb_u8(250, 96, 96),
         Some(ChatLine::System { .. }) | None => Color::WHITE,
     }
@@ -255,7 +267,11 @@ pub(super) fn speech_color(line: Option<&oteryn_session::ChatLine>) -> Color {
 impl RenderedRow {
     fn ink(&self) -> Color {
         if self.npc.is_some() {
-            Color::srgb_u8(255, 255, 0)
+            PRIVATE_RECEIVED
+        } else if self.recipient.is_some()
+            && matches!(self.line, Some(oteryn_session::ChatLine::Private { .. }))
+        {
+            PRIVATE_SENT
         } else {
             speech_color(self.line.as_ref())
         }

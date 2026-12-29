@@ -5,6 +5,8 @@ use oteryn_session::{
 };
 use std::{cell::RefCell, rc::Rc};
 
+mod batch9_sound_wire;
+
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 #[derive(Debug, Clone, PartialEq)]
 enum Event {
