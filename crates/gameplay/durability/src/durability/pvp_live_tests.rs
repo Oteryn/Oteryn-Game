@@ -227,9 +227,10 @@ fn only_five_kills_of_one_victim_count_in_a_day() -> TestResult {
             .map_err(debug)?;
         let victim = crate::domain::CharacterId::from_bytes(facts.target).map_err(debug)?;
         let world = crate::foundation::WorldId::decode(&id(WORLD)).map_err(debug)?;
-        let contributors = death_contributors_in_transaction(&mut tx, victim)
-            .await
-            .map_err(debug)?;
+        let contributors =
+            death_contributors_in_transaction(&mut tx, victim, WorldPvpType::Open, 1)
+                .await
+                .map_err(debug)?;
         // The sixth kill does not count. A day later the first five no longer stand in the way.
         for (kill, counted) in [
             (1_u8, 1_i64),
