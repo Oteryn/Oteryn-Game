@@ -18,7 +18,7 @@ use super::{
 use crate::foundation::{ChannelContentPin, ChannelRuntimeV1};
 use crate::gameplay_transport::connection::FirstEntryOutcome;
 use oteryn_gameplay_quests::quest::{
-    QuestComparison, QuestEffect, QuestEffectKind, QuestTransition, loader,
+    QuestComparison, QuestEffect, QuestEffectKind, QuestStateCatalogue, QuestTransition, loader,
     reward_callbacks::{self, RewardCallback, StateCondition},
     world_callbacks::Position,
 };
@@ -68,46 +68,52 @@ fn scenario() -> TestResult {
         x: positions[0].x - 1,
         ..positions[0]
     };
-    let mut catalogue = loader::load_embedded_quest_state("content-1")
-        .map_err(debug)?
-        .catalogue()
-        .clone();
+    // Ape City is an earlier quest. Its protected questline is an input here,
+    // never a transition of this story. Keep every Knight branch, even the
+    // opposite addon order, so selection still has to distinguish them.
+    let loaded = loader::load_embedded_quest_state("content-1").map_err(debug)?;
+    let canonical = loaded.catalogue();
     let ape = &step(&callbacks, "helmet-start")?.requires[0];
     assert!(ape.track.ends_with("/the_ape_city/questline"));
-    let track = catalogue.track(&ape.track).ok_or("Ape City")?;
-    catalogue = catalogue
-        .with_fixture_transition(QuestTransition {
-            key: APE.into(),
-            quest: track.quest.clone(),
-            world_change: None,
-            completes: false,
-            experience: None,
-            effects: vec![QuestEffect {
-                track: ape.track.clone(),
-                from: QuestComparison::Eq(track.initial),
-                effect: QuestEffectKind::Set(ape.minimum),
-            }],
-        })
-        .map_err(debug)?;
+    let mut prior = canonical.track(&ape.track).ok_or("Ape City")?.clone();
+    prior.initial = ape.maximum;
+    let mut tracks = std::collections::BTreeMap::from([(prior.key.clone(), prior)]);
+    let mut transitions = Vec::new();
+    for row in callbacks.iter().filter(|row| {
+        row.storage
+            .iter()
+            .any(|s| s.track.contains("/knight_outfits/"))
+    }) {
+        let transition = canonical.transition(&row.key).ok_or("Knight transition")?;
+        for effect in &transition.effects {
+            let track = canonical.track(&effect.track).ok_or("Knight track")?;
+            tracks.insert(track.key.clone(), track.clone());
+        }
+        transitions.push(transition.clone());
+    }
     let reward = step(&callbacks, "helmet-reward-full-outfit")?;
     let op = &reward.state_ops[0];
     let StateCondition::ElapsedAtLeast { seconds } = op.from else {
         return Err("missing wait".into());
     };
-    catalogue = catalogue
-        .with_fixture_transition(QuestTransition {
-            key: AGE.into(),
-            quest: reward.quest.clone(),
-            world_change: None,
-            completes: false,
-            experience: None,
-            effects: vec![QuestEffect {
-                track: op.track.clone(),
-                from: QuestComparison::Gt(i64::from(seconds)),
-                effect: QuestEffectKind::Add(-i64::from(seconds)),
-            }],
-        })
-        .map_err(debug)?;
+    transitions.push(QuestTransition {
+        key: AGE.into(),
+        quest: reward.quest.clone(),
+        world_change: None,
+        completes: false,
+        experience: None,
+        effects: vec![QuestEffect {
+            track: op.track.clone(),
+            from: QuestComparison::Gt(i64::from(seconds)),
+            effect: QuestEffectKind::Add(-i64::from(seconds)),
+        }],
+    });
+    let catalogue = QuestStateCatalogue::new(
+        canonical.content_revision(),
+        tracks.into_values().collect(),
+        transitions,
+    )
+    .map_err(debug)?;
 
     run(async |admin| {
         let h = Harness::create_quest_reward(admin, "knight_outfits", true).await?;
@@ -250,7 +256,6 @@ fn scenario() -> TestResult {
         h.cleanup().await
     })
 }
-const APE: &str = "oteryn:quest-transition/fixture/knight-ape-access";
 const AGE: &str = "oteryn:quest-transition/fixture/knight-age-helmet";
 
 fn step<'a>(callbacks: &'a [RewardCallback], suffix: &str) -> TestResult<&'a RewardCallback> {
@@ -279,10 +284,6 @@ async fn play(
     let gate = Position { y: y + 1, ..pos };
     let outside = Position { y: y + 2, ..pos };
     let actor = admitted.runtime_actor.ok_or("actor")?;
-    commit_fixture(owner, admitted, APE, 8100).await?;
-    owner
-        .refresh_quest_session(admitted.game_session_id, false)
-        .await;
     let [morgan, gregor, sam] = install_positions(
         owner,
         admitted,
@@ -294,6 +295,7 @@ async fn play(
         positions,
     )
     .await?;
+    assert_eq!(counts(h).await?, (0, 0, 0, 0));
     let mut bags = Vec::new();
     let mut ordinal = 500;
     let mut mask = 0;
