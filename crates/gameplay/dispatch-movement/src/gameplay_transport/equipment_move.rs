@@ -438,7 +438,7 @@ async fn equipment_move_receipt_with_wait(
     } else {
         None
     };
-    loop {
+    let equipped = loop {
         match admission
             .root
             .checkout_equipment_move_receipt(
@@ -449,17 +449,17 @@ async fn equipment_move_receipt_with_wait(
             .await
             .checkout_outcome()
         {
-            CheckoutOutcome::Acquired(EquipmentMoveReplay::Moved) => {
+            CheckoutOutcome::Acquired((EquipmentMoveReplay::Moved, equipped)) => {
                 admission.states.command_ingress.record_write(
                     CommandRef::new(command.game_session_id, command_id),
                     super::session_ingress::WriteState::Committed,
                 );
-                break;
+                break equipped;
             }
-            CheckoutOutcome::Acquired(EquipmentMoveReplay::Absent) => {
+            CheckoutOutcome::Acquired((EquipmentMoveReplay::Absent, _)) => {
                 return Ok(super::ReceiptOutcome::not_issued());
             }
-            CheckoutOutcome::Acquired(EquipmentMoveReplay::Conflicting) => {
+            CheckoutOutcome::Acquired((EquipmentMoveReplay::Conflicting, _)) => {
                 return Ok(super::ReceiptOutcome::Committed(
                     oteryn_protocol_oteryn::item_view::ItemMoveOutcome::Rejected,
                 ));
@@ -499,7 +499,7 @@ async fn equipment_move_receipt_with_wait(
                 );
             }
         }
-    }
+    };
     super::record_committed();
     let session = command.game_session_id;
     if !admission
@@ -509,7 +509,10 @@ async fn equipment_move_receipt_with_wait(
         .lock()
         .await
         .get(&session)
-        .is_some_and(|clock| clock.equipment_move_refresh_pending)
+        .is_some_and(|clock| {
+            clock.equipment_move_refresh_pending
+                || clock.owed_equip_effects.contains(&command.command_id)
+        })
     {
         return Ok(crate::gameplay_transport::ReceiptOutcome::Committed(
             oteryn_protocol_oteryn::item_view::ItemMoveOutcome::Moved,
@@ -548,28 +551,47 @@ async fn equipment_move_receipt_with_wait(
         .await
         .house_actor_state(actor, session)
         .is_ok();
-    Ok(
-        match settle_equipment_move(admission, &budget, actor, fence, house).await {
-            CheckoutOutcome::Acquired(()) => crate::gameplay_transport::ReceiptOutcome::Committed(
-                oteryn_protocol_oteryn::item_view::ItemMoveOutcome::Moved,
-            ),
-            CheckoutOutcome::Busy(busy) => {
-                #[cfg(any(test, feature = "test-support"))]
-                let _ = super::use_receipt_recovery::MOVE_RECOVERY_TERMINAL_BUSY
-                    .try_with(|terminal| terminal.set(Some(busy)));
-                super::park_command(busy);
-                crate::gameplay_transport::ReceiptOutcome::ReceiptReadFailed(
-                    crate::gameplay_transport::ReceiptReadFailure::Unavailable,
-                )
-            }
-            CheckoutOutcome::Failed(error) => {
-                error.report();
-                crate::gameplay_transport::ReceiptOutcome::ReceiptReadFailed(
-                    crate::gameplay_transport::ReceiptReadFailure::Unavailable,
-                )
-            }
-        },
-    )
+    let settled = settle_equipment_move(admission, &budget, actor, fence, house).await;
+    // Taken before it is applied: a repeated recovery never hits twice.
+    let owed = admission
+        .states
+        .timed_items
+        .sessions
+        .lock()
+        .await
+        .get_mut(&session)
+        .is_some_and(|clock| clock.take_owed_equip_effect(command.command_id));
+    if owed && let Some(equip) = &equipped {
+        apply_noxious_claw_equip(
+            admission,
+            actor,
+            session,
+            equip.event_id,
+            equip.slot,
+            &equip.definition,
+        )
+        .await;
+    }
+    Ok(match settled {
+        CheckoutOutcome::Acquired(()) => crate::gameplay_transport::ReceiptOutcome::Committed(
+            oteryn_protocol_oteryn::item_view::ItemMoveOutcome::Moved,
+        ),
+        CheckoutOutcome::Busy(busy) => {
+            #[cfg(any(test, feature = "test-support"))]
+            let _ = super::use_receipt_recovery::MOVE_RECOVERY_TERMINAL_BUSY
+                .try_with(|terminal| terminal.set(Some(busy)));
+            super::park_command(busy);
+            crate::gameplay_transport::ReceiptOutcome::ReceiptReadFailed(
+                crate::gameplay_transport::ReceiptReadFailure::Unavailable,
+            )
+        }
+        CheckoutOutcome::Failed(error) => {
+            error.report();
+            crate::gameplay_transport::ReceiptOutcome::ReceiptReadFailed(
+                crate::gameplay_transport::ReceiptReadFailure::Unavailable,
+            )
+        }
+    })
 }
 
 /// One equip or unequip of command 9 through the equipment owner. A dead actor, a pending spell
@@ -887,7 +909,28 @@ async fn move_equipment_inner(
             let refreshed = settle_equipment_move(admission, &retry, actor, fence, house).await;
             // The equip already committed. Publish its one-shot effect even if
             // the follow-up read cannot produce a client acknowledgement.
-            apply_noxious_claw_equip(admission, actor, session, &receipt).await;
+            if let Some((slot, definition)) = &receipt.newly_equipped {
+                // A first attempt that was unknown and never committed owes nothing more.
+                if let Some(clock) = admission
+                    .states
+                    .timed_items
+                    .sessions
+                    .lock()
+                    .await
+                    .get_mut(&session)
+                {
+                    clock.take_owed_equip_effect(command.command_id);
+                }
+                apply_noxious_claw_equip(
+                    admission,
+                    actor,
+                    session,
+                    receipt.event_id,
+                    *slot,
+                    definition,
+                )
+                .await;
+            }
             match refreshed {
                 super::CheckoutOutcome::Acquired(()) => {
                     super::record_committed();
@@ -917,15 +960,13 @@ async fn move_equipment_inner(
                 crate::durability::DurabilityError::CommitOutcomeUnknown
             ) {
                 // Receipt replay must rebuild the clock and effects if this move committed.
-                admission
-                    .states
-                    .timed_items
-                    .sessions
-                    .lock()
-                    .await
-                    .entry(session)
-                    .or_default()
-                    .equipment_move_refresh_pending = true;
+                {
+                    let mut clocks = admission.states.timed_items.sessions.lock().await;
+                    let clock = clocks.entry(session).or_default();
+                    clock.equipment_move_refresh_pending = true;
+                    clock.take_owed_equip_effect(command.command_id);
+                    clock.owed_equip_effects.push(command.command_id);
+                }
                 super::record_unresolved();
                 admission.states.command_ingress.record_write(
                     scoped_command.0,
@@ -1034,7 +1075,9 @@ async fn apply_noxious_claw_equip(
     admission: &MovementOwner<'_, '_, '_, '_, impl MovementHost>,
     actor: crate::foundation::ExactActorRef,
     session: GameSessionId,
-    receipt: &character_equipment::EquipmentReceipt,
+    event_id: [u8; 16],
+    slot: u8,
+    definition: &crate::durability::item_mint::TypedDefinitionRef,
 ) {
     use oteryn_gameplay_domain::domain::source_normal_draw::source_normal_draw;
     use oteryn_protocol_oteryn::analyser::AnalyserDamageSource;
@@ -1043,10 +1086,7 @@ async fn apply_noxious_claw_equip(
         DecisionOccurrenceId, GameplayDecisionRoot, deterministic_decision_u64,
     };
 
-    let Some((slot, definition)) = &receipt.newly_equipped else {
-        return;
-    };
-    if wire_slot(*slot) != Some(EquipmentSlot::Ring) || definition.production_key != CLAW.item {
+    if wire_slot(slot) != Some(EquipmentSlot::Ring) || definition.production_key != CLAW.item {
         return;
     }
     let mut runtime = admission.runtime.lock().await;
@@ -1062,7 +1102,7 @@ async fn apply_noxious_claw_equip(
         return;
     }
     let root = GameplayDecisionRoot::from_bytes(runtime.content_pin().server_artifact_digest());
-    let event = DecisionOccurrenceId::from_bytes(receipt.event_id);
+    let event = DecisionOccurrenceId::from_bytes(event_id);
     let Ok(roll) = deterministic_decision_u64(&root, event, "equipment.noxious-claw", 0) else {
         return;
     };

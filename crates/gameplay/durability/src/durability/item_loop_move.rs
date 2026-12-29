@@ -38,6 +38,7 @@ pub use elemental_summons::{
 pub(super) mod first_move_decay;
 mod floor_assembly;
 mod ground_add;
+mod ground_container;
 pub use ground_add::{GroundAddDelivery, GroundAddReceipt, GroundAddRecipient, GroundAddTarget};
 pub(in crate::durability) mod floor_transform;
 pub use floor_assembly::FloorAssemblyTarget;
@@ -997,6 +998,7 @@ async fn new_uuid(tx: &mut Transaction<'_, Postgres>) -> LoopResult<[u8; 16]> {
 }
 
 /// Shared destination admission for a live move and a not-yet-materialized map leaf.
+#[derive(Clone, Copy)]
 struct LoopPlan<'a> {
     character: CharacterId,
     world: [u8; 16],
@@ -1018,11 +1020,31 @@ struct PlannedDestination {
     rest: u32,
 }
 
+/// Only stacks with the same binding merge. No `item` is a stack that nobody is bound to.
+async fn same_binding(
+    tx: &mut Transaction<'_, Postgres>,
+    item: Option<[u8; 16]>,
+    receiver: [u8; 16],
+) -> LoopResult<bool> {
+    Ok(sqlx::query_scalar(
+        "SELECT (SELECT jsonb_build_array(world_id,character_id,cause) FROM game_item_bindings \
+                  WHERE item_instance_id=encode($1,'hex')::uuid) \
+            IS NOT DISTINCT FROM \
+                (SELECT jsonb_build_array(world_id,character_id,cause) FROM game_item_bindings \
+                  WHERE item_instance_id=encode($2,'hex')::uuid)",
+    )
+    .bind(item.map(|id| id.to_vec()))
+    .bind(receiver.as_slice())
+    .fetch_one(&mut **tx)
+    .await?)
+}
+
 async fn plan_loop_destination<C: ItemLoopContent>(
     tx: &mut Transaction<'_, Postgres>,
     content: &C,
     plan: LoopPlan<'_>,
     house: Option<&house::HouseLoopContext>,
+    ground_containers: Option<&ground_container::GroundContainers<'_>>,
 ) -> LoopResult<PlannedDestination> {
     let LoopPlan {
         character,
@@ -1112,7 +1134,11 @@ async fn plan_loop_destination<C: ItemLoopContent>(
                             .ok_or(LoopError::Refused(LoopMoveRefusal::Stale))?
                             .depth
                     }
-                    None => return refuse(LoopMoveRefusal::Stale),
+                    // The root is one level deep, as after a pickup of it.
+                    None => match ground_containers.and_then(|ground| ground.destination) {
+                        Some((_, depth)) => depth + 1,
+                        None => return refuse(LoopMoveRefusal::Stale),
+                    },
                 },
             };
             let Some((parent_definition, _, _)) = lock_live_item(tx, parent, world).await? else {
@@ -1201,6 +1227,7 @@ async fn plan_loop_destination<C: ItemLoopContent>(
     } else {
         false
     };
+    let ground_target = ground_containers.and_then(|ground| ground.destination);
 
     // BAGS-1 ceilings and the destination's room.
     let fresh = partial;
@@ -1240,24 +1267,29 @@ async fn plan_loop_destination<C: ItemLoopContent>(
         && stackable
         && source != SourceKind::Equipment
         && !split_in_place
-        && let Some(entry) = entries.iter().find(|entry| {
+    {
+        for entry in entries.iter().filter(|entry| {
             Some(entry.item.item_instance_id) != item
                 && entry.item.definition == *definition
                 && entry.item.quantity < maximum
-        })
-    {
-        let Some((_, current, receiver_revision)) =
-            lock_live_item(tx, entry.item.item_instance_id, world).await?
-        else {
-            return Err(DurabilityError::InvalidStoredState.into());
-        };
-        let topup = count.min(maximum - current);
-        receiver = Some((
-            entry.item.item_instance_id,
-            current,
-            topup,
-            receiver_revision,
-        ));
+        }) {
+            if !same_binding(tx, item, entry.item.item_instance_id).await? {
+                continue;
+            }
+            let Some((_, current, receiver_revision)) =
+                lock_live_item(tx, entry.item.item_instance_id, world).await?
+            else {
+                return Err(DurabilityError::InvalidStoredState.into());
+            };
+            let topup = count.min(maximum - current);
+            receiver = Some((
+                entry.item.item_instance_id,
+                current,
+                topup,
+                receiver_revision,
+            ));
+            break;
+        }
     }
     let topup = receiver.map_or(0, |(_, _, topup, _)| topup);
     let rest = count - topup;
@@ -1307,7 +1339,21 @@ async fn plan_loop_destination<C: ItemLoopContent>(
         } else {
             0
         };
-        if added > 0 && *capacity != 0 && !house_target {
+        if let Some((root, _)) = ground_target {
+            // A root on the Ground holds no more than a Character can pick up again.
+            let same = ground_containers
+                .and_then(|ground| ground.source)
+                .map(|(from, _)| from)
+                == Some(root);
+            let grows = match (placed, fresh) {
+                (true, true) => 1,
+                (true, false) if !same => size,
+                _ => 0,
+            };
+            if grows > 0 && loop_subtree(tx, root).await?.1 + grows > ITEM_LOOP_TREE_ITEMS_MAX {
+                return refuse(LoopMoveRefusal::NoRoom);
+            }
+        } else if added > 0 && *capacity != 0 && !house_target {
             let tree: i64 =
                 sqlx::query_scalar("SELECT game_item_loop_tree_size(encode($1,'hex')::uuid)")
                     .bind(character.as_bytes().as_slice())
@@ -1321,6 +1367,7 @@ async fn plan_loop_destination<C: ItemLoopContent>(
 
     // B3-3: every external pickup brings its root and all descendants into the Character.
     if !house_target
+        && ground_target.is_none()
         && matches!(
             source,
             SourceKind::Ground
@@ -1423,6 +1470,7 @@ async fn apply_loop_move<C: ItemLoopContent>(
         None,
         None,
         None,
+        None,
     )
     .await
 }
@@ -1450,6 +1498,7 @@ async fn apply_loop_move_with_source_policy<C: ItemLoopContent>(
     equipped_slot: Option<u8>,
     exact_ground: Option<&TypedDefinitionRef>,
     prepared: Option<&queued::PreparedLoopMove>,
+    ground_at: Option<&LoopGround>,
 ) -> LoopResult<LoopMoveReceipt> {
     let character = fence.character_id;
     let scope = fence.runtime_scope;
@@ -1501,6 +1550,11 @@ async fn apply_loop_move_with_source_policy<C: ItemLoopContent>(
         Some((slot, revision))
     } else {
         None
+    };
+
+    let ground_containers = match ground_at {
+        Some(at) => Some(ground_container::lock(tx, fence, request, at).await?),
+        None => None,
     };
 
     // The source: locked first, then read in its own statement so the location is current.
@@ -1623,6 +1677,11 @@ async fn apply_loop_move_with_source_policy<C: ItemLoopContent>(
                         return refuse(LoopMoveRefusal::Stale);
                     }
                     SourceKind::CustodyNested { parent }
+                } else if ground_containers
+                    .as_ref()
+                    .is_some_and(|ground| ground.source.is_some())
+                {
+                    SourceKind::CustodyNested { parent }
                 } else {
                     return refuse(LoopMoveRefusal::Stale);
                 }
@@ -1649,6 +1708,12 @@ async fn apply_loop_move_with_source_policy<C: ItemLoopContent>(
             } else {
                 LoopMoveRefusal::NotSupported
             });
+        }
+        if !source_scene
+            && row.try_get::<bool, _>("materialized_corpse")?
+            && !super::item_transfer::corpse_is_open_to(tx, request.item, character).await?
+        {
+            return refuse(LoopMoveRefusal::Rejected);
         }
         let source_corpse_drag = matches!(request.destination, LoopDestination::Ground(_))
             && row.try_get::<bool, _>("source_corpse_drag")?;
@@ -1805,26 +1870,46 @@ async fn apply_loop_move_with_source_policy<C: ItemLoopContent>(
     } = if let Some(access) = depot.filter(|access| access.deposit) {
         depot_move::plan_deposit(tx, character, access, height, quantity, &facts).await?
     } else {
-        plan_loop_destination(
-            tx,
-            content,
-            LoopPlan {
-                character,
-                world,
-                item: Some(request.item),
-                definition: &definition,
-                facts: &facts,
-                quantity,
-                count,
-                partial,
-                source,
-                height,
-                size,
-                destination: &request.destination,
-            },
-            house,
-        )
-        .await?
+        let ordinary = LoopPlan {
+            character,
+            world,
+            item: Some(request.item),
+            definition: &definition,
+            facts: &facts,
+            quantity,
+            count,
+            partial,
+            source,
+            height,
+            size,
+            destination: &request.destination,
+        };
+        let obtain = if depot.is_some_and(|access| access.premium.premium_current()) {
+            depot_move::obtain_destination(tx, character, world, content, &definition).await?
+        } else {
+            None
+        };
+        let obtained = if let Some(destination) = &obtain {
+            let plan = LoopPlan {
+                destination,
+                ..ordinary
+            };
+            match plan_loop_destination(tx, content, plan, house, None).await {
+                Ok(planned) => Some(planned),
+                // An assigned container that cannot take the item leaves it to the main backpack.
+                Err(LoopError::Refused(_)) => None,
+                Err(error) => return Err(error),
+            }
+        } else {
+            None
+        };
+        match obtained {
+            Some(planned) => planned,
+            None => {
+                plan_loop_destination(tx, content, ordinary, house, ground_containers.as_ref())
+                    .await?
+            }
+        }
     };
     // A fragile quest item still passes the ordinary Ground target checks.
     // The drop receipt retires it atomically without publishing an intact floor item.
@@ -2117,6 +2202,9 @@ async fn apply_loop_move_with_source_policy<C: ItemLoopContent>(
     .await?;
     if let Some(context) = house {
         house::prepare(tx, node, context, transaction_id, content, request).await?;
+    }
+    if let Some(containers) = &ground_containers {
+        ground_container::prepare(tx, containers, transaction_id).await?;
     }
     for (index, line) in lines.iter().enumerate() {
         sqlx::query(
@@ -2498,6 +2586,7 @@ impl DurabilityRoot {
                                 destination,
                             },
                             None,
+                            None,
                         )
                         .await?;
                         if let Target::Ground(ground) = planned.target {
@@ -2690,6 +2779,7 @@ impl DurabilityRoot {
                             None,
                             None,
                             None,
+                            None,
                         )
                         .await
                     }
@@ -2764,6 +2854,7 @@ impl DurabilityRoot {
             current,
             None,
             Some(equipped_slot),
+            None,
         )
         .await
     }
@@ -2861,7 +2952,7 @@ impl DurabilityRoot {
     {
         self.commit_loop_with_source(
             permit, recovery, node, fence, command, content, request, depot, house, slot, hops,
-            current, reprove, None,
+            current, reprove, None, None,
         )
         .await
     }
@@ -2883,6 +2974,7 @@ impl DurabilityRoot {
         current: Option<&GroundMoveCommitCheck<'_>>,
         reprove: Option<&(dyn Fn() -> Result<bool, DurabilityError> + Sync)>,
         equipped_slot: Option<u8>,
+        ground_at: Option<&LoopGround>,
     ) -> std::result::Result<std::result::Result<LoopMoveReceipt, LoopMoveRefusal>, DurabilityError>
     {
         if house.is_none()
@@ -2895,7 +2987,7 @@ impl DurabilityRoot {
             .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
         let fence = *fence;
-        let mut context = (permit, content, hops, current, reprove);
+        let mut context = (permit, content, hops, current, reprove, ground_at);
         if matches!(request.destination, LoopDestination::Ground(_)) {
             // A drop asks whether a quest item breaks. The first read parses the embedded quest
             // documents, so it runs here and not inside the pass deadline.
@@ -2904,7 +2996,7 @@ impl DurabilityRoot {
         self.issue_semantic_pass_in_turn().await?
             .run_with_context(&mut context, move |holder, deadline, context| {
                 Box::pin(async move {
-                    let (permit, content, hops, current, reprove) = *context;
+                    let (permit, content, hops, current, reprove, ground_at) = *context;
                     let mut tx = super::db::begin_semantic_transaction(holder, deadline).await?;
                     if reprove.is_some() {
                         super::db::bound_periodic_lock_wait(&mut tx).await?;
@@ -2957,7 +3049,7 @@ impl DurabilityRoot {
                             }
                             let receipt = apply_loop_move_with_source_policy(
                                 &mut tx, permit, &record, &node, &fence, command, content,
-                                &request, &intent, depot, None, None, house.as_ref(), false, hops, equipped_slot, None, None,
+                                &request, &intent, depot, None, None, house.as_ref(), false, hops, equipped_slot, None, None, ground_at,
                             )
                             .await?;
                             if let Some((slot, access)) = slot.zip(depot) {
@@ -3693,7 +3785,7 @@ mod split_capacity_tests {
                         quantity: 100, count: 10, partial: true,
                         source: SourceKind::CustodyNested { parent: harness::id(241) },
                         height: 0, size: 1, destination: &LoopDestination::MainBackpack,
-                    }, None).await.map_err(harness::debug)?;
+                    }, None, None).await.map_err(harness::debug)?;
                     assert_eq!(result.rest, 10);
                     tx.rollback().await?;
                     let mut fixture = h.pool.begin().await?;
@@ -3709,7 +3801,7 @@ mod split_capacity_tests {
                         quantity: 100, count: 10, partial: true,
                         source: SourceKind::CustodyNested { parent: harness::id(241) },
                         height: 0, size: 1, destination: &LoopDestination::MainBackpack,
-                    }, None).await;
+                    }, None, None).await;
                     assert!(matches!(result, Err(LoopError::Refused(LoopMoveRefusal::NoRoom))));
                     tx.rollback().await?;
                     h.cleanup().await

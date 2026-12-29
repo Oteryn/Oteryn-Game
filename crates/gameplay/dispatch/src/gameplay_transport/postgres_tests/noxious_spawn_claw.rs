@@ -28,8 +28,18 @@ fn noxious_spawn_claw_postgres_dispatch_level_gate_and_equip_damage() -> TestRes
         return Ok(());
     }
     super::kill_reward_e2e_fixtures::scenario_thread::run("noxious-spawn-claw", || {
-        scenario(false, false)?;
-        scenario(true, false)
+        scenario(false, false, false)?;
+        scenario(true, false, false)
+    })
+}
+
+#[test]
+fn noxious_spawn_claw_postgres_equip_with_a_lost_commit_answer_hits_once() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run("noxious-spawn-claw-lost", || {
+        scenario(false, false, true)
     })
 }
 
@@ -39,11 +49,11 @@ fn noxious_spawn_claw_postgres_committed_equip_hits_before_failed_refresh() -> T
         return Ok(());
     }
     super::kill_reward_e2e_fixtures::scenario_thread::run("noxious-spawn-claw-refresh", || {
-        scenario(false, true)
+        scenario(false, true, false)
     })
 }
 
-fn scenario(protected: bool, fail_refresh: bool) -> TestResult {
+fn scenario(protected: bool, fail_refresh: bool, lost_answer: bool) -> TestResult {
     run(async |admin| {
         let h =
             Harness::create_with_admission_seed(admin, "noxious_spawn_claw", true, false).await?;
@@ -169,6 +179,31 @@ fn scenario(protected: bool, fail_refresh: bool) -> TestResult {
         if fail_refresh {
             crate::gameplay_transport::equipment_move::fail_post_equip_refresh_once();
         }
+        if lost_answer {
+            use crate::gameplay_transport::equipment_move::EQUIPMENT_ACK_LOSS;
+            let unknown = EQUIPMENT_ACK_LOSS
+                .scope(std::cell::Cell::new(false), async {
+                    let moved = item_move(
+                        &owner,
+                        deps.actor,
+                        command(1),
+                        &equip,
+                        EQUIP,
+                        false,
+                        &mut view,
+                    )
+                    .await;
+                    assert!(EQUIPMENT_ACK_LOSS.with(std::cell::Cell::get));
+                    moved
+                })
+                .await;
+            assert!(
+                matches!(unknown, ItemMoveStep::IssuedUnknown),
+                "{unknown:?}"
+            );
+            assert_eq!(health(&owner, &deps).await?, before);
+        }
+        // With a lost answer this is the recovery of the same command.
         let moved = item_move(
             &owner,
             deps.actor,

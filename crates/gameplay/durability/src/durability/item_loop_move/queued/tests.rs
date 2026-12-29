@@ -464,3 +464,27 @@ fn a_pickup_with_a_doubt_is_left_to_the_transaction() {
     // It is carried already: the copy and the Ground cannot both be right.
     left(1_000, item(5, "arrow", 70), |_| {});
 }
+
+#[test]
+fn only_stacks_with_the_same_binding_merge() {
+    let request = into(3, None, 2);
+    let lines = |inventory: &ItemUseInventory| match plan(inventory, &request, None) {
+        CarriedMove::Planned(planned) => planned.prepared.lines,
+        _ => Vec::new(),
+    };
+    let mut inventory = carried();
+    assert_eq!(
+        lines(&inventory),
+        [(id(5), 70, 100), (id(3), 60, 30)],
+        "nobody is bound"
+    );
+    inventory.bound.insert(id(5));
+    assert_eq!(lines(&inventory), [(id(3), 60, 60)]);
+    inventory.bound.insert(id(3));
+    assert!(matches!(
+        plan(&inventory, &request, None),
+        CarriedMove::NotFromMemory
+    ));
+    inventory.bound.remove(&id(5));
+    assert_eq!(lines(&inventory), [(id(3), 60, 60)]);
+}

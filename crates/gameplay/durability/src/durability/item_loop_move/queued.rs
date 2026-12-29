@@ -419,14 +419,20 @@ fn plan<C: ItemLoopContent>(
 
     let entries = tree.entries(parent);
     let here = from == Some(parent);
+    let bound = inventory.bound.contains(&request.item);
     let receiver = entries
         .iter()
         .find(|entry| {
             entry.item.item_instance_id != request.item
                 && entry.item.definition == *definition
                 && entry.item.quantity < maximum
+                && inventory.bound.contains(&entry.item.item_instance_id) == bound
         })
         .filter(|_| stackable && !(partial && here));
+    // Two bound stacks may be bound by different causes. Only the stored rows know them.
+    if bound && receiver.is_some() {
+        return Ok(None);
+    }
     let topup = receiver.map_or(0, |entry| count.min(maximum - entry.item.quantity));
     let rest = count - topup;
     let occupied = entries.len() - usize::from(here && !partial);
@@ -750,6 +756,7 @@ impl<C: ItemLoopContent + Send + Sync + 'static> QueuedMove<C> {
             None,
             None,
             Some(&self.prepared),
+            None,
         )
         .await?;
         if let Some((slot, parent)) = self.slot.zip(self.prepared.parent) {
