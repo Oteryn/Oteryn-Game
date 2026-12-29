@@ -52,6 +52,8 @@ pub struct PlayView {
     combat_target: CombatTarget,
     hit_marks: HitMarks,
     spell_words: BTreeMap<u32, String>,
+    #[cfg(bevy_shell)]
+    spoken_spells: SpokenSpells,
     pub(crate) tutorial_overlay: tutorial_overlay::Overlay,
     own: TileCoord,
     /// The direction of the latest step sent; the player is drawn facing it.

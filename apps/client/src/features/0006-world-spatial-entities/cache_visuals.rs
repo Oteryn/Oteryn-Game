@@ -33,6 +33,17 @@ impl PresentationCache {
     pub(super) fn top_effect(&self, id: u32) -> bool {
         self.assets.as_ref().is_some_and(|assets| assets.lock().unwrap_or_else(PoisonError::into_inner).index.visual(id, false).is_some_and(|effect| effect.top_effect))
     }
+    /// The shortest phase for every third of the phases, and all of them together.
+    pub(super) fn effect_timing(&self, id: u32) -> Option<[std::time::Duration; 2]> {
+        let assets = self.assets.as_ref()?.lock().unwrap_or_else(PoisonError::into_inner);
+        let effect = assets.index.visual(id, false)?;
+        let fallback = if effect.id == 33 { 300 } else { 75 };
+        let phases = (0..effect.phases as usize)
+            .map(|phase| effect.phase_ms.get(phase).copied().unwrap_or(fallback));
+        let shortest = u64::from(phases.clone().min()?) * u64::from((effect.phases / 3).max(1));
+        let length: u64 = phases.map(u64::from).sum();
+        Some([shortest, length].map(std::time::Duration::from_millis))
+    }
     pub(super) fn visual_light(&self, id: u32, missile: bool, elapsed_ms: u64) -> Option<(u8, u8)> {
         let assets = self.assets.as_ref()?.lock().unwrap_or_else(PoisonError::into_inner);
         let appearance = assets.index.visual(id, missile)?;

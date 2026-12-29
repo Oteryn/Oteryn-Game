@@ -295,6 +295,26 @@ pub struct VisualCue {
     pub(crate) strike: Option<(std::time::Instant, [f32; 2])>,
     pub kind: oteryn_session::PresentationEventKind,
     pub received: std::time::Instant,
+    /// How long after its receipt a repeated effect stays out of sight.
+    pub(crate) hidden: std::time::Duration,
+}
+
+/// The spells said lately, for the text over the casters.
+#[cfg(bevy_shell)]
+#[derive(Debug, Clone, Default)]
+pub(crate) struct SpokenSpells {
+    /// How many this view has received.
+    pub(crate) count: u64,
+    /// The latest ones, the newest last.
+    pub(crate) latest: std::collections::VecDeque<SpokenSpell>,
+}
+
+#[cfg(bevy_shell)]
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct SpokenSpell {
+    pub(crate) caster: oteryn_session::EntityRef,
+    pub(crate) position: oteryn_session::ActorPosition,
+    pub(crate) spell: u32,
 }
 
 /// The light and the projectile use one trajectory. A zero-length shot

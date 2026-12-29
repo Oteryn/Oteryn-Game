@@ -8,7 +8,7 @@ use bevy::{
     text::{TextBounds, TextLayoutInfo},
     window::PrimaryWindow,
 };
-use logic::{Speech, Texts};
+use logic::{Mode, Speech, Texts};
 use oteryn_client_ui_bevy as source;
 use oteryn_renderer::TileCoord;
 
@@ -20,6 +20,8 @@ mod tests;
 pub(super) struct SpeechBubbles {
     texts: Texts,
     received: Option<u64>,
+    /// How many spells of the view were heard.
+    spells: Option<u64>,
     dismissals: u64,
     scope: Option<(u64, u64)>,
     entities: Vec<Entity>,
@@ -38,6 +40,7 @@ pub(super) fn project(
     let (Some(play), Some(window), Some(skins)) = (&owner.play, window.single().ok(), skins) else {
         state.texts.clear();
         state.received = None;
+        state.spells = None;
         state.scope = None;
         for entity in state.entities.drain(..) {
             commands.entity(entity).despawn();
@@ -50,19 +53,35 @@ pub(super) fn project(
     if state.scope != Some(scope) {
         state.texts.clear();
         state.received = None;
+        state.spells = None;
         state.scope = Some(scope);
     }
     // Lines already in the log when the map opens are history, not speech.
     if let Some(received) = state.received {
         for line in logic::new_lines(received, panel.received, &panel.lines) {
             if panel.console.communication.visible(line)
-                && let Some(speech) = Speech::from_line(line)
+                && let Some(speech) = Speech::from_line(line, |speaker| {
+                    play.view.is_npc(speaker.identity, speaker.generation.get())
+                })
             {
                 state.texts.add(&speech, now);
             }
         }
     }
     state.received = Some(panel.received);
+    if let Some(heard) = state.spells {
+        for spell in play.view.spells_since(heard, &play.link) {
+            let at = spell.position;
+            let speech = Speech {
+                name: spell.name,
+                mode: Mode::Spell,
+                text: spell.words,
+                position: (at.x, at.y, at.floor),
+            };
+            state.texts.add(&speech, now);
+        }
+    }
+    state.spells = Some(play.view.spells_heard());
     let dismissals = play.view.screen_message_controls().2;
     if state.dismissals != dismissals {
         state.texts.clear();
@@ -75,7 +94,7 @@ pub(super) fn project(
         state.texts.add(
             &Speech {
                 name: String::new(),
-                mode: oteryn_session::ChatSpeechMode::MonsterSay,
+                mode: Mode::MonsterSay,
                 text,
                 position: (position.x, position.y, position.floor),
             },
@@ -97,9 +116,10 @@ pub(super) fn project(
     };
     let offset = ((size - scene_size) * 0.5).floor();
     let scale = window.scale_factor();
-    let visible: Vec<_> = state.texts.on_floor(play.view.floor()).collect();
+    // Speech of every floor hangs over the map.
+    let visible: Vec<_> = state.texts.iter().collect();
     for (index, text) in visible.iter().enumerate() {
-        let (x, y, _) = text.position();
+        let (x, y) = text.tile(play.view.floor());
         let [dx, dy] = view.tile_to_screen(TileCoord::new(x, y));
         let [cx, cy] = play
             .view

@@ -27,6 +27,9 @@ impl Scene {
                 )))
             };
             let age = now.saturating_duration_since(cue.received);
+            if age < cue.hidden {
+                return None;
+            }
             let (light, at) = match cue.kind {
                 PresentationEventKind::MagicEffect { position, effect_id, .. } => {
                     let light = self.cache.visual_light(effect_id, false, u64::try_from(age.as_millis()).unwrap_or(u64::MAX))?;

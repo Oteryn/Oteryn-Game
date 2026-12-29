@@ -1,6 +1,6 @@
 //! Local speech as map text: the merge, expiry, wording, colour and placement rules of OTClient's
 //! StaticText, kept free of Bevy so the rules are unit-tested.
-use oteryn_client_runtime::chat::{ChatLine, ChatSpeechMode};
+use oteryn_client_runtime::chat::{ChatLine, ChatSpeaker, ChatSpeechMode};
 
 /// Text wraps at this width, in logical pixels.
 pub(super) const WRAP_WIDTH_PX: f32 = 275.0;
@@ -13,31 +13,81 @@ const PLACEMENT_OFFSET: (f32, f32) = (20.0, 5.0);
 
 pub(super) type Position = (i32, i32, i16);
 
+/// How a text over the map looks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Mode {
+    Say,
+    Whisper,
+    Yell,
+    MonsterSay,
+    /// What an NPC says.
+    Npc,
+    /// The words of a spell.
+    Spell,
+}
+
+impl From<ChatSpeechMode> for Mode {
+    fn from(mode: ChatSpeechMode) -> Self {
+        match mode {
+            ChatSpeechMode::Say => Self::Say,
+            ChatSpeechMode::Whisper => Self::Whisper,
+            ChatSpeechMode::Yell => Self::Yell,
+            ChatSpeechMode::MonsterSay => Self::MonsterSay,
+        }
+    }
+}
+
+/// The keywords of an NPC without their braces.
+fn plain_keywords(text: &str) -> String {
+    let mut plain = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some((before, after)) = rest.split_once('{') {
+        plain.push_str(before);
+        match after.split_once('}') {
+            Some((keyword, tail)) if !keyword.is_empty() => {
+                plain.push_str(keyword);
+                rest = tail;
+            }
+            _ => {
+                plain.push('{');
+                rest = after;
+            }
+        }
+    }
+    plain + rest
+}
+
 /// One local line, reduced to what the map text needs.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Speech {
     pub name: String,
-    pub mode: ChatSpeechMode,
+    pub mode: Mode,
     pub text: String,
     pub position: Position,
 }
 
 impl Speech {
-    pub fn from_line(line: &ChatLine) -> Option<Self> {
+    /// The server sends what an NPC says as the speech of any creature.
+    pub fn from_line(line: &ChatLine, npc: impl Fn(&ChatSpeaker) -> bool) -> Option<Self> {
         let ChatLine::Local {
+            speaker,
             speaker_name,
             mode,
             text,
             position,
-            ..
         } = line
         else {
             return None;
         };
+        let npc = *mode == ChatSpeechMode::Say && npc(speaker);
         Some(Self {
             name: speaker_name.clone(),
-            mode: *mode,
-            text: text.clone(),
+            mode: if npc { Mode::Npc } else { (*mode).into() },
+            text: if npc {
+                plain_keywords(text)
+            } else {
+                text.clone()
+            },
             position: (position.x, position.y, position.floor),
         })
     }
@@ -50,29 +100,26 @@ pub(super) fn new_lines(previous: u64, received: u64, lines: &[ChatLine]) -> &[C
 }
 
 /// How long a message stays: 60 ms per character, at least 3 s, doubled for a yell.
-pub(super) fn lifetime_ms(mode: ChatSpeechMode, text: &str) -> u64 {
+pub(super) fn lifetime_ms(mode: Mode, text: &str) -> u64 {
     let base = (text.chars().count() as u64 * PER_CHAR_MS).max(MIN_LIFETIME_MS);
-    if mode == ChatSpeechMode::Yell {
-        base * 2
-    } else {
-        base
+    if mode == Mode::Yell { base * 2 } else { base }
+}
+
+/// The header line of a mode; a monster speaks and a spell is said without one.
+pub(super) fn header(mode: Mode, name: &str) -> String {
+    match mode {
+        Mode::Say | Mode::Npc => format!("{name} says:\n"),
+        Mode::Whisper => format!("{name} whispers:\n"),
+        Mode::Yell => format!("{name} yells:\n"),
+        Mode::MonsterSay | Mode::Spell => String::new(),
     }
 }
 
-/// The header line of a mode; a monster speaks without one.
-pub(super) fn header(mode: ChatSpeechMode, name: &str) -> String {
+pub(super) const fn colour(mode: Mode) -> [u8; 3] {
     match mode {
-        ChatSpeechMode::Say => format!("{name} says:\n"),
-        ChatSpeechMode::Whisper => format!("{name} whispers:\n"),
-        ChatSpeechMode::Yell => format!("{name} yells:\n"),
-        ChatSpeechMode::MonsterSay => String::new(),
-    }
-}
-
-pub(super) const fn colour(mode: ChatSpeechMode) -> [u8; 3] {
-    match mode {
-        ChatSpeechMode::MonsterSay => [254, 101, 0],
-        ChatSpeechMode::Say | ChatSpeechMode::Whisper | ChatSpeechMode::Yell => [239, 239, 0],
+        Mode::MonsterSay | Mode::Spell => [254, 101, 0],
+        Mode::Say | Mode::Whisper | Mode::Yell => [239, 239, 0],
+        Mode::Npc => [95, 247, 247],
     }
 }
 
@@ -96,17 +143,24 @@ struct Message {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct StaticText {
     name: String,
-    mode: ChatSpeechMode,
+    mode: Mode,
     position: Position,
     messages: Vec<Message>,
 }
 
 impl StaticText {
-    pub const fn position(&self) -> Position {
-        self.position
+    /// The tile of the map under the camera on `floor` that this text hangs over. A floor above
+    /// lies a tile further north west for each floor between, a floor below south east.
+    ///
+    /// Chat positions carry the legacy floor (surface 7) while a live map view is on its native
+    /// floor (`-z`, surface -7); both name the same level, so the magnitudes are compared.
+    pub fn tile(&self, floor: i16) -> (i32, i32) {
+        let (x, y, z) = self.position;
+        let shift = i32::from(floor.unsigned_abs()) - i32::from(z.unsigned_abs());
+        (x.saturating_sub(shift), y.saturating_sub(shift))
     }
 
-    pub const fn mode(&self) -> ChatSpeechMode {
+    pub const fn mode(&self) -> Mode {
         self.mode
     }
 
@@ -175,12 +229,7 @@ impl Texts {
         self.0.clear();
     }
 
-    /// Only the texts of the camera floor are drawn. Chat positions carry the legacy floor
-    /// (surface 7) while a live map view is on its native floor (`-z`, surface -7); both name
-    /// the same level, so the floors are compared by magnitude.
-    pub fn on_floor(&self, floor: i16) -> impl Iterator<Item = &StaticText> {
-        self.0
-            .iter()
-            .filter(move |t| t.position.2.unsigned_abs() == floor.unsigned_abs())
+    pub fn iter(&self) -> impl Iterator<Item = &StaticText> {
+        self.0.iter()
     }
 }

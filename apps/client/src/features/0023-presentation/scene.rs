@@ -40,6 +40,11 @@ impl Scene {
                 let age = u64::try_from(now.saturating_duration_since(cue.received).as_millis())
                     .unwrap_or(u64::MAX);
                 match cue.kind {
+                    PresentationEventKind::MagicEffect { .. }
+                        if now.saturating_duration_since(cue.received) < cue.hidden =>
+                    {
+                        Some(Vec::new())
+                    }
                     PresentationEventKind::MagicEffect {
                         position,
                         effect_id,
@@ -85,6 +90,11 @@ impl Scene {
             )?;
         }
         Ok((frames, changed))
+    }
+
+    /// How long the start of an effect keeps the same one away, and how long it lasts.
+    pub(crate) fn effect_timing(&self, id: u32) -> Option<[std::time::Duration; 2]> {
+        self.cache.effect_timing(id)
     }
 
     /// The indices of `cues` in the order they are painted. As in the reference, a magic effect

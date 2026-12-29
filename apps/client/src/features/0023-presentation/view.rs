@@ -21,6 +21,11 @@ mod strike;
 mod numbers;
 #[path = "view/floors.rs"]
 mod floors;
+#[path = "view/repeats.rs"]
+mod repeats;
+#[cfg(bevy_shell)]
+#[path = "view/spoken.rs"]
+mod spoken;
 #[cfg(bevy_shell)]
 pub(crate) use actor_hud::health_rgb;
 use super::state::{MAX_VISUAL_CUES, VISUAL_LIFETIME, VisualCue};

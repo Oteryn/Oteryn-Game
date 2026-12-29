@@ -17,8 +17,13 @@ impl PlayView {
             if strike.is_some() && std::env::var_os("OTERYN_TRACE_MOTION").is_some() {
                 eprintln!("motion confirmed adjacent DamageDealt");
             }
+            #[cfg(bevy_shell)]
+            self.hear_spell(kind);
+            let Some(hidden) = repeats::hidden(&self.scene, &self.visuals, kind, now) else {
+                continue;
+            };
             if !numbers::merge(&mut self.visuals, kind, now, strike) {
-                self.visuals.push(VisualCue { kind, received: now, strike: strike.map(|axis| (now, axis)) });
+                self.visuals.push(VisualCue { kind, received: now, hidden, strike: strike.map(|axis| (now, axis)) });
             }
         }
         let excess = self.visuals.len().saturating_sub(MAX_VISUAL_CUES);
@@ -329,7 +334,7 @@ impl PlayView {
                 }
                 PresentationEventKind::SpellWords {
                     position, spell, caster
-                } if position.floor == self.floor && progress < 1.0 => {
+                } if !self.shared_frontend && position.floor == self.floor && progress < 1.0 => {
                     let own = Some(caster.identity) == own_identity;
                     if (own && !game_window.own_spells)
                         || (!own && !game_window.other_spells && self.entities.iter().any(|actor|
