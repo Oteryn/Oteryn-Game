@@ -563,11 +563,23 @@ fn f_p17_reconnect_replays_the_unread_edit_acknowledgement_once() -> TestResult 
             client.shutdown().await?;
             Ok::<_, Box<dyn std::error::Error>>(sequence)
         };
-        let (end, last_applied) = tokio::time::timeout(
-            Duration::from_secs(30),
-            super::fixture::join_two(serving, driving),
+        let reference = crate::foundation::CommandRef::new(
+            admitted.game_session_id,
+            crate::foundation::CommandId::new(original).map_err(debug)?,
+        );
+        let (served, reached) = crate::durability::with_store_commit_ack_loss(
+            crate::durability::observe_store_command_commit(
+                reference,
+                |_| {},
+                tokio::time::timeout(
+                    Duration::from_secs(30),
+                    super::fixture::join_two(serving, driving),
+                ),
+            ),
         )
-        .await?;
+        .await;
+        assert!(reached, "lost the Exiva settings COMMIT acknowledgment");
+        let (end, last_applied) = served?;
         let ConnectionEnd::AdmittedThenDisconnected(lost) = end else {
             return Err(format!("original transport ended with {end:?}").into());
         };

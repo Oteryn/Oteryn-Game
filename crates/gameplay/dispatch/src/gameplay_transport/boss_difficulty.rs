@@ -12,6 +12,45 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .boss_difficulty_wire(admitted, command_id, payload)
             .await
     }
+
+    /// Complete a retained Start while the original controller is still active.
+    /// Native admission uses the original ordinal to resume an existing attempt.
+    pub(super) async fn settle_boss_difficulty_start(
+        &self,
+        lost: AdmittedSession,
+    ) -> Result<(), ()> {
+        use crate::durability::command_receipt::{LostCommandReply, ReplyReceipt};
+        let ingress = &self.states.command_ingress;
+        let Some((command, receipt @ ReplyReceipt::BossDifficultyStart)) =
+            ingress.lost_reply_receipt(&lost)
+        else {
+            return Ok(());
+        };
+        let reply = self
+            .root
+            .read_current_command_reply(lost.item_fence.ok_or(())?, command, receipt)
+            .await
+            .map_err(|_| ())?;
+        let result = match reply {
+            LostCommandReply::Stored { payload, .. } => {
+                self.quests()
+                    .finish_boss_difficulty_start(lost, command.get(), payload)
+                    .await
+            }
+            LostCommandReply::Absent => GuildReply::Rejected,
+            // A committed handoff has already displaced the source controller.
+            LostCommandReply::Stale => return Ok(()),
+        };
+        let (rejected, payload) = match result {
+            GuildReply::Payload(payload) => (false, payload),
+            GuildReply::Rejected => (true, Vec::new()),
+            GuildReply::Unavailable => return Err(()),
+        };
+        ingress
+            .finish_lost_reply(&lost, command, receipt, rejected, &payload)
+            .map(|_| ())
+            .ok_or(())
+    }
 }
 
 macro_rules! authority_methods {

@@ -227,11 +227,6 @@ const WORLD_LOCKED_READS: &[(&str, &str, &str)] = &[
         "takes the Premium latch of the account before the root",
     ),
     (
-        "command_receipt.rs",
-        "read_lost_command_reply",
-        "waits for an earlier write of unknown outcome",
-    ),
-    (
         "cyclopedia_tracker.rs",
         "read_cyclopedia_trackers",
         "only a House session, which proves its custody with locks",

@@ -678,7 +678,9 @@ where
             {
                 view.remember_plain_use(command.command_id, handle);
             }
-            session.commands.track_reply_receipt(command);
+            session
+                .commands
+                .track_reply_receipt(session.admitted.game_session_id, command);
             let selected = session.selected_capabilities;
             if !answers_from_memory(command.command_type)
                 && !looks_past_memory(command, &selected)

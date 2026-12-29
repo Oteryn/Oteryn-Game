@@ -420,6 +420,7 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         &self,
         admitted: AdmittedSession,
     ) -> Result<AdmittedSession, ()> {
+        Box::pin(self.settle_boss_difficulty_start(admitted)).await?;
         let admitted = self.settle_native_activity_connection(admitted).await?;
         self.settle_native_return_connection(admitted).await
     }

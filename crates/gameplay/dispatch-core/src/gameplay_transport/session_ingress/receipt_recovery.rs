@@ -12,22 +12,57 @@ use oteryn_protocol_oteryn::boss_difficulty;
 use oteryn_protocol_oteryn::container_batch;
 use oteryn_protocol_oteryn::container_sort;
 use oteryn_protocol_oteryn::guild_bank;
+use oteryn_protocol_oteryn::hazard;
 use oteryn_protocol_oteryn::player_report;
 use oteryn_protocol_oteryn::team_finder;
 use oteryn_protocol_oteryn::team_finder_members;
 use oteryn_protocol_oteryn::world_event;
 
-/// Add a family here only when its original receipt proves a terminal wire result.
-/// Add its read-only keyed lookup in durability. Commands with follow-up effects
-/// must reconcile those effects in their family owner before returning a reply.
-fn receipt_for(command: ClientCommandView<'_>) -> Option<ReplyReceipt> {
+/// Add the read-only keyed lookup in durability. A receipt with follow-up effects
+/// remains pending until its owner reconciles those effects.
+fn receipt_for(
+    session: crate::foundation::GameSessionId,
+    command: ClientCommandView<'_>,
+) -> Option<ReplyReceipt> {
     match command.command_type {
-        boss_difficulty::COMMAND_TYPE_BOSS_DIFFICULTY
-            if boss_difficulty::decode_request(command.payload).is_ok_and(|request| {
-                !matches!(request, boss_difficulty::Request::Start { .. })
+        boss_difficulty::COMMAND_TYPE_BOSS_DIFFICULTY => {
+            boss_difficulty::decode_request(command.payload)
+                .ok()
+                .map(|request| {
+                    if matches!(request, boss_difficulty::Request::Start { .. }) {
+                        ReplyReceipt::BossDifficultyStart
+                    } else {
+                        ReplyReceipt::BossDifficulty
+                    }
+                })
+        }
+        oteryn_protocol_oteryn::bosstiary_slots::COMMAND_TYPE_BOSSTIARY_SLOTS
+            if oteryn_protocol_oteryn::bosstiary_slots::BossSlotRequest::decode(
+                command.payload,
+            )
+            .is_some_and(|request| {
+                use oteryn_protocol_oteryn::bosstiary_slots::BossSlotRequest;
+                let action = match &request {
+                    BossSlotRequest::Detailed(inner) => inner.as_ref(),
+                    plain => plain,
+                };
+                !matches!(action, BossSlotRequest::Query)
             }) =>
         {
-            Some(ReplyReceipt::BossDifficulty)
+            Some(ReplyReceipt::BossSlot(
+                super::super::npc_trade_command::derived(
+                    b"boss-slot:occurrence",
+                    session,
+                    command.command_id,
+                ),
+            ))
+        }
+        oteryn_protocol_oteryn::exiva::COMMAND_TYPE_EXIVA_SETTINGS
+            if oteryn_protocol_oteryn::exiva::Request::decode(command.payload).is_some_and(
+                |request| request.operation != oteryn_protocol_oteryn::exiva::Operation::List,
+            ) =>
+        {
+            Some(ReplyReceipt::ExivaSettings)
         }
         container_sort::COMMAND_TYPE_CONTAINER_SORT => Some(ReplyReceipt::ContainerSort),
         guild_bank::COMMAND_TYPE_GUILD_BANK_INTENT
@@ -36,6 +71,12 @@ fn receipt_for(command: ClientCommandView<'_>) -> Option<ReplyReceipt> {
             }) =>
         {
             Some(ReplyReceipt::GuildBank)
+        }
+        hazard::COMMAND_TYPE_HAZARD
+            if hazard::decode_request(command.payload)
+                .is_ok_and(|selection| selection.is_some()) =>
+        {
+            Some(ReplyReceipt::Hazard)
         }
         container_batch::COMMAND_TYPE_MANAGED_CONTAINER_MOVE
         | container_batch::COMMAND_TYPE_STASH_CONTAINER
@@ -68,8 +109,12 @@ fn receipt_for(command: ClientCommandView<'_>) -> Option<ReplyReceipt> {
 }
 
 impl SessionCommandStream {
-    pub fn track_reply_receipt(&self, command: ClientCommandView<'_>) {
-        let Some(receipt) = receipt_for(command) else {
+    pub fn track_reply_receipt(
+        &self,
+        session: crate::foundation::GameSessionId,
+        command: ClientCommandView<'_>,
+    ) {
+        let Some(receipt) = receipt_for(session, command) else {
             return;
         };
         if let Some(entry) = &self.state
