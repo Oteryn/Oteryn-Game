@@ -17,9 +17,10 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// The cooldowns after the cast: the spell's own and that of its group.
-const SPELL: Duration = Duration::from_secs(2);
-const GROUP: Duration = Duration::from_secs(1);
+/// The cooldowns after the cast: the spell's own and that of its group. Both last several
+/// frames even on a loaded machine, where one frame can take most of a second.
+const SPELL: Duration = Duration::from_secs(5);
+const GROUP: Duration = Duration::from_secs(4);
 
 /// How much of the slot is shaded, in percent.
 fn shade(app: &mut App, number: usize) -> Option<f32> {
