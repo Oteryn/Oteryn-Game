@@ -77,6 +77,8 @@ fn bear_room_from_pick_to_three_chests() -> TestResult {
             };
             let fence = player.item_fence.ok_or("item fence")?;
             // Prepare only outside equipment.
+            super::arena_match_fixtures::fixture::equip_weapon(h, "oteryn:item.tibia.i3300")
+                .await?;
             for (n, item) in ["oteryn:item.tibia.i3456", "oteryn:item.tibia.i3003"]
                 .into_iter()
                 .enumerate()
@@ -133,6 +135,16 @@ fn bear_room_from_pick_to_three_chests() -> TestResult {
                         assert_eq!(use_object(owner, &mut player, p, ordinal).await?, result);
                         if let Some(landing) = s.at {
                             assert_eq!(at(owner, &player).await?, landing);
+                            // The pick hole is still open. Walk around its west edge
+                            // before asking the base-map pathfinder for the switch.
+                            expect_step(
+                                owner,
+                                &mut player,
+                                oteryn_protocol_oteryn::world_spatial::StepDirection::West,
+                                Moved,
+                            )
+                            .await?;
+                            expect_step(owner, &mut player, North, Moved).await?;
                         }
                     }
                     Action::Key(door, number) => {
