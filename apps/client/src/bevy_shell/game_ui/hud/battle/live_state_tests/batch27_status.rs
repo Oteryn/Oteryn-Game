@@ -102,7 +102,9 @@ fn status_on_the_second_battle_row_asks_for_that_player_until_he_leaves() -> Tes
             played.texts("no label after the player left", |texts| {
                 !texts.iter().any(|text| text == LABEL)
             })?;
-            assert!(status_button(&mut played.client.app, ZED).is_none());
+            played
+                .client
+                .wait("the row to go with the player", |app| second(app).is_none())?;
             assert!(status_button(&mut played.client.app, TARGET).is_some());
         }
         Ok(())

@@ -324,10 +324,8 @@ struct Clicked(Vec<Entity>);
 #[test]
 fn the_premium_button_consumes_the_click_and_opens_the_overview() -> TestResult {
     scenario(|| {
-        let mut client = Client::new(SIZES[1], |owner, outbox| {
+        let mut client = Client::new(SIZES[1], |owner, _| {
             owner.settings.preferences.toolbar_order = Some(vec!["premium".into()]);
-            outbox.premium_game_initialize(true);
-            outbox.scope_initialized();
             Ok(())
         })?;
         client.app.init_resource::<Clicked>().add_observer(
@@ -342,6 +340,8 @@ fn the_premium_button_consumes_the_click_and_opens_the_overview() -> TestResult 
             .ok_or("the grid of the button")?
             .parent();
         assert!(!form_open(client.link()?, "Oteryn Premium overview"));
+        // Offered only now: the skills panel reads it by itself at the start and every 30 s.
+        client.outbox.premium_game_initialize(true);
         client.drain();
         client.click("premium", |app| find(app, "premium"))?;
         let clicked = &client.app.world().resource::<Clicked>().0;

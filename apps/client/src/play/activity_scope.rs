@@ -113,7 +113,7 @@ impl Outbox {
         lock(&self.0).scope_initialize
     }
 
-    pub(crate) fn scope_initialized(&self) {
+    pub(super) fn scope_initialized(&self) {
         let mut mailbox = lock(&self.0);
         mailbox.scope_initialize = false;
         drain_cyclopedia_intents(&mut mailbox);
