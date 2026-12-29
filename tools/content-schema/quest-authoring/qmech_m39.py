@@ -33,6 +33,12 @@ def append(add, callbacks, offers, declarations, inputs, pin):
     def witness(path, lines):
         return f"crystal:{pin}:{path}:{lines}:sha256:{hashlib.sha256(inputs[path]).hexdigest()}"
 
+    capture = ROOT / "content/dialogues/quests-2/emperor-donor-dialogues.json"
+    curos = next(n for n in json.loads(capture.read_text())["npcs"] if n["npc"] == "curos")
+    if hashlib.sha256(inputs[curos["path"]]).hexdigest() != curos["blob_sha256"]:
+        raise ValueError("Curos transcript differs from the retained NPC source")
+    replies = {row["line"]: row["literal_messages"] for row in curos["replies"]}
+    transcript = "https://tibia.fandom.com/wiki/An_Uneasy_Alliance_Quest/Spoiler#Transcripts"
     alliance = "oteryn:quest-progress/quest/u8_54/an_uneasy_alliance/"
     curos_source = (
         "https://github.com/zimbadev/crystalserver/blob/"
@@ -47,10 +53,8 @@ def append(add, callbacks, offers, declarations, inputs, pin):
         requires=[{"track": frontier + "mission06", "minimum": 5, "maximum": 5}],
     )
     callbacks[-1].update(
-        sources=[curos_source + "#L70-L82"],
-        reply=[
-            "A rebel commander is hiding in the mountains northwest of here. Kill him and return to me."
-        ],
+        sources=[curos_source + "#L70-L82", transcript],
+        reply=replies[71],
     )
     add(
         "l2-alliance-report-rebel",
@@ -61,8 +65,8 @@ def append(add, callbacks, offers, declarations, inputs, pin):
         requires=[{"track": alliance + "quest_door", "minimum": 1, "maximum": 1}],
     )
     callbacks[-1].update(
-        sources=[curos_source + "#L83-L85"],
-        reply=["The rebels are returning to camp now that their commander is dead."],
+        sources=[curos_source + "#L83-L85", transcript],
+        reply=replies[84],
     )
     add(
         "l2-alliance-tower",
@@ -72,13 +76,8 @@ def append(add, callbacks, offers, declarations, inputs, pin):
         [state(alliance + "questline", 2, 3)],
     )
     callbacks[-1].update(
-        sources=[curos_source + "#L86-L94"],
-        reply=[
-            (
-                "The lizards spy on us from a tower in the Dragonblaze Mountains. Enter through their "
-                "underground fortress and destroy the scrying device."
-            )
-        ],
+        sources=[curos_source + "#L86-L94", transcript],
+        reply=replies[87],
     )
     add(
         "l2-alliance-finish",
@@ -90,10 +89,8 @@ def append(add, callbacks, offers, declarations, inputs, pin):
     )
     callbacks[-1].update(
         completes=True,
-        sources=[witness("data-global/npc/curos.lua", "95-101")],
-        reply=[
-            "Here is a reward. It's a strange tome that we've found in the lizard ruins. Maybe it is of some value for you or your allies."
-        ],
+        sources=[curos_source + "#L95-L101", transcript],
+        reply=replies[96],
     )
     # Cael owns New Frontier's existing counter, rather than a parallel quest flag.
     cael = "data-global/npc/cael.lua"
