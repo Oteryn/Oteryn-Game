@@ -400,6 +400,7 @@ mod tests {
             keys: Vec::new(),
             fluids: [(id(6), 10)].into(),
             bound: Default::default(),
+            timed: Default::default(),
             torches: Default::default(),
         }
     }

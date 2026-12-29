@@ -82,6 +82,7 @@ fn carried(sack: &str) -> ItemUseInventory {
         keys: Vec::new(),
         fluids: BTreeMap::new(),
         bound: Default::default(),
+        timed: Default::default(),
         torches: Default::default(),
     }
 }
