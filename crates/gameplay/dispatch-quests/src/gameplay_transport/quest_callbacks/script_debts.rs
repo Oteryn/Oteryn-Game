@@ -150,11 +150,36 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         if payment != Payment::Paid {
             return payment;
         }
+        let scripts = oteryn_gameplay_quests::quest::quest_scripts::after_credit(row);
+        let waits_for_credit = self
+            .states
+            .quest_callbacks
+            .scripts
+            .lock()
+            .is_ok_and(|registry| {
+                registry
+                    .running
+                    .iter()
+                    .any(|running| running.turn.command() == Some(owed.command))
+            });
+        if let Some(map) = self
+            .bundle_map()
+            .filter(|_| waits_for_credit || !scripts.is_empty())
+        {
+            if !self
+                .refresh_quest_session_with(owed.session, false, false)
+                .await
+            {
+                return Payment::Later;
+            }
+            if !scripts.is_empty() {
+                self.run_own_scripts_with_copy(map, (owed.actor, owed.session), owed.command, scripts)
+                    .await;
+            }
+        }
         if let Some(message) = &callback.success_message {
             self.states.chat.push_quest_feedback(owed.session, message);
         }
-        self.run_credited_scripts((owed.actor, owed.session), owed.command, row)
-            .await;
         Payment::Paid
     }
 

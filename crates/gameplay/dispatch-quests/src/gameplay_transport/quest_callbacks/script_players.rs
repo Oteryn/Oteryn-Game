@@ -231,19 +231,6 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             .is_ok()
     }
 
-    /// The scripts that start when a player got the credit of this row. Their conditions see the
-    /// values after the credit.
-    pub async fn run_credited_scripts(
-        &self,
-        (actor, session): (ExactActorRef, GameSessionId),
-        command: CommandRef,
-        callback: &str,
-    ) {
-        let scripts = quest_scripts::after_credit(callback);
-        self.run_own_scripts((actor, session), command, scripts)
-            .await;
-    }
-
     /// One line for each callback or reward row that a script names and that nothing provides,
     /// once for each Channel. The rows may still be on their way, so the Channel starts.
     pub fn report_missing_rows(&self) {
@@ -355,6 +342,17 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             return;
         };
         self.refresh_quest_session(session, false).await;
+        self.run_own_scripts_with_copy(map, (actor, session), command, scripts)
+            .await;
+    }
+
+    pub(super) async fn run_own_scripts_with_copy(
+        &self,
+        map: &BundleMap,
+        (actor, session): (ExactActorRef, GameSessionId),
+        command: CommandRef,
+        scripts: &[&'static Script],
+    ) {
         let (mut runtime, mut states) = self.lock_callback_guards().await;
         let own = CommandRef::new(session, command.command_id());
         for script in scripts {

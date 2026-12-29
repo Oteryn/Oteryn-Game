@@ -1736,7 +1736,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                         self.holder,
                         fence,
                         QuestTransitionRequest {
-                            transition_key: pending.callback,
+                            transition_key: pending.callback.clone(),
                             cause: pending.cause,
                         },
                         std::sync::Arc::clone(catalogue),
@@ -1757,6 +1757,9 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                     if flame.as_ref().and_then(|input|input.no_change()).is_some()=>UseDisposition::Committed,
                 Ok(_) | Err(_) => UseDisposition::Rejected,
             };
+            drop(slot);
+            Box::pin(self.settle_recovered_scripts(&pending.callback, pending.cause, disposition))
+                .await;
             if launches_fryclops {
                 let Some(reservation) = &pending.ground_actors else {
                     return false;
@@ -1999,6 +2002,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 Err(disposition) => disposition,
             };
             drop(guards);
+            drop(slot);
             let released = matches!(
                 result,
                 UseDisposition::Rejected | UseDisposition::StaleState
@@ -2012,6 +2016,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             );
             self.apply_spike_transform(callback, result, pending.session)
                 .await;
+            Box::pin(self.settle_recovered_scripts(&pending.callback, pending.cause, result)).await;
             if result != UseDisposition::Committed {
                 if self.has_pending_quest_callback(pending.session) {
                     return Err("callback_unsettled");

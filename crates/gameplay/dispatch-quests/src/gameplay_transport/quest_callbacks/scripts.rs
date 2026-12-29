@@ -914,6 +914,34 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             .is_ok()
     }
 
+    pub(super) async fn settle_recovered_scripts(
+        &self,
+        callback: &str,
+        cause: crate::durability::quest_state::QuestCause,
+        result: UseDisposition,
+    ) {
+        use crate::durability::quest_state::QuestCause;
+        let (QuestCause::Use(command) | QuestCause::Step(command)) = cause else {
+            return;
+        };
+        let turn = self
+            .states
+            .quest_callbacks
+            .scripts
+            .lock()
+            .ok()
+            .and_then(|registry| {
+                registry
+                    .passed
+                    .get(&command.game_session_id())
+                    .filter(|passed| passed.command == command && passed.callback == callback)
+                    .map(|passed| passed.turn.clone())
+            });
+        if let Some(turn) = turn {
+            Box::pin(self.settle_scripts(callback, &turn, result)).await;
+        }
+    }
+
     /// Called with the result of the row that [`Self::scripts_admit`] let go on.
     pub async fn settle_scripts(&self, callback: &str, turn: &Turn, result: UseDisposition) {
         let scripts = quest_scripts::of_callback(callback);
@@ -1182,8 +1210,22 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             let due_us = running
                 .start_us
                 .saturating_add(u64::from(step.after_ms) * 1_000);
-            if due_us > now {
-                running.due_us = due_us;
+            let awaiting_credit = running.step > 0
+                && running.turn.command().is_some_and(|command| {
+                    self.with_script_debts(|debts| {
+                        debts.of(command.game_session_id()).any(|(_, open)| {
+                            open.owed.command == command
+                                && matches!(open.owed.debt, Debt::Credit { .. })
+                        })
+                    })
+                    .unwrap_or(true)
+                });
+            if due_us > now || awaiting_credit {
+                running.due_us = if awaiting_credit {
+                    due_us.max(now.saturating_add(1_000_000))
+                } else {
+                    due_us
+                };
                 if let Ok(mut scripts) = self.states.quest_callbacks.scripts.lock() {
                     scripts.running.push(running);
                 }

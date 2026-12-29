@@ -108,6 +108,7 @@ pub struct Running {
 
 /// The conditions of this command hold, so its repeat is not asked again.
 pub struct Passed {
+    pub turn: Turn,
     pub command: CommandRef,
     pub callback: String,
     ran: bool,
@@ -214,6 +215,7 @@ impl Scripts {
         self.passed.insert(
             command.game_session_id(),
             Passed {
+                turn: turn.clone(),
                 command,
                 callback: callback.to_owned(),
                 ran: false,
