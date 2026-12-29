@@ -1,5 +1,7 @@
+mod input;
 mod protocol;
 
+pub use input::open_key;
 pub use oteryn_client_runtime::vip::{VipCommand, VipResponse, vip};
 pub use protocol::{Intent, apply_result, request};
 

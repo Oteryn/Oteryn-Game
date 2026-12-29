@@ -40,8 +40,7 @@ impl PlayLink {
         if events.iter().any(|event| matches!(event,NormalizedInputEvent::Key {code,state:ButtonState::Pressed,modifiers,repeat:false} if *code==oteryn_input_actions::KeyCode::KEY_F && modifiers.contains(Modifier::Control) && modifiers.contains(Modifier::Alt) && !modifiers.contains(Modifier::Shift) && !modifiers.contains(Modifier::Super))) {
             self.account_friends_open();return true;
         }
-        let open = events.iter().any(|event| matches!(event, NormalizedInputEvent::Key { code, state: ButtonState::Pressed, modifiers, repeat: false } if code.get() == 25 && modifiers.contains(Modifier::Control) && !modifiers.contains(Modifier::Alt) && !modifiers.contains(Modifier::Shift) && !modifiers.contains(Modifier::Super)));
-        if !open {
+        if !oteryn_client_ui::vip::open_key(events) {
             return false;
         }
         self.vip_open();

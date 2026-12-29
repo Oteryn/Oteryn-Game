@@ -55,11 +55,12 @@ fn task_board_controls_use_the_real_codec_and_show_refusals() -> Result<(), Erro
                 ));
                 selected(&link).await?;
                 let input = oteryn_input_actions::NormalizedInputEvent::Key {
-                    code: oteryn_input_actions::KeyCode::new(18)?,
+                    code: oteryn_input_actions::KeyCode::new(23)?,
                     state: oteryn_input_actions::ButtonState::Pressed,
                     modifiers: oteryn_input_actions::Modifiers::one(
                         oteryn_input_actions::Modifier::Control,
-                    ),
+                    )
+                    .with(oteryn_input_actions::Modifier::Shift),
                     repeat: false,
                 };
                 assert!(link.task_board_input(&[input]));
