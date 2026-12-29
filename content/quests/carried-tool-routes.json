@@ -134,6 +134,7 @@
     "oteryn:quest-callback/hidden-threats/works-door-1",
     "oteryn:quest-callback/hidden-threats/works-door-2",
     "oteryn:quest-callback/hidden-threats/works-door-3",
+    "oteryn:quest-callback/authored-q115-spring-water",
     "oteryn:quest-callback/roshamuul-gather-chalk",
     "oteryn:quest-callback/roshamuul-gather-gravel-1",
     "oteryn:quest-callback/roshamuul-gather-gravel-2",
@@ -224,6 +225,18 @@
     [
       "oteryn:quest.kilmaresh_quest",
       "oteryn:quest-callback/kilmaresh/statue-"
+    ],
+    [
+      "oteryn:quest.krailos_quest",
+      "oteryn:quest-callback/authored-krailos/"
+    ],
+    [
+      "oteryn:quest.kilmaresh_quest",
+      "oteryn:quest-callback/kilmaresh/wanted-fire-"
+    ],
+    [
+      "oteryn:quest.primal_ordeal_quest",
+      "oteryn:quest-callback/primal-ordeal/lazyfairy-"
     ],
     [
       "oteryn:quest.roshamuul_quest",

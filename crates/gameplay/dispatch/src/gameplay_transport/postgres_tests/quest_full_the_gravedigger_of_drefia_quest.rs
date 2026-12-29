@@ -307,6 +307,31 @@ async fn play(h: &Harness) -> TestResult {
         row("cast-incantation")?.achievements,
         ["oteryn:achievement/gravedigger"]
     );
+    let join = mission("join-fragment")?;
+    for (source, input) in [
+        ("dig-torn-scroll", join.carried_item.as_ref()),
+        ("crumpled-paper", join.carried_target.as_ref()),
+    ] {
+        let reward = row(source)?
+            .effects
+            .item_reward
+            .as_ref()
+            .ok_or("fragment input")?;
+        assert_eq!(input, Some(&reward.item));
+        assert!(
+            join.take
+                .iter()
+                .any(|part| part.item == reward.item && part.count == 1)
+        );
+    }
+    assert!(mission("mission72")?.take.is_empty());
+    let fragment = join.give.as_ref().ok_or("joined fragment")?;
+    assert_eq!(fragment.item, "oteryn:item.tibia.i18933");
+    let [restored] = mission("mission73")?.take.as_slice() else {
+        return Err("restore input".into());
+    };
+    assert_eq!(restored.item, fragment.item);
+    assert_eq!(restored.count, 1);
     let report = mission("mission67")?;
     for shrine in ["4663", "4664", "4665", "4666"] {
         let mark = row(&format!("pyramid-{shrine}"))?

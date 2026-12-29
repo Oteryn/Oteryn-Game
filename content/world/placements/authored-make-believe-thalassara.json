@@ -4,7 +4,7 @@
   "quest": {
     "key": "oteryn:quest.authored.make_believe_quest",
     "path": "content/quests/definitions/quests-00300-00351.json",
-    "sha256": "9b6900d1cf67af6826f1de2085f1eb18ac3f356b124ec36267e498e852c333bd"
+    "sha256": "269f86ca597c8ac84971347a5a2a2b0a207057215e64b154a19346a681bd038f"
   },
   "sources": [
     "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Step_into_the_Light",

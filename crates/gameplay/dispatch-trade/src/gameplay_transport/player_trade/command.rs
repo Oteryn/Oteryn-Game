@@ -95,7 +95,15 @@ impl<H: TradeHost> TradeOwner<'_, '_, '_, '_, H> {
                         self.trade_command_attempt(admitted, command, intent, item, deadline)
                             .await?
                     }
-                    Err(_) => CommandOutcome::budget_exhausted(),
+                    // The holder is free here, and it is the freeze of the other trader (a logout, for
+                    // one) that has to end. A turn at the holder would come at once, again and
+                    // again, and keep that end from running.
+                    Err(_) => {
+                        if budget.retries_observation().await {
+                            continue;
+                        }
+                        return Some(CommandOutcome::rejected("trader_not_saved"));
+                    }
                 }
             };
             if !outcome.holder_unavailable

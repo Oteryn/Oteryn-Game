@@ -1,4 +1,4 @@
-//! The seasonal roll is live, but respectful attendance has no award binding.
+//! Kingsday attendance opens the royal offer. The greeting pays its award exactly once.
 use super::classic_quests_fixtures::{install_positions, talk, talk_expecting};
 use super::engworldchg_journals_fixtures::{scene, step, value};
 use super::fixture::{Harness, debug, id};
@@ -65,6 +65,7 @@ async fn visit(h: &Harness) -> TestResult {
         .into_iter()
         .find(|c| c.quest == quest)
         .ok_or("royal visit")?;
+    assert_eq!(entry.world_change.as_deref(), Some("kingsday"));
     let world = scene(&entry, &entry, None)?;
     let visit = entry.selector.position.ok_or("visit")?;
     let origin = local(Position {
@@ -141,6 +142,13 @@ async fn visit(h: &Harness) -> TestResult {
     owner.movement_cells = (&cells).into();
     let lowered = oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
         .map_err(debug)?;
+    let offered =
+        oteryn_gameplay_quests::quest::reward_callbacks::offered_rows(lowered.catalogue())?;
+    assert!(
+        offered
+            .iter()
+            .any(|row| row.quest == quest && reward["key"] == row.key && row.npc == king)
+    );
     owner.quest_catalogue = Some(std::sync::Arc::new(lowered.catalogue().clone()));
     let mut admitted = deps.admitted;
     admitted.first_entry = FirstEntryOutcome::Positioned;
@@ -225,13 +233,13 @@ async fn visit(h: &Harness) -> TestResult {
             .is_empty()
         );
     }
-    assert_unawarded(h, quest, phase, achievement).await?;
+    assert_unawarded(h, quest, phase, 0, achievement).await?;
     step(&owner, &mut admitted, 1, StepDirection::West).await?;
     assert_eq!(
         super::l6_paradox_native_fixtures::at(&owner, &admitted).await?,
         visit
     );
-    assert_unawarded(h, quest, phase, achievement).await?;
+    assert_unawarded(h, quest, phase, 1, achievement).await?;
     step(&owner, &mut admitted, 2, StepDirection::East).await?;
     for (id, text) in [(102, "Hello King"), (105, "Hail King!")] {
         owner.open_npc_session(admitted.game_session_id).await;
@@ -239,18 +247,74 @@ async fn visit(h: &Harness) -> TestResult {
             talk(&mut owner, &admitted, npc, id, text).await?,
             ["I greet thee, my loyal subject."]
         );
-        assert_unawarded(h, quest, phase, achievement).await?;
-        for (cmd, query) in [(id + 1, "celebration"), (id + 2, keyword)] {
-            let lines = talk(&mut owner, &admitted, npc, cmd, query).await?;
-            assert!(!lines.iter().any(|line| reward["reply"][0] == *line));
-            assert_unawarded(h, quest, phase, achievement).await?;
-        }
+        assert_unawarded(h, quest, phase, 1, achievement).await?;
+        let lines = talk(&mut owner, &admitted, npc, id + 1, "celebration").await?;
+        assert!(!lines.iter().any(|line| reward["reply"][0] == *line));
+        assert_unawarded(h, quest, phase, 1, achievement).await?;
     }
+    // The first respectful request records attendance; asking again pays nothing more.
+    let lines = talk(&mut owner, &admitted, npc, 108, keyword).await?;
+    assert!(lines.iter().any(|line| reward["reply"][0] == *line));
+    assert_awarded_once(h, quest, phase, achievement).await?;
+    owner.open_npc_session(admitted.game_session_id).await;
+    talk(&mut owner, &admitted, npc, 109, "Hail King!").await?;
+    owner.clock_origin = owner
+        .clock_origin
+        .checked_sub(std::time::Duration::from_secs(2))
+        .ok_or("clock")?;
+    let fence = owner
+        .current_quest_fence(admitted.game_session_id)
+        .await
+        .map_err(|()| "fence")?
+        .ok_or("fence")?;
+    let again = owner
+        .npc_talk(
+            admitted.runtime_actor.ok_or("actor")?,
+            crate::gameplay_transport::connection::UseCommand {
+                game_session_id: admitted.game_session_id,
+                command_id: 110,
+                item_fence: Some(fence.item_fence()),
+            },
+            oteryn_protocol_oteryn::npc_service::NpcTalkIntent {
+                npc_actor: npc,
+                text: keyword.into(),
+            },
+        )
+        .await;
+    assert!(
+        !again.unknown,
+        "the repeated greeting has a definite answer"
+    );
+    assert_awarded_once(h, quest, phase, achievement).await
+}
+
+async fn assert_awarded_once(
+    h: &Harness,
+    quest: &str,
+    phase: &str,
+    achievement: &str,
+) -> TestResult {
+    assert_eq!(value(h, phase).await?, 3);
+    let counts: (i64, i64) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM game_account_achievements WHERE achievement_key=$1),
+                (SELECT count(*) FROM game_character_quest_receipts WHERE quest_key=$2 AND completes)",
+    )
+    .bind(achievement)
+    .bind(quest)
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!(counts, (1, 1), "one Loyal Subject and one completion");
     Ok(())
 }
 
-async fn assert_unawarded(h: &Harness, quest: &str, phase: &str, achievement: &str) -> TestResult {
-    assert_eq!(value(h, phase).await?, 0);
+async fn assert_unawarded(
+    h: &Harness,
+    quest: &str,
+    phase: &str,
+    expected_phase: i64,
+    achievement: &str,
+) -> TestResult {
+    assert_eq!(value(h, phase).await?, expected_phase);
     let granted: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM game_account_achievements WHERE achievement_key=$1)
              OR EXISTS(SELECT 1 FROM game_character_quest_receipts WHERE quest_key=$2 AND completes)",

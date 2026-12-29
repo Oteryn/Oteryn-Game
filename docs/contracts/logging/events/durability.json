@@ -49,6 +49,18 @@
       "note": "Bounded PostgreSQL pool capacity snapshot after connection."
     },
     {
+      "event": "db_statement_refused",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "sqlstate",
+        "constraint",
+        "routine"
+      ],
+      "codes": [],
+      "note": "PostgreSQL refused a statement or a COMMIT with an SQLSTATE this repository does not register. Constraint name and the function and line that raised it only; never the message, the detail or a value."
+    },
+    {
       "event": "db_tx",
       "level": "debug",
       "span": true,
@@ -152,6 +164,17 @@
       "note": "Durability holder usage diagnostics (NBDIAG-4, #3057)."
     },
     {
+      "event": "pass_refused",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "at",
+        "cause"
+      ],
+      "codes": [],
+      "note": "A pass ended without a write because a fact did not hold; at is the source line, cause the refusal."
+    },
+    {
       "event": "pass_slow",
       "level": "warn",
       "span": false,
@@ -189,6 +212,17 @@
       "note": "One store step of a Platform feed failed and is tried again with the next publication; reason is the failure class. No identities, payloads or raw database text."
     },
     {
+      "event": "quest_exit_refused",
+      "level": "info",
+      "span": false,
+      "fields": [
+        "key",
+        "line"
+      ],
+      "codes": [],
+      "note": "The quest writer refused a USE or a command with StageMismatch before the stage check: the transition and the line of writer.rs that refused it; no character identity."
+    },
+    {
       "event": "quest_experience_refused",
       "level": "warn",
       "span": false,
@@ -210,6 +244,18 @@
       ],
       "codes": [],
       "note": "A quest USE was refused by a stored stage: one line for each of up to four tracks with the locked value (none when nothing is stored) and the comparison it had to meet; no character identity."
+    },
+    {
+      "event": "queued_item_refused",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "action",
+        "definition",
+        "reason"
+      ],
+      "codes": [],
+      "note": "The database refused an item action that the player had already seen. Kind of action, item definition key and the reason of the writer only; never an item id, a Character or a value."
     },
     {
       "event": "raid_schedule_deadline",

@@ -1,0 +1,21 @@
+{
+  "outfit": "draccoon_herald",
+  "donor": "wiki:104371:1046106",
+  "items": [
+    {
+      "item_id": 44753,
+      "addon": 2,
+      "source": "https://tibia.fandom.com/wiki/Heralds_Insignia"
+    },
+    {
+      "item_id": 44754,
+      "addon": 1,
+      "source": "https://tibia.fandom.com/wiki/Heralds_Wings"
+    }
+  ],
+  "achievement_when_full": "oteryn:achievement/the_rule_of_raccool",
+  "sources": [
+    "https://tibia.fandom.com/wiki/Draccoon_Herald_Outfits_Quest/Spoiler",
+    "https://tibia.fandom.com/wiki/The_Rule_of_Raccool"
+  ]
+}

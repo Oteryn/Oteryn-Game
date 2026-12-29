@@ -517,9 +517,39 @@ impl Sending {
         match item.write.write(tx, &context).await {
             Ok(()) => Ok(()),
             Err(QueuedItemError::Unavailable(error)) => Err(error),
-            Err(QueuedItemError::Refused) => Err(refuse(SaveRefusalReason::ItemChanged)),
+            Err(QueuedItemError::Refused) => {
+                log_refused_item(item, QueuedItemError::last_reason());
+                Err(refuse(SaveRefusalReason::ItemChanged))
+            }
         }
     }
+}
+
+/// The player already saw this action, so the operator gets to know which one it was.
+fn log_refused_item(item: &QueuedItem, reason: Option<String>) {
+    use oteryn_error_codes::{FieldValue, Level, Line};
+    let write = format!("{:?}", item.write);
+    let action = write
+        .split(|letter: char| !letter.is_ascii_alphanumeric())
+        .next()
+        .unwrap_or_default();
+    let definition = item
+        .ground
+        .as_ref()
+        .or(item.lifted.as_ref())
+        .map_or("none", |lying| {
+            lying.item.definition.production_key.as_str()
+        });
+    oteryn_error_codes::emit(
+        "oteryn-game-server",
+        &Line::new(Level::Warn, "durability", "queued_item_refused")
+            .field("action", FieldValue::Owned(action.to_owned()))
+            .field("definition", FieldValue::Owned(definition.to_owned()))
+            .field(
+                "reason",
+                FieldValue::Owned(reason.unwrap_or_else(|| "unknown".to_owned())),
+            ),
+    );
 }
 
 /// Run every deferred guard now, on the rows as the last member of the group left them. A later

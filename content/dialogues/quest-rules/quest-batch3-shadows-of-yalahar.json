@@ -1,0 +1,3836 @@
+{
+  "schema": 1,
+  "quest": "oteryn:quest.shadows_of_yalahar_quest",
+  "tracks": [
+    {
+      "key": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/charge_current",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "initial": -1,
+      "min": -1,
+      "max": 6,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:55-57"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/charge_delivered_a",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:266-292"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/charge_delivered_b",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:266-292"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/charge_delivered_c",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:266-292"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/door_05",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:242-255"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/door_06",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:306-311"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/door_07",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:323-328"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/door_08",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:340-348"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/door_09",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:360-374"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/door_11",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:437-454"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/door_final",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:506-521"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/door_lab",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:498-505"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission04",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 2,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:231-241"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission05",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 4,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:242-305"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission06",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 2,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:312-322"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission07",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 2,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:329-339"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission08",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 2,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:349-359"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission09",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 3,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:360-384"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 4,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:385-436"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_order1",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "initial": -1,
+      "min": -1,
+      "max": 6,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:87-115"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_order2",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "initial": -1,
+      "min": -1,
+      "max": 6,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:87-115"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_order3",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "initial": -1,
+      "min": -1,
+      "max": 6,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:87-115"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_state",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "initial": -1,
+      "min": -1,
+      "max": 1,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:385-436"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission11",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 3,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:437-457"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission12",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 2,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:458-468"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission12_lever",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "initial": -1,
+      "min": -1,
+      "max": 1,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:506-521"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission12_timer",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 9223372036854775807,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:458-505"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission13",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 2,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:498-524"
+      ]
+    }
+  ],
+  "rules": [
+    {
+      "key": "oteryn:quest-npc/shadows-of-yalahar/m05-start",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "npc": "oteryn:npc.telas",
+      "trigger": "say",
+      "keywords": [
+        "mission"
+      ],
+      "keyword_mode": "exact",
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission04",
+          "op": "eq",
+          "value": 2
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission05",
+          "op": "eq",
+          "value": 0
+        }
+      ],
+      "reply": [
+        "Walk through the charge generator in the Alchemist Quarter. Bring me charges A, B and C, one at a time."
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission05",
+          "value": 1
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/door_05",
+          "value": 1
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:242-255"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/shadows-of-yalahar/m05-empty",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "npc": "oteryn:npc.telas",
+      "trigger": "say",
+      "keywords": [
+        "mission"
+      ],
+      "keyword_mode": "exact",
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission05",
+          "op": "between",
+          "value": 1,
+          "maximum": 3
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/charge_current",
+          "op": "le",
+          "value": 0
+        }
+      ],
+      "reply": [
+        "You are not charged yet. Go find the charge generator in the alchemists' quarter and come back to me."
+      ],
+      "effects": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:258-262"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/shadows-of-yalahar/m05-keep-a-1",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "npc": "oteryn:npc.telas",
+      "trigger": "say",
+      "keywords": [
+        "mission"
+      ],
+      "keyword_mode": "exact",
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission05",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/charge_current",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/charge_delivered_a",
+          "op": "eq",
+          "value": 0
+        }
+      ],
+      "reply": [
+        "Excellent! That is the A-charge we needed."
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/charge_delivered_a",
+          "value": 1
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission05",
+          "value": 2
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/charge_current",
+          "value": -1
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:266-292"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/shadows-of-yalahar/m05-keep-a-2",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "npc": "oteryn:npc.telas",
+      "trigger": "say",
+      "keywords": [
+        "mission"
+      ],
+      "keyword_mode": "exact",
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission05",
+          "op": "eq",
+          "value": 2
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/charge_current",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/charge_delivered_a",
+          "op": "eq",
+          "value": 0
+        }
+      ],
+      "reply": [
+        "Excellent! That is the A-charge we needed."
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/charge_delivered_a",
+          "value": 1
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission05",
+          "value": 3
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/charge_current",
+          "value": -1
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:266-292"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/shadows-of-yalahar/m05-keep-a-3",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "npc": "oteryn:npc.telas",
+      "trigger": "say",
+      "keywords": [
+        "mission"
+      ],
+      "keyword_mode": "exact",
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission05",
+          "op": "eq",
+          "value": 3
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/charge_current",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/charge_delivered_a",
+          "op": "eq",
+          "value": 0
+        }
+      ],
+      "reply": [
+        "Excellent! That is the A-charge we needed."
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/charge_delivered_a",
+          "value": 1
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission05",
+          "value": 4
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/charge_current",
+          "value": -1
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:266-292"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/shadows-of-yalahar/m05-sell-a",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "npc": "oteryn:npc.telas",
+      "trigger": "say",
+      "keywords": [
+        "mission"
+      ],
+      "keyword_mode": "exact",
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission05",
+          "op": "between",
+          "value": 1,
+          "maximum": 3
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/charge_current",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/charge_delivered_a",
+          "op": "eq",
+          "value": 1
+        }
+      ],
+      "reply": [
+        "I can sell that A-charge to other researchers. Your share is 900 gold."
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/charge_current",
+          "value": -1
+        },
+        {
+          "kind": "give_item",
+          "item": "oteryn:item.tibia.i3035",
+          "count": 9
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:266-305"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/shadows-of-yalahar/m05-keep-b-1",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "npc": "oteryn:npc.telas",
+      "trigger": "say",
+      "keywords": [
+        "mission"
+      ],
+      "keyword_mode": "exact",
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission05",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/charge_current",
+          "op": "eq",
+          "value": 2
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/charge_delivered_b",
+          "op": "eq",
+          "value": 0
+        }
+      ],
+      "reply": [
+        "Excellent! That is the B-charge we needed."
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/charge_delivered_b",
+          "value": 1
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission05",
+          "value": 2
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/charge_current",
+          "value": -1
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:266-292"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/shadows-of-yalahar/m05-keep-b-2",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "npc": "oteryn:npc.telas",
+      "trigger": "say",
+      "keywords": [
+        "mission"
+      ],
+      "keyword_mode": "exact",
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission05",
+          "op": "eq",
+          "value": 2
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/charge_current",
+          "op": "eq",
+          "value": 2
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/charge_delivered_b",
+          "op": "eq",
+          "value": 0
+        }
+      ],
+      "reply": [
+        "Excellent! That is the B-charge we needed."
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/charge_delivered_b",
+          "value": 1
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission05",
+          "value": 3
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/charge_current",
+          "value": -1
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:266-292"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/shadows-of-yalahar/m05-keep-b-3",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "npc": "oteryn:npc.telas",
+      "trigger": "say",
+      "keywords": [
+        "mission"
+      ],
+      "keyword_mode": "exact",
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission05",
+          "op": "eq",
+          "value": 3
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/charge_current",
+          "op": "eq",
+          "value": 2
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/charge_delivered_b",
+          "op": "eq",
+          "value": 0
+        }
+      ],
+      "reply": [
+        "Excellent! That is the B-charge we needed."
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/charge_delivered_b",
+          "value": 1
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission05",
+          "value": 4
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/charge_current",
+          "value": -1
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:266-292"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/shadows-of-yalahar/m05-sell-b",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "npc": "oteryn:npc.telas",
+      "trigger": "say",
+      "keywords": [
+        "mission"
+      ],
+      "keyword_mode": "exact",
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission05",
+          "op": "between",
+          "value": 1,
+          "maximum": 3
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/charge_current",
+          "op": "eq",
+          "value": 2
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/charge_delivered_b",
+          "op": "eq",
+          "value": 1
+        }
+      ],
+      "reply": [
+        "I can sell that B-charge to other researchers. Your share is 900 gold."
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/charge_current",
+          "value": -1
+        },
+        {
+          "kind": "give_item",
+          "item": "oteryn:item.tibia.i3035",
+          "count": 9
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:266-305"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/shadows-of-yalahar/m05-keep-c-1",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "npc": "oteryn:npc.telas",
+      "trigger": "say",
+      "keywords": [
+        "mission"
+      ],
+      "keyword_mode": "exact",
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission05",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/charge_current",
+          "op": "eq",
+          "value": 3
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/charge_delivered_c",
+          "op": "eq",
+          "value": 0
+        }
+      ],
+      "reply": [
+        "Excellent! That is the C-charge we needed."
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/charge_delivered_c",
+          "value": 1
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission05",
+          "value": 2
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/charge_current",
+          "value": -1
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:266-292"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/shadows-of-yalahar/m05-keep-c-2",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "npc": "oteryn:npc.telas",
+      "trigger": "say",
+      "keywords": [
+        "mission"
+      ],
+      "keyword_mode": "exact",
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission05",
+          "op": "eq",
+          "value": 2
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/charge_current",
+          "op": "eq",
+          "value": 3
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/charge_delivered_c",
+          "op": "eq",
+          "value": 0
+        }
+      ],
+      "reply": [
+        "Excellent! That is the C-charge we needed."
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/charge_delivered_c",
+          "value": 1
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission05",
+          "value": 3
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/charge_current",
+          "value": -1
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:266-292"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/shadows-of-yalahar/m05-keep-c-3",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "npc": "oteryn:npc.telas",
+      "trigger": "say",
+      "keywords": [
+        "mission"
+      ],
+      "keyword_mode": "exact",
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission05",
+          "op": "eq",
+          "value": 3
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/charge_current",
+          "op": "eq",
+          "value": 3
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/charge_delivered_c",
+          "op": "eq",
+          "value": 0
+        }
+      ],
+      "reply": [
+        "Excellent! That is the C-charge we needed."
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/charge_delivered_c",
+          "value": 1
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission05",
+          "value": 4
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/charge_current",
+          "value": -1
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:266-292"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/shadows-of-yalahar/m05-sell-c",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "npc": "oteryn:npc.telas",
+      "trigger": "say",
+      "keywords": [
+        "mission"
+      ],
+      "keyword_mode": "exact",
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission05",
+          "op": "between",
+          "value": 1,
+          "maximum": 3
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/charge_current",
+          "op": "eq",
+          "value": 3
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/charge_delivered_c",
+          "op": "eq",
+          "value": 1
+        }
+      ],
+      "reply": [
+        "I can sell that C-charge to other researchers. Your share is 900 gold."
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/charge_current",
+          "value": -1
+        },
+        {
+          "kind": "give_item",
+          "item": "oteryn:item.tibia.i3035",
+          "count": 9
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:266-305"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/shadows-of-yalahar/m05-sell-x",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "npc": "oteryn:npc.telas",
+      "trigger": "say",
+      "keywords": [
+        "mission"
+      ],
+      "keyword_mode": "exact",
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission05",
+          "op": "between",
+          "value": 1,
+          "maximum": 3
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/charge_current",
+          "op": "eq",
+          "value": 4
+        }
+      ],
+      "reply": [
+        "I can sell that X-charge to other researchers. Your share is 1500 gold."
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/charge_current",
+          "value": -1
+        },
+        {
+          "kind": "give_item",
+          "item": "oteryn:item.tibia.i3035",
+          "count": 15
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:266-305"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/shadows-of-yalahar/m05-sell-y",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "npc": "oteryn:npc.telas",
+      "trigger": "say",
+      "keywords": [
+        "mission"
+      ],
+      "keyword_mode": "exact",
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission05",
+          "op": "between",
+          "value": 1,
+          "maximum": 3
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/charge_current",
+          "op": "eq",
+          "value": 5
+        }
+      ],
+      "reply": [
+        "I can sell that Y-charge to other researchers. Your share is 1200 gold."
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/charge_current",
+          "value": -1
+        },
+        {
+          "kind": "give_item",
+          "item": "oteryn:item.tibia.i3035",
+          "count": 12
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:266-305"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/shadows-of-yalahar/m05-sell-z",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "npc": "oteryn:npc.telas",
+      "trigger": "say",
+      "keywords": [
+        "mission"
+      ],
+      "keyword_mode": "exact",
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission05",
+          "op": "between",
+          "value": 1,
+          "maximum": 3
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/charge_current",
+          "op": "eq",
+          "value": 6
+        }
+      ],
+      "reply": [
+        "I can sell that Z-charge to other researchers. Your share is 900 gold."
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/charge_current",
+          "value": -1
+        },
+        {
+          "kind": "give_item",
+          "item": "oteryn:item.tibia.i3035",
+          "count": 9
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:266-305"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/shadows-of-yalahar/m06-start",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "npc": "oteryn:npc.telas",
+      "trigger": "say",
+      "keywords": [
+        "mission"
+      ],
+      "keyword_mode": "exact",
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission05",
+          "op": "eq",
+          "value": 4
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission06",
+          "op": "eq",
+          "value": 0
+        }
+      ],
+      "reply": [
+        "Bring me the Golem Blueprint from the Factory Quarter."
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission06",
+          "value": 1
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/door_06",
+          "value": 1
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:306-311"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/shadows-of-yalahar/m06-finish",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "npc": "oteryn:npc.telas",
+      "trigger": "say",
+      "keywords": [
+        "mission"
+      ],
+      "keyword_mode": "exact",
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission06",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "item",
+          "op": "ge",
+          "item": "oteryn:item.tibia.i9247",
+          "count": 1
+        }
+      ],
+      "reply": [
+        "Thank you for the Golem Blueprint. Ask me about your next mission."
+      ],
+      "effects": [
+        {
+          "kind": "take_item",
+          "item": "oteryn:item.tibia.i9247",
+          "count": 1
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission06",
+          "value": 2
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/door_06",
+          "value": 0
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:312-322"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/shadows-of-yalahar/m07-start",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "npc": "oteryn:npc.telas",
+      "trigger": "say",
+      "keywords": [
+        "mission"
+      ],
+      "keyword_mode": "exact",
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission06",
+          "op": "eq",
+          "value": 2
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission07",
+          "op": "eq",
+          "value": 0
+        }
+      ],
+      "reply": [
+        "Bring me the Old Power Core from the Alchemist Quarter."
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission07",
+          "value": 1
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/door_07",
+          "value": 1
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:323-328"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/shadows-of-yalahar/m07-finish",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "npc": "oteryn:npc.telas",
+      "trigger": "say",
+      "keywords": [
+        "mission"
+      ],
+      "keyword_mode": "exact",
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission07",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "item",
+          "op": "ge",
+          "item": "oteryn:item.tibia.i9252",
+          "count": 1
+        }
+      ],
+      "reply": [
+        "Thank you for the Old Power Core. Ask me about your next mission."
+      ],
+      "effects": [
+        {
+          "kind": "take_item",
+          "item": "oteryn:item.tibia.i9252",
+          "count": 1
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission07",
+          "value": 2
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:329-339"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/shadows-of-yalahar/m08-start",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "npc": "oteryn:npc.telas",
+      "trigger": "say",
+      "keywords": [
+        "mission"
+      ],
+      "keyword_mode": "exact",
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission07",
+          "op": "eq",
+          "value": 2
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission08",
+          "op": "eq",
+          "value": 0
+        }
+      ],
+      "reply": [
+        "Bring me the Stabilizer from the Sunken Quarter."
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission08",
+          "value": 1
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/door_08",
+          "value": 1
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:340-348"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/shadows-of-yalahar/m08-finish",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "npc": "oteryn:npc.telas",
+      "trigger": "say",
+      "keywords": [
+        "mission"
+      ],
+      "keyword_mode": "exact",
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission08",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "item",
+          "op": "ge",
+          "item": "oteryn:item.tibia.i9248",
+          "count": 1
+        }
+      ],
+      "reply": [
+        "Thank you for the Stabilizer. Ask me about your next mission."
+      ],
+      "effects": [
+        {
+          "kind": "take_item",
+          "item": "oteryn:item.tibia.i9248",
+          "count": 1
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission08",
+          "value": 2
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:349-359"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/shadows-of-yalahar/m09-start",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "npc": "oteryn:npc.telas",
+      "trigger": "say",
+      "keywords": [
+        "mission"
+      ],
+      "keyword_mode": "exact",
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission08",
+          "op": "eq",
+          "value": 2
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission09",
+          "op": "eq",
+          "value": 0
+        }
+      ],
+      "reply": [
+        "Read the Yalahari folios in the library and use the inkwell to record the ritual."
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission09",
+          "value": 1
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/door_09",
+          "value": 1
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:360-374"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/shadows-of-yalahar/m09-finish",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "npc": "oteryn:npc.telas",
+      "trigger": "say",
+      "keywords": [
+        "mission"
+      ],
+      "keyword_mode": "exact",
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission09",
+          "op": "eq",
+          "value": 2
+        }
+      ],
+      "reply": [
+        "Impressive! You have reconstructed the ritual."
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission09",
+          "value": 3
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:375-384"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/shadows-of-yalahar/m10-ready-1",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "npc": "oteryn:npc.telas",
+      "trigger": "say",
+      "keywords": [
+        "mission"
+      ],
+      "keyword_mode": "exact",
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_state",
+          "op": "eq",
+          "value": 0
+        }
+      ],
+      "reply": [
+        "Are you up to your first assignment?"
+      ],
+      "effects": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:413-418"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/shadows-of-yalahar/m10-assign-1-1",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "npc": "oteryn:npc.telas",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "keyword_mode": "exact",
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_state",
+          "op": "eq",
+          "value": 0
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_order1",
+          "op": "eq",
+          "value": 1
+        }
+      ],
+      "reply": [
+        "Bring me a Worm Queen Tooth from deeper Fibula."
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_state",
+          "value": 1
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:534-545",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:59-90"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/shadows-of-yalahar/m10-deliver-1-1",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "npc": "oteryn:npc.telas",
+      "trigger": "say",
+      "keywords": [
+        "mission"
+      ],
+      "keyword_mode": "exact",
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_state",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_order1",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "item",
+          "op": "ge",
+          "item": "oteryn:item.tibia.i9239",
+          "count": 1
+        }
+      ],
+      "reply": [
+        "Thank you for the ingredient. Ask me about your mission."
+      ],
+      "effects": [
+        {
+          "kind": "take_item",
+          "item": "oteryn:item.tibia.i9239",
+          "count": 1
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_state",
+          "value": 0
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10",
+          "value": 2
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:418-435",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:59-90"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/shadows-of-yalahar/m10-assign-1-2",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "npc": "oteryn:npc.telas",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "keyword_mode": "exact",
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_state",
+          "op": "eq",
+          "value": 0
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_order1",
+          "op": "eq",
+          "value": 2
+        }
+      ],
+      "reply": [
+        "Bring me a Shadow Orb from the Dark Cathedral."
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_state",
+          "value": 1
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:534-545",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:59-90"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/shadows-of-yalahar/m10-deliver-1-2",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "npc": "oteryn:npc.telas",
+      "trigger": "say",
+      "keywords": [
+        "mission"
+      ],
+      "keyword_mode": "exact",
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_state",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_order1",
+          "op": "eq",
+          "value": 2
+        },
+        {
+          "kind": "item",
+          "op": "ge",
+          "item": "oteryn:item.tibia.i9237",
+          "count": 1
+        }
+      ],
+      "reply": [
+        "Thank you for the ingredient. Ask me about your mission."
+      ],
+      "effects": [
+        {
+          "kind": "take_item",
+          "item": "oteryn:item.tibia.i9237",
+          "count": 1
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_state",
+          "value": 0
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10",
+          "value": 2
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:418-435",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:59-90"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/shadows-of-yalahar/m10-assign-1-3",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "npc": "oteryn:npc.telas",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "keyword_mode": "exact",
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_state",
+          "op": "eq",
+          "value": 0
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_order1",
+          "op": "eq",
+          "value": 3
+        }
+      ],
+      "reply": [
+        "Bring me a Bloodkiss flower from Shadowthorn."
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_state",
+          "value": 1
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:534-545",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:59-90"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/shadows-of-yalahar/m10-deliver-1-3",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "npc": "oteryn:npc.telas",
+      "trigger": "say",
+      "keywords": [
+        "mission"
+      ],
+      "keyword_mode": "exact",
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_state",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_order1",
+          "op": "eq",
+          "value": 3
+        },
+        {
+          "kind": "item",
+          "op": "ge",
+          "item": "oteryn:item.tibia.i9241",
+          "count": 1
+        }
+      ],
+      "reply": [
+        "Thank you for the ingredient. Ask me about your mission."
+      ],
+      "effects": [
+        {
+          "kind": "take_item",
+          "item": "oteryn:item.tibia.i9241",
+          "count": 1
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_state",
+          "value": 0
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10",
+          "value": 2
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:418-435",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:59-90"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/shadows-of-yalahar/m10-assign-1-4",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "npc": "oteryn:npc.telas",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "keyword_mode": "exact",
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_state",
+          "op": "eq",
+          "value": 0
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_order1",
+          "op": "eq",
+          "value": 4
+        }
+      ],
+      "reply": [
+        "Bring me an Animal Fetish from the Orcland."
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_state",
+          "value": 1
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:534-545",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:59-90"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/shadows-of-yalahar/m10-deliver-1-4",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "npc": "oteryn:npc.telas",
+      "trigger": "say",
+      "keywords": [
+        "mission"
+      ],
+      "keyword_mode": "exact",
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_state",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_order1",
+          "op": "eq",
+          "value": 4
+        },
+        {
+          "kind": "item",
+          "op": "ge",
+          "item": "oteryn:item.tibia.i9236",
+          "count": 1
+        }
+      ],
+      "reply": [
+        "Thank you for the ingredient. Ask me about your mission."
+      ],
+      "effects": [
+        {
+          "kind": "take_item",
+          "item": "oteryn:item.tibia.i9236",
+          "count": 1
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_state",
+          "value": 0
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10",
+          "value": 2
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:418-435",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:59-90"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/shadows-of-yalahar/m10-assign-1-5",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "npc": "oteryn:npc.telas",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "keyword_mode": "exact",
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_state",
+          "op": "eq",
+          "value": 0
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_order1",
+          "op": "eq",
+          "value": 5
+        }
+      ],
+      "reply": [
+        "Bring me Dark Essence from beneath Drefia."
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_state",
+          "value": 1
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:534-545",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:59-90"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/shadows-of-yalahar/m10-deliver-1-5",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "npc": "oteryn:npc.telas",
+      "trigger": "say",
+      "keywords": [
+        "mission"
+      ],
+      "keyword_mode": "exact",
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_state",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_order1",
+          "op": "eq",
+          "value": 5
+        },
+        {
+          "kind": "item",
+          "op": "ge",
+          "item": "oteryn:item.tibia.i9238",
+          "count": 1
+        }
+      ],
+      "reply": [
+        "Thank you for the ingredient. Ask me about your mission."
+      ],
+      "effects": [
+        {
+          "kind": "take_item",
+          "item": "oteryn:item.tibia.i9238",
+          "count": 1
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_state",
+          "value": 0
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10",
+          "value": 2
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:418-435",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:59-90"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/shadows-of-yalahar/m10-assign-1-6",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "npc": "oteryn:npc.telas",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "keyword_mode": "exact",
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_state",
+          "op": "eq",
+          "value": 0
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_order1",
+          "op": "eq",
+          "value": 6
+        }
+      ],
+      "reply": [
+        "Bring me a Deep Crystal from under Ab'Dendriel."
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_state",
+          "value": 1
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:534-545",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:59-90"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/shadows-of-yalahar/m10-deliver-1-6",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "npc": "oteryn:npc.telas",
+      "trigger": "say",
+      "keywords": [
+        "mission"
+      ],
+      "keyword_mode": "exact",
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_state",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_order1",
+          "op": "eq",
+          "value": 6
+        },
+        {
+          "kind": "item",
+          "op": "ge",
+          "item": "oteryn:item.tibia.i9240",
+          "count": 1
+        }
+      ],
+      "reply": [
+        "Thank you for the ingredient. Ask me about your mission."
+      ],
+      "effects": [
+        {
+          "kind": "take_item",
+          "item": "oteryn:item.tibia.i9240",
+          "count": 1
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_state",
+          "value": 0
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10",
+          "value": 2
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:418-435",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:59-90"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/shadows-of-yalahar/m10-ready-2",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "npc": "oteryn:npc.telas",
+      "trigger": "say",
+      "keywords": [
+        "mission"
+      ],
+      "keyword_mode": "exact",
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10",
+          "op": "eq",
+          "value": 2
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_state",
+          "op": "eq",
+          "value": 0
+        }
+      ],
+      "reply": [
+        "Are you up to your second assignment?"
+      ],
+      "effects": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:413-418"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/shadows-of-yalahar/m10-assign-2-1",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "npc": "oteryn:npc.telas",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "keyword_mode": "exact",
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10",
+          "op": "eq",
+          "value": 2
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_state",
+          "op": "eq",
+          "value": 0
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_order2",
+          "op": "eq",
+          "value": 1
+        }
+      ],
+      "reply": [
+        "Bring me a Worm Queen Tooth from deeper Fibula."
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_state",
+          "value": 1
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:534-545",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:59-90"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/shadows-of-yalahar/m10-deliver-2-1",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "npc": "oteryn:npc.telas",
+      "trigger": "say",
+      "keywords": [
+        "mission"
+      ],
+      "keyword_mode": "exact",
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10",
+          "op": "eq",
+          "value": 2
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_state",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_order2",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "item",
+          "op": "ge",
+          "item": "oteryn:item.tibia.i9239",
+          "count": 1
+        }
+      ],
+      "reply": [
+        "Thank you for the ingredient. Ask me about your mission."
+      ],
+      "effects": [
+        {
+          "kind": "take_item",
+          "item": "oteryn:item.tibia.i9239",
+          "count": 1
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_state",
+          "value": 0
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10",
+          "value": 3
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:418-435",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:59-90"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/shadows-of-yalahar/m10-assign-2-2",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "npc": "oteryn:npc.telas",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "keyword_mode": "exact",
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10",
+          "op": "eq",
+          "value": 2
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_state",
+          "op": "eq",
+          "value": 0
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_order2",
+          "op": "eq",
+          "value": 2
+        }
+      ],
+      "reply": [
+        "Bring me a Shadow Orb from the Dark Cathedral."
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_state",
+          "value": 1
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:534-545",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:59-90"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/shadows-of-yalahar/m10-deliver-2-2",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "npc": "oteryn:npc.telas",
+      "trigger": "say",
+      "keywords": [
+        "mission"
+      ],
+      "keyword_mode": "exact",
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10",
+          "op": "eq",
+          "value": 2
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_state",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_order2",
+          "op": "eq",
+          "value": 2
+        },
+        {
+          "kind": "item",
+          "op": "ge",
+          "item": "oteryn:item.tibia.i9237",
+          "count": 1
+        }
+      ],
+      "reply": [
+        "Thank you for the ingredient. Ask me about your mission."
+      ],
+      "effects": [
+        {
+          "kind": "take_item",
+          "item": "oteryn:item.tibia.i9237",
+          "count": 1
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_state",
+          "value": 0
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10",
+          "value": 3
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:418-435",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:59-90"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/shadows-of-yalahar/m10-assign-2-3",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "npc": "oteryn:npc.telas",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "keyword_mode": "exact",
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10",
+          "op": "eq",
+          "value": 2
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_state",
+          "op": "eq",
+          "value": 0
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_order2",
+          "op": "eq",
+          "value": 3
+        }
+      ],
+      "reply": [
+        "Bring me a Bloodkiss flower from Shadowthorn."
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_state",
+          "value": 1
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:534-545",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:59-90"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/shadows-of-yalahar/m10-deliver-2-3",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "npc": "oteryn:npc.telas",
+      "trigger": "say",
+      "keywords": [
+        "mission"
+      ],
+      "keyword_mode": "exact",
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10",
+          "op": "eq",
+          "value": 2
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_state",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_order2",
+          "op": "eq",
+          "value": 3
+        },
+        {
+          "kind": "item",
+          "op": "ge",
+          "item": "oteryn:item.tibia.i9241",
+          "count": 1
+        }
+      ],
+      "reply": [
+        "Thank you for the ingredient. Ask me about your mission."
+      ],
+      "effects": [
+        {
+          "kind": "take_item",
+          "item": "oteryn:item.tibia.i9241",
+          "count": 1
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_state",
+          "value": 0
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10",
+          "value": 3
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:418-435",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:59-90"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/shadows-of-yalahar/m10-assign-2-4",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "npc": "oteryn:npc.telas",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "keyword_mode": "exact",
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10",
+          "op": "eq",
+          "value": 2
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_state",
+          "op": "eq",
+          "value": 0
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_order2",
+          "op": "eq",
+          "value": 4
+        }
+      ],
+      "reply": [
+        "Bring me an Animal Fetish from the Orcland."
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_state",
+          "value": 1
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:534-545",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:59-90"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/shadows-of-yalahar/m10-deliver-2-4",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "npc": "oteryn:npc.telas",
+      "trigger": "say",
+      "keywords": [
+        "mission"
+      ],
+      "keyword_mode": "exact",
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10",
+          "op": "eq",
+          "value": 2
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_state",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_order2",
+          "op": "eq",
+          "value": 4
+        },
+        {
+          "kind": "item",
+          "op": "ge",
+          "item": "oteryn:item.tibia.i9236",
+          "count": 1
+        }
+      ],
+      "reply": [
+        "Thank you for the ingredient. Ask me about your mission."
+      ],
+      "effects": [
+        {
+          "kind": "take_item",
+          "item": "oteryn:item.tibia.i9236",
+          "count": 1
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_state",
+          "value": 0
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10",
+          "value": 3
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:418-435",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:59-90"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/shadows-of-yalahar/m10-assign-2-5",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "npc": "oteryn:npc.telas",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "keyword_mode": "exact",
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10",
+          "op": "eq",
+          "value": 2
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_state",
+          "op": "eq",
+          "value": 0
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_order2",
+          "op": "eq",
+          "value": 5
+        }
+      ],
+      "reply": [
+        "Bring me Dark Essence from beneath Drefia."
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_state",
+          "value": 1
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:534-545",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:59-90"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/shadows-of-yalahar/m10-deliver-2-5",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "npc": "oteryn:npc.telas",
+      "trigger": "say",
+      "keywords": [
+        "mission"
+      ],
+      "keyword_mode": "exact",
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10",
+          "op": "eq",
+          "value": 2
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_state",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_order2",
+          "op": "eq",
+          "value": 5
+        },
+        {
+          "kind": "item",
+          "op": "ge",
+          "item": "oteryn:item.tibia.i9238",
+          "count": 1
+        }
+      ],
+      "reply": [
+        "Thank you for the ingredient. Ask me about your mission."
+      ],
+      "effects": [
+        {
+          "kind": "take_item",
+          "item": "oteryn:item.tibia.i9238",
+          "count": 1
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_state",
+          "value": 0
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10",
+          "value": 3
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:418-435",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:59-90"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/shadows-of-yalahar/m10-assign-2-6",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "npc": "oteryn:npc.telas",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "keyword_mode": "exact",
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10",
+          "op": "eq",
+          "value": 2
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_state",
+          "op": "eq",
+          "value": 0
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_order2",
+          "op": "eq",
+          "value": 6
+        }
+      ],
+      "reply": [
+        "Bring me a Deep Crystal from under Ab'Dendriel."
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_state",
+          "value": 1
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:534-545",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:59-90"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/shadows-of-yalahar/m10-deliver-2-6",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "npc": "oteryn:npc.telas",
+      "trigger": "say",
+      "keywords": [
+        "mission"
+      ],
+      "keyword_mode": "exact",
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10",
+          "op": "eq",
+          "value": 2
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_state",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_order2",
+          "op": "eq",
+          "value": 6
+        },
+        {
+          "kind": "item",
+          "op": "ge",
+          "item": "oteryn:item.tibia.i9240",
+          "count": 1
+        }
+      ],
+      "reply": [
+        "Thank you for the ingredient. Ask me about your mission."
+      ],
+      "effects": [
+        {
+          "kind": "take_item",
+          "item": "oteryn:item.tibia.i9240",
+          "count": 1
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_state",
+          "value": 0
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10",
+          "value": 3
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:418-435",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:59-90"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/shadows-of-yalahar/m10-ready-3",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "npc": "oteryn:npc.telas",
+      "trigger": "say",
+      "keywords": [
+        "mission"
+      ],
+      "keyword_mode": "exact",
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10",
+          "op": "eq",
+          "value": 3
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_state",
+          "op": "eq",
+          "value": 0
+        }
+      ],
+      "reply": [
+        "Are you up to your third assignment?"
+      ],
+      "effects": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:413-418"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/shadows-of-yalahar/m10-assign-3-1",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "npc": "oteryn:npc.telas",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "keyword_mode": "exact",
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10",
+          "op": "eq",
+          "value": 3
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_state",
+          "op": "eq",
+          "value": 0
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_order3",
+          "op": "eq",
+          "value": 1
+        }
+      ],
+      "reply": [
+        "Bring me a Worm Queen Tooth from deeper Fibula."
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_state",
+          "value": 1
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:534-545",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:59-90"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/shadows-of-yalahar/m10-deliver-3-1",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "npc": "oteryn:npc.telas",
+      "trigger": "say",
+      "keywords": [
+        "mission"
+      ],
+      "keyword_mode": "exact",
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10",
+          "op": "eq",
+          "value": 3
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_state",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_order3",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "item",
+          "op": "ge",
+          "item": "oteryn:item.tibia.i9239",
+          "count": 1
+        }
+      ],
+      "reply": [
+        "Thank you for the ingredient. Ask me about your mission."
+      ],
+      "effects": [
+        {
+          "kind": "take_item",
+          "item": "oteryn:item.tibia.i9239",
+          "count": 1
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_state",
+          "value": 0
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10",
+          "value": 4
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:418-435",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:59-90"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/shadows-of-yalahar/m10-assign-3-2",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "npc": "oteryn:npc.telas",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "keyword_mode": "exact",
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10",
+          "op": "eq",
+          "value": 3
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_state",
+          "op": "eq",
+          "value": 0
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_order3",
+          "op": "eq",
+          "value": 2
+        }
+      ],
+      "reply": [
+        "Bring me a Shadow Orb from the Dark Cathedral."
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_state",
+          "value": 1
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:534-545",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:59-90"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/shadows-of-yalahar/m10-deliver-3-2",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "npc": "oteryn:npc.telas",
+      "trigger": "say",
+      "keywords": [
+        "mission"
+      ],
+      "keyword_mode": "exact",
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10",
+          "op": "eq",
+          "value": 3
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_state",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_order3",
+          "op": "eq",
+          "value": 2
+        },
+        {
+          "kind": "item",
+          "op": "ge",
+          "item": "oteryn:item.tibia.i9237",
+          "count": 1
+        }
+      ],
+      "reply": [
+        "Thank you for the ingredient. Ask me about your mission."
+      ],
+      "effects": [
+        {
+          "kind": "take_item",
+          "item": "oteryn:item.tibia.i9237",
+          "count": 1
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_state",
+          "value": 0
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10",
+          "value": 4
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:418-435",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:59-90"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/shadows-of-yalahar/m10-assign-3-3",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "npc": "oteryn:npc.telas",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "keyword_mode": "exact",
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10",
+          "op": "eq",
+          "value": 3
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_state",
+          "op": "eq",
+          "value": 0
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_order3",
+          "op": "eq",
+          "value": 3
+        }
+      ],
+      "reply": [
+        "Bring me a Bloodkiss flower from Shadowthorn."
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_state",
+          "value": 1
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:534-545",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:59-90"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/shadows-of-yalahar/m10-deliver-3-3",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "npc": "oteryn:npc.telas",
+      "trigger": "say",
+      "keywords": [
+        "mission"
+      ],
+      "keyword_mode": "exact",
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10",
+          "op": "eq",
+          "value": 3
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_state",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_order3",
+          "op": "eq",
+          "value": 3
+        },
+        {
+          "kind": "item",
+          "op": "ge",
+          "item": "oteryn:item.tibia.i9241",
+          "count": 1
+        }
+      ],
+      "reply": [
+        "Thank you for the ingredient. Ask me about your mission."
+      ],
+      "effects": [
+        {
+          "kind": "take_item",
+          "item": "oteryn:item.tibia.i9241",
+          "count": 1
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_state",
+          "value": 0
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10",
+          "value": 4
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:418-435",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:59-90"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/shadows-of-yalahar/m10-assign-3-4",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "npc": "oteryn:npc.telas",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "keyword_mode": "exact",
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10",
+          "op": "eq",
+          "value": 3
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_state",
+          "op": "eq",
+          "value": 0
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_order3",
+          "op": "eq",
+          "value": 4
+        }
+      ],
+      "reply": [
+        "Bring me an Animal Fetish from the Orcland."
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_state",
+          "value": 1
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:534-545",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:59-90"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/shadows-of-yalahar/m10-deliver-3-4",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "npc": "oteryn:npc.telas",
+      "trigger": "say",
+      "keywords": [
+        "mission"
+      ],
+      "keyword_mode": "exact",
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10",
+          "op": "eq",
+          "value": 3
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_state",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_order3",
+          "op": "eq",
+          "value": 4
+        },
+        {
+          "kind": "item",
+          "op": "ge",
+          "item": "oteryn:item.tibia.i9236",
+          "count": 1
+        }
+      ],
+      "reply": [
+        "Thank you for the ingredient. Ask me about your mission."
+      ],
+      "effects": [
+        {
+          "kind": "take_item",
+          "item": "oteryn:item.tibia.i9236",
+          "count": 1
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_state",
+          "value": 0
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10",
+          "value": 4
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:418-435",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:59-90"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/shadows-of-yalahar/m10-assign-3-5",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "npc": "oteryn:npc.telas",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "keyword_mode": "exact",
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10",
+          "op": "eq",
+          "value": 3
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_state",
+          "op": "eq",
+          "value": 0
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_order3",
+          "op": "eq",
+          "value": 5
+        }
+      ],
+      "reply": [
+        "Bring me Dark Essence from beneath Drefia."
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_state",
+          "value": 1
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:534-545",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:59-90"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/shadows-of-yalahar/m10-deliver-3-5",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "npc": "oteryn:npc.telas",
+      "trigger": "say",
+      "keywords": [
+        "mission"
+      ],
+      "keyword_mode": "exact",
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10",
+          "op": "eq",
+          "value": 3
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_state",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_order3",
+          "op": "eq",
+          "value": 5
+        },
+        {
+          "kind": "item",
+          "op": "ge",
+          "item": "oteryn:item.tibia.i9238",
+          "count": 1
+        }
+      ],
+      "reply": [
+        "Thank you for the ingredient. Ask me about your mission."
+      ],
+      "effects": [
+        {
+          "kind": "take_item",
+          "item": "oteryn:item.tibia.i9238",
+          "count": 1
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_state",
+          "value": 0
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10",
+          "value": 4
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:418-435",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:59-90"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/shadows-of-yalahar/m10-assign-3-6",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "npc": "oteryn:npc.telas",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "keyword_mode": "exact",
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10",
+          "op": "eq",
+          "value": 3
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_state",
+          "op": "eq",
+          "value": 0
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_order3",
+          "op": "eq",
+          "value": 6
+        }
+      ],
+      "reply": [
+        "Bring me a Deep Crystal from under Ab'Dendriel."
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_state",
+          "value": 1
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:534-545",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:59-90"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/shadows-of-yalahar/m10-deliver-3-6",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "npc": "oteryn:npc.telas",
+      "trigger": "say",
+      "keywords": [
+        "mission"
+      ],
+      "keyword_mode": "exact",
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10",
+          "op": "eq",
+          "value": 3
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_state",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_order3",
+          "op": "eq",
+          "value": 6
+        },
+        {
+          "kind": "item",
+          "op": "ge",
+          "item": "oteryn:item.tibia.i9240",
+          "count": 1
+        }
+      ],
+      "reply": [
+        "Thank you for the ingredient. Ask me about your mission."
+      ],
+      "effects": [
+        {
+          "kind": "take_item",
+          "item": "oteryn:item.tibia.i9240",
+          "count": 1
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_state",
+          "value": 0
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10",
+          "value": 4
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:418-435",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:59-90"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/shadows-of-yalahar/m10-finish",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "npc": "oteryn:npc.telas",
+      "trigger": "say",
+      "keywords": [
+        "mission"
+      ],
+      "keyword_mode": "exact",
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10",
+          "op": "eq",
+          "value": 4
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_state",
+          "op": "eq",
+          "value": 0
+        }
+      ],
+      "reply": [
+        "Finally! You have brought all the ingredients we need! We can talk about your next mission whenever you like."
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_order1",
+          "value": -1
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_order2",
+          "value": -1
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_order3",
+          "value": -1
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_state",
+          "value": -1
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:407-414"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/shadows-of-yalahar/m11-start",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "npc": "oteryn:npc.telas",
+      "trigger": "say",
+      "keywords": [
+        "mission"
+      ],
+      "keyword_mode": "exact",
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10",
+          "op": "eq",
+          "value": 4
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission11",
+          "op": "eq",
+          "value": 0
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission10_state",
+          "op": "eq",
+          "value": -1
+        }
+      ],
+      "reply": [
+        "Use the electric shower in the Factory Quarter, then report back to me."
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission11",
+          "value": 1
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/door_11",
+          "value": 1
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:437-454"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/shadows-of-yalahar/m11-report",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "npc": "oteryn:npc.telas",
+      "trigger": "say",
+      "keywords": [
+        "mission"
+      ],
+      "keyword_mode": "exact",
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission11",
+          "op": "eq",
+          "value": 2
+        }
+      ],
+      "reply": [
+        "Are you ready to receive the amplifying charge?"
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 4
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:455-457"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/shadows-of-yalahar/m11-amplify",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "npc": "oteryn:npc.telas",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "keyword_mode": "exact",
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission11",
+          "op": "eq",
+          "value": 2
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission12",
+          "op": "eq",
+          "value": 0
+        }
+      ],
+      "reply": [
+        "The charge should let you enter the complex beneath Fenrock. Bring me a Golem Head."
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission11",
+          "value": 3
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission12",
+          "value": 1
+        },
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:546-555"
+      ],
+      "topics": [
+        4
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/shadows-of-yalahar/m12-head",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "npc": "oteryn:npc.telas",
+      "trigger": "say",
+      "keywords": [
+        "mission"
+      ],
+      "keyword_mode": "exact",
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission12",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "item",
+          "op": "ge",
+          "item": "oteryn:item.tibia.i9255",
+          "count": 1
+        }
+      ],
+      "reply": [
+        "The head! Give me one Tibian day to prepare the golem for activation."
+      ],
+      "effects": [
+        {
+          "kind": "take_item",
+          "item": "oteryn:item.tibia.i9255",
+          "count": 1
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission12",
+          "value": 2
+        },
+        {
+          "kind": "give_item",
+          "item": "oteryn:item.tibia.i3035",
+          "count": 5
+        },
+        {
+          "kind": "set_now_plus",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission12_timer",
+          "value": 3600
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:458-468"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/shadows-of-yalahar/m13-wait",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "npc": "oteryn:npc.telas",
+      "trigger": "say",
+      "keywords": [
+        "mission"
+      ],
+      "keyword_mode": "exact",
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission12",
+          "op": "eq",
+          "value": 2
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission13",
+          "op": "eq",
+          "value": 0
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission12_timer",
+          "op": "gt",
+          "value": 0
+        },
+        {
+          "kind": "storage_time",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission12_timer",
+          "op": "gt"
+        }
+      ],
+      "reply": [
+        "You have returned too early. I still need time to prepare the golem."
+      ],
+      "effects": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:470-497"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/shadows-of-yalahar/m13-start",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "npc": "oteryn:npc.telas",
+      "trigger": "say",
+      "keywords": [
+        "mission"
+      ],
+      "keyword_mode": "exact",
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission12",
+          "op": "eq",
+          "value": 2
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission13",
+          "op": "eq",
+          "value": 0
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission12_timer",
+          "op": "gt",
+          "value": 0
+        },
+        {
+          "kind": "storage_time",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission12_timer",
+          "op": "le"
+        }
+      ],
+      "reply": [
+        "Meet me downstairs in my laboratory. You shall have the honour of activating the golem."
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission13",
+          "value": 1
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/door_lab",
+          "value": 1
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission12_timer",
+          "value": 0
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:498-505"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/shadows-of-yalahar/m13-instructions",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "npc": "oteryn:npc.telas",
+      "trigger": "say",
+      "keywords": [
+        "mission"
+      ],
+      "keyword_mode": "exact",
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission13",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission12_lever",
+          "op": "eq",
+          "value": -1
+        }
+      ],
+      "reply": [
+        "Use the lever next to me to activate the golem."
+      ],
+      "effects": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:506-524"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/shadows-of-yalahar/m13-finish",
+      "quest": "oteryn:quest.shadows_of_yalahar_quest",
+      "npc": "oteryn:npc.telas",
+      "trigger": "say",
+      "keywords": [
+        "mission"
+      ],
+      "keyword_mode": "exact",
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission13",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission12_lever",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/door_final",
+          "op": "eq",
+          "value": 0
+        }
+      ],
+      "reply": [
+        "It is alive! My laboratory is open to you. Take the Golem Wrench from the chest near the Modified Gnarlhounds."
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/mission13",
+          "value": 2
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/shadows_of_yalahar/door_final",
+          "value": 1
+        },
+        {
+          "kind": "achievement",
+          "name": "Golem in the Gears"
+        },
+        {
+          "kind": "experience",
+          "amount": 25000
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:506-521"
+      ],
+      "completes": true
+    }
+  ],
+  "source_files": [
+    {
+      "path": "data-global/npc/telas.lua",
+      "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+      "sha256": "e2b9cfe0c05a0cbb27b60c8bd0782d53fbed8817ec89501c73a141ec5204cdd0"
+    }
+  ]
+}

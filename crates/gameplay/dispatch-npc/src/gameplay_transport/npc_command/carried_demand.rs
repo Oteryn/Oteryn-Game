@@ -47,7 +47,7 @@ pub(super) async fn apply<H: NpcHost>(
     intent: NpcTalkIntent,
     contact: Contact,
 ) -> NpcTalkOutcome {
-    let rejected = || NpcTalkOutcome::only(NpcIntentDisposition::Rejected);
+    let rejected = crate::gameplay_transport::npc_command::refused_talk;
     let reply = |line: &str| NpcConversations::bank_reply(&intent, line.into());
     let session = command.game_session_id;
     let returning = {

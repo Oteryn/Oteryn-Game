@@ -1,0 +1,289 @@
+{
+  "schema": 1,
+  "tracks": [
+    {
+      "writable": true,
+      "key": "oteryn:quest-progress/graveborn/bonelord_s_phylactery",
+      "quest": "oteryn:quest.the_roost_of_the_graveborn_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "sources": [
+        "https://tibia.fandom.com/?curid=109746",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/monster/winter_update_2025/quests/bonelords_phylactery.lua:1"
+      ]
+    },
+    {
+      "writable": true,
+      "key": "oteryn:quest-progress/graveborn/eldritch_dragon_lord",
+      "quest": "oteryn:quest.the_roost_of_the_graveborn_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "sources": [
+        "https://tibia.fandom.com/?curid=109746",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/monster/winter_update_2025/bosses/eldritch_dragon_lord.lua:1"
+      ]
+    },
+    {
+      "writable": true,
+      "key": "oteryn:quest-progress/graveborn/fatal_bug",
+      "quest": "oteryn:quest.the_roost_of_the_graveborn_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "sources": [
+        "https://tibia.fandom.com/?curid=109746",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/monster/winter_update_2025/quests/fatal_bug.lua:1"
+      ]
+    },
+    {
+      "writable": true,
+      "key": "oteryn:quest-progress/graveborn/ice_horror",
+      "quest": "oteryn:quest.the_roost_of_the_graveborn_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "sources": [
+        "https://tibia.fandom.com/?curid=109746",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/monster/winter_update_2025/bosses/ice_horror.lua:1"
+      ]
+    },
+    {
+      "writable": true,
+      "key": "oteryn:quest-progress/graveborn/the_gravedigger",
+      "quest": "oteryn:quest.the_roost_of_the_graveborn_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "sources": [
+        "https://tibia.fandom.com/?curid=109746",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/monster/winter_update_2025/bosses/the_gravedigger.lua:1"
+      ]
+    }
+  ],
+  "callbacks": [
+    {
+      "key": "oteryn:quest-reward/graveborn/arrival",
+      "quest": "oteryn:quest.the_roost_of_the_graveborn_quest",
+      "npc": "oteryn:npc.s_zallar_m_andar",
+      "keywords": [],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/graveborn/totem",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "You arrived. Great! Now investigate the Dragon Cemetery for a hint about what is going on there."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/?curid=109735",
+        "https://tibia.fandom.com/?curid=109746",
+        "https://tibia.fandom.com/?curid=109840",
+        "content/world/areas/islands/islands-00000-00062.json#oteryn:area.island.draconia"
+      ],
+      "carried_item": "oteryn:item.tibia.i51976",
+      "present": [
+        {
+          "item": "oteryn:item.tibia.i51976",
+          "count": 1
+        }
+      ],
+      "survey": {
+        "selection": "world_reset",
+        "areas": [
+          {
+            "minimum": {
+              "x": 32770,
+              "y": 31552,
+              "floor": -7
+            },
+            "maximum": {
+              "x": 32829,
+              "y": 31620,
+              "floor": -7
+            }
+          }
+        ]
+      }
+    },
+    {
+      "key": "oteryn:quest-reward/graveborn/mission",
+      "quest": "oteryn:quest.the_roost_of_the_graveborn_quest",
+      "npc": "oteryn:npc.s_zallar_m_andar",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/graveborn/totem",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 4
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Take the jade talisman to Greenshore. Defeat the adventurers and the Fatal Bug, then attune to the Charred Skull. Use the talisman to report to me."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/?curid=109735",
+        "https://tibia.fandom.com/?curid=109746",
+        "https://tibia.fandom.com/?curid=109840"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/graveborn/reward",
+      "quest": "oteryn:quest.the_roost_of_the_graveborn_quest",
+      "npc": "oteryn:npc.s_zallar_m_andar",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 3,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/graveborn/totem",
+          "minimum": 8,
+          "maximum": 8,
+          "set": 9
+        }
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i52657",
+        "count": 1
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Here is your reward, my unscaled friend and with it come the boons of the ancestors."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/?curid=109735",
+        "https://tibia.fandom.com/?curid=109746",
+        "https://tibia.fandom.com/?curid=109840",
+        "https://tibia.fandom.com/wiki/Crypt_Runes"
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/graveborn/bonelord_s_phylactery",
+          "minimum": 1,
+          "maximum": 1
+        }
+      ],
+      "completes": true,
+      "uniform_rewards": true,
+      "weighted_rewards": [
+        {
+          "chance": 1,
+          "reward": {
+            "item": "oteryn:item.tibia.i52658",
+            "count": 1
+          }
+        },
+        {
+          "chance": 1,
+          "reward": {
+            "item": "oteryn:item.tibia.i52659",
+            "count": 1
+          }
+        },
+        {
+          "chance": 1,
+          "reward": {
+            "item": "oteryn:item.tibia.i52660",
+            "count": 1
+          }
+        },
+        {
+          "chance": 1,
+          "reward": {
+            "item": "oteryn:item.tibia.i52661",
+            "count": 1
+          }
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/graveborn/spirit",
+      "quest": "oteryn:quest.the_roost_of_the_graveborn_quest",
+      "npc": "oteryn:npc.dragon_ancestor_spirit",
+      "keywords": [
+        "spirit"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/graveborn/totem",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 3
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "The spirits of the dragon graves are chained. Seek the relics that bind Myzareth, Zharvorin, Elyrax and Scarith to their hoards.",
+        "Only by freeing their souls can you defeat the one who hides beneath us."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/?curid=109735",
+        "https://tibia.fandom.com/?curid=109746",
+        "https://tibia.fandom.com/?curid=109840"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/graveborn/totem",
+      "quest": "oteryn:quest.the_roost_of_the_graveborn_quest",
+      "npc": "oteryn:npc.s_zallar_m_andar",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/graveborn/totem",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i51976",
+        "count": 1
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Take this totem. Use it on Draconia to speak to me."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/?curid=109735",
+        "https://tibia.fandom.com/?curid=109746",
+        "https://tibia.fandom.com/?curid=109840"
+      ],
+      "minimum_level": 450,
+      "requires_premium": true
+    }
+  ]
+}

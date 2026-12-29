@@ -23,7 +23,7 @@
     },
     {
       "path": "content/dialogues/quest-rules-supplemental/postman.json",
-      "sha256": "f6303e8cc433e0680731f082f07379fec5896b211e550636c2cf84289fec0868",
+      "sha256": "11c181ed2ce9e8d965ae03d7c6dbac190cc74db3f25c1661454903b9059199ff",
       "quest": "oteryn:quest.the_postman_missions_quest"
     },
     {

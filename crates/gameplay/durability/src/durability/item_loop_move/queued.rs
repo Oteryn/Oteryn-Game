@@ -453,6 +453,9 @@ fn plan<C: ItemLoopContent>(
     if partial && rest > 0 {
         lines.push((ids.fresh, 0, rest));
     }
+    if lines.iter().any(|(item, _, _)| inventory.clock_runs(item)) {
+        return Ok(None);
+    }
     let mut touches: Vec<_> = lines.iter().map(|(item, _, _)| *item).collect();
     touches.push(parent);
     touches.extend(above);
@@ -495,8 +498,8 @@ fn plan<C: ItemLoopContent>(
 }
 
 /// Put a carried stack, or a part of it, on a tile. What the stored rows know better is left to
-/// the transaction: a container and what lies in it, a fluid that spills, a key, a bound item and
-/// one that breaks.
+/// the transaction: a container and what lies in it, a fluid that spills, a key, a bound item,
+/// one that breaks and one on which a clock runs.
 fn plan_drop<C: ItemLoopContent>(
     inventory: &ItemUseInventory,
     content: &C,
@@ -528,6 +531,7 @@ fn plan_drop<C: ItemLoopContent>(
         || facts.container_capacity.is_some()
         || inventory.fluids.contains_key(&request.item)
         || inventory.bound.contains(&request.item)
+        || inventory.clock_runs(&request.item)
         || inventory.key_action(request.item).is_some()
         || oteryn_gameplay_quests::quest::reward_callbacks::breaks_on_drop(
             &definition.production_key,
@@ -773,10 +777,21 @@ impl<C: ItemLoopContent + Send + Sync + 'static> QueuedItemWrite for QueuedMove<
         Box::pin(async move {
             match self.run(tx, context).await {
                 Ok(()) => Ok(()),
-                Err(error) => Err(match loop_error(error) {
-                    Ok(_) => QueuedItemError::Refused,
-                    Err(error) => QueuedItemError::Unavailable(error),
-                }),
+                Err(error) => {
+                    let constraint = match &error {
+                        LoopError::Database(sqlx::Error::Database(database)) => Some(format!(
+                            "constraint:{}",
+                            database.constraint().unwrap_or("none")
+                        )),
+                        _ => None,
+                    };
+                    Err(match loop_error(error) {
+                        Ok(refusal) => QueuedItemError::because(
+                            constraint.unwrap_or_else(|| super::refused_at(refusal)),
+                        ),
+                        Err(error) => QueuedItemError::Unavailable(error),
+                    })
+                }
             }
         })
     }

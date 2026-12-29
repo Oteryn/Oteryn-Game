@@ -19,6 +19,28 @@
       "note": "A retained move into or out of an activity stayed unanswered for the whole recovery window; the connection ends."
     },
     {
+      "event": "activity_room_unavailable",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "at",
+        "reason"
+      ],
+      "codes": [],
+      "note": "A pinned boss room could not be built for its lever; names the source line and the refusal. No player identity."
+    },
+    {
+      "event": "activity_settle_waits",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "stage",
+        "cause"
+      ],
+      "codes": [],
+      "note": "A committed or pending activity move could not finish on this attempt and is asked again. Names the stage."
+    },
+    {
       "event": "activity_source_room_unavailable",
       "level": "warn",
       "span": false,
@@ -130,6 +152,14 @@
       ],
       "codes": [],
       "note": "A periodic appearance refresh ran out of its window with a late read, or could not be composed, so the last sent view stays. Count is the number in a row; at the limit the session ends as for a lost read. No player identity."
+    },
+    {
+      "event": "arena_match_waits",
+      "level": "info",
+      "span": false,
+      "fields": [],
+      "codes": [],
+      "note": "An arena command ended before it wrote its answer, for example while the pit could not be prepared; the client is told Busy and the session stays."
     },
     {
       "event": "arena_portal_gate_busy",
@@ -569,6 +599,16 @@
       ],
       "codes": [],
       "note": "A cast, an item or equipment move or a stash action was answered with a plain rejection. Reason names the guard that refused it; one line for each refused attempt."
+    },
+    {
+      "event": "command_stream_refused",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "command_id"
+      ],
+      "codes": [],
+      "note": "A joined session could not take its command stream back: another connection still holds it, or the next command number does not match."
     },
     {
       "event": "command_unavailable",
@@ -1153,6 +1193,16 @@
       "note": "Join appearance preparation refused with a classified observation outcome."
     },
     {
+      "event": "join_map_refused",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "outcome"
+      ],
+      "codes": [],
+      "note": "The world map of a join snapshot could not be built; the connection ends. Names the reason."
+    },
+    {
       "event": "join_preparation_refused",
       "level": "warn",
       "span": false,
@@ -1208,6 +1258,16 @@
       "note": "Join immediately before encoding: total domains, capability-selected map versus included map and domain 1 runtime spatial floor. Correlate map_view_snapshot native origin with spatial_floor using the legacy z conversion."
     },
     {
+      "event": "join_snapshot_unread",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "part"
+      ],
+      "codes": [],
+      "note": "A part of the join snapshot could not be read in time; the connection ends. Names the part."
+    },
+    {
       "event": "kill_reward_deferred",
       "level": "info",
       "span": false,
@@ -1217,6 +1277,16 @@
       ],
       "codes": [],
       "note": "Registered by #3679 when the logging scan stopped skipping production code after a test-only item. Kill reward drain deferred at a stage, or at the source line of the settlement step whose holder stayed busy for the whole refresh turn; holder_wait, no_holder, turn_over and holder_queue_full name the end of a refresh that keeps the kill queue's holder place; corpse_pinned says whether the corpse projection is still pinned."
+    },
+    {
+      "event": "kill_settlement_retry",
+      "level": "info",
+      "span": false,
+      "fields": [
+        "at"
+      ],
+      "codes": [],
+      "note": "A kill settlement did not reach a final result and runs again. Names the source line."
     },
     {
       "event": "kooldown_aid_live_effect_deferred",
@@ -1396,6 +1466,47 @@
       "note": "A player near a committed quest Use did not get its storage credit; using the object again repeats it. No player identity."
     },
     {
+      "event": "npc_offers_refused",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "reason"
+      ],
+      "codes": [],
+      "note": "The composed quest offers of the NPCs were refused, so none of them is open; names the bad row or limit. No player identity."
+    },
+    {
+      "event": "npc_start_refused",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "key",
+        "reason"
+      ],
+      "codes": [],
+      "note": "A quest start of a classic NPC dialogue was refused at commit; names the transition and the refusal. No player identity."
+    },
+    {
+      "event": "npc_talk_refused",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "at"
+      ],
+      "codes": [],
+      "note": "A talk to an NPC ended without an answer; names the source line that ended it. No player identity."
+    },
+    {
+      "event": "npc_talk_unverified",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "stage"
+      ],
+      "codes": [],
+      "note": "The facts an NPC answers from could not be proven for a reason other than the database; names the read. No player identity."
+    },
+    {
       "event": "npc_trade_refused",
       "level": "warn",
       "span": false,
@@ -1424,6 +1535,17 @@
       "note": "The once-per-second proof read of a Channel failed. Logged once per run of failures; after ten seconds without a successful read the Channel takes no step. Error is a typed failure classification. No player identifiers."
     },
     {
+      "event": "page_read_refused",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "at",
+        "reason"
+      ],
+      "codes": [],
+      "note": "A read-only page failed on something other than a busy database; names the source line and the refusal. No player identity."
+    },
+    {
       "event": "pale_count_ejection_skipped",
       "level": "warn",
       "span": false,
@@ -1442,6 +1564,17 @@
       ],
       "codes": [],
       "note": "Party command could not be served; names the failed step (node boot diagnostics)."
+    },
+    {
+      "event": "pick_refine_refused",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "stage",
+        "cause"
+      ],
+      "codes": [],
+      "note": "A pick used on a stone was answered Rejected: player (control_loss, dead or spell_busy), read, plan or store, with the error name. No player identity."
     },
     {
       "event": "player_trade_refused",
@@ -1711,6 +1844,18 @@
       "note": "A quest script did not start because its table of waiting steps or triggers is full."
     },
     {
+      "event": "quest_step_refused",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "key",
+        "at",
+        "cause"
+      ],
+      "codes": [],
+      "note": "A quest STEP that writes progress was refused by the check at this source line for another reason than the stage of the quest; unnamed when no check named itself. The cause is the durable refusal or error name, none when no transition ran. Callback key only, no player identity."
+    },
+    {
       "event": "quest_teleport_refused",
       "level": "warn",
       "span": false,
@@ -1734,6 +1879,17 @@
       ],
       "codes": [],
       "note": "A quest USE was refused by the check at this source line; unnamed when no check named itself, as at the time limit. The cause is the durable refusal or error name, none when no transition ran. Callback key only, no player identity."
+    },
+    {
+      "event": "quest_use_unstarted",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "command_id",
+        "at"
+      ],
+      "codes": [],
+      "note": "A quest USE ended at this source line before its callback started. Command number only, no player identity."
     },
     {
       "event": "quick_loot_refused",
@@ -2371,6 +2527,14 @@
       "note": "Node boot step rejection evidence (NBROUTE, #3076)."
     },
     {
+      "event": "step_rejected_tile_read_waits",
+      "level": "info",
+      "span": false,
+      "fields": [],
+      "codes": [],
+      "note": "The destination holds items that a step can meet and the write connection is busy; the step is repeated with the tile read from the store."
+    },
+    {
       "event": "step_rejected_tutorial_fence",
       "level": "warn",
       "span": false,
@@ -2435,6 +2599,14 @@
       ],
       "codes": [],
       "note": "A Task Board request got no answer. Cause is quest_entry_after_commit or reply_not_encoded; the committed receipt stays recoverable. No player identity."
+    },
+    {
+      "event": "terrain_refresh_deferred",
+      "level": "warn",
+      "span": false,
+      "fields": [],
+      "codes": [],
+      "note": "A committed tool use could not show its map change in its own time; the item clock reads the same rows later."
     },
     {
       "event": "timed_swap_refused",

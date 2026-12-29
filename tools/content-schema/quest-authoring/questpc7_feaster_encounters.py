@@ -11,6 +11,7 @@ TRACK = 'oteryn:quest-progress/questpc7/feaster/'
 CRYSTAL = 'crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/'
 DONOR = CRYSTAL + 'quests/feaster_of_souls/'
 WIKI = 'https://www.tibiawiki.com.br/index.php?title=Feaster_of_Souls_Quest&oldid=421868'
+FANDOM = 'https://tibia.fandom.com/wiki/Feaster_of_Souls_Quest/Spoiler'
 ROOMS = {
     'unwelcome': ('The Unwelcome', [33735, 31537, 14], [33708, 31539, 14]),
     'dread-maiden': ('The Dread Maiden', [33738, 31506, 14], None),
@@ -100,6 +101,28 @@ def solo_rooms(worlds, rules, anchors):
         rules.append(death_rule(key, creature, [*low[:2], *high[:2], -low[2]], [source, WIKI]))
 
 
+def investigation():
+    return [
+        dict(key='oteryn:quest-reward/questpc7-feaster-netherworld', quest=QUEST,
+             npc='oteryn:npc.para_norbert', keywords=['yes'], topic=0, next_topic=0,
+             storage=[dict(track=TRACK + 'netherworld', minimum=-1, maximum=-1, set=1),
+                      hold('programme', 6), hold('brain-head', 1)],
+             take=[], give=None, outfit=None, achievement=None,
+             reply=['Ring the Death Knell in the Edron Vampire Crypt, Yalahar Cemetery Quarter and Shadow Tomb.'],
+             requirements=dict(min_level=250, premium=True, completed_quests=[]),
+             sources=[WIKI, FANDOM + '#Journey_to_the_Netherworld']),
+        dict(key='oteryn:quest-reward/questpc7-feaster-spectulus', quest=QUEST,
+             npc='oteryn:npc.spectulus', keywords=['the thaian'], topic=0, next_topic=0,
+             storage=[dict(track=TRACK + 'spectulus', minimum=-1, maximum=-1, set=1),
+                      hold('programme', 6), *(hold(key, 1) for key in SOLO_CREATURES)],
+             take=[], give=None, outfit=None, achievement=None,
+             reply=["Look for The Thaian's tavern in the forest north of the mountain in Edron."],
+             requirements=dict(min_level=250, premium=True,
+                               completed_quests=['oteryn:quest.sea_of_light_quest']),
+             sources=[WIKI, FANDOM + '#The_Thaian']),
+    ]
+
+
 def build(root):
     candidates = json.loads((root / 'content/encounters/bosses/crystal-lever-candidates.json').read_bytes())
     bosses = {row['boss_name']: row for row in candidates['records']}
@@ -119,6 +142,7 @@ def build(root):
             sources.append(DONOR + 'creaturescripts_brother_worm_death.lua:3-28')
         if key == 'pale-worm':
             sources.append(DONOR + 'creaturescripts_pale_worm_death.lua:1-26')
+            sources.append(FANDOM + '#The_Pale_Worm')
         players = [
             {'from': pos(start), 'to': pos(end)}
             for start, end in zip(boss['lever_positions'], boss['entry_positions'], strict=True)
@@ -138,9 +162,27 @@ def build(root):
         rules.append(death_rule(key, boss['creature_key'], room, sources))
         if key == 'pale-worm':
             rules[-1]['base_outfit'] = 'oteryn:outfit.poltergeist/quest-grant/0'
-            rules[-1]['achievement'] = 'oteryn:achievement/beyonder'
 
     solo_rooms(worlds, rules, anchors)
+    from questpc7_feaster_programme import build as prefix
+
+    canonical = prefix(root)[0][1]['sources'][0]
+    journey = FANDOM + '#Journey_to_the_Netherworld'
+    for i, (at, stack) in enumerate((
+        ([32999, 31610, 11], [18616]),
+        ([32803, 31069, 7], [973]),
+        ([33297, 32861, 13], [422, 1928]),
+    ), start=3):
+        anchors.require(pos(at), stack)
+        worlds.append(callback(
+            'bell-' + str(i), 'use', at, stack[-1], canonical, sources=[canonical, journey],
+            storage=[hold('netherworld', 1),
+                     dict(track=TRACK + 'bells', minimum=i, maximum=i, set=i + 1)],
+            activation=dict(track=TRACK + 'bells', minimum=i, maximum=i),
+            requirements=dict(min_level=250, premium=True, completed_quests=[],
+                              owned_items=[dict(item='oteryn:item.tibia.i32582', count=1)]),
+            success_message='The silver Death Knell rings over the grave site.',
+        ))
     netherworld_clears = [hold(key, 1) for key in SOLO_CREATURES]
     for start, appearance, line in ((ENTRANCE[0], 977, 2), ([32963, 31497, 7], 976, 3)):
         anchors.require(pos(start), [appearance])
@@ -153,7 +195,9 @@ def build(root):
         worlds.append(callback(
             'netherworld-' + str(start[0]), 'step_in', start, appearance,
             DONOR + 'actions_entrances.lua:4-5', teleport=pos([33613, 31415, 8]),
-            storage=[hold('brain-head', 1)], minimum_level=250, return_on_failure=True,
+            storage=[hold('brain-head', 1), hold('bells', 6)],
+            sources=[DONOR + 'actions_entrances.lua:4-5', WIKI, journey],
+            minimum_level=250, return_on_failure=True,
         ))
     # Crystal registers the action against the tile. Select its visible rock
     # rather than binding the ground or unrelated objects in the same stack.
@@ -177,9 +221,10 @@ def build(root):
         npc='oteryn:npc.para_norbert', keywords=['pale worm'], topic=0, next_topic=0, completes=True,
         storage=[dict(track=TRACK + 'programme', minimum=6, maximum=6, set=7),
                  *netherworld_clears, *(hold(key, 1) for key in ROOMS)],
-        take=[], give=None, outfit=None, achievement=None,
+        take=[], give=None, outfit=None, achievement='oteryn:achievement/beyonder',
         reply=['You have defeated the Pale Worm and completed the investigation.'],
-        requirements=dict(min_level=250, premium=True, completed_quests=[]), sources=[WIKI],
+        requirements=dict(min_level=250, premium=True, completed_quests=[]),
+        sources=[WIKI, FANDOM + '#The_Pale_Worm', 'https://tibia.fandom.com/wiki/Beyonder'],
     )
     bindings = dict(schema=1, runtime_enabled=True, quest=QUEST, rules=rules, tracks=[
         dict(key=TRACK + key, initial=-1, min=-1, max=1) for key in (*ROOMS, *SOLO_CREATURES)

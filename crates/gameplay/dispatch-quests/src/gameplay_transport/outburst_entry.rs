@@ -46,7 +46,13 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         if !ActivityHandoffOwner::new(self.root.clone())
             .activate_outburst_boss_catalogue(self.character, self.holder, fence, active, &template)
             .await
-            .map_err(|_| ActivityRefusal::AuthorityRejected)?
+            .map_err(|error| {
+                if error.is_holder_unavailable() {
+                    ActivityRefusal::Busy
+                } else {
+                    ActivityRefusal::AuthorityRejected
+                }
+            })?
         {
             return Err(ActivityRefusal::ContentChanged);
         }

@@ -903,7 +903,36 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
         Ok(Some(outcome(result)))
     }
 
+    /// Shows a committed tool use on the map. The use itself may have been a first attempt
+    /// that is not allowed to wait for the store, and its time may be used up: the change is
+    /// already stored, so its picture gets its own turn and time. Without it a freshly dug
+    /// hole stays closed until the clock reads the rows again.
     pub async fn refresh_terrain_tools(&self) {
+        use oteryn_gameplay_dispatch_core::gameplay_transport as core;
+        let shown = core::detect_parked_command(core::with_fresh_command_window(async {
+            let budget = AdmissionRetryBudget::for_command(self.root);
+            loop {
+                let Err(_busy) =
+                    core::detect_parked_command(self.refresh_terrain_tools_inner()).await
+                else {
+                    return true;
+                };
+                if !budget
+                    .retries_unavailable(AdmissionRefusal::Unavailable)
+                    .await
+                {
+                    return false;
+                }
+            }
+        }))
+        .await;
+        if !matches!(shown, Ok(true)) {
+            core::operator_event("event=terrain_refresh_deferred");
+        }
+    }
+
+    /// The clock's own reading of the same rows, in its background turn.
+    pub async fn refresh_terrain_tools_on_clock(&self) {
         self.root
             .with_background_operation(self.refresh_terrain_tools_inner())
             .await;
@@ -934,12 +963,29 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
                 scope_ownership_generation: owner.generation(),
             }
         };
-        let Ok(rows) = self
-            .root
-            .terrain_tool_snapshot(&permit, self.character, self.holder, fence, scope)
-            .await
-        else {
-            return;
+        let looked = if self.root.has_read_connections() {
+            self.root
+                .terrain_tool_look(&permit, self.character, self.holder, fence, scope.clone())
+                .await
+        } else {
+            Ok(None)
+        };
+        let read = match looked {
+            Ok(Some(rows)) => Ok(rows),
+            _ => {
+                self.root
+                    .terrain_tool_snapshot(&permit, self.character, self.holder, fence, scope)
+                    .await
+            }
+        };
+        let rows = match read {
+            Ok(rows) => rows,
+            Err(error) => {
+                oteryn_gameplay_dispatch_core::gameplay_transport::flag_checkout(
+                    oteryn_gameplay_dispatch_core::gameplay_transport::command_write::repeat_cancelled_read(error),
+                );
+                return;
+            }
         };
         let runtime = self.runtime.lock().await;
         if !runtime

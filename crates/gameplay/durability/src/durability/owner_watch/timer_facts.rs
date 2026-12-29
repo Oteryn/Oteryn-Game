@@ -36,12 +36,22 @@ pub struct OrdinarySession {
     pub session: GameSessionId,
     pub character: [u8; 16],
     pub connection_generation: u64,
+    /// No mute of this Character is running or waiting to begin.
+    pub unmuted: bool,
 }
 
 /// The terms are those of `read_staff_live_status`, without its environment and activation
 /// filters: a row they would ignore only sends the session to that read.
 const ORDINARY: &str = "SELECT s.game_session_id AS session, s.character_id, \
-      s.current_generation::text AS connection \
+      s.current_generation::text AS connection, \
+      NOT EXISTS (SELECT 1 FROM game_platform_enforcement_streams e \
+        WHERE e.character_id = s.character_id AND e.profile = 'MUTE' \
+          AND e.state IN ('PENDING','ACTIVE') \
+          AND e.expires_at_ms > game_platform_enforcement_now_ms()) \
+      AND NOT EXISTS (SELECT 1 FROM game_platform_enforcement_streams e \
+        WHERE e.character_id = s.character_id AND e.profile = 'STAFF_MUTE' \
+          AND e.state = 'ACTIVE' \
+          AND e.expires_at_ms > game_platform_enforcement_now_ms()) AS unmuted \
     FROM unnest($1::uuid[]) AS asked(id) \
     JOIN game_durability_reconnect_sessions s ON s.game_session_id = asked.id \
     WHERE s.session_state = 2 \
@@ -90,22 +100,31 @@ fn facts(row: &PgRow) -> Result<TimerFacts, DurabilityError> {
             })
         })
         .transpose()?;
-    let connection = connection(row)?;
+    let (session, character, connection_generation) = connection(row)?;
     Ok(TimerFacts {
-        session: connection.session,
-        character: connection.character,
-        connection_generation: connection.connection_generation,
+        session,
+        character,
+        connection_generation,
         guild,
     })
 }
 
-fn connection(row: &PgRow) -> Result<OrdinarySession, DurabilityError> {
-    Ok(OrdinarySession {
-        session: GameSessionId::decode(row.try_get::<Uuid, _>("session")?.as_bytes())
+fn connection(row: &PgRow) -> Result<(GameSessionId, [u8; 16], u64), DurabilityError> {
+    Ok((
+        GameSessionId::decode(row.try_get::<Uuid, _>("session")?.as_bytes())
             .map_err(|_| DurabilityError::InvalidStoredState)?,
-        character: *row.try_get::<Uuid, _>("character_id")?.as_bytes(),
-        connection_generation: number(row.try_get("connection")?)?
-            .ok_or(DurabilityError::InvalidStoredState)?,
+        *row.try_get::<Uuid, _>("character_id")?.as_bytes(),
+        number(row.try_get("connection")?)?.ok_or(DurabilityError::InvalidStoredState)?,
+    ))
+}
+
+fn ordinary(row: &PgRow) -> Result<OrdinarySession, DurabilityError> {
+    let (session, character, connection_generation) = connection(row)?;
+    Ok(OrdinarySession {
+        session,
+        character,
+        connection_generation,
+        unmuted: row.try_get("unmuted")?,
     })
 }
 
@@ -144,7 +163,7 @@ impl DurabilityRoot {
         self.observe_timer_rows(authority, query)
             .await?
             .iter()
-            .map(connection)
+            .map(ordinary)
             .collect()
     }
 

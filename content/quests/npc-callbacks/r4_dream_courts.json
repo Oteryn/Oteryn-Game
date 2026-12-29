@@ -1,6 +1,18 @@
 {
   "schema": 1,
-  "tracks": [],
+  "tracks": [
+    {
+      "key": "oteryn:quest-progress/quest/u12_00/the_dream_courts/dream_scar/permission",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "https://tibia.fandom.com/wiki/The_Dream_Courts_Quest/Spoiler#The_Dream_Scar"
+      ]
+    }
+  ],
   "callbacks": [
     {
       "key": "oteryn:quest-reward/dream-courts/colourful-mushroom",
@@ -56,6 +68,222 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_dream_courts/actions_container_rewards.lua:66-73,118-153",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/vanys.lua:90-97",
         "content/items/definitions/items-17000-17499.json:1"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/dream-courts/farhilorn-fight",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "npc": "oteryn:npc.farhilorn_of_the_winter_court",
+      "keywords": [
+        "fight"
+      ],
+      "topic": 0,
+      "next_topic": 2,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/dream_scar/permission",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/main/the_winter_court",
+          "minimum": 1,
+          "maximum": 1
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "We allow able champions of all races to fight for our cause against the challenges of the {arena}. So are you interested? I'm not interested in fancy'wordplay, so a simple {yes} or {no} will suffice!"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/farhilorn_of_the_winter_court.lua:61-64",
+        "https://tibia.fandom.com/wiki/The_Dream_Courts_Quest/Spoiler#The_Dream_Scar"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/dream-courts/farhilorn-no",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "npc": "oteryn:npc.farhilorn_of_the_winter_court",
+      "keywords": [
+        "no"
+      ],
+      "topic": 2,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/dream_scar/permission",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/main/the_winter_court",
+          "minimum": 1,
+          "maximum": 1
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "As you wish."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/farhilorn_of_the_winter_court.lua:72-74",
+        "https://tibia.fandom.com/wiki/The_Dream_Courts_Quest/Spoiler#The_Dream_Scar"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/dream-courts/farhilorn-yes",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "npc": "oteryn:npc.farhilorn_of_the_winter_court",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 2,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/dream_scar/permission",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/main/the_winter_court",
+          "minimum": 1,
+          "maximum": 1
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "You are now able to enter the teleport."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/farhilorn_of_the_winter_court.lua:61-70",
+        "https://tibia.fandom.com/wiki/The_Dream_Courts_Quest/Spoiler#The_Dream_Scar"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/dream-courts/shirtalis-fight",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "npc": "oteryn:npc.shirtalis_of_the_summer_court",
+      "keywords": [
+        "fight"
+      ],
+      "topic": 0,
+      "next_topic": 2,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/dream_scar/permission",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/main/the_summer_court",
+          "minimum": 1,
+          "maximum": 1
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "We allow able champions of all races to fight for our cause against the challenges of the {arena}. So are you interested? I'm not interested in fancy'wordplay, so a simple {yes} or {no} will suffice!"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/shirtalis_of_the_summer_court.lua:61-64",
+        "https://tibia.fandom.com/wiki/The_Dream_Courts_Quest/Spoiler#The_Dream_Scar"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/dream-courts/shirtalis-no",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "npc": "oteryn:npc.shirtalis_of_the_summer_court",
+      "keywords": [
+        "no"
+      ],
+      "topic": 2,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/dream_scar/permission",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/main/the_summer_court",
+          "minimum": 1,
+          "maximum": 1
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "As you wish."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/shirtalis_of_the_summer_court.lua:72-74",
+        "https://tibia.fandom.com/wiki/The_Dream_Courts_Quest/Spoiler#The_Dream_Scar"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/dream-courts/shirtalis-yes",
+      "quest": "oteryn:quest.the_dream_courts_quest",
+      "npc": "oteryn:npc.shirtalis_of_the_summer_court",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 2,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/dream_scar/permission",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/main/the_summer_court",
+          "minimum": 1,
+          "maximum": 1
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "You are now able to enter the teleport."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/shirtalis_of_the_summer_court.lua:61-70",
+        "https://tibia.fandom.com/wiki/The_Dream_Courts_Quest/Spoiler#The_Dream_Scar"
       ]
     }
   ]

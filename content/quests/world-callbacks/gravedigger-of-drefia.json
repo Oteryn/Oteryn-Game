@@ -110,7 +110,11 @@
       "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
       "trigger": "use",
       "selector": {
-        "position": null,
+        "position": {
+          "x": 32995,
+          "y": 32417,
+          "floor": -11
+        },
         "unique": null,
         "action": 4635,
         "appearance": null
@@ -146,7 +150,366 @@
       "return_on_failure": false,
       "failure_message": null,
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_gravedigger_of_drefia/actions_tincture.lua:1"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_gravedigger_of_drefia/actions_tincture.lua:1",
+        "https://tibia.fandom.com/wiki/The_Gravedigger_of_Drefia_Quest/Spoiler#Vol.2,_Ch.3:_Blood_And_Toll_/_There_Will_Be_Blood_/_Let_There_Be_Blood!",
+        "content/world/placements/region-z11-x128-y126.b3:action 4635"
+      ],
+      "requires_world_admission": true
+    },
+    {
+      "key": "oteryn:quest-callback/gravedigger-blood-tincture-north-east-1",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33000,
+          "y": 32417,
+          "floor": -11
+        },
+        "unique": null,
+        "action": 4635,
+        "appearance": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission23",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/gravedigger/blood-north-east",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i18928",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "selected_instance": true,
+        "reusable": false
+      },
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_gravedigger_of_drefia/actions_tincture.lua:1",
+        "https://tibia.fandom.com/wiki/The_Gravedigger_of_Drefia_Quest/Spoiler#Vol.2,_Ch.3:_Blood_And_Toll_/_There_Will_Be_Blood_/_Let_There_Be_Blood!",
+        "content/world/placements/region-z11-x128-y126.b3:action 4635"
+      ],
+      "requires_world_admission": true
+    },
+    {
+      "key": "oteryn:quest-callback/gravedigger-blood-tincture-north-east-2",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33001,
+          "y": 32417,
+          "floor": -11
+        },
+        "unique": null,
+        "action": 4635,
+        "appearance": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission23",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/gravedigger/blood-north-east",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i18928",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "selected_instance": true,
+        "reusable": false
+      },
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_gravedigger_of_drefia/actions_tincture.lua:1",
+        "https://tibia.fandom.com/wiki/The_Gravedigger_of_Drefia_Quest/Spoiler#Vol.2,_Ch.3:_Blood_And_Toll_/_There_Will_Be_Blood_/_Let_There_Be_Blood!",
+        "content/world/placements/region-z11-x128-y126.b3:action 4635"
+      ],
+      "requires_world_admission": true
+    },
+    {
+      "key": "oteryn:quest-callback/gravedigger-blood-tincture-north-west-2",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32996,
+          "y": 32417,
+          "floor": -11
+        },
+        "unique": null,
+        "action": 4635,
+        "appearance": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission23",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission24",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i18928",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "selected_instance": true,
+        "reusable": false
+      },
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_gravedigger_of_drefia/actions_tincture.lua:1",
+        "https://tibia.fandom.com/wiki/The_Gravedigger_of_Drefia_Quest/Spoiler#Vol.2,_Ch.3:_Blood_And_Toll_/_There_Will_Be_Blood_/_Let_There_Be_Blood!",
+        "content/world/placements/region-z11-x128-y126.b3:action 4635"
+      ],
+      "requires_world_admission": true
+    },
+    {
+      "key": "oteryn:quest-callback/gravedigger-blood-tincture-south-east-1",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33000,
+          "y": 32425,
+          "floor": -11
+        },
+        "unique": null,
+        "action": 4635,
+        "appearance": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission23",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/gravedigger/blood-south-east",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i18928",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "selected_instance": true,
+        "reusable": false
+      },
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_gravedigger_of_drefia/actions_tincture.lua:1",
+        "https://tibia.fandom.com/wiki/The_Gravedigger_of_Drefia_Quest/Spoiler#Vol.2,_Ch.3:_Blood_And_Toll_/_There_Will_Be_Blood_/_Let_There_Be_Blood!",
+        "content/world/placements/region-z11-x128-y126.b3:action 4635"
+      ],
+      "requires_world_admission": true
+    },
+    {
+      "key": "oteryn:quest-callback/gravedigger-blood-tincture-south-east-2",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33000,
+          "y": 32426,
+          "floor": -11
+        },
+        "unique": null,
+        "action": 4635,
+        "appearance": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission23",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/gravedigger/blood-south-east",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i18928",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "selected_instance": true,
+        "reusable": false
+      },
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_gravedigger_of_drefia/actions_tincture.lua:1",
+        "https://tibia.fandom.com/wiki/The_Gravedigger_of_Drefia_Quest/Spoiler#Vol.2,_Ch.3:_Blood_And_Toll_/_There_Will_Be_Blood_/_Let_There_Be_Blood!",
+        "content/world/placements/region-z11-x128-y126.b3:action 4635"
+      ],
+      "requires_world_admission": true
+    },
+    {
+      "key": "oteryn:quest-callback/gravedigger-blood-tincture-south-west-1",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32996,
+          "y": 32425,
+          "floor": -11
+        },
+        "unique": null,
+        "action": 4635,
+        "appearance": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission23",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/gravedigger/blood-south-west",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i18928",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "selected_instance": true,
+        "reusable": false
+      },
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_gravedigger_of_drefia/actions_tincture.lua:1",
+        "https://tibia.fandom.com/wiki/The_Gravedigger_of_Drefia_Quest/Spoiler#Vol.2,_Ch.3:_Blood_And_Toll_/_There_Will_Be_Blood_/_Let_There_Be_Blood!",
+        "content/world/placements/region-z11-x128-y126.b3:action 4635"
+      ],
+      "requires_world_admission": true
+    },
+    {
+      "key": "oteryn:quest-callback/gravedigger-blood-tincture-south-west-2",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32996,
+          "y": 32426,
+          "floor": -11
+        },
+        "unique": null,
+        "action": 4635,
+        "appearance": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission23",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/gravedigger/blood-south-west",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i18928",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "selected_instance": true,
+        "reusable": false
+      },
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_gravedigger_of_drefia/actions_tincture.lua:1",
+        "https://tibia.fandom.com/wiki/The_Gravedigger_of_Drefia_Quest/Spoiler#Vol.2,_Ch.3:_Blood_And_Toll_/_There_Will_Be_Blood_/_Let_There_Be_Blood!",
+        "content/world/placements/region-z11-x128-y126.b3:action 4635"
       ],
       "requires_world_admission": true
     },
@@ -537,6 +900,13 @@
           "preserve": true
         },
         {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission54",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
           "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission55",
           "minimum": -1,
           "maximum": 1,
@@ -555,7 +925,8 @@
       "return_on_failure": false,
       "failure_message": null,
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_gravedigger_of_drefia/actions_key2.lua:1"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_gravedigger_of_drefia/actions_key2.lua:1",
+        "https://tibia.fandom.com/wiki/The_Gravedigger_of_Drefia_Quest/Spoiler#Vol.3,_Ch.3:_All_Good_Things_Are_Three_/_Finders_Keepers,_Again"
       ],
       "requires_world_admission": true
     },
@@ -575,6 +946,13 @@
       "teleport": null,
       "storage": [
         {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission72",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
           "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/bookcase",
           "minimum": -1,
           "maximum": 0,
@@ -586,7 +964,8 @@
       "return_on_failure": false,
       "failure_message": null,
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_gravedigger_of_drefia/actions_bookcase.lua:1"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_gravedigger_of_drefia/actions_bookcase.lua:1",
+        "https://tibia.fandom.com/wiki/The_Gravedigger_of_Drefia_Quest/Spoiler#Vol.3,_Ch.5:_Friendship_Is_Magic_/_Diggin'_Deeper_/_Covered_Up_Real_Nice_/_A_Hazy_Shade_of_White"
       ],
       "requires_world_admission": true,
       "effects": {
@@ -845,6 +1224,12 @@
           "maximum": 1,
           "set": 2,
           "preserve": false
+        },
+        {
+          "track": "oteryn:quest-progress/gravedigger/torn-scroll-dug",
+          "minimum": 0,
+          "maximum": 1,
+          "set": 1
         }
       ],
       "offerings": [],
@@ -862,12 +1247,75 @@
       "return_on_failure": false,
       "failure_message": null,
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/lib/register_actions.lua:454-458"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/lib/register_actions.lua:454-458",
+        "https://tibia.fandom.com/wiki/The_Gravedigger_of_Drefia_Quest/Spoiler#Vol.3,_Ch.5:_Friendship_Is_Magic_/_Diggin'_Deeper_/_Covered_Up_Real_Nice_/_A_Hazy_Shade_of_White"
       ],
       "requires_world_admission": true,
       "effects": {
         "item_reward": {
-          "item": "oteryn:item.tibia.i18933",
+          "item": "oteryn:item.tibia.i19146",
+          "count": 1
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/gravedigger-dig-torn-scroll-again",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": 4668,
+        "appearance": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission71",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission73",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/gravedigger/torn-scroll-dug",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i3457",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "selected_instance": true,
+        "reusable": true,
+        "alternatives": [
+          "oteryn:item.tibia.i5710"
+        ]
+      },
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/lib/register_actions.lua:454-458",
+        "https://tibia.fandom.com/wiki/The_Gravedigger_of_Drefia_Quest/Spoiler#Vol.3,_Ch.5:_Friendship_Is_Magic_/_Diggin'_Deeper_/_Covered_Up_Real_Nice_/_A_Hazy_Shade_of_White"
+      ],
+      "requires_world_admission": true,
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i19146",
           "count": 1
         }
       }
@@ -892,6 +1340,13 @@
       },
       "storage": [
         {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission54",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
           "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission55",
           "minimum": 1,
           "maximum": 1,
@@ -910,7 +1365,8 @@
       "return_on_failure": true,
       "failure_message": null,
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_gravedigger_of_drefia/movements_dormitory_teleport.lua:1"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_gravedigger_of_drefia/movements_dormitory_teleport.lua:1",
+        "https://tibia.fandom.com/wiki/The_Gravedigger_of_Drefia_Quest/Spoiler#Vol.3,_Ch.3:_All_Good_Things_Are_Three_/_Finders_Keepers,_Again"
       ],
       "requires_world_admission": true,
       "failure_teleport": {
@@ -961,6 +1417,52 @@
       "failure_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_gravedigger_of_drefia/actions_bones.lua:1"
+      ],
+      "requires_world_admission": true
+    },
+    {
+      "key": "oteryn:quest-callback/gravedigger-hallow-large-bone",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": 4633,
+        "appearance": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission17",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission19",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i19091",
+        "count": 1,
+        "replacement": "oteryn:item.tibia.i19088",
+        "target_replacement": null,
+        "selected_instance": true,
+        "reusable": false
+      },
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_gravedigger_of_drefia/actions_bones.lua:1",
+        "https://tibia.fandom.com/wiki/The_Gravedigger_of_Drefia_Quest/Spoiler#Vol.2,_Ch.2:_Grilled_To_The_Marrow_/_Holy_Smokes"
       ],
       "requires_world_admission": true
     },
@@ -1627,6 +2129,13 @@
           "preserve": true
         },
         {
+          "track": "oteryn:quest-progress/gravedigger/candle-attempt",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "set": 0,
+          "preserve": true
+        },
+        {
           "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission32",
           "minimum": -1,
           "maximum": 0,
@@ -1645,14 +2154,16 @@
       "return_on_failure": false,
       "failure_message": null,
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_gravedigger_of_drefia/actions_candles.lua:1"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_gravedigger_of_drefia/actions_candles.lua:1",
+        "https://tibia.fandom.com/wiki/The_Gravedigger_of_Drefia_Quest/Spoiler#Vol.2,_Ch.5:_Candle_in_the_Dark_Wind_/_Lighten_Up_/_The_Darkness_Awaits"
       ],
       "requires_world_admission": true,
       "effects": {
         "item_reward": {
           "item": "oteryn:item.tibia.i18931",
           "count": 3
-        }
+        },
+        "item_reward_cycle": "oteryn:quest-progress/gravedigger/candle-attempt"
       }
     }
   ]

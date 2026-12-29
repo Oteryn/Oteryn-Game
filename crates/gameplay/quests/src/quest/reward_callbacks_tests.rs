@@ -557,8 +557,8 @@ mod tests {
             .collect::<Vec<_>>();
         // q115 train 2 adds the three Within the Tides celestial chart readings
         // (within_the_tides_journey.json chart-smaller-rose, chart-turtle and
-        // chart-southern-crab); four before.
-        assert_eq!(readings.len(), 7);
+        // chart-southern-crab) and Graveborn its arrival reading; four before.
+        assert_eq!(readings.len(), 8);
         let thermometer = readings
             .iter()
             .find(|row| row.carried_item.as_deref() == Some("oteryn:item.tibia.i19206"))
@@ -1785,8 +1785,9 @@ mod tests {
                 // keeps the mead success streak across Sven's refill
                 // (8795c038 stays an accepted predecessor pin). The quest audit
                 // adds the journey steps (ecc550cc stays an accepted predecessor), the
-                // Chakoya ambush of the ice cracks follows (07e89fcb stays accepted).
-                "c7f13987f695f6fc26fe31b3c16e344b8dce5b2673f7bd804fe0bd863764c06c",
+                // Chakoya ambush of the ice cracks follows (07e89fcb stays accepted), then
+                // the quest repair batch (c7f13987 stays accepted).
+                "728800eb9a328d527fa91ae9d615ba2978a6d987ae30d0abf3ce5f70c4c19da7",
             ),
             (
                 "oteryn:quest.the_spirit_will_get_you_quest",
@@ -2120,7 +2121,9 @@ mod tests {
                 - actual_wayland_exchanges.len()
                 - actual_friends_exchanges.len()
                 - alternate_goldens,
-            184 + 24 // Twelve new souvenirs each have a first and a repeat exchange.
+            // Twelve new souvenirs each have a first and a repeat exchange; the Netherworld
+            // and Spectulus exchanges add one each.
+            184 + 24 + 2
         );
         let published = published_markers::keys()?;
         for callback in &programmes {

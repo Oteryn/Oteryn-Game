@@ -11,7 +11,7 @@ fn q115_demon_oak_bird_cut_binds_the_bonebeast_wave() -> Result<(), String> {
         .ok_or("Demon Oak bird cut wave")?;
     assert_eq!(wave.monsters, ["oteryn:creature.bonebeast"; 4]);
     assert_eq!(wave.chance_percent, Some(11));
-    assert_eq!(wave.earth_damage, Some([170, 210]));
+    assert_eq!(wave.earth_damage, Some([300, 300]));
     assert_eq!(wave.positions.len(), 8);
     assert!(
         wave.positions

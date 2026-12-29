@@ -252,6 +252,7 @@ fn inventory(sign: u16) -> ItemUseInventory {
         keys: vec![([9; 16], sign)],
         fluids: BTreeMap::new(),
         bound: Default::default(),
+        timed: Default::default(),
         torches: Default::default(),
     }
 }

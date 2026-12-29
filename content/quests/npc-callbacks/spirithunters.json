@@ -31,8 +31,20 @@
       "outfit": null,
       "achievement": null,
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/spectulus.lua:271-275"
-      ]
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/spectulus.lua:271-275",
+        "https://tibia.fandom.com/wiki/Spirithunters_Quest/Spoiler#Mission_1 (Mapper Coords 129.193|123.182|7)",
+        "https://tibia.fandom.com/wiki/Spirithunters_Quest"
+      ],
+      "map_mark": {
+        "position": {
+          "x": 33217,
+          "y": 31670,
+          "floor": -7
+        },
+        "kind": "cross",
+        "text": "Edron Graveyard"
+      },
+      "requires_premium": true
     },
     {
       "npc": "oteryn:npc.spectulus",
@@ -109,6 +121,50 @@
     {
       "npc": "oteryn:npc.sinclair",
       "keywords": [
+        "lose"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_7/spirit_hunters/mission01",
+          "minimum": 3,
+          "maximum": 5,
+          "set": 3,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Here is another spirit cage."
+      ],
+      "key": "oteryn:quest-reward/spirithunters/replace-cage",
+      "quest": "oteryn:quest.spirithunters_quest",
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i4050",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "sources": [
+        "https://tibia.fandom.com/wiki/Spirithunters_Quest/Spoiler#Mission_2"
+      ],
+      "inventory": [
+        {
+          "item": "oteryn:item.tibia.i4050",
+          "minimum": 0,
+          "maximum": 0
+        }
+      ],
+      "counter": {
+        "track": "oteryn:quest-progress/quest/u8_7/spirit_hunters/cage_replacements",
+        "maximum": 2147483647
+      }
+    },
+    {
+      "npc": "oteryn:npc.sinclair",
+      "keywords": [
         "yes"
       ],
       "topic": 3,
@@ -125,7 +181,7 @@
         "Fascinating, let me see. ...",
         "Amazing! I will transfer this to our spirit chamber right about - now! ...",
         "Alright, the device is holding it. The magical barrier should be able to contain nearly 20 times the current load. That's a complete success! Spectulus, are you seeing this? We did it! ...",
-        "Well, you did! You really helped us pulling this off. Thank you Lord Stalks! ...",
+        "Well, you did! You really helped us pull this off. Thank you!",
         "I doubt we will have much time to hunt for new specimens ourselves in the near future. If you like, you can continue helping us by finding and capturing more and different ghosts. Just talk to me to receive a new task."
       ],
       "key": "oteryn:quest-reward/spirithunters/report-ghost",
@@ -133,9 +189,10 @@
       "take": [],
       "give": null,
       "outfit": null,
-      "achievement": null,
+      "achievement": "oteryn:achievement/guinea_pig",
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/sinclair.lua:98-114"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/sinclair.lua:98-114",
+        "https://tibia.fandom.com/wiki/Research_and_Development_Quest/Spoiler#Mission_2"
       ],
       "experience": 500,
       "requires": [
@@ -205,9 +262,10 @@
         "contents": []
       },
       "outfit": null,
-      "achievement": null,
+      "achievement": "oteryn:achievement/afraid_of_no_ghost",
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/sinclair.lua:131-143"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/sinclair.lua:131-143",
+        "https://tibia.fandom.com/wiki/Spirithunters_Quest/Spoiler#Mission_3"
       ],
       "experience": 10000,
       "requires": [
@@ -287,9 +345,9 @@
       "storage": [
         {
           "track": "oteryn:quest-progress/quest/u8_7/spirit_hunters/mission01",
-          "minimum": 3,
-          "maximum": 6,
-          "set": 3,
+          "minimum": 5,
+          "maximum": 5,
+          "set": 5,
           "preserve": true
         }
       ],
@@ -303,7 +361,8 @@
       "outfit": null,
       "achievement": null,
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spirit_hunters/actions_magical_device.lua:17-40"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spirit_hunters/actions_magical_device.lua:17-40",
+        "https://tibia.fandom.com/wiki/Spirithunters_Quest/Spoiler#Mission_3"
       ],
       "carried_item": "oteryn:item.tibia.i4050",
       "creature_target": "oteryn:creature.ghost",
@@ -340,9 +399,9 @@
       "storage": [
         {
           "track": "oteryn:quest-progress/quest/u8_7/spirit_hunters/mission01",
-          "minimum": 3,
-          "maximum": 6,
-          "set": 3,
+          "minimum": 5,
+          "maximum": 5,
+          "set": 5,
           "preserve": true
         }
       ],
@@ -356,7 +415,8 @@
       "outfit": null,
       "achievement": null,
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spirit_hunters/actions_magical_device.lua:17-40"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spirit_hunters/actions_magical_device.lua:17-40",
+        "https://tibia.fandom.com/wiki/Spirithunters_Quest/Spoiler#Mission_3"
       ],
       "carried_item": "oteryn:item.tibia.i4050",
       "creature_target": "oteryn:creature.nightstalker",
@@ -374,7 +434,14 @@
       "counter": {
         "track": "oteryn:quest-progress/quest/u8_7/spirit_hunters/nightstalker_use",
         "maximum": 2147483647
-      }
+      },
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_7/spirit_hunters/ghost_use",
+          "minimum": 5,
+          "maximum": 2147483647
+        }
+      ]
     },
     {
       "npc": "oteryn:npc.sinclair",
@@ -386,9 +453,9 @@
       "storage": [
         {
           "track": "oteryn:quest-progress/quest/u8_7/spirit_hunters/mission01",
-          "minimum": 3,
-          "maximum": 6,
-          "set": 3,
+          "minimum": 5,
+          "maximum": 5,
+          "set": 5,
           "preserve": true
         }
       ],
@@ -402,7 +469,8 @@
       "outfit": null,
       "achievement": null,
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spirit_hunters/actions_magical_device.lua:17-40"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spirit_hunters/actions_magical_device.lua:17-40",
+        "https://tibia.fandom.com/wiki/Spirithunters_Quest/Spoiler#Mission_3"
       ],
       "carried_item": "oteryn:item.tibia.i4050",
       "creature_target": "oteryn:creature.nightstalker",
@@ -420,7 +488,14 @@
       "counter": {
         "track": "oteryn:quest-progress/quest/u8_7/spirit_hunters/nightstalker_use",
         "maximum": 2147483647
-      }
+      },
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_7/spirit_hunters/ghost_use",
+          "minimum": 5,
+          "maximum": 2147483647
+        }
+      ]
     },
     {
       "npc": "oteryn:npc.sinclair",
@@ -432,9 +507,9 @@
       "storage": [
         {
           "track": "oteryn:quest-progress/quest/u8_7/spirit_hunters/mission01",
-          "minimum": 3,
-          "maximum": 6,
-          "set": 3,
+          "minimum": 5,
+          "maximum": 5,
+          "set": 5,
           "preserve": true
         }
       ],
@@ -448,7 +523,8 @@
       "outfit": null,
       "achievement": null,
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spirit_hunters/actions_magical_device.lua:17-40"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spirit_hunters/actions_magical_device.lua:17-40",
+        "https://tibia.fandom.com/wiki/Spirithunters_Quest/Spoiler#Mission_3"
       ],
       "carried_item": "oteryn:item.tibia.i4050",
       "creature_target": "oteryn:creature.souleater",
@@ -466,7 +542,19 @@
       "counter": {
         "track": "oteryn:quest-progress/quest/u8_7/spirit_hunters/souleater_use",
         "maximum": 2147483647
-      }
+      },
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_7/spirit_hunters/ghost_use",
+          "minimum": 5,
+          "maximum": 2147483647
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_7/spirit_hunters/nightstalker_use",
+          "minimum": 5,
+          "maximum": 2147483647
+        }
+      ]
     },
     {
       "npc": "oteryn:npc.sinclair",
@@ -478,9 +566,9 @@
       "storage": [
         {
           "track": "oteryn:quest-progress/quest/u8_7/spirit_hunters/mission01",
-          "minimum": 3,
-          "maximum": 6,
-          "set": 3,
+          "minimum": 5,
+          "maximum": 5,
+          "set": 5,
           "preserve": true
         }
       ],
@@ -494,7 +582,8 @@
       "outfit": null,
       "achievement": null,
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spirit_hunters/actions_magical_device.lua:17-40"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spirit_hunters/actions_magical_device.lua:17-40",
+        "https://tibia.fandom.com/wiki/Spirithunters_Quest/Spoiler#Mission_3"
       ],
       "carried_item": "oteryn:item.tibia.i4050",
       "creature_target": "oteryn:creature.souleater",
@@ -512,7 +601,19 @@
       "counter": {
         "track": "oteryn:quest-progress/quest/u8_7/spirit_hunters/souleater_use",
         "maximum": 2147483647
-      }
+      },
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_7/spirit_hunters/ghost_use",
+          "minimum": 5,
+          "maximum": 2147483647
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_7/spirit_hunters/nightstalker_use",
+          "minimum": 5,
+          "maximum": 2147483647
+        }
+      ]
     }
   ]
 }

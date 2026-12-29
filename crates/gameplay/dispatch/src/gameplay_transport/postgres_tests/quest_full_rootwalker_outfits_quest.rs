@@ -207,11 +207,28 @@ async fn scenario(h: &Harness) -> TestResult {
 
     super::qengine_outfit_stories_fixtures::earn_level(&owner, &admitted, &authority, level)
         .await?;
-    // The encounter checks live vitals and the world's movement policy.
-    owner.states.level_refresh.mark([fence.character_id]);
-    owner
-        .refresh_level_up_vitals(deps.actor, admitted.game_session_id)
-        .await;
+    // The common cast fixture starts at level 8. Mirror Character Entry by
+    // projecting the level actually earned by this character into live state.
+    let earned = h
+        .root
+        .read_character_progression(&authority, fence.character_id)
+        .await
+        .map_err(debug)?
+        .ok_or("Rootwalker progression")?
+        .level;
+    assert_eq!(earned, level);
+    {
+        let runtime = owner.runtime.lock().await;
+        owner
+            .states
+            .spell_states
+            .lock()
+            .await
+            .get_mut(&runtime, deps.actor, admitted.game_session_id)
+            .ok_or("live character")?
+            .facts
+            .level = earned;
+    }
     super::fresh_session_fixtures::publish_open_world_policy(h).await?;
     // Like the shared callback harness, this crop has no native onDeath room.
     owner

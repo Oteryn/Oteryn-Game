@@ -1,4 +1,4 @@
-//! Fresh-save slice. Kilmaresh owns the Wanted report and has no s21 writer yet.
+//! Fresh-save slice. Wanted starts at Eshaya. The masked mirror ritual still needs server support.
 use super::classic_quests_fixtures::{install_positions, talk, talk_expecting};
 use super::fixture::Harness;
 use super::qengine_voucher_stories_fixtures::{mint_at, quantity, use_native};
@@ -86,7 +86,7 @@ async fn exercise(
             admitted,
             npc,
             id,
-            "wanted",
+            "issavi attire",
             NpcIntentDisposition::Rejected,
         )
         .await?;
@@ -119,15 +119,46 @@ async fn exercise(
         assert_eq!(quantity(h, item).await?, i64::from(cost.count));
         assert_unearned(h, &base.quest, &wanted.track).await?;
     }
+    let offer = talk(owner, admitted, npc, 604, "wanted").await?;
+    assert!(offer.iter().any(|line| line.contains("Sapphire Blade")));
+    assert_unearned(h, &base.quest, &wanted.track).await?;
+    let accepted = talk(owner, admitted, npc, 605, "yes").await?;
+    assert!(accepted.iter().any(|line| line.contains("Kallimae")));
+    talk_expecting(
+        owner,
+        admitted,
+        npc,
+        606,
+        "wanted",
+        NpcIntentDisposition::Rejected,
+    )
+    .await?;
+    let phase: i64 = sqlx::query_scalar(
+        "SELECT value FROM game_character_quest_tracks WHERE track_key='oteryn:quest-progress/kilmaresh/wanted/phase'"
+    ).fetch_one(&h.pool).await?;
+    assert_eq!(phase, 1);
+    let receipts: Vec<String> =
+        sqlx::query_scalar("SELECT transition_key FROM game_quest_reward_sources")
+            .fetch_all(&h.pool)
+            .await?;
+    assert_eq!(receipts, ["oteryn:quest-reward/kilmaresh-wanted-accept"]);
+    assert_no_outfit(h, &base.quest, &wanted.track).await?;
     eprintln!("Issavi: Wanted report absent, both addon tokens retained");
     Ok(())
 }
 
 async fn assert_unearned(h: &Harness, quest: &str, track: &str) -> TestResult {
+    let receipts: i64 = sqlx::query_scalar("SELECT count(*) FROM game_quest_reward_sources")
+        .fetch_one(&h.pool)
+        .await?;
+    assert_eq!(receipts, 0);
+    assert_no_outfit(h, quest, track).await
+}
+
+async fn assert_no_outfit(h: &Harness, quest: &str, track: &str) -> TestResult {
     let granted: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM game_character_quest_tracks WHERE track_key=$1 AND value>0)
          OR EXISTS(SELECT 1 FROM game_character_quest_states WHERE quest_key=$2 AND completed_character_revision IS NOT NULL)
-         OR EXISTS(SELECT 1 FROM game_quest_reward_sources)
          OR EXISTS(SELECT 1 FROM game_account_appearance_unlock_receipts)
          OR EXISTS(SELECT 1 FROM game_account_achievements WHERE achievement_key='oteryn:achievement/citizen_of_issavi')"
     ).bind(track).bind(quest).fetch_one(&h.pool).await?;

@@ -1654,6 +1654,9 @@ mod tests {
                         } else if callback
                             .key
                             .starts_with("oteryn:quest-callback/authored-q115-face-")
+                            || callback
+                                .key
+                                .starts_with("oteryn:quest-callback/authored-q115-spring-water")
                         {
                             assert_eq!(callback.quest, "oteryn:quest.roshamuul_quest");
                             "oteryn:quest-progress/roshamuul/dream-warden/"
@@ -1816,8 +1819,17 @@ mod tests {
             ),
             (4, 5, true)
         );
-        // MISSING: the Annihilator lever (Crystal `annihilator.lua`, uid 30015).
-        assert!(callbacks.iter().all(|c| c.selector.unique != Some(30015)));
+        // uid 30015 is the third switch of the Queen of the Banshees (Crystal `lever.lua`),
+        // and nothing else uses it.
+        let third_switch: Vec<_> = callbacks
+            .iter()
+            .filter(|c| c.selector.unique == Some(30015))
+            .map(|c| c.key.as_str())
+            .collect();
+        assert_eq!(
+            third_switch,
+            ["oteryn:quest-callback/banshees-third-switch-30015"]
+        );
         Ok(())
     }
     #[test]
@@ -2366,7 +2378,7 @@ mod spike_daily_tests {
         for (task, appearance, targets, steps) in [
             ("upper-pacifier", 19208, 18, 2),
             ("middle-mushroom", 19215, 10, 2),
-            ("middle-charge", 19217, 6, 4),
+            ("middle-charge", 19217, 6, 5),
         ] {
             let selected: Vec<_> = callbacks
                 .iter()
@@ -2391,6 +2403,8 @@ mod spike_daily_tests {
                 assert_eq!(callback.selector.appearance, Some(appearance));
                 let transition = primary_transition(callback)?;
                 assert!(loaded.catalogue().transition(&transition.key).is_some());
+                let last_charge =
+                    callback.key.ends_with("-3") || callback.key.ends_with("-3-saved");
                 let report = match task {
                     "upper-pacifier" if callback.key.ends_with("-final") => {
                         Some("Report the task to Gnomilly.")
@@ -2398,6 +2412,9 @@ mod spike_daily_tests {
                     "middle-mushroom" if callback.key.ends_with("-final") => {
                         Some("Report the task to Gnombold.")
                     }
+                    "middle-charge" if last_charge => Some(
+                        "You have charged your body with geomantic energy and can report about it.",
+                    ),
                     _ => None,
                 };
                 assert_eq!(
@@ -2419,11 +2436,11 @@ mod spike_daily_tests {
                 }
                 if task == "middle-charge" && tool.item == "oteryn:item.tibia.i19207" {
                     let guard = &callback.storage[0];
-                    assert_eq!((guard.minimum, guard.maximum, guard.set), (-1, 2, 1));
+                    assert_eq!((guard.minimum, guard.maximum, guard.set), (0, 2, 1));
                 }
-                if task == "middle-charge"
-                    && tool.replacement.as_deref() == Some("oteryn:item.tibia.i19218")
-                {
+                if task == "middle-charge" && last_charge {
+                    // A charge that is spent leaves no magnet behind.
+                    assert!(!tool.reusable && tool.replacement.is_none());
                     assert!(callback.effects.magic.is_none());
                     assert!(callback.effects.random_relocation.is_none());
                 } else if task == "middle-charge" {

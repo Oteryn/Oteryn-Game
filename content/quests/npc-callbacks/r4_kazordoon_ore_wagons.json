@@ -1,0 +1,283 @@
+{
+  "schema": 1,
+  "tracks": [
+    {
+      "writable": true,
+      "key": "oteryn:quest-progress/travel/wagon-ticket",
+      "quest": "oteryn:quest.authored.kazordoon_ore_wagons",
+      "initial": 0,
+      "min": 0,
+      "max": 9223372036854775807,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gewen.lua:82",
+        "https://tibia.fandom.com/wiki/Wagon_Ticket"
+      ]
+    }
+  ],
+  "callbacks": [
+    {
+      "key": "oteryn:quest-reward/kazordoon-ore-wagons/brodrosch",
+      "quest": "oteryn:quest.authored.kazordoon_ore_wagons",
+      "npc": "oteryn:npc.brodrosch",
+      "keywords": [
+        "yes"
+      ],
+      "msg_contains": true,
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/travel/wagon-ticket",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 604800
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ],
+      "requires": [],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "fee": {
+        "gold": 250,
+        "include_bank": true
+      },
+      "reply": [
+        "Here is your stamp. It can't be transferred to another person and will last one week from now. You'll get notified upon using an ore wagon when it isn't valid anymore."
+      ],
+      "failure_reply": [
+        "You don't have enough money."
+      ],
+      "failure_topic": 0,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/brodrosch.lua:63-87",
+        "https://tibia.fandom.com/wiki/Wagon_Ticket"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/kazordoon-ore-wagons/dukosch",
+      "quest": "oteryn:quest.authored.kazordoon_ore_wagons",
+      "npc": "oteryn:npc.dukosch",
+      "keywords": [
+        "yes"
+      ],
+      "msg_contains": true,
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/travel/wagon-ticket",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 604800
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ],
+      "requires": [],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "fee": {
+        "gold": 250,
+        "include_bank": true
+      },
+      "reply": [
+        "Here is your stamp. It can't be transferred to another person and will last one week from now. You'll get notified upon using an ore wagon when it isn't valid anymore."
+      ],
+      "failure_reply": [
+        "You don't have enough money."
+      ],
+      "failure_topic": 0,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/dukosch.lua:56-81",
+        "https://tibia.fandom.com/wiki/Wagon_Ticket"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/kazordoon-ore-wagons/gewen",
+      "quest": "oteryn:quest.authored.kazordoon_ore_wagons",
+      "npc": "oteryn:npc.gewen",
+      "keywords": [
+        "yes"
+      ],
+      "msg_contains": true,
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/travel/wagon-ticket",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 604800
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ],
+      "requires": [],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "fee": {
+        "gold": 250,
+        "include_bank": true
+      },
+      "reply": [
+        "Here is your stamp. It can't be transferred to another person and will last one week from now. You'll get notified upon using an ore wagon when it isn't valid anymore."
+      ],
+      "failure_reply": [
+        "You don't have enough money."
+      ],
+      "failure_topic": 1,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gewen.lua:67-88",
+        "https://tibia.fandom.com/wiki/Wagon_Ticket"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/kazordoon-ore-wagons/lokur",
+      "quest": "oteryn:quest.authored.kazordoon_ore_wagons",
+      "npc": "oteryn:npc.lokur",
+      "keywords": [
+        "yes"
+      ],
+      "msg_contains": true,
+      "topic": 9,
+      "next_topic": 0,
+      "storage": [],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/travel/wagon-ticket",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 604800
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ],
+      "requires": [],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "fee": {
+        "gold": 250,
+        "include_bank": true
+      },
+      "reply": [
+        "Here is your stamp. It can't be transferred to another person and will last one week from now. You'll get notified upon using an ore wagon when it isn't valid anymore."
+      ],
+      "failure_reply": [
+        "You don't have enough money."
+      ],
+      "failure_topic": 0,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/lokur.lua:73-97",
+        "https://tibia.fandom.com/wiki/Wagon_Ticket"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/kazordoon-ore-wagons/lukosch",
+      "quest": "oteryn:quest.authored.kazordoon_ore_wagons",
+      "npc": "oteryn:npc.lukosch",
+      "keywords": [
+        "yes"
+      ],
+      "msg_contains": true,
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/travel/wagon-ticket",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 604800
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ],
+      "requires": [],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "fee": {
+        "gold": 250,
+        "include_bank": true
+      },
+      "reply": [
+        "Here is your stamp. It can't be transferred to another person and will last one week from now. You'll get notified upon using an ore wagon when it isn't valid anymore."
+      ],
+      "failure_reply": [
+        "You don't have enough money."
+      ],
+      "failure_topic": 0,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/lukosch.lua:56-81",
+        "https://tibia.fandom.com/wiki/Wagon_Ticket"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/kazordoon-ore-wagons/pukosch",
+      "quest": "oteryn:quest.authored.kazordoon_ore_wagons",
+      "npc": "oteryn:npc.pukosch",
+      "keywords": [
+        "yes"
+      ],
+      "msg_contains": true,
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/travel/wagon-ticket",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 604800
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ],
+      "requires": [],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "fee": {
+        "gold": 250,
+        "include_bank": true
+      },
+      "reply": [
+        "Here is your stamp. It can't be transferred to another person and will last one week from now. You'll get notified upon using an ore wagon when it isn't valid anymore."
+      ],
+      "failure_reply": [
+        "You don't have enough money."
+      ],
+      "failure_topic": 0,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/pukosch.lua:56-81",
+        "https://tibia.fandom.com/wiki/Wagon_Ticket"
+      ]
+    }
+  ]
+}

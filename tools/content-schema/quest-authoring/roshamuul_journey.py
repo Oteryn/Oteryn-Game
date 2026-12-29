@@ -5,6 +5,8 @@ import json
 from pathlib import Path
 import sys
 
+from q115_dream_warden import SPOILER
+
 ROOT = Path(__file__).resolve().parents[3]
 WORLD = ROOT / "content/world/placements"
 CHANGES = ROOT / "content/encounters/world-changes"
@@ -52,7 +54,7 @@ def storage(track, minimum=0, maximum=999999, value=1, **options):
 
 def use(name, xyz, appearance, script, *, progress, material=None, replacement=None,
         empty_bucket=False, destination=None, reward=None, complete=False,
-        message=None, effect=None):
+        message=None, effect=None, sources=None):
     native = selector(xyz, appearance)
     tool = None if material is None else dict(
         item=item(material), count=1, replacement=item(replacement) if replacement else None,
@@ -69,7 +71,7 @@ def use(name, xyz, appearance, script, *, progress, material=None, replacement=N
         track_initials={state["track"]: 0 for state in progress if not state.get("preserve")},
         requires_world_admission=True, premium_required=True,
         return_on_failure=False, failure_message=None, completes=complete,
-        sources=[CRYSTAL + script, WIKI],
+        sources=sources or ([CRYSTAL + script, WIKI] if script else []),
     )
     if message:
         row["success_message"] = message
@@ -86,7 +88,22 @@ def callbacks():
     # 20135 gravel stones and the ruined wall adjacent to Crystal's retained
     # Mortis placement (33536,32503,5) instead.
     # The bridge and wall unlock reusable native travel between retained tiles.
+    # Crystal world-npc.xml places Gederas at (33497,32549,7). The sole
+    # retained box in his camp is five tiles east and four north.
+    mouthpiece = use("mouthpiece", (33502, 32545, 7), 2469, None, progress=[])
+    mouthpiece["sources"] = [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world-npc.xml:2196-2197",
+        SPOILER + "#Blowing_Horns",
+        "https://tibia.fandom.com/wiki/Mouthpiece_for_a_Horn",
+    ]
+    mouthpiece["state_operations"] = [{
+        "track": TRACK + "mouthpiece-time",
+        "from": {"kind": "elapsed_at_least", "seconds": 86400},
+        "effect": {"kind": "set_now"},
+    }]
+    mouthpiece["effects"] = dict(item_reward=dict(item=item(20057), count=1, contents=[]))
     rows = [
+        mouthpiece,
         use("enter-chalk-cave", (33554, 32545, 7), 20328, "movements_lower_roshamuul.lua:17-43",
             progress=[storage("chalk-cave", maximum=1, at_least=True)], destination=(33554, 32537, 8)),
         use("leave-chalk-cave", (33554, 32537, 8), 4398, "movements_lower_roshamuul.lua:1-15",
@@ -115,6 +132,16 @@ def callbacks():
                       storage("wall", minimum=1, maximum=1, preserve=True)],
             reward=20062, complete=True),
     ]
+    for row in rows:
+        for action, amount, section in (
+            ("handover-mortar", 100, "Delivering_Mortar"),
+            ("resonance-chamber", 50, "Luring_Silencers"),
+        ):
+            if row["key"] == PREFIX + action:
+                row["storage"].append(storage("inquisition-gold", maximum=2**31 - 1 - amount,
+                                              value=amount, increment=True))
+                row["track_initials"][TRACK + "inquisition-gold"] = 0
+                row["sources"].append(SPOILER + "#" + section)
     for n, site in enumerate([(33509, 32515, 6), (33527, 32525, 6), (33550, 32524, 6)], 1):
         rows.append(use(f"gather-gravel-{n}", site, 20135, "actions_gravel.lua:3-24",
                         progress=[storage("gravel", increment=True)], material=2873, replacement=20053,
@@ -125,6 +152,25 @@ def callbacks():
         rows.append(use(f"gather-bone-{n}", site, 20179, "actions_bone.lua:9-31",
                         progress=[storage(f"bone-site-{n}", maximum=0), storage("bone", increment=True)],
                         reward=20055))
+    items = "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:"
+    spoiler = "https://tibia.fandom.com/wiki/Roshamuul_Quest/Spoiler#"
+    tea = spoiler + "A_Cup_of_Tea"
+    mend = spoiler + "Mend_What%27s_Broken"
+    pond = use("stony-pond", (33720, 32397, 7), 20317, None,
+               progress=[storage("dream-warden/stony-pond", maximum=0),
+                         storage("dream-warden/mend-broken-dreams", minimum=1, maximum=1)],
+               sources=[items + "41205-41207", mend])
+    # The blanket (2492) points north to the special bed chamber tile.
+    pillow = use("morax-pillow", (33580, 32367, 5), 20091, None,
+                 progress=[storage("dream-warden/pillow", maximum=0),
+                           storage("dream-warden/stir", minimum=1, maximum=1)],
+                 sources=[items + "5139-5147", items + "40590", tea, "https://tibia.fandom.com/wiki/Morax"])
+    chest = use("pond-chest", (33718, 32400, 8), 2472, None, reward=20139,
+                progress=[storage("dream-warden/pond-chest", maximum=0),
+                          storage("dream-warden/stony-pond", minimum=1, maximum=1)],
+                sources=[items + "5025", items + "40709", mend])
+    chest["item_reward"]["count"] = 2
+    rows.extend([pond, pillow, chest])
     return dict(schema=1, callbacks=sorted(rows, key=lambda row: row["key"]))
 
 

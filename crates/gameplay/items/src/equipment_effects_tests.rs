@@ -195,7 +195,13 @@ fn equipment_effects_timed_speed_and_suppression_only_contribute_in_own_slot()
         [(AbilitySkill::Axe, 3)].into_iter().collect()
     );
     assert!(effects.stat_flats.is_empty());
-    assert!(effects.protections.is_empty());
+    // Only the item worn in its own extra slot protects (Crystal player.cpp:3896-3926).
+    assert_eq!(
+        effects.protections,
+        [(ReferenceResistanceKind::Fire, percent(5, 1))]
+            .into_iter()
+            .collect()
+    );
     assert_eq!(effects.light, Some((7, 3)));
     let mut timed_extra = input(
         EquipmentSlot::Ammo,
@@ -283,7 +289,7 @@ fn equipment_effects_every_equip_permutation_is_identical() {
 }
 
 #[test]
-fn permanent_feyrist_light_protects_only_in_its_extra_slot() -> Result<(), &'static str> {
+fn extra_slot_items_protect_only_in_their_extra_slot() -> Result<(), &'static str> {
     for (key, element) in [
         ("oteryn:item.tibia.i25975", ReferenceResistanceKind::Death),
         (
@@ -291,6 +297,11 @@ fn permanent_feyrist_light_protects_only_in_its_extra_slot() -> Result<(), &'sta
             ReferenceResistanceKind::ManaDrain,
         ),
         ("oteryn:item.tibia.i25977", ReferenceResistanceKind::Fire),
+        (
+            "oteryn:item.tibia.i28493",
+            ReferenceResistanceKind::LifeDrain,
+        ),
+        ("oteryn:item.tibia.i51271", ReferenceResistanceKind::Energy),
     ] {
         let mut vessel = input(
             EquipmentSlot::Ammo,

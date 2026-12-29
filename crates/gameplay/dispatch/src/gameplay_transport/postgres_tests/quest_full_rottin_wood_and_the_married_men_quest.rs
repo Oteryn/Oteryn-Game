@@ -1,5 +1,7 @@
 //! Crystal 201189f8 rottin_wood.lua and Fandom's quest spoiler. Buy marketable
-//! Rabbit's Feet and a hammer. Move between camp sites and advance scene deadlines.
+//! Rabbit's Feet, wooden spoons, wool and a hammer. Travel and advance scene deadlines.
+//! Journal stages follow Crystal 201189f8 data-global/lib/core/quests.lua:7297-7369.
+//! Mission 2 and the fake recipe follow https://tibia.fandom.com/wiki/Rottin_Wood_and_the_Married_Men_Quest/Spoiler
 use super::{
     AdmittedSession, ComposedFreshAdmission, Dependencies, TestResult,
     classic_quests_fixtures::{install_positions, talk, talk_expecting, travel},
@@ -34,6 +36,10 @@ const NAME: &str = "rottin_wood_journey";
 const FOOT: &str = "oteryn:item.tibia.i12172";
 const RIBBON: &str = "oteryn:item.tibia.i12171";
 const CHARM: &str = "oteryn:item.tibia.i12173";
+const SPOON: &str = "oteryn:item.tibia.i3470";
+const TIED_SPOON: &str = "oteryn:item.tibia.i12175";
+const WOOL: &str = "oteryn:item.tibia.i10319";
+const FAKE: &str = "oteryn:item.tibia.i12174";
 const PLATINUM: &str = "oteryn:item.tibia.i3035";
 const NET: &str = "oteryn:item.tibia.i12186";
 const HAMMER: &str = "oteryn:item.tibia.i3460";
@@ -46,7 +52,10 @@ fn rottin_wood_full_journey() -> TestResult {
     drop(admin);
     let start = Instant::now();
     let result =
-        super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(NAME, 256 << 20, scenario);
+        super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(NAME, 256 << 20, || {
+            scenario(false)?;
+            scenario(true)
+        });
     eprintln!(
         "POSTGRES_CASE_COMPLETED {NAME} duration={:?} success={}",
         start.elapsed(),
@@ -55,10 +64,15 @@ fn rottin_wood_full_journey() -> TestResult {
     result
 }
 
-fn scenario() -> TestResult {
-    run(async |admin| {
+fn scenario(fake: bool) -> TestResult {
+    run(async move |admin| {
         let h = Harness::create_quest_reward(admin, NAME, false).await?;
-        super::item_look_fixtures::seed_main_backpack(&h, &[(HAMMER, 1), (FOOT, 14)]).await?;
+        let mut supplies = vec![(HAMMER, 1), (FOOT, if fake { 7 } else { 14 })];
+        if fake {
+            supplies.extend([(SPOON, 1); 7]);
+            supplies.push((WOOL, 7));
+        }
+        super::item_look_fixtures::seed_main_backpack(&h, &supplies).await?;
         prepare_current_session(&h).await?;
         let seal = h.recovery.seal_current().map_err(debug)?;
         let authority = h
@@ -184,6 +198,18 @@ fn scenario() -> TestResult {
         owner.active_generation = Some(active);
         let shipped = oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
             .map_err(debug)?;
+        let log = oteryn_gameplay_quests::quest::log::loader::load_embedded_quest_log(&shipped)?;
+        let journal = log
+            .content
+            .active()
+            .quests()
+            .iter()
+            .find(|row| row.key == oteryn_gameplay_quests::quest::rottin_walls::QUEST)
+            .ok_or("Rottin Wood journal")?;
+        assert_eq!(
+            journal.missions[1].name,
+            "Mission 2: In a State of Disrepair"
+        );
         owner.quest_catalogue = Some(std::sync::Arc::new(shipped.catalogue().clone()));
         owner.movement_cells = (&cells).into();
         owner.rooms = crate::gameplay_transport::SeamRooms::new(None, Some(&combat_room));
@@ -221,7 +247,7 @@ fn scenario() -> TestResult {
         .await?;
         stage(&h, "mission01", 1, 1).await?;
         payout(&h, xp, 0).await?;
-        craft(&owner, admitted, &h, 10).await?;
+        craft(&owner, admitted, &h, 10, [RIBBON, FOOT, CHARM]).await?;
         talk(&mut owner, &admitted, npc, 20, "mission").await?;
         assert_eq!(
             talk(&mut owner, &admitted, npc, 21, "yes").await?,
@@ -285,7 +311,12 @@ fn scenario() -> TestResult {
             talk(&mut owner, &admitted, npc, cmd, text).await?;
         }
         stage(&h, "task01", 1, 6).await?;
-        craft(&owner, admitted, &h, 100).await?;
+        if fake {
+            craft(&owner, admitted, &h, 93, [RIBBON, SPOON, TIED_SPOON]).await?;
+            craft(&owner, admitted, &h, 100, [TIED_SPOON, WOOL, FAKE]).await?;
+        } else {
+            craft(&owner, admitted, &h, 100, [RIBBON, FOOT, CHARM]).await?;
+        }
         for (cmd, text) in (110..).zip(["task", "lucky charms", "yes"]) {
             talk(&mut owner, &admitted, npc, cmd, text).await?;
         }
@@ -294,32 +325,28 @@ fn scenario() -> TestResult {
         let coins = quantity(&h, PLATINUM).await?;
         let ring = quantity(&h, "oteryn:item.tibia.i3053").await?;
         let horn = quantity(&h, "oteryn:item.tibia.i12260").await?;
-        let draw: i32 = sqlx::query_scalar(
-            "SELECT (plan->>'reward_percentile')::integer FROM game_quest_reward_sources
+        assert_eq!(quantity(&h, FAKE).await?, 0);
+        let bundle = if fake {
+            (3, 0, 0)
+        } else {
+            let draw: i32 = sqlx::query_scalar(
+                "SELECT (plan->>'reward_percentile')::integer FROM game_quest_reward_sources
              WHERE transition_key='oteryn:quest-reward/rottin-wood/lucky-loop'",
-        )
-        .fetch_one(&h.pool)
-        .await?;
-        let bundle = match draw {
-            0..=89 => (5, 0, 0),
-            90..=98 => (3, 1, 0),
-            99 => (0, 0, 1),
-            _ => return Err("invalid Lucky Loop percentile".into()),
+            )
+            .fetch_one(&h.pool)
+            .await?;
+            match draw {
+                0..=89 => (5, 0, 0),
+                90..=98 => (3, 1, 0),
+                99 => (0, 0, 1),
+                _ => return Err("invalid Lucky Loop percentile".into()),
+            }
         };
         assert_eq!((coins - 20, ring, horn), bundle);
-        // Check delivery against the shipped callback. Fandom assigns Bunny
-        // Slipped to a separate fake-foot hand-in, absent from these rows.
-        let lucky = oteryn_gameplay_quests::quest::reward_callbacks::load()?
-            .into_iter()
-            .find(|row| row.npc == ROTTIN && row.key.ends_with("/lucky-loop"))
-            .ok_or("Lucky Loop")?;
         let bunny:bool=sqlx::query_scalar(
             "SELECT EXISTS(SELECT 1 FROM game_account_achievements WHERE achievement_key='oteryn:achievement/bunny_slipped')"
         ).fetch_one(&h.pool).await?;
-        assert_eq!(
-            bunny,
-            lucky.achievement.as_deref() == Some("oteryn:achievement/bunny_slipped")
-        );
+        assert_eq!(bunny, fake);
         assert!(track(&h, "oteryn:quest-progress/crystalserver/kv/lucky-loop-task").await? > 0);
         assert_eq!(experience(&h).await?, xp + 1700);
         for (cmd, text) in (120..).zip(["task", "repairs", "yes"]) {
@@ -393,9 +420,10 @@ async fn craft(
     admitted: AdmittedSession,
     h: &Harness,
     first: u64,
+    [source, target, product]: [&str; 3],
 ) -> TestResult {
-    let feet = quantity(h, FOOT).await?;
-    assert_eq!(quantity(h, RIBBON).await?, 7);
+    let targets = quantity(h, target).await?;
+    assert_eq!(quantity(h, source).await?, 7);
     for command in first..first + 7 {
         let fence = owner
             .current_quest_fence(admitted.game_session_id)
@@ -451,9 +479,9 @@ async fn craft(
                 item_fence: Some(fence),
             },
             UseIntent {
-                target: UseTarget::Item(operand(RIBBON)?),
+                target: UseTarget::Item(operand(source)?),
                 use_with: None,
-                use_with_map_item: Some(MapUseTarget::Item(operand(FOOT)?)),
+                use_with_map_item: Some(MapUseTarget::Item(operand(target)?)),
                 use_with_position: None,
             },
             Some(&view),
@@ -462,9 +490,9 @@ async fn craft(
         .ok_or("craft")?;
         assert_eq!(used.disposition, UseDisposition::Committed);
     }
-    assert_eq!(quantity(h, RIBBON).await?, 0);
-    assert_eq!(quantity(h, FOOT).await?, feet - 7);
-    assert_eq!(quantity(h, CHARM).await?, 7);
+    assert_eq!(quantity(h, source).await?, 0);
+    assert_eq!(quantity(h, target).await?, targets - 7);
+    assert_eq!(quantity(h, product).await?, 7);
     Ok(())
 }
 

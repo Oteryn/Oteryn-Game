@@ -71,7 +71,50 @@ fn approach(row: &NpcPlacements) -> MovementLocalPosition {
     }
 }
 
+fn check_daily_route() -> TestResult {
+    let definitions: serde_json::Value = serde_json::from_slice(include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../content/quests/definitions/quests-00100-00199.json"
+    )))?;
+    let row = definitions["records"]
+        .as_array()
+        .ok_or("quest records")?
+        .iter()
+        .find(|r| r["definition"]["identity"]["key"] == RULE.quest)
+        .ok_or("Overhunting definition")?;
+    let recipe = &row["definition"]["oteryn_recipe"]["payload"]["recipe"];
+    let [start, _, capture, report] = recipe["stages"]
+        .as_array()
+        .ok_or("daily stages")?
+        .as_slice()
+    else {
+        return Err("expected four Overhunting stages".into());
+    };
+    for (stage, kind) in [(start, "talk"), (report, "complete")] {
+        assert_eq!(stage["kind"], kind);
+        let [target] = stage["targets"].as_array().ok_or("NPC targets")?.as_slice() else {
+            return Err("expected one mission NPC".into());
+        };
+        assert_eq!(
+            format!(
+                "oteryn:npc.{}",
+                target.as_str().ok_or("NPC name")?.to_ascii_lowercase()
+            ),
+            NPC
+        );
+        assert!(
+            stage["objective"]
+                .as_str()
+                .ok_or("objective")?
+                .contains("mission")
+        );
+    }
+    assert_eq!(capture["count"], RULE.target);
+    Ok(())
+}
+
 fn scenario() -> TestResult {
+    check_daily_route()?;
     run(async move |admin| {
         reset();
         let h =

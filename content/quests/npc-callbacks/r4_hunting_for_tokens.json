@@ -1,0 +1,40 @@
+{
+  "schema": 1,
+  "tracks": [],
+  "callbacks": [
+    {
+      "key": "oteryn:quest-reward/hunting-for-tokens-accept",
+      "quest": "oteryn:quest.hunting_for_tokens",
+      "npc": "oteryn:npc.jorge",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/tokens/programme",
+          "minimum": -1,
+          "maximum": -1,
+          "set": 0
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Oh that is most wonderful! Thank you! Just ask me what I have in stock at any time, there is a certain exchange rate for every item!"
+      ],
+      "sources": [
+        "https://tibia.fandom.com/index.php?curid=64418&oldid=999491#L58-L59,L75-L76 (yes)",
+        "https://tibia.fandom.com/index.php?curid=64418&oldid=999491#L61-L63 (npc-offers/r4_hunting_for_tokens.json#/offers/0)",
+        "https://tibia.fandom.com/index.php?curid=64418&oldid=999491#L68-L74 (npc-offers/r4_hunting_for_tokens.json#/offers/1)",
+        "https://tibia.fandom.com/index.php?curid=64418&oldid=999491#L51-L56 (npc-offers/r4_hunting_for_tokens.json#/offers/2)",
+        "https://tibia.fandom.com/index.php?curid=64418&oldid=999491#L84-L85 (npc-offers/r4_hunting_for_tokens.json#/offers/3)",
+        "https://tibia.fandom.com/wiki/Jorge/Transcripts#L13-L14 (npc-offers/r4_hunting_for_tokens.json#/offers/4)",
+        "https://tibia.fandom.com/index.php?curid=64418&oldid=999491#L65-L66 (npc-offers/r4_hunting_for_tokens.json#/offers/5)"
+      ]
+    }
+  ]
+}

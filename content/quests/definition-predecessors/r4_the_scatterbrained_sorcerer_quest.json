@@ -1,0 +1,9 @@
+{
+  "schema": 1,
+  "rows": [
+    {
+      "quest": "oteryn:quest.the_scatterbrained_sorcerer_quest",
+      "binding": "extends_definition"
+    }
+  ]
+}

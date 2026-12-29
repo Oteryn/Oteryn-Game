@@ -426,6 +426,80 @@ async fn exercise(h: &Harness) -> TestResult {
     .fetch_one(&h.pool)
     .await?;
     assert_eq!(grants, 3);
+
+    // Crystal actions_lever_brotherhood.lua:2-3,19-54. Visit both altars
+    // as Dread Lord with a purchased small diamond for each independent claim.
+    let levers = oteryn_gameplay_quests::quest::world_callbacks::load_for(lowered.catalogue())?;
+    let mut player = Parent { owner, admitted };
+    for (uid, output, approach) in [(3045, 7844, 1_i16), (3046, 7846, -1)] {
+        let lever = levers
+            .iter()
+            .find(|row| row.quest == join.quest && row.selector.unique == Some(uid))
+            .ok_or("Brotherhood lever")?;
+        let source = lever.selector.native.as_ref().ok_or("native lever")?;
+        let [diamond] = lever.offerings.as_slice() else {
+            return Err("one diamond offering".into());
+        };
+        assert_eq!((&diamond.item, diamond.count), (&item_key(3028), 1));
+        let altar = diamond.position;
+        super::l6_native_signs_fixtures::relocate(
+            &player.owner,
+            player.admitted.runtime_actor.ok_or("actor")?,
+            player.admitted.game_session_id,
+            Position {
+                y: altar
+                    .y
+                    .checked_add_signed(approach)
+                    .ok_or("altar approach")?,
+                ..altar
+            },
+        )
+        .await?;
+        input_item(
+            &player.owner,
+            fence.item_fence(),
+            diamond,
+            u64::from(uid),
+            true,
+        )
+        .await?;
+        player.drop_item(altar, 3028, 1).await?;
+        player
+            .use_item(source.position, source.appearance, None)
+            .await?;
+        let entries = player
+            .owner
+            .bundle_map()
+            .ok_or("world")?
+            .facts
+            .movement_item_entries();
+        assert_eq!(
+            entries
+                .iter()
+                .filter(|(pos, entry)| {
+                    (pos.x, pos.y, pos.floor) == (altar.x, altar.y, altar.floor)
+                        && entry.facts.appearance_id == output
+                })
+                .count(),
+            1,
+            "ground output for {uid}"
+        );
+        let [rank, claim] = lever.storage.as_slice() else {
+            return Err("rank and claim".into());
+        };
+        for (guard, expected) in [(rank, 4), (claim, 1)] {
+            assert_eq!(
+                super::classic_quests_fixtures::progress(
+                    &player.owner,
+                    &player.admitted,
+                    &authority,
+                    &guard.track
+                )
+                .await?,
+                expected
+            );
+        }
+    }
     eprintln!(
         "Brotherhood verified original Follower, three appearance grants, completion, Dread Lord and rejected repeat"
     );

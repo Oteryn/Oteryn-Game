@@ -6,6 +6,9 @@ use oteryn_protocol_oteryn::inventory_capacity::{
     CAPABILITY_INVENTORY_CAPACITY_V1, InventoryCapacity,
 };
 
+/// How long `Cap` waits for the database before it is left to the next poll.
+const CAP_WAIT: std::time::Duration = std::time::Duration::from_millis(500);
+
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn resident_origin(&self, admitted: AdmittedSession) -> Option<[u8; 16]> {
         self.owners.resident_origin(admitted).await
@@ -69,7 +72,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             (house, clock.map(|clock| clock.revision), weights)
         };
         let house_origin = house.then(|| *admitted.channel_id.as_bytes());
-        let budget = AdmissionRetryBudget::for_command(owner.root);
+        let mut budget = AdmissionRetryBudget::for_command(owner.root);
+        // The connection answers no command while this read waits, so it waits briefly.
+        budget.deadline = budget.deadline.min(tokio::time::Instant::now() + CAP_WAIT);
         // Each attempt waits for its turn at the holder. The wait ends one backoff before the
         // budget does, so a last attempt cannot hold the connection past it.
         let turns_end = budget

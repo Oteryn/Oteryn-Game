@@ -1,4 +1,4 @@
-"""Generate M01c's source-pinned, noncompleting native entry bindings."""
+"""Generate M01c's source-pinned native entry bindings."""
 
 import argparse
 import hashlib
@@ -494,24 +494,87 @@ def build_illuminator(root=ROOT):
     ]
     if len(parents) != 1:
         raise ValueError("M01C_ILLUMINATOR_PARENT_IDENTITY")
-    item = "oteryn:item.tibia.i51656"
-    items = [
-        (p.relative_to(root).as_posix(), r["definition"])
-        for p in sorted((root / "content/items/definitions").glob("items-*.json"))
-        for r in json.loads(p.read_bytes())["records"]
-        if r["definition"]["identity"]["key"] == item
-    ]
-    if (
-        len(items) != 1
-        or items[0][1]["semantics"]["presentation"]["value"]["name"]["value"]
-        != "scallop shell"
-    ):
-        raise ValueError("M01C_ILLUMINATOR_SHELL_IDENTITY")
+    shell = "oteryn:item.tibia.i51656"
+    horn = "oteryn:item.tibia.i51657"
+    expected = {shell: "scallop shell", horn: "sand-filled horn"}
+    items = {}
+    for shard in sorted((root / "content/items/definitions").glob("items-*.json")):
+        for row in json.loads(shard.read_bytes())["records"]:
+            definition = row["definition"]
+            key = definition["identity"]["key"]
+            if key in expected:
+                name = definition["semantics"]["presentation"]["value"]["name"]["value"]
+                if key in items or name != expected[key]:
+                    raise ValueError("M01C_ILLUMINATOR_ITEM_IDENTITY")
+                items[key] = shard.relative_to(root).as_posix() + ":" + key
+    if items.keys() != expected.keys():
+        raise ValueError("M01C_ILLUMINATOR_MISSING_ITEM")
+    steps = recipe["stages"]
+    if len(steps) != 5 or steps[-1]["kind"] != "complete":
+        raise ValueError("M01C_ILLUMINATOR_STAGES")
+    for index, item in enumerate((shell, shell, horn, horn)):
+        step = steps[index]
+        if (step["key"] != f"s{index + 1}" or step["count"] != 1
+                or step["kind"] != ("use" if index % 2 else "collect")
+                or step["target_items"][0]["item"]["key"] != item):
+            raise ValueError("M01C_ILLUMINATOR_STEP")
     raw = json.dumps(
         recipe, ensure_ascii=False, sort_keys=True, separators=(",", ":")
     ).encode()
     track = "oteryn:quest-progress/m01c-illuminator-route"
-    evidence = [path + ":s1", items[0][0] + ":" + item, parents[0] + ":" + parent]
+    evidence = [path + ":s1", items[shell], parents[0] + ":" + parent]
+    wiki = "https://tibia.fandom.com/index.php?curid=109156&oldid=1119531"
+    crystal = "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/scripts/actions/items/usable_outfit_items.lua"
+    outfit = "oteryn:outfit.illuminator"
+
+    def storage(before, after):
+        return [{"track": track, "minimum": before, "maximum": before, "set": after}]
+
+    def collect(stage, slug, item, sources):
+        return {
+            "key": f"s{stage}-{slug}",
+            "completes": False,
+            "trigger": {
+                "kind": "collect",
+                "collection": {
+                    "key": f"oteryn:quest-collection/m01c-illuminator-{slug}",
+                    "items": [{"item": item, "count": 1}],
+                    "storage": storage(stage - 1, stage),
+                    "sources": sources,
+                },
+            },
+        }
+
+    def use(stage, slug, item, addon):
+        reward = {"outfit": outfit, "addons": addon}
+        # Wyrdin identifies the accessories in the final report. Carried USE
+        # requires no conversation. The second grant also closes s5.
+        callback = {
+            "key": f"oteryn:quest-reward/m01c-illuminator-use-{slug}",
+            "quest": quest, "npc": "oteryn:npc.wyrdin",
+            "keywords": [], "topic": 0, "next_topic": 0,
+            "carried_item": item, "take": [{"item": item, "count": 1}],
+            "storage": storage(stage - 1, len(steps) if addon == 2 else stage),
+            "give": None, "outfit": reward, "addon_only": True,
+            "requires_outfits": [outfit], "forbids_addons": [reward],
+            "achievement": "oteryn:achievement/illuminator",
+            "achievement_requires_full_outfit": True,
+            "reply": ["Your illuminator robes look more impressive now."],
+            "sources": [
+                path + f":s{stage}", items[item], wiki,
+                "https://tibia.fandom.com/wiki/Between_the_Lines_Quest/Spoiler",
+                crystal + (":47" if addon == 1 else ":48"), crystal + ":57-101",
+            ],
+        }
+        if addon == 2:
+            callback["requires_addons"] = [{"outfit": outfit, "addons": 1}]
+            callback["sources"].append(path + ":s5")
+        return {
+            "key": f"s{stage}-use-{slug}",
+            "completes": addon == 2,
+            "trigger": {"kind": "carried_use", "callback": callback},
+        }
+
     return {
         "schema": 1,
         "quests": [
@@ -532,28 +595,12 @@ def build_illuminator(root=ROOT):
                     }
                 ],
                 "stages": [
-                    {
-                        "key": "s1-shell",
-                        "completes": False,
-                        "trigger": {
-                            "kind": "collect",
-                            "collection": {
-                                "key": "oteryn:quest-collection/m01c-illuminator-shell",
-                                "items": [{"item": item, "count": 1}],
-                                "storage": [
-                                    {
-                                        "track": track,
-                                        "minimum": 0,
-                                        "maximum": 0,
-                                        "set": 1,
-                                    }
-                                ],
-                                "sources": evidence,
-                            },
-                        },
-                    }
+                    collect(1, "shell", shell, evidence),
+                    use(2, "shell", shell, 1),
+                    collect(3, "horn", horn, [path + ":s3", items[horn], wiki]),
+                    use(4, "horn", horn, 2),
                 ],
-                "sources": evidence,
+                "sources": [*evidence, items[horn], wiki, crystal + ":47-48"],
             }
         ],
     }
@@ -604,6 +651,61 @@ def build_nightmare_beast():
     }
 
 
+def bind_falconer(binding, recipe, path, route, root):
+    shop = 'content/quests/task-board-catalogue.json'
+    offers = [row for row in json.loads((root / shop).read_bytes())['shop_offers']
+              if row['name'].startswith('Falconer (')]
+    if [(row['kind'], row['appearance_or_item'], row['addon'], row['points']) for row in offers] != [
+            ('Outfit', 1282, 0, 100000), ('Outfit', 1282, 1, 35000), ('Outfit', 1282, 2, 35000)]:
+        raise ValueError('Falconer shop offers changed')
+    wiki = 'https://tibia.fandom.com/index.php?curid=96700&oldid=1187330'
+    crystal = 'crystalserver@201189f8:data/scripts/lib/task_board_shop.lua:64-90'
+    binding['sources'] = [*binding['sources'], *(path + f':s{i}' for i in range(2, 6)),
+                          wiki, crystal, shop, 'content/creatures/definitions/creatures-00000-00499.json']
+
+    def hunt(number, target):
+        # These two targets and counts are the chosen recipe, not weekly board rolls.
+        stage = recipe['stages'][number - 1]
+        if (stage['key'], stage['kind'], stage['targets']) != (f's{number}', 'kill', [target]):
+            raise ValueError('Falconer hunt changed')
+        slug = target.lower().replace(' ', '-')
+        kills = f'oteryn:quest-progress/m01c-falconer-{slug}s'
+        binding['tracks'].append({'key': kills, 'initial': 0, 'minimum': 0, 'maximum': stage['count']})
+        binding['stages'].append({'key': f's{number}-{slug}', 'completes': False, 'trigger': {
+            'kind': 'kill', 'counter': {
+                'key': f'oteryn:quest-transition/native-kills/m01c-falconer-{slug}',
+                'creature': 'oteryn:creature.' + slug.replace('-', '_'), 'track': kills,
+                'gate': route, 'gate_value': number - 1, 'maximum': stage['count'],
+                'advance_gate_to': number,
+            },
+        }})
+
+    def guard(track, before, after):
+        return {'track': track, 'minimum': before, 'maximum': before, 'set': after}
+
+    def purchase(key, addon, storage, completes=False):
+        binding['stages'].append({'key': key, 'completes': completes, 'trigger': {
+            'kind': 'task_board_use', 'usage': {
+                'key': f'oteryn:quest-task-board-use/m01c-falconer-{key}',
+                'programme': {'purchase': {'offer': offers[addon]['id']}},
+                'storage': storage, 'sources': [path + ':' + key[:2], wiki, crystal, shop],
+            },
+        }})
+
+    hunt(2, 'Dragon')
+    purchase('s3-base', 0, [guard(route, 2, 3)])
+    hunt(4, 'Dragon Lord')
+    # Either addon may come first. An already-owned receipt for the same addon
+    # cannot stand in for the other one.
+    held = 'oteryn:quest-progress/m01c-falconer-addons'
+    binding['tracks'].append({'key': held, 'initial': 0, 'minimum': 0, 'maximum': 3})
+    for addon in (1, 2):
+        purchase(f's5-addon-{addon}', addon, [guard(route, 4, 4), guard(held, 0, addon)])
+        purchase(f's5-addon-{addon}-last', addon,
+                 [guard(route, 4, 5), guard(held, 3 - addon, 3)], completes=True)
+    binding['tracks'].sort(key=lambda row: row['key'])
+
+
 def build_task_board(slug, root=ROOT):
     quest, level = {
         "falconer": ("oteryn:quest.falconer_outfits_quest", 100),
@@ -621,22 +723,58 @@ def build_task_board(slug, root=ROOT):
             'key':f'oteryn:quest-task-board-use/m01c-{slug}', 'programme':'weekly',
             'storage':[{'track':track,'minimum':0,'maximum':0,'set':1}], 'sources':evidence}}}],
         'sources':evidence}]}
+    if slug == 'falconer':
+        bind_falconer(document['quests'][0], recipe, path, track, root)
     if slug == 'feral-trappers':
-        stage = next(row for row in recipe['stages'] if row['key'] == 's2')
-        if (stage['kind'], stage['count'], stage['targets']) != ('kill', 25, ['Crocodile']):
-            raise ValueError('M01C_FERAL_TRAPPERS_CROCODILE_RECIPE')
         binding = document['quests'][0]
-        kills = 'oteryn:quest-progress/m01c-feral-trappers-crocodiles'
-        binding['tracks'].insert(0, {'key': kills, 'initial': 0, 'minimum': 0, 'maximum': stage['count']})
-        binding['stages'].append({'key': 's2-crocodile', 'completes': False, 'trigger': {
-            'kind': 'kill', 'counter': {
-                'key': 'oteryn:quest-transition/native-kills/m01c-feral-trappers-crocodile',
-                'creature': 'oteryn:creature.crocodile', 'track': kills, 'gate': track,
-                'gate_value': 1, 'maximum': stage['count'], 'advance_gate_to': 2,
-            },
-        }})
-        binding['sources'] = [*evidence, path + ':s2',
-            'https://tibia.fandom.com/index.php?curid=110525&oldid=1187331']
+        stages = recipe['stages']
+        shop = 'content/quests/task-board-catalogue.json'
+        offers = json.loads((root / shop).read_bytes())['shop_offers']
+        wiki = 'https://tibia.fandom.com/wiki/Feral_Trappers_Quest/Spoiler'
+        crystal = 'https://github.com/zimbadev/crystalserver/blob/201189f8/data/scripts/lib/task_board_shop.lua#L37-L63'
+        if len(stages) != 8 or stages[-1]['kind'] != 'complete':
+            raise ValueError('M01C_FERAL_TRAPPERS_COMPLETION_RECIPE')
+        # The personal hunts are the selected Oteryn adaptation. Only the native
+        # shop handles points, outfit grants and the full-outfit achievement.
+        binding['sources'] = [*evidence, *(path + ':' + row['key'] for row in stages[1:]),
+                              'https://tibia.fandom.com/index.php?curid=110525&oldid=1187331',
+                              wiki, crystal, shop]
+        for addon, target in enumerate(('Crocodile', 'Tarantula', 'Hydra')):
+            hunt_value = 2 + addon * 2
+            hunt, purchase = stages[hunt_value - 1:hunt_value + 1]
+            if (hunt['kind'], hunt['count'], hunt['targets']) != ('kill', 25, [target]):
+                raise ValueError('M01C_FERAL_TRAPPERS_HUNT_RECIPE')
+            creature = target.lower()
+            kills = f'oteryn:quest-progress/m01c-feral-trappers-{creature}s'
+            binding['tracks'].append({'key': kills, 'initial': 0, 'minimum': 0, 'maximum': hunt['count']})
+            binding['stages'].append({'key': f's{hunt_value}-{creature}', 'completes': False, 'trigger': {
+                'kind': 'kill', 'counter': {
+                    'key': f'oteryn:quest-transition/native-kills/m01c-feral-trappers-{creature}',
+                    'creature': f'oteryn:creature.{creature}', 'track': kills, 'gate': track,
+                    'gate_value': hunt_value - 1, 'maximum': hunt['count'], 'advance_gate_to': hunt_value,
+                },
+            }})
+            part = ('Base Outfit', 'Addon 1', 'Addon 2')[addon]
+            offer, = (row for row in offers if row['name'] == f'Feral Trapper ({part})')
+            if (offer['kind'], offer['addon'], purchase['kind']) != ('Outfit', addon, 'use'):
+                raise ValueError('M01C_FERAL_TRAPPERS_SHOP_RECIPE')
+            # s7 and s8 are one receipt: the final addon completes the quest.
+            final = addon == 2
+            sources = [path + ':' + purchase['key'], shop + f":offer-{offer['id']}", crystal, wiki]
+            if final:
+                sources.append(path + ':s8')
+            suffix = ('base', 'addon-1', 'addon-2')[addon]
+            binding['stages'].append({
+                'key': f"{purchase['key']}-{suffix}", 'completes': final,
+                'trigger': {'kind': 'task_board_use', 'usage': {
+                    'key': f'oteryn:quest-task-board-use/m01c-feral-trappers-{suffix}',
+                    'programme': {'purchase': {'offer': offer['id']}},
+                    'storage': [{'track': track, 'minimum': hunt_value, 'maximum': hunt_value,
+                                 'set': len(stages) if final else hunt_value + 1}],
+                    'sources': sources,
+                }},
+            })
+        binding['tracks'].sort(key=lambda row: row['key'])
     return document
 
 
@@ -720,6 +858,7 @@ def build_ancient_aucar(root=ROOT):
             },
         }
     ]
+    finishes = []
     for addon, creature, area, equipped in (
         (1, bosses[0][1], ahau, body),
         (2, "oteryn:creature.mitmah_vanguard", mitmah, ()),
@@ -728,7 +867,7 @@ def build_ancient_aucar(root=ROOT):
             "key": transition + f"addon{addon}",
             "creature": creature,
             "track": prefix + f"addon{addon}",
-            "gate": prefix + "addons",
+            "gate": prefix + ("addon2" if addon == 1 else "addons"),
             "gate_value": 0,
             "minimum": 0,
             "maximum": 1,
@@ -751,6 +890,27 @@ def build_ancient_aucar(root=ROOT):
                 "trigger": {"kind": "kill", "counter": counter},
             }
         )
+        # Either addon can be last. Ahau must check and consume the set in
+        # the completing transaction. Vanguard already grants its addon on
+        # every eligible first kill, so its second counter only records s6.
+        key = "s6-ahau" if addon == 1 else "s6-mitmah"
+        finish = {
+            **counter,
+            "key": transition + key,
+            "gate": prefix + ("addon2" if addon == 1 else "addon1"),
+            "gate_value": 1,
+            "track": prefix + "addons",
+        }
+        if addon == 2:
+            del finish["outfit_reward"]
+        finishes.append(
+            {
+                "key": key,
+                "completes": True,
+                "trigger": {"kind": "kill", "counter": finish},
+            }
+        )
+    stages.extend(finishes)
     return {
         "schema": 1,
         "quests": [
@@ -766,11 +926,14 @@ def build_ancient_aucar(root=ROOT):
                 "stages": stages,
                 "sources": [
                     path + ":s1",
+                    path + ":s6",
                     bosses[0][0] + ":Ahau",
                     parents[0] + ":City of Gold",
                     "docs/reference/content-prep/M25-boss2-sources.md:Crystal arena bounds",
                     "https://www.tibiawiki.com.br/index.php?curid=58011&oldid=409735",
                     "https://tibia.fandom.com/index.php?curid=101462&oldid=1045730",
+                    "https://tibia.fandom.com/index.php?curid=101463&oldid=1045728",
+                    "https://tibia.fandom.com/wiki/Warrior_of_the_Iks",
                 ],
             }
         ],

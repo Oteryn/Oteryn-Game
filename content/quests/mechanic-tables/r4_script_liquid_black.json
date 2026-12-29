@@ -1,0 +1,77 @@
+{
+  "schema": 1,
+  "rows": [
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/liquid-black/golden-anchor",
+      "on": {
+        "tool": {
+          "items": [
+            "oteryn:item.tibia.i14019"
+          ],
+          "targets": [
+            13941,
+            13942
+          ]
+        }
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "move": {
+                "to": {
+                  "position": {
+                    "x": 33640,
+                    "y": 31379,
+                    "floor": -9
+                  }
+                },
+                "effect": 11
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/deeplings_worldchange/actions_golden_anchor.lua:1-20",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:66",
+        "https://tibia.fandom.com/wiki/Liquid_Black_Quest/Spoiler#Anchor_(for_addon_2)"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/liquid-black/notes-and-coordinates",
+      "on": {
+        "use": {
+          "items": [
+            "oteryn:item.tibia.i14176"
+          ]
+        }
+      },
+      "require": [],
+      "then": [
+        {
+          "after_ms": 0,
+          "only_if": [],
+          "otherwise": "skip",
+          "do": [
+            {
+              "message": {
+                "text": "The scribblings seem to describe an underground machine. There are also some cryptic coordinates written on it."
+              }
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/liquid_black/actions_notescoordinates.lua:3-16",
+        "https://tibia.fandom.com/wiki/Liquid_Black_Quest/Spoiler#The_First_Visitor"
+      ]
+    }
+  ]
+}

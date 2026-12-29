@@ -261,7 +261,10 @@ async fn run_fixture(harness: &Harness, case: Scenario) -> TestResult {
     owner.admit_progression_session(&mut admitted).await;
     seed_experience(&owner, session, 92, 2_347_900, 54).await?;
     let formula = native.training_formula().ok_or("training formula")?;
-    if matches!(case, Scenario::ClientPlayer | Scenario::Player | Scenario::LostResult) {
+    if matches!(
+        case,
+        Scenario::ClientPlayer | Scenario::Player | Scenario::LostResult
+    ) {
         use crate::gameplay_transport::spell_character_facts::{
             CastFactsLoad, load_character_cast_facts,
         };
@@ -398,11 +401,13 @@ async fn run_fixture(harness: &Harness, case: Scenario) -> TestResult {
         None
     };
     let _login_clock = login_decision.map(|decided_at| {
-        login_protection_clock::at(if matches!(case, Scenario::Player | Scenario::ClientPlayer) {
-            decided_at
-        } else {
-            decided_at + 10
-        })
+        login_protection_clock::at(
+            if matches!(case, Scenario::Player | Scenario::ClientPlayer) {
+                decided_at
+            } else {
+                decided_at + 10
+            },
+        )
     });
     let initialization = AdmissionRetryBudget::for_root(&session, &harness.root);
     assert!(
@@ -413,7 +418,12 @@ async fn run_fixture(harness: &Harness, case: Scenario) -> TestResult {
                     return false;
                 }
                 // The frozen combat clock cannot advance the source-map retry gate.
-                owner.states.spell_states.lock().await.next_map_initialization_pass_us = 0;
+                owner
+                    .states
+                    .spell_states
+                    .lock()
+                    .await
+                    .next_map_initialization_pass_us = 0;
                 owner.ensure_source_map_initialized().await
             }),
         )
@@ -893,11 +903,17 @@ async fn readmit_target(
     let current = AdmissionRetryBudget::for_root(&session, owner.root)
         .retry_durability("target_session", || store.try_current_session(session))
         .await?;
-    let fence = owner
-        .current_quest_fence(session)
-        .await
-        .map_err(|()| "target position fence unavailable")?
-        .ok_or("target position fence")?;
+    let fence = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            if let Ok(fence) = owner.current_quest_fence(session).await {
+                return fence;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    })
+    .await
+    .map_err(|_| "target position fence unavailable")?
+    .ok_or("target position fence")?;
     assert!(owner.track_restored(session, target, &AdmissionPosition::FirstLogin, fence));
     place(owner, target, at(1, 10)).await?;
     let admitted = AdmittedSession {

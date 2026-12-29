@@ -210,7 +210,14 @@ async fn scenario(admin: String) -> TestResult {
                 );
                 assert_eq!(antidup::totals(&harness.pool).await?, before_retry);
             }
-            assert_eq!(wire.look(ItemLookTarget::Item(book)).await?, expected);
+            let shown = wire.look(ItemLookTarget::Item(book)).await?;
+            if let (ItemLookResult::Text(shown), ItemLookResult::Text(spells)) = (&shown, &expected) {
+                // The ordinary description comes first, the spells of the vocation follow.
+                let item = shown.strip_suffix(spells.as_str()).ok_or("spell list")?;
+                assert!(item.starts_with("You see ") && item.ends_with('\n'), "{item}");
+            } else {
+                assert_eq!(shown, expected);
+            }
             let forged = ItemHandle::new(u64::MAX).ok_or("forged handle")?;
             assert_eq!(wire.look(ItemLookTarget::Item(forged)).await?,
                 ItemLookResult::Refused(ItemLookRefusal::NotAvailable));

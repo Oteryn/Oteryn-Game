@@ -607,6 +607,9 @@ pub async fn prepare_direct(
             target: CueTarget::Tile(cue),
         });
     }
+    crate::gameplay_transport::rune_use_bridge::replay::bind_original_use(
+        &mut batch, legacy, rune,
+    )?;
     let presentation = states
         .presentations
         .as_mut()
@@ -717,6 +720,7 @@ pub async fn prepare(
     training_occurrence: BuildOccurrence,
     now: SemanticTimeMicros,
     rune: Option<&ItemSpellCastIntent>,
+    legacy: Option<&LegacyRuneUse>,
     group: &FamiliarGroupSnapshot,
     black: Option<bool>,
     corpse: Result<DurableCorpseReservation, SpellCastDisposition>,
@@ -876,6 +880,9 @@ pub async fn prepare(
         binding: SUCCESS_EFFECT.into(),
         target: crate::spell::spell_presentations::CueTarget::Tile(cue),
     });
+    crate::gameplay_transport::rune_use_bridge::replay::bind_original_use(
+        &mut batch, legacy, rune,
+    )?;
     let presentation = states
         .presentations
         .as_mut()

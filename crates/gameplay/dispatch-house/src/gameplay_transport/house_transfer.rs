@@ -96,6 +96,20 @@ pub fn handoff_continuity(
     }
 }
 
+/// A House exit joins the Channel with a full snapshot, so the account's achievement
+/// notices start over there at revision 0 when the client selected them.
+pub fn channel_entry_continuity(handed_off: SessionContinuity) -> SessionContinuity {
+    SessionContinuity {
+        achievement_notice_revision: handed_off
+            .selected_capabilities
+            .contains(
+                oteryn_protocol_oteryn::achievement_notices::CAPABILITY_ACHIEVEMENT_NOTICES_V1,
+            )
+            .then_some(0),
+        ..handed_off
+    }
+}
+
 /// The House tile behind the entrance at `origin`, and what its door asks for.
 pub fn door_destination(
     owner: &AdmissionOwners<'_, '_, '_>,
@@ -861,6 +875,9 @@ impl<H: HouseHost> HouseOwner<'_, '_, '_, '_, H> {
         next.item_fence = oteryn_gameplay_dispatch_core::gameplay_transport::item_fence_of(current);
         next.continuity =
             handoff_continuity(admitted.continuity, selected, ack.connection_generation);
+        if intent.exit {
+            next.continuity = channel_entry_continuity(next.continuity);
+        }
         // Actor rate observations survive the destination's new command namespace.
         next.continuity.combat.target_intents = admitted.continuity.combat.target_intents;
         next.continuity.combat.mode_intents = admitted.continuity.combat.mode_intents;

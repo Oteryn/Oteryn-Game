@@ -341,9 +341,16 @@ async fn journey(h: &Harness) -> TestResult {
     eprintln!("Starting {} without progress", hat.quest);
     say!(norma, "hi");
     say!(norma, "hat");
-    say!(norma, "yes");
+    let instructions = say!(norma, "yes");
     stage(h, step("hat-start")?, [1, 1]).await?;
-    // The generated acceptance line omits the list. Ask again for the recipe.
+    assert!(
+        instructions
+            .iter()
+            .any(|line| line.contains("legion helmet")
+                && line.contains("100 chicken feathers")
+                && line.contains("50 honeycombs")),
+        "{instructions:?}"
+    );
     let recipe = say!(norma, "hat");
     assert!(
         recipe
@@ -416,14 +423,16 @@ async fn journey(h: &Harness) -> TestResult {
     visit!(positions[2]);
     say!(amber, "hi");
     say!(amber, "addon");
-    // Crystal accepts "leather" at topic 1. The generated offer uses exact words.
-    say!(amber, "leather");
+    let short_offer = say!(amber, "leather");
+    say!(amber, "bye");
+    say!(amber, "hi");
+    say!(amber, "addon");
+    assert_eq!(say!(amber, "minotaur leather"), short_offer);
     say!(amber, "yes");
     stage(h, step("backpack-start")?, [1, 1]).await?;
     say!(amber, "bye");
     say!(amber, "hi");
-    let paid_at = h.root.quest_clock_seconds().await?;
-    let _clock = h.root.scoped_test_quest_clock(paid_at)?;
+    let before = h.root.quest_clock_seconds().await?;
     say!(amber, "backpack");
     say!(amber, "yes");
     stage(h, leather, [2, 2]).await?;
@@ -435,8 +444,16 @@ async fn journey(h: &Harness) -> TestResult {
             .bind(&timer.track)
             .fetch_one(&h.pool)
             .await?;
-    assert_eq!(stamp, paid_at);
-    h.root.advance_test_quest_clock(i64::from(seconds) - 1)?;
+    let after = h.root.quest_clock_seconds().await?;
+    assert!((before..=after).contains(&stamp));
+    // Ten minutes short of the wait, so the test's own running time cannot complete it.
+    let short = 600;
+    assert!(i64::from(seconds) > short);
+    super::classic_quests_fixtures::age_quest_track(h, &timer.track, i64::from(seconds) - short)
+        .await?;
+    owner
+        .refresh_quest_session(admitted.game_session_id, false)
+        .await;
     say!(amber, "bye");
     say!(amber, "hi");
     command += 1;
@@ -449,7 +466,10 @@ async fn journey(h: &Harness) -> TestResult {
     stage(h, leather, [2, 2]).await?;
     grants(h, &[0, 2]).await?;
     say!(amber, "bye");
-    h.root.advance_test_quest_clock(1)?;
+    super::classic_quests_fixtures::age_quest_track(h, &timer.track, short).await?;
+    owner
+        .refresh_quest_session(admitted.game_session_id, false)
+        .await;
     say!(amber, "hi");
     say!(amber, "addon");
     stage(h, backpack, [3, 4]).await?;
@@ -499,5 +519,11 @@ async fn grants(h: &Harness, bits: &[u8]) -> TestResult {
     .await?;
     assert_eq!(saved, expected);
     assert_eq!(receipts, expected);
+    let awards: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM game_account_achievements WHERE achievement_key = 'oteryn:achievement/exemplary_citizen'",
+    )
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!(awards, i64::from(bits.contains(&1) && bits.contains(&2)));
     Ok(())
 }

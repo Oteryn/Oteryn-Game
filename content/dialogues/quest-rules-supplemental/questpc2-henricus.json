@@ -44,12 +44,24 @@
       ]
     },
     {
+      "key": "oteryn:quest-progress/quest/u8_2/the_inquisition_quest/mission05",
+      "quest": "oteryn:quest.the_inquisition_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 3,
+      "sources": [
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/henricus.lua:144-166",
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/henricus.lua:291-299"
+      ]
+    },
+    {
       "key": "oteryn:quest-progress/quest/u8_2/the_inquisition_quest/mission07",
       "quest": "oteryn:quest.the_inquisition_quest",
       "initial": 0,
       "min": 0,
       "max": 5,
       "sources": [
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/henricus.lua:244-256",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/henricus.lua:307-310"
       ]
     },
@@ -582,6 +594,359 @@
       ]
     },
     {
+      "key": "oteryn:quest-npc/the_inquisition/henricus/essence-start",
+      "quest": "oteryn:quest.the_inquisition_quest",
+      "npc": "oteryn:npc.henricus",
+      "trigger": "say",
+      "keywords": [
+        "mission",
+        "report"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_2/the_inquisition_quest/questline",
+          "op": "eq",
+          "value": 14
+        }
+      ],
+      "reply": [
+        "You've handled heretics, witches, vampires and ghosts. Now be prepared to face the most evil creatures we are fighting - demons. Your new task is extremely simple, though far from easy. ...",
+        "Go and slay demonic creatures wherever you find them. Bring me 20 of their essences as a proof of your accomplishments."
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/quest/u8_2/the_inquisition_quest/questline",
+          "value": 15
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/quest/u8_2/the_inquisition_quest/mission05",
+          "value": 1
+        },
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "sources": [
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/henricus.lua:144-151"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/the_inquisition/henricus/essence-hand-in",
+      "quest": "oteryn:quest.the_inquisition_quest",
+      "npc": "oteryn:npc.henricus",
+      "trigger": "say",
+      "keywords": [
+        "mission",
+        "report"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_2/the_inquisition_quest/questline",
+          "op": "eq",
+          "value": 15
+        },
+        {
+          "kind": "item",
+          "op": "ge",
+          "item": "oteryn:item.tibia.i6499",
+          "count": 20
+        }
+      ],
+      "reply": [
+        "You're indeed a dedicated protector of the true believers. Don't stop now. Kill as many of these creatures as you can. ...",
+        "I also have a reward for your great efforts. Talk to me about your demon hunter {outfit} anytime from now on. Afterwards, let's talk about the next mission that's awaiting you."
+      ],
+      "effects": [
+        {
+          "kind": "take_item",
+          "item": "oteryn:item.tibia.i6499",
+          "count": 20
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/quest/u8_2/the_inquisition_quest/questline",
+          "value": 16
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/quest/u8_2/the_inquisition_quest/mission05",
+          "value": 2
+        },
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "sources": [
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/henricus.lua:152-163"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/the_inquisition/henricus/essence-missing",
+      "quest": "oteryn:quest.the_inquisition_quest",
+      "npc": "oteryn:npc.henricus",
+      "trigger": "say",
+      "keywords": [
+        "mission",
+        "report"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_2/the_inquisition_quest/questline",
+          "op": "eq",
+          "value": 15
+        },
+        {
+          "kind": "item",
+          "op": "lt",
+          "item": "oteryn:item.tibia.i6499",
+          "count": 20
+        }
+      ],
+      "reply": [
+        "You need 20 of them."
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "sources": [
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/henricus.lua:152-163"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/the_inquisition/henricus/essence-reminder",
+      "quest": "oteryn:quest.the_inquisition_quest",
+      "npc": "oteryn:npc.henricus",
+      "trigger": "say",
+      "keywords": [
+        "mission",
+        "report"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_2/the_inquisition_quest/questline",
+          "op": "eq",
+          "value": 16
+        }
+      ],
+      "reply": [
+        "Talk to me about your {outfit} anytime from now on. Afterwards, let's talk about the next mission that's awaiting you."
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "sources": [
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/henricus.lua:164-166"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/the_inquisition/henricus/demon-hunter-outfit",
+      "quest": "oteryn:quest.the_inquisition_quest",
+      "npc": "oteryn:npc.henricus",
+      "trigger": "say",
+      "keywords": [
+        "outfit"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_2/the_inquisition_quest/questline",
+          "op": "eq",
+          "value": 16
+        }
+      ],
+      "reply": [
+        "Here is your demon hunter outfit. You deserve it. Unlock more addons by completing more missions."
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/quest/u8_2/the_inquisition_quest/questline",
+          "value": 17
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/quest/u8_2/the_inquisition_quest/mission05",
+          "value": 3
+        },
+        {
+          "kind": "outfit",
+          "look_type": 288,
+          "addon": 0
+        },
+        {
+          "kind": "outfit",
+          "look_type": 289,
+          "addon": 0
+        },
+        {
+          "kind": "magic_effect",
+          "effect": "CONST_ME_MAGIC_BLUE"
+        },
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "sources": [
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/henricus.lua:291-299"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/the_inquisition/henricus/nexus-report",
+      "quest": "oteryn:quest.the_inquisition_quest",
+      "npc": "oteryn:npc.henricus",
+      "trigger": "say",
+      "keywords": [
+        "mission",
+        "report"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_2/the_inquisition_quest/questline",
+          "op": "between",
+          "value": 21,
+          "maximum": 22
+        }
+      ],
+      "reply": [
+        "Your current mission is to destroy the shadow nexus in the Demon Forge. Are you done with that mission?"
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 6
+        }
+      ],
+      "sources": [
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/henricus.lua:196-198"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/the_inquisition/henricus/nexus-unfinished",
+      "quest": "oteryn:quest.the_inquisition_quest",
+      "npc": "oteryn:npc.henricus",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_2/the_inquisition_quest/questline",
+          "op": "eq",
+          "value": 21
+        }
+      ],
+      "reply": [
+        "Come back when you have destroyed the shadow nexus."
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "sources": [
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/henricus.lua:244-256"
+      ],
+      "topics": [
+        6
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/the_inquisition/henricus/nexus-complete",
+      "quest": "oteryn:quest.the_inquisition_quest",
+      "npc": "oteryn:npc.henricus",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_2/the_inquisition_quest/questline",
+          "op": "eq",
+          "value": 22
+        }
+      ],
+      "reply": [
+        "Incredible! You're a true defender of faith! I grant you the title of a High Inquisitor for your noble deeds. From now on you can obtain the blessing of the inquisition which makes the pilgrimage of ashes obsolete ...",
+        "The blessing of the inquisition will bestow upon you all available blessings for a slightly higher price than if you'd buy them separately. Also, don't forget to ask me about your {outfit} to receive the final addon as demon hunter."
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/quest/u8_2/the_inquisition_quest/questline",
+          "value": 23
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/quest/u8_2/the_inquisition_quest/mission07",
+          "value": 3
+        },
+        {
+          "kind": "achievement",
+          "name": "High Inquisitor"
+        },
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "sources": [
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/henricus.lua:244-256"
+      ],
+      "topics": [
+        6
+      ],
+      "completes": true
+    },
+    {
+      "key": "oteryn:quest-npc/the_inquisition/henricus/nexus-reminder",
+      "quest": "oteryn:quest.the_inquisition_quest",
+      "npc": "oteryn:npc.henricus",
+      "trigger": "say",
+      "keywords": [
+        "mission",
+        "report"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u8_2/the_inquisition_quest/questline",
+          "op": "eq",
+          "value": 23
+        }
+      ],
+      "reply": [
+        "Don't forget to ask me about your {outfit} to receive the final addon as demon hunter."
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "sources": [
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/henricus.lua:199-201"
+      ]
+    },
+    {
       "key": "oteryn:quest-npc/the_inquisition/henricus/decline",
       "quest": "oteryn:quest.the_inquisition_quest",
       "npc": "oteryn:npc.henricus",
@@ -604,7 +969,8 @@
       ],
       "topics": [
         2,
-        3
+        3,
+        6
       ]
     },
     {

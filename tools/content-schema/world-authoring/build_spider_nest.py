@@ -22,14 +22,16 @@ def project_layers(source):
 
     entry, arrival = source["entry"]
     exit_cell, return_cell = source["exit"]
+    # The pads keep the ground of the source map. A trapdoor such as 432 would drop the
+    # player a floor before the passage checks the entry.
     pads = [
-        tile(arrival, 432),
-        tile(exit_cell, 432),
-        tile(return_cell, 432),
+        tile(arrival, 355),
+        tile(exit_cell, 355),
+        tile(return_cell, 4517),
         tile(source["home"], 355),
     ]
     return [
-        {"key": source["open_layer"], "tiles": [tile(entry, 432), *pads]},
+        {"key": source["open_layer"], "tiles": [tile(entry, 4524), *pads]},
         # Web 12747 is decorative. A tile without walkable ground closes this entrance.
         {"key": source["sealed_layer"], "tiles": [tile(entry, 12747), *pads]},
     ]

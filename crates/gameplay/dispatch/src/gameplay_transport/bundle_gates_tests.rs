@@ -1622,6 +1622,10 @@ const CONSTRUCTIONS: &[(&str, usize)] = &[
         1,
     ),
     (
+        "gameplay_transport/postgres_tests/quest_full_podzilla_quest.rs",
+        1,
+    ),
+    (
         "gameplay_transport/postgres_tests/quest_full_poltergeist_outfits_quest.rs",
         1,
     ),
@@ -1643,6 +1647,10 @@ const CONSTRUCTIONS: &[(&str, usize)] = &[
     ),
     (
         "gameplay_transport/postgres_tests/quest_full_the_ancient_tombs_quest.rs",
+        1,
+    ),
+    (
+        "gameplay_transport/postgres_tests/quest_full_the_inquisition_quest.rs",
         1,
     ),
     (

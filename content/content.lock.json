@@ -50,7 +50,7 @@
     "declarations": "1d7293bf13ed312c5ac992774fedf42d53aef807",
     "editor": "ab1aec83a9eddfd99c5ad26c0a7db5042512ef1a",
     "imports": "0bfcb4fce6dcdb69baf240b8e2f8624ba4e6f7c9",
-    "reference": "74637aec338a88896d12e4b2e9c88a4cea54530f",
+    "reference": "5fe87315109faf9e93cebed02467905a9ce31c37",
     "sources": "8111e1f5cf3121b31b0d23ebecf094c0b48af62d"
   },
   "project_revision": "tree-npc-reviewed-definitions-r1",
@@ -163,7 +163,7 @@
             "kind": "rust_serde",
             "path": "apps/game-server/src/content/native_gameplay.rs#CreatureProfilesDocument"
           },
-          "sha256": "f8ec84d46226c87281327ceda2cae997a295a8e787f13eee27e01f07c4e294f2"
+          "sha256": "f9addd04c4cee2e56baf4fd6b55917f7377c2cf7198993f3c05b6d5416568517"
         },
         {
           "creates_canonical_identities": false,
@@ -234,7 +234,7 @@
         {
           "creates_canonical_identities": false,
           "path": "content/items/definitions/spell-native-profiles.json",
-          "record_count": 12641,
+          "record_count": 12652,
           "representation": "native_profile_overlay",
           "runtime_activation": false,
           "schema": "OTERYN_NATIVE_ITEM_PROFILES/v1",
@@ -242,7 +242,7 @@
             "kind": "rust_serde",
             "path": "apps/game-server/src/content/native_gameplay.rs#ItemProfilesDocument"
           },
-          "sha256": "a0c6c91b6c20b872dc6f18e73bd0b5699c9c6afbfa9d06bd17277a984ad95774"
+          "sha256": "3feb257a7cfae0acd149799f9513d36968dd7e5d088a6281c97726ddf5bdfa3b"
         },
         {
           "creates_canonical_identities": false,
@@ -301,7 +301,7 @@
         {
           "creates_canonical_identities": false,
           "path": "content/presentations/bindings/client-ids.json",
-          "record_count": 428,
+          "record_count": 429,
           "representation": "client_id_bindings",
           "runtime_activation": false,
           "schema": "OTERYN_PRESENTATION_CLIENT_IDS/v1",
@@ -309,7 +309,7 @@
             "kind": "source_validator",
             "path": "tools/content-schema/native-gameplay/test_presentation_bindings.py"
           },
-          "sha256": "0cb9d7732e8943bf4c7c838b80b481906cfec488f0d972ad6731f6301a84ff27"
+          "sha256": "5fa8871229cfb547ed0c1744a2b9706377a1c5798fa45badb617d2d776c8df87"
         },
         {
           "creates_canonical_identities": false,

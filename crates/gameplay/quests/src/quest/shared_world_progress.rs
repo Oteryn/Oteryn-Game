@@ -985,6 +985,12 @@ mod native_cycle_tests {
                     ("oteryn:achievement/dazzler", 50),
                     ("oteryn:achievement/hive_blinder", 100),
                 ]
+            } else if index == 4 {
+                &[
+                    ("oteryn:achievement/guard_killer", 10),
+                    ("oteryn:achievement/hive_infiltrator", 50),
+                    ("oteryn:achievement/exterminator", 100),
+                ]
             } else {
                 &[]
             };

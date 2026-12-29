@@ -106,3 +106,35 @@ async fn exercise(h: &Harness) -> TestResult {
     }
     Ok(())
 }
+
+// Check the generated personal stacks independently of the disabled raid.
+// Boss settlement still scales the chance by the participant's contribution.
+#[test]
+fn mutated_pumpkin_personal_loot_has_fixed_stack_sizes() -> TestResult {
+    use crate::content::creature_reward::LootTablesSection;
+
+    let source: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../../content/loot/the-mutated-pumpkin.json"
+    ))?;
+    let section: LootTablesSection = serde_json::from_slice(include_bytes!(
+        "../../../../../../tools/content-schema/native-gameplay/loot-tables.json"
+    ))?;
+    let table = section
+        .tables
+        .iter()
+        .find(|table| source["table"] == table.identity.key.as_str())
+        .ok_or("Mutated Pumpkin loot table")?;
+    let stacks = source["entries"].as_array().ok_or("personal stacks")?;
+    assert_eq!(stacks.len(), 2);
+    for stack in stacks {
+        let entry = table
+            .entries
+            .iter()
+            .find(|entry| stack["item"] == entry.item.key.as_str())
+            .ok_or("missing personal drop")?;
+        assert_eq!(entry.probability_ppm, Some(1_000_000));
+        assert_eq!(entry.min_count, entry.max_count);
+        assert_eq!(stack["count"], entry.min_count);
+    }
+    Ok(())
+}

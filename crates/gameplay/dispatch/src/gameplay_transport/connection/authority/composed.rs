@@ -85,8 +85,31 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
             oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT
                 | oteryn_protocol_oteryn::quick_loot::COMMAND_TYPE_QUICK_LOOT
                 | oteryn_protocol_oteryn::quick_loot::COMMAND_TYPE_QUICK_LOOT_V2
+                | oteryn_protocol_oteryn::quick_loot::COMMAND_TYPE_QUICK_LOOT_DESTINATIONS
+                | oteryn_protocol_oteryn::quick_loot::COMMAND_TYPE_QUICK_LOOT_DISTRIBUTE
         ) && self.journal_of(&fence).is_some()
         {
+            return Ok(None);
+        }
+        // The looks of the Stash, the loot list and the Forge store no receipt, so there is none
+        // to find. A payload that does not decode still looks for one.
+        let only_looks = {
+            use oteryn_protocol_oteryn::{item_forge, stash};
+            match command.command_type {
+                stash::COMMAND_TYPE_STASH_INTENT => stash::decode_stash_query(command.payload)
+                    .is_ok_and(|(intent, _)| intent.action == stash::StashAction::Browse),
+                stash::COMMAND_TYPE_STASH_ROW_ACTION => {
+                    stash::decode_stash_row_intent(command.payload)
+                        .is_ok_and(|intent| !intent.action.changes_loot_list())
+                }
+                item_forge::COMMAND_TYPE_ITEM_FORGE => item_forge::Request::decode(command.payload)
+                    .is_some_and(|request| {
+                        request.operation == item_forge::Operation::QueryHistory
+                    }),
+                _ => false,
+            }
+        };
+        if only_looks {
             return Ok(None);
         }
         let id = crate::foundation::CommandId::new(command.command_id)
@@ -238,9 +261,27 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         let Some(map) = self.bundle_map() else {
             return Vec::new();
         };
-        let Ok((current, _)) =
+        // Asked at every view refresh of every player: without an effect that this actor may
+        // see, nothing is proven and nothing is read.
+        if !map.facts.has_movement_effects_since(after) {
+            return Vec::new();
+        }
+        {
+            let runtime = self.runtime.lock().await;
+            let seen = match runtime.house_actor_state(actor, session) {
+                Ok(house) => {
+                    map.facts
+                        .scoped_movement_effects_since(house.scope, house.generation, after)
+                }
+                Err(_) => map.facts.movement_effects_since(after),
+            };
+            if seen.is_empty() {
+                return Vec::new();
+            }
+        }
+        let Ok(current) =
             crate::durability::fresh_admission::FreshAdmissionStore::from_root(self.root.clone())
-                .current_session_at(session)
+                .observe_current_session(session)
                 .await
         else {
             return Vec::new();
@@ -829,6 +870,14 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         &self,
         admitted: AdmittedSession,
     ) -> Option<oteryn_protocol_oteryn::chat::private_channel::ChatChannelList> {
+        if !self
+            .states
+            .chat
+            .private_world
+            .list_due(admitted.game_session_id)
+        {
+            return None;
+        }
         // List metadata can be retried on the chat tick if the World lock is busy.
         self.root
             .with_periodic_lock_budget(self.private_channel_list(admitted))
@@ -845,6 +894,14 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         )>,
         Vec<oteryn_protocol_oteryn::chat::line_extended::ChannelNotice>,
     ) {
+        if !self
+            .states
+            .chat
+            .private_world
+            .list_due(admitted.game_session_id)
+        {
+            return (None, Vec::new());
+        }
         self.root
             .with_periodic_lock_budget(self.private_channel_list_extended(admitted))
             .await
@@ -2428,6 +2485,18 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
             intent.target,
             oteryn_protocol_oteryn::world_object::UseTarget::ItemByDefinition(_)
         ) {
+            // A hotkey names the kind only; a kind without a cosmetic rule passes at once.
+            let before = current_write();
+            if let Some(outcome) = self
+                .use_cosmetic_item_impl(actor, command, intent.clone(), source)
+                .await
+                .map_err(|()| match current_write() {
+                    failure @ WriteState::ReceiptReadFailed(_) if before.is_not_issued() => failure,
+                    _ => legacy_error(()),
+                })?
+            {
+                return Ok(Some(outcome));
+            }
             return self
                 .use_event_item_impl(actor, command, intent, source, visible_target)
                 .await

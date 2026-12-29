@@ -61,7 +61,10 @@ fn engitem_oramond_native_roots_persist_exactly_five_daily_grants() -> f::TestRe
 async fn exercise(h: &f::Harness) -> f::TestResult {
     let callbacks: Vec<_> = world_callbacks::load()?
         .into_iter()
-        .filter(|c| c.quest == "oteryn:quest.oramond_quest" && c.effects.survey.is_none())
+        .filter(|c| {
+            c.key
+                .starts_with("oteryn:quest-callback/oramond/native-roots-")
+        })
         .collect();
     assert_eq!(callbacks.len(), 5);
     let rewards = reward_callbacks::load()?;
@@ -328,12 +331,17 @@ async fn exercise(h: &f::Harness) -> f::TestResult {
                 .acquire(f::fence(8)?.character_id)
                 .await
                 .commit_quest_reward(
-                    &h.root, &authority, &h.node, f::fence(8)?,
+                    &h.root,
+                    &authority,
+                    &h.node,
+                    f::fence(8)?,
                     QuestTransitionRequest {
                         transition_key: repeat.key.clone(),
                         cause: QuestCause::Command(command(9803)?),
                     },
-                    catalogue.clone(), admission, &PremiumGate,
+                    catalogue.clone(),
+                    admission,
+                    &PremiumGate,
                 )
                 .await
                 .map_err(f::debug)?,
@@ -344,7 +352,9 @@ async fn exercise(h: &f::Harness) -> f::TestResult {
     for (index, callback) in callbacks.iter().enumerate() {
         let index = u64::try_from(index)?;
         assert!(matches!(
-            world(9 + index, 9810 + index, callback)?.await.map_err(f::debug)?,
+            world(9 + index, 9810 + index, callback)?
+                .await
+                .map_err(f::debug)?,
             QuestTransitionOutcome::Committed(_)
         ));
     }

@@ -2943,13 +2943,16 @@ fn scenario_case(
                 let (_, _, _, teammate) = purchase_fixture::current(id(63));
                 consumer.prove_for_test(teammate);
             }
-            latch_premium(
-                &h.root,
-                &activation.activation_id,
-                activation.switch_over_us,
-                activation.switch_over_us + 60_000_000,
-            )
-            .await?;
+            // Maior Domus is the first Premium reader of its node: nothing latched yet.
+            if !maior {
+                latch_premium(
+                    &h.root,
+                    &activation.activation_id,
+                    activation.switch_over_us,
+                    activation.switch_over_us + 60_000_000,
+                )
+                .await?;
+            }
             Some(SpellPremiumCoordinator::new(
                 consumer,
                 Some(clock),

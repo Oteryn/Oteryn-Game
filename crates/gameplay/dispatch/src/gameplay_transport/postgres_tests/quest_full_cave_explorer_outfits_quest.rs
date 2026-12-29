@@ -135,13 +135,12 @@ async fn journey(
             );
         }};
     }
-    let mut now = crate::gameplay_transport::unix_seconds().ok_or("clock")?;
-    h.root.set_test_quest_clock(now)?;
     assert_eq!(track(h, fame).await?, 0);
     for day in 1..=total {
         if day > 1 {
-            now = h.root.advance_test_quest_clock(i64::from(seconds))?;
-            super::HOST_NOW.set(Some(now));
+            super::classic_quests_fixtures::age_quest_track(h, &stamp.track, i64::from(seconds))
+                .await?;
+            owner.refresh_quest_session(a.game_session_id, false).await;
         }
         say!(hunter, "hi", Accepted);
         say!(hunter, "kill", Accepted);
@@ -153,11 +152,14 @@ async fn journey(
             assert_eq!(track(h, kills).await?, n, "hunt {day}");
         }
         say!(hunter, "report", Accepted);
+        let before = h.root.read_quest_clock().await?;
         say!(hunter, "kill", Accepted);
+        let after = h.root.read_quest_clock().await?;
         assert_eq!(track(h, fame).await?, day);
         assert_eq!(track(h, hunt.phase_track).await?, 0);
         assert_eq!(track(h, kills).await?, 0);
-        assert_eq!(track(h, &stamp.track).await?, now);
+        let reported_at = track(h, &stamp.track).await?;
+        assert!((before..=after).contains(&reported_at));
         if day == 1 {
             say!(hunter, "kill", Rejected);
         }

@@ -588,6 +588,7 @@ mod tests {
             equipment: vec![],
             fluids: Default::default(),
             bound: Default::default(),
+            timed: Default::default(),
             torches: Default::default(),
             backpack: Some(CharacterBackpack {
                 backpack: InventoryItem {

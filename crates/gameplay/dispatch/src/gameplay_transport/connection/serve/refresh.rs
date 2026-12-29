@@ -827,9 +827,9 @@ async fn retired_by_activity_switch<A: FreshAdmissionAuthority>(
     authority: &A,
     source: AdmittedSession,
 ) -> bool {
-    Box::pin(authority.settle_activity_connection(source))
+    Box::pin(super::activity_transfer::settle_retained(authority, source))
         .await
-        .is_ok_and(|current| current.game_session_id != source.game_session_id)
+        .is_some_and(|current| current.game_session_id != source.game_session_id)
         && authority
             .pending_activity_switch(source)
             .await

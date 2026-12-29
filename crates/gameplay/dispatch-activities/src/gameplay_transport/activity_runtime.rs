@@ -12,9 +12,11 @@ use crate::durability::runtime_scope_assignment::{
 };
 use crate::foundation::{ChannelRuntimeV1, RuntimeScopeRefV1};
 use crate::gameplay_transport::host::{ActivitiesHost, ActivitiesOwner};
-use oteryn_gameplay_dispatch_core::gameplay_transport::AdmissionOwners;
 use oteryn_gameplay_dispatch_core::gameplay_transport::activity_runtime::{
     ActivityRuntimeAssets, ActivityRuntimeRegistrationError, ActivityTemplateKey, RegisteredRuntime,
+};
+use oteryn_gameplay_dispatch_core::gameplay_transport::{
+    AdmissionOwners, AdmissionRetryBudget, transient_preparation,
 };
 use std::ops::Deref;
 use std::sync::Arc;
@@ -188,28 +190,52 @@ impl<'a, 'f, 's, H: ActivitiesHost<'a>> ActivitiesOwner<'_, 'a, 'f, 's, H> {
         {
             return Err(ActivityRuntimeRegistrationError::ContentUnavailable);
         }
-        self.root
-            .require_current_node_registration(self.holder)
-            .await
-            .map_err(|error| match error {
-                RegistrationError::NotCurrent => {
-                    ActivityRuntimeRegistrationError::AuthorityRejected
+        // The lever may already have published its room, so a busy database must not turn into
+        // a final refusal here: the three reads are asked again within the command's time.
+        let guards = crate::durability::admission_authority_guards::AdmissionGuardStore::from_root(
+            self.root.clone(),
+        );
+        let guard_key = crate::foundation::admission_authority_publication::AdmissionAuthorityGuardKeyV1::Runtime(assignment.scope);
+        let (current, guard) = AdmissionRetryBudget::for_command(self.root)
+            .retry_preparation(async || {
+                #[cfg(any(test, feature = "test-support"))]
+                if let Some(error) = oteryn_gameplay_dispatch_core::gameplay_transport::activity_content::registration_read_fault() {
+                    return Err(error);
                 }
-                _ => ActivityRuntimeRegistrationError::ContentUnavailable,
+                match self
+                    .root
+                    .require_current_node_registration(self.holder)
+                    .await
+                {
+                    Ok(()) => {}
+                    Err(RegistrationError::Unavailable(error)) => return Err(error),
+                    Err(RegistrationError::NotCurrent) => return Ok((None, None)),
+                    Err(RegistrationError::Rejected) => return Err(DurabilityError::Unavailable),
+                }
+                let current = match self
+                    .root
+                    .read_runtime_scope_assignment(assignment.scope)
+                    .await
+                {
+                    Ok(current) => current,
+                    Err(AssignmentError::Unavailable(DurabilityError::InvalidStoredState)) => {
+                        return Ok((None, None));
+                    }
+                    Err(AssignmentError::Unavailable(error)) => return Err(error),
+                    Err(_) => return Err(DurabilityError::Unavailable),
+                };
+                let guard = guards.load(&[guard_key.clone()]).await?;
+                Ok((current, guard.into_iter().next().flatten()))
+            })
+            .await
+            .map_err(|error| {
+                if transient_preparation(&error) {
+                    ActivityRuntimeRegistrationError::Busy
+                } else {
+                    ActivityRuntimeRegistrationError::ContentUnavailable
+                }
             })?;
-        if self
-            .root
-            .read_runtime_scope_assignment(assignment.scope)
-            .await
-            .map_err(|error| match error {
-                AssignmentError::Unavailable(DurabilityError::InvalidStoredState) => {
-                    ActivityRuntimeRegistrationError::AuthorityRejected
-                }
-                _ => ActivityRuntimeRegistrationError::ContentUnavailable,
-            })?
-            .as_ref()
-            != Some(assignment)
-        {
+        if current.as_ref() != Some(assignment) {
             return Err(ActivityRuntimeRegistrationError::AuthorityRejected);
         }
         let binding = runtime.binding();
@@ -245,11 +271,7 @@ impl<'a, 'f, 's, H: ActivitiesHost<'a>> ActivitiesOwner<'_, 'a, 'f, 's, H> {
         {
             return Err(ActivityRuntimeRegistrationError::ContentUnavailable);
         }
-        let guards = crate::durability::admission_authority_guards::AdmissionGuardStore::from_root(
-            self.root.clone(),
-        );
-        let guard=guards.load(&[crate::foundation::admission_authority_publication::AdmissionAuthorityGuardKeyV1::Runtime(assignment.scope)])
-            .await.map_err(|_| ActivityRuntimeRegistrationError::ContentUnavailable)?.into_iter().next().flatten().ok_or(ActivityRuntimeRegistrationError::ContentUnavailable)?;
+        let guard = guard.ok_or(ActivityRuntimeRegistrationError::ContentUnavailable)?;
         let crate::foundation::admission_authority_publication::AdmissionAuthorityGuardStateV1::Runtime {world_policy_revision,..}=guard.state else {return Err(ActivityRuntimeRegistrationError::ContentUnavailable);};
         let required_capabilities = self
             .required_capabilities

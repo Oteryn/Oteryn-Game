@@ -332,10 +332,15 @@ pub(super) async fn exercise(
         2,
     )?;
     let command = leader.continuity.next_command_id;
+    let latched = "SELECT count(*) FROM game_premium_activation_latch";
+    let before: i64 = sqlx::query_scalar(latched).fetch_one(&h.pool).await?;
+    assert_eq!(before, 0, "the lever is the first Premium reader of this node");
     assert_eq!(
         use_target(owner, leader, command, &switch).await?,
         UseDisposition::Committed
     );
+    let after: i64 = sqlx::query_scalar(latched).fetch_one(&h.pool).await?;
+    assert_eq!(after, 1, "the lever settled Premium delivery before its write");
     let boss = {
         let runtime = owner.runtime.lock().await;
         runtime

@@ -2,6 +2,54 @@
   "schema": 1,
   "tracks": [
     {
+      "key": "oteryn:quest-progress/chosen-source/demon_outfits_quest/s1",
+      "quest": "oteryn:quest.demon_outfits_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "crystal:201189f8:data-global/npc/avar_tar.lua:57-129",
+        "https://tibia.fandom.com/wiki/Demon_Outfits_Quest/Spoiler"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/chosen-source/demon_outfits_quest/s2",
+      "quest": "oteryn:quest.demon_outfits_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "crystal:201189f8:data-global/npc/avar_tar.lua:57-129",
+        "https://tibia.fandom.com/wiki/Demon_Outfits_Quest/Spoiler"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/chosen-source/demon_outfits_quest/s3",
+      "quest": "oteryn:quest.demon_outfits_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "crystal:201189f8:data-global/npc/avar_tar.lua:57-129",
+        "https://tibia.fandom.com/wiki/Demon_Outfits_Quest/Spoiler"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/chosen-source/demon_outfits_quest/s4",
+      "quest": "oteryn:quest.demon_outfits_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "crystal:201189f8:data-global/npc/avar_tar.lua:57-129",
+        "https://tibia.fandom.com/wiki/Demon_Outfits_Quest/Spoiler"
+      ]
+    },
+    {
       "key": "oteryn:quest-progress/chosen-source/the_first_dragon_quest/s5",
       "quest": "oteryn:quest.the_first_dragon_quest",
       "initial": 0,
@@ -244,13 +292,15 @@
       ]
     },
     {
-      "key": "oteryn:quest-progress/chosen-source/kilmaresh_quest/s21",
-      "quest": "oteryn:quest.kilmaresh_quest",
+      "key": "oteryn:quest-progress/quest/u12_00/the_dream_courts/nightmare_reported",
+      "quest": "oteryn:quest.the_dream_courts_quest",
       "initial": 0,
       "min": 0,
       "max": 1,
+      "writable": true,
       "sources": [
-        "owner:chosen-Kilmaresh-s21:report-three-Wanted-outlaws:read-only"
+        "https://tibia.fandom.com/wiki/Dream_Catcher_(Achievement)",
+        "https://tibia.fandom.com/wiki/Powerful_Vibrancy"
       ]
     },
     {
@@ -422,7 +472,15 @@
         "Ah! Well done! Now we shall proceed with the seance, yes?"
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/barnabas_dee.lua:74-82:sha256:bd1c28a5c34f121a36236902e4d7d3e5c985bfd14f2595b57ab0bd92040253ae"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/barnabas_dee.lua:74-82:sha256:bd1c28a5c34f121a36236902e4d7d3e5c985bfd14f2595b57ab0bd92040253ae",
+        "https://tibia.fandom.com/wiki/Dark_Trails_Quest/Spoiler#Investigate_Quandon's_Death"
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_50/dark_trails/blue_pollen",
+          "minimum": 15,
+          "maximum": 2147483647
+        }
       ],
       "participants": [
         {
@@ -813,7 +871,12 @@
           "set": 4
         }
       ],
-      "take": [],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i14019",
+          "count": 1
+        }
+      ],
       "give": null,
       "outfit": {
         "outfit": "oteryn:outfit.deepling",
@@ -824,7 +887,9 @@
         "Thank you for your help."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/navigator.lua:sha256:cc98cf86f238fd1da617e0f77184e63900d5bee6495ba593934974d538b3aca8"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/navigator.lua:sha256:cc98cf86f238fd1da617e0f77184e63900d5bee6495ba593934974d538b3aca8",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/deeplings_worldchange/actions_golden_anchor.lua:1-19",
+        "https://tibia.fandom.com/wiki/Liquid_Black_Quest/Spoiler#Anchor_(for_addon_2)"
       ]
     },
     {
@@ -1184,8 +1249,11 @@
         "Thank you for your help."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/palimuth.lua:244-259:sha256:643768cf31b4ec0a26cfeadfa1c5f6bd3dd2ad7de0c32aa249bc7326020fb8db"
-      ]
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/palimuth.lua:244-259:sha256:643768cf31b4ec0a26cfeadfa1c5f6bd3dd2ad7de0c32aa249bc7326020fb8db",
+        "https://tibia.fandom.com/wiki/Yalaharian_Outfits_Quest"
+      ],
+      "minimum_level": 80,
+      "requires_premium": true
     },
     {
       "key": "oteryn:quest-reward/l1-yalaharian-base-yalahari",
@@ -1234,8 +1302,11 @@
         "Thank you for your help."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/yalahari.lua:246-252:sha256:4a1c2569d797d7a8dac838f7070140c14aaf9103c088f7c663778ffcad02cf5a"
-      ]
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/yalahari.lua:246-252:sha256:4a1c2569d797d7a8dac838f7070140c14aaf9103c088f7c663778ffcad02cf5a",
+        "https://tibia.fandom.com/wiki/Yalaharian_Outfits_Quest"
+      ],
+      "minimum_level": 80,
+      "requires_premium": true
     },
     {
       "key": "oteryn:quest-reward/l1-yalaharian-sage",
@@ -1279,7 +1350,14 @@
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/palimuth.lua:sha256:643768cf31b4ec0a26cfeadfa1c5f6bd3dd2ad7de0c32aa249bc7326020fb8db",
         "https://tibia.fandom.com/index.php?curid=62819&oldid=753357",
-        "crystal:86818a48fac716203cdbb86d7eb117f6a7af56bc:data-global/npc/palimuth.lua:323-333"
+        "crystal:86818a48fac716203cdbb86d7eb117f6a7af56bc:data-global/npc/palimuth.lua:323-333",
+        "https://tibia.fandom.com/wiki/Yalaharian_Outfits_Quest",
+        "https://tibia.fandom.com/wiki/Yalaharian_Outfits_Quest/Spoiler"
+      ],
+      "minimum_level": 80,
+      "requires_premium": true,
+      "requires_completed_quests": [
+        "oteryn:quest.blood_brothers_quest"
       ]
     },
     {
@@ -1324,7 +1402,14 @@
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/palimuth.lua:sha256:643768cf31b4ec0a26cfeadfa1c5f6bd3dd2ad7de0c32aa249bc7326020fb8db",
         "https://tibia.fandom.com/index.php?curid=62818&oldid=753121",
-        "crystal:86818a48fac716203cdbb86d7eb117f6a7af56bc:data-global/npc/palimuth.lua:323-333"
+        "crystal:86818a48fac716203cdbb86d7eb117f6a7af56bc:data-global/npc/palimuth.lua:323-333",
+        "https://tibia.fandom.com/wiki/Yalaharian_Outfits_Quest",
+        "https://tibia.fandom.com/wiki/Yalaharian_Outfits_Quest/Spoiler"
+      ],
+      "minimum_level": 80,
+      "requires_premium": true,
+      "requires_completed_quests": [
+        "oteryn:quest.blood_brothers_quest"
       ]
     },
     {
@@ -1819,7 +1904,7 @@
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/king_tibianus.lua:131-200:sha256:e6509e41311669a22f9c7ac6c1787fcf5b63120d06d802a1ad268e0adac9d9bd",
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5"
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:d320be3ae0ee79836843cc63c08f999e8a48ee1d876d4278234e39f1f507f8b9"
       ],
       "fee": {
         "gold": 500000000,
@@ -1855,7 +1940,7 @@
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/king_tibianus.lua:131-200:sha256:e6509e41311669a22f9c7ac6c1787fcf5b63120d06d802a1ad268e0adac9d9bd",
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5"
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:d320be3ae0ee79836843cc63c08f999e8a48ee1d876d4278234e39f1f507f8b9"
       ],
       "requires_outfits": [
         "oteryn:outfit.golden"
@@ -1890,7 +1975,7 @@
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/king_tibianus.lua:131-200:sha256:e6509e41311669a22f9c7ac6c1787fcf5b63120d06d802a1ad268e0adac9d9bd",
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5"
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:d320be3ae0ee79836843cc63c08f999e8a48ee1d876d4278234e39f1f507f8b9"
       ],
       "fee": {
         "gold": 250000000,
@@ -1929,7 +2014,7 @@
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/king_tibianus.lua:131-200:sha256:e6509e41311669a22f9c7ac6c1787fcf5b63120d06d802a1ad268e0adac9d9bd",
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5"
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:d320be3ae0ee79836843cc63c08f999e8a48ee1d876d4278234e39f1f507f8b9"
       ],
       "requires_addons": [
         {
@@ -1964,7 +2049,7 @@
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/king_tibianus.lua:131-200:sha256:e6509e41311669a22f9c7ac6c1787fcf5b63120d06d802a1ad268e0adac9d9bd",
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5"
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:d320be3ae0ee79836843cc63c08f999e8a48ee1d876d4278234e39f1f507f8b9"
       ],
       "completes": true,
       "requires_addons": [
@@ -2003,7 +2088,7 @@
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/king_tibianus.lua:131-200:sha256:e6509e41311669a22f9c7ac6c1787fcf5b63120d06d802a1ad268e0adac9d9bd",
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5"
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:d320be3ae0ee79836843cc63c08f999e8a48ee1d876d4278234e39f1f507f8b9"
       ],
       "fee": {
         "gold": 250000000,
@@ -2043,7 +2128,7 @@
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/king_tibianus.lua:131-200:sha256:e6509e41311669a22f9c7ac6c1787fcf5b63120d06d802a1ad268e0adac9d9bd",
-        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:26bf17f3f26c927bbd635e7cb8741efe505adee9485991effcf649013943b6b5"
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:d320be3ae0ee79836843cc63c08f999e8a48ee1d876d4278234e39f1f507f8b9"
       ],
       "completes": true,
       "requires_addons": [
@@ -2152,12 +2237,13 @@
         ]
       },
       "outfit": null,
-      "achievement": "oteryn:achievement/nightmare_walker",
+      "achievement": null,
       "reply": [
         "You advanced to {Dreamer} rank!"
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/the_dream_master.lua:sha256:eac3bc09ddfe9b4fb83bb9751fc684f1687cc2f940365892cac5755ab50fe6f7"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/the_dream_master.lua:sha256:eac3bc09ddfe9b4fb83bb9751fc684f1687cc2f940365892cac5755ab50fe6f7",
+        "https://tibia.fandom.com/wiki/Nightmare_Walker"
       ],
       "requires": [
         {
@@ -2372,13 +2458,14 @@
         "outfit": "oteryn:outfit.nightmare",
         "addons": 2
       },
-      "achievement": null,
+      "achievement": "oteryn:achievement/nightmare_walker",
       "reply": [
         "Thank you for your help."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/the_dream_master.lua:sha256:eac3bc09ddfe9b4fb83bb9751fc684f1687cc2f940365892cac5755ab50fe6f7",
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/dreamers_challenge_quest/actions_documents.lua:1-69:sha256:1e3d15bb73efa6f3b26bdd1d0882a579279c0cff39c2fb166d98d03b3ed6be16"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/dreamers_challenge_quest/actions_documents.lua:1-69:sha256:1e3d15bb73efa6f3b26bdd1d0882a579279c0cff39c2fb166d98d03b3ed6be16",
+        "https://tibia.fandom.com/wiki/Nightmare_Walker"
       ],
       "requires": [
         {
@@ -2402,7 +2489,9 @@
           "outfit": "oteryn:outfit.nightmare",
           "addons": 2
         }
-      ]
+      ],
+      "addon_only": true,
+      "achievement_requires_full_outfit": true
     },
     {
       "key": "oteryn:quest-reward/l10-nightmare-use-officer",
@@ -2439,13 +2528,14 @@
         "outfit": "oteryn:outfit.nightmare",
         "addons": 1
       },
-      "achievement": null,
+      "achievement": "oteryn:achievement/nightmare_walker",
       "reply": [
         "Thank you for your help."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/the_dream_master.lua:sha256:eac3bc09ddfe9b4fb83bb9751fc684f1687cc2f940365892cac5755ab50fe6f7",
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/dreamers_challenge_quest/actions_documents.lua:1-69:sha256:1e3d15bb73efa6f3b26bdd1d0882a579279c0cff39c2fb166d98d03b3ed6be16"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/scripts/quests/dreamers_challenge_quest/actions_documents.lua:1-69:sha256:1e3d15bb73efa6f3b26bdd1d0882a579279c0cff39c2fb166d98d03b3ed6be16",
+        "https://tibia.fandom.com/wiki/Nightmare_Walker"
       ],
       "requires": [
         {
@@ -2469,7 +2559,9 @@
           "outfit": "oteryn:outfit.nightmare",
           "addons": 1
         }
-      ]
+      ],
+      "addon_only": true,
+      "achievement_requires_full_outfit": true
     },
     {
       "key": "oteryn:quest-reward/l11-dream-warrior-base",
@@ -2487,12 +2579,14 @@
         "outfit": "oteryn:outfit.dream_warrior",
         "addons": 0
       },
-      "achievement": null,
+      "achievement": "oteryn:achievement/dream_catcher",
       "reply": [
         "Thank you for your help."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/vanys.lua:sha256:fbc0bb272ed67594e0d385ae0baf41271c81aca511b28455bd896c51f083e59a"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/vanys.lua:sha256:fbc0bb272ed67594e0d385ae0baf41271c81aca511b28455bd896c51f083e59a",
+        "https://tibia.fandom.com/wiki/Dream_Catcher_(Achievement)",
+        "https://tibia.fandom.com/wiki/Powerful_Vibrancy"
       ],
       "requires": [
         {
@@ -2510,6 +2604,26 @@
       "requires_premium": true,
       "forbids_outfits": [
         "oteryn:outfit.dream_warrior"
+      ],
+      "participants": [
+        {
+          "quest": "oteryn:quest.the_dream_courts_quest",
+          "storage": [],
+          "state_ops": [
+            {
+              "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/nightmare_reported",
+              "from": {
+                "kind": "between",
+                "minimum": 0,
+                "maximum": 0
+              },
+              "effect": {
+                "kind": "add",
+                "value": 1
+              }
+            }
+          ]
+        }
       ]
     },
     {
@@ -2622,12 +2736,14 @@
         "outfit": "oteryn:outfit.dream_warrior",
         "addons": 0
       },
-      "achievement": null,
+      "achievement": "oteryn:achievement/dream_catcher",
       "reply": [
         "You defeated the Nightmare Beast. Accept this Dream Warrior outfit from the Court."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/vanys.lua:sha256:fbc0bb272ed67594e0d385ae0baf41271c81aca511b28455bd896c51f083e59a"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/vanys.lua:sha256:fbc0bb272ed67594e0d385ae0baf41271c81aca511b28455bd896c51f083e59a",
+        "https://tibia.fandom.com/wiki/Dream_Catcher_(Achievement)",
+        "https://tibia.fandom.com/wiki/Powerful_Vibrancy"
       ],
       "requires": [
         {
@@ -2645,6 +2761,26 @@
       "requires_premium": true,
       "forbids_outfits": [
         "oteryn:outfit.dream_warrior"
+      ],
+      "participants": [
+        {
+          "quest": "oteryn:quest.the_dream_courts_quest",
+          "storage": [],
+          "state_ops": [
+            {
+              "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/nightmare_reported",
+              "from": {
+                "kind": "between",
+                "minimum": 0,
+                "maximum": 0
+              },
+              "effect": {
+                "kind": "add",
+                "value": 1
+              }
+            }
+          ]
+        }
       ]
     },
     {
@@ -2663,12 +2799,14 @@
         "outfit": "oteryn:outfit.dream_warrior",
         "addons": 0
       },
-      "achievement": null,
+      "achievement": "oteryn:achievement/dream_catcher",
       "reply": [
         "You defeated the Nightmare Beast. Accept this Dream Warrior outfit from the Court."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/undal.lua:sha256:48ff00f79ac6a7e89a4be2ae03e863a86a6349162634a68f940dfe9f0dfe18cc"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/undal.lua:sha256:48ff00f79ac6a7e89a4be2ae03e863a86a6349162634a68f940dfe9f0dfe18cc",
+        "https://tibia.fandom.com/wiki/Dream_Catcher_(Achievement)",
+        "https://tibia.fandom.com/wiki/Powerful_Vibrancy"
       ],
       "requires": [
         {
@@ -2686,6 +2824,26 @@
       "requires_premium": true,
       "forbids_outfits": [
         "oteryn:outfit.dream_warrior"
+      ],
+      "participants": [
+        {
+          "quest": "oteryn:quest.the_dream_courts_quest",
+          "storage": [],
+          "state_ops": [
+            {
+              "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/nightmare_reported",
+              "from": {
+                "kind": "between",
+                "minimum": 0,
+                "maximum": 0
+              },
+              "effect": {
+                "kind": "add",
+                "value": 1
+              }
+            }
+          ]
+        }
       ]
     },
     {
@@ -3430,7 +3588,8 @@
         "Very good! You gained the second addon to the festive outfit."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/muriel.lua:sha256:7bd9180ba903509cb3a4a6fe01a7b73d9038eff99d15c68bf95fed5ec697d4cc"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/muriel.lua:sha256:7bd9180ba903509cb3a4a6fe01a7b73d9038eff99d15c68bf95fed5ec697d4cc",
+        "https://tibia.fandom.com/wiki/Festive_Outfits_Quest"
       ],
       "requires": [
         {
@@ -3447,7 +3606,9 @@
           "key": "oteryn:achievement/reason_to_celebrate",
           "target": 2
         }
-      ]
+      ],
+      "minimum_level": 40,
+      "requires_premium": true
     },
     {
       "key": "oteryn:quest-reward/l2-festive-feather-start",
@@ -3524,7 +3685,8 @@
         "Very good! You gained the first addon to the festive outfit."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/muriel.lua:sha256:7bd9180ba903509cb3a4a6fe01a7b73d9038eff99d15c68bf95fed5ec697d4cc"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/muriel.lua:sha256:7bd9180ba903509cb3a4a6fe01a7b73d9038eff99d15c68bf95fed5ec697d4cc",
+        "https://tibia.fandom.com/wiki/Festive_Outfits_Quest"
       ],
       "requires": [
         {
@@ -3541,7 +3703,9 @@
           "key": "oteryn:achievement/reason_to_celebrate",
           "target": 2
         }
-      ]
+      ],
+      "minimum_level": 40,
+      "requires_premium": true
     },
     {
       "key": "oteryn:quest-reward/l2-festive-mask-start",
@@ -3909,7 +4073,28 @@
         "Thank you for your help."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/avar_tar.lua:sha256:2262a6867b3a8260696ca9e08cc556ebb6362bfa28a601eede7cc7e9a89aeea3"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/avar_tar.lua:sha256:2262a6867b3a8260696ca9e08cc556ebb6362bfa28a601eede7cc7e9a89aeea3",
+        "crystal:201189f8:data-global/npc/avar_tar.lua:57-129",
+        "https://tibia.fandom.com/wiki/Demon_Outfits_Quest/Spoiler"
+      ],
+      "participants": [
+        {
+          "quest": "oteryn:quest.demon_outfits_quest",
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/chosen-source/demon_outfits_quest/s1",
+              "minimum": 0,
+              "maximum": 0,
+              "set": 1
+            },
+            {
+              "track": "oteryn:quest-progress/chosen-source/demon_outfits_quest/s2",
+              "minimum": 0,
+              "maximum": 0,
+              "set": 1
+            }
+          ]
+        }
       ]
     },
     {
@@ -3940,7 +4125,9 @@
         "Thank you for your help."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/avar_tar.lua:sha256:2262a6867b3a8260696ca9e08cc556ebb6362bfa28a601eede7cc7e9a89aeea3"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/avar_tar.lua:sha256:2262a6867b3a8260696ca9e08cc556ebb6362bfa28a601eede7cc7e9a89aeea3",
+        "crystal:201189f8:data-global/npc/avar_tar.lua:57-129",
+        "https://tibia.fandom.com/wiki/Demon_Outfits_Quest/Spoiler"
       ],
       "requires": [
         {
@@ -3952,6 +4139,19 @@
           "track": "oteryn:quest-progress/quest/u6_4/demon_helmet/rewards/demon_helmet",
           "minimum": -1,
           "maximum": 1
+        }
+      ],
+      "participants": [
+        {
+          "quest": "oteryn:quest.demon_outfits_quest",
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/chosen-source/demon_outfits_quest/s4",
+              "minimum": 0,
+              "maximum": 0,
+              "set": 1
+            }
+          ]
         }
       ]
     },
@@ -3980,10 +4180,15 @@
       },
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Receive the shield, |PLAYERNAME|."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/avar_tar.lua:sha256:2262a6867b3a8260696ca9e08cc556ebb6362bfa28a601eede7cc7e9a89aeea3"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/avar_tar.lua:sha256:2262a6867b3a8260696ca9e08cc556ebb6362bfa28a601eede7cc7e9a89aeea3",
+        "crystal:201189f8:data-global/npc/avar_tar.lua:57-129",
+        "https://tibia.fandom.com/wiki/Demon_Outfits_Quest/Spoiler",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/avar_tar.lua:57-75:sha256:2262a6867b3a8260696ca9e08cc556ebb6362bfa28a601eede7cc7e9a89aeea3",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/avar_tar.lua:110-119:sha256:2262a6867b3a8260696ca9e08cc556ebb6362bfa28a601eede7cc7e9a89aeea3",
+        "https://tibia.fandom.com/wiki/Demon_Outfits_Quest/Spoiler"
       ],
       "requires": [
         {
@@ -3996,7 +4201,24 @@
           "minimum": -1,
           "maximum": 3
         }
-      ]
+      ],
+      "participants": [
+        {
+          "quest": "oteryn:quest.demon_outfits_quest",
+          "storage": [
+            {
+              "track": "oteryn:quest-progress/chosen-source/demon_outfits_quest/s3",
+              "minimum": 0,
+              "maximum": 0,
+              "set": 1
+            }
+          ]
+        }
+      ],
+      "failure_reply": [
+        "The shield will only be granted to those adventurers who have finished the demon helmet quest, |PLAYERNAME|."
+      ],
+      "failure_topic": 2
     },
     {
       "key": "oteryn:quest-reward/l3-glooth-engineer-base",
@@ -4023,10 +4245,10 @@
       },
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Nice work, take your outfit."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/ezebeth.lua:sha256:280ef0cf3d3342ed33e7f156a029f096e32e7a593981099e522256fe47c14e82"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/ezebeth.lua:80-86:sha256:280ef0cf3d3342ed33e7f156a029f096e32e7a593981099e522256fe47c14e82"
       ],
       "requires": [
         {
@@ -4759,8 +4981,15 @@
       "failure_reply": [
         "You do not have enough tokens for this donation."
       ],
+      "magic_effects": [
+        {
+          "effect": "CONST_ME_EARLY_THUNDER",
+          "target": "player"
+        }
+      ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/percybald.lua:sha256:b617d51111abedf07a4b5de72acc938153152695517ef46b894b7b37873fdadc"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/percybald.lua:sha256:b617d51111abedf07a4b5de72acc938153152695517ef46b894b7b37873fdadc",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/percybald.lua:170:sha256:b617d51111abedf07a4b5de72acc938153152695517ef46b894b7b37873fdadc"
       ]
     },
     {
@@ -4802,8 +5031,15 @@
       "failure_reply": [
         "You do not have enough tokens for this donation."
       ],
+      "magic_effects": [
+        {
+          "effect": "CONST_ME_EARLY_THUNDER",
+          "target": "player"
+        }
+      ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/percybald.lua:sha256:b617d51111abedf07a4b5de72acc938153152695517ef46b894b7b37873fdadc"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/percybald.lua:sha256:b617d51111abedf07a4b5de72acc938153152695517ef46b894b7b37873fdadc",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/percybald.lua:205:sha256:b617d51111abedf07a4b5de72acc938153152695517ef46b894b7b37873fdadc"
       ],
       "completes": true
     },
@@ -4846,8 +5082,15 @@
       "failure_reply": [
         "You do not have enough tokens for this donation."
       ],
+      "magic_effects": [
+        {
+          "effect": "CONST_ME_EARLY_THUNDER",
+          "target": "player"
+        }
+      ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/percybald.lua:sha256:b617d51111abedf07a4b5de72acc938153152695517ef46b894b7b37873fdadc"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/percybald.lua:sha256:b617d51111abedf07a4b5de72acc938153152695517ef46b894b7b37873fdadc",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/percybald.lua:186:sha256:b617d51111abedf07a4b5de72acc938153152695517ef46b894b7b37873fdadc"
       ]
     },
     {
@@ -4892,10 +5135,14 @@
       },
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Yes, I can feel it! The spirits are in touch with the obelisks. We will begin to channel a spell of ice on the caves. That will prevent the melting of the ice there ...",
+        "If you would like to help us, you can turn in frostheart shards from now on. We use them to fuel our spell with the power of ice. ...",
+        "Oh, and before I forget it - since you have done a lot to help us and spent such a long time in this everlasting winter, I have a special present for you. ...",
+        "Take this outfit to keep your warm during your travels in this frozen realm!"
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/hjaern.lua:sha256:4e9e42e8daf616fe8c5ef71cfd0a4ac0ae0ae5d7bd786c80ccb2c26286d40466"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/hjaern.lua:sha256:4e9e42e8daf616fe8c5ef71cfd0a4ac0ae0ae5d7bd786c80ccb2c26286d40466",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/hjaern.lua:107-122"
       ],
       "requires": [
         {
@@ -6209,7 +6456,8 @@
         "Just in time! Your backpack is finished. Here you go, I hope you like it."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/amber.lua:sha256:00a81c0a699f019923ec1d906166c7dae13f7f60b4e3fcc321aff41c9b32a7f9"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/amber.lua:sha256:00a81c0a699f019923ec1d906166c7dae13f7f60b4e3fcc321aff41c9b32a7f9",
+        "https://tibia.fandom.com/wiki/Exemplary_Citizen"
       ],
       "state_ops": [
         {
@@ -6240,7 +6488,13 @@
       "account_reservation": {
         "action": "finish",
         "key": "oteryn:quest-reservation/citizen-backpack"
-      }
+      },
+      "achievement_progress": [
+        {
+          "key": "oteryn:achievement/exemplary_citizen",
+          "target": 2
+        }
+      ]
     },
     {
       "key": "oteryn:quest-reward/l6-citizen-rook-backpack-materials",
@@ -6336,7 +6590,9 @@
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/amber.lua:sha256:00a81c0a699f019923ec1d906166c7dae13f7f60b4e3fcc321aff41c9b32a7f9",
-        "https://tibia.fandom.com/wiki/Citizen_Outfits_Quest_on_Rook"
+        "https://tibia.fandom.com/wiki/Citizen_Outfits_Quest_on_Rook",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/amber.lua:98",
+        "https://tibia.fandom.com/wiki/Citizen_Outfits_Quest_on_Rook/Spoiler"
       ],
       "participants": [
         {
@@ -6407,12 +6663,19 @@
         "Great job! That must have taken a lot of work. Okay, you put it like this... then glue like this... here!"
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/norma.lua:sha256:c1eb0cbfdf9520fe110dd90b07674729d70aeaf69926f8f40a5f65d2983e2105"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/norma.lua:sha256:c1eb0cbfdf9520fe110dd90b07674729d70aeaf69926f8f40a5f65d2983e2105",
+        "https://tibia.fandom.com/wiki/Exemplary_Citizen"
       ],
       "forbids_addons": [
         {
           "outfit": "oteryn:outfit.citizen",
           "addons": 2
+        }
+      ],
+      "achievement_progress": [
+        {
+          "key": "oteryn:achievement/exemplary_citizen",
+          "target": 2
         }
       ]
     },
@@ -8023,15 +8286,22 @@
         "Thank you for your help."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/eruaran.lua:sha256:6da2bd991078e0b7ac9cf96f855f4e931800e5609ba82280ea19bd749ae49936"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/eruaran.lua:sha256:6da2bd991078e0b7ac9cf96f855f4e931800e5609ba82280ea19bd749ae49936",
+        "https://tibia.fandom.com/wiki/Dream_Warden_Outfits_Quest/Spoiler#Requirements"
       ],
       "requires_premium": true,
       "addon_only": true,
       "requires_outfits": [
         "oteryn:outfit.dream_warden"
       ],
+      "requires_addons": [
+        {
+          "outfit": "oteryn:outfit.dream_warden",
+          "addons": 1
+        }
+      ],
       "failure_reply": [
-        "Earn your base outfit first, then bring me the requested item."
+        "Earn the mask addon first, then bring me the Dream Warden Claw."
       ],
       "achievement_progress": [
         {

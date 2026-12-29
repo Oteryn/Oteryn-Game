@@ -142,8 +142,9 @@ fn periodic_looks_are_answered_while_the_write_connection_is_busy() -> TestResul
     with_player_and_reads("s02l_looks", 2, async |h, owner, mut admitted| {
         let world = admitted.world_id;
         install_policy(h, world).await?;
+        // This fixture has no bundle World, whose offer alone holds the inventory capacity.
         admitted.continuity.selected_capabilities = SelectedCapabilities::select(
-            owner.offered_capabilities(),
+            crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES,
             &[
                 // The inventory capacity needs it; without it the selection drops 508.
                 oteryn_protocol_oteryn::item_view::CAPABILITY_ITEM_VIEW_MOVE_V1,

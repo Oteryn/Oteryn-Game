@@ -222,7 +222,7 @@ const INVENTORY: &[Worker] = &[
         name: "timed items",
         owner: "tick_timed_items",
         source: "crates/gameplay/dispatch-items/src/gameplay_transport/timed_item_clock.rs",
-        line: 109,
+        line: 128,
         case: Some((
             "crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/timed_item_worker_liveness.rs",
             "timed_item_worker_liveness_removes_unbound_clock_and_executes_due_timer",
@@ -402,7 +402,7 @@ const INVENTORY: &[Worker] = &[
         name: "drain native activity attempts",
         owner: "drain_native_activity_attempts",
         source: "crates/gameplay/dispatch-activities/src/gameplay_transport/native_activity.rs",
-        line: 224,
+        line: 231,
         case: None,
         finding: "",
     },
@@ -485,7 +485,7 @@ const INVENTORY: &[Worker] = &[
         name: "next account closure publication",
         owner: "next_account_closure_publication",
         source: "crates/gameplay/durability/src/durability/character_command/account_deletion/publish.rs",
-        line: 93,
+        line: 92,
         case: Some((
             "apps/game-server/tests/support/authority_cases/account_closure_worker_liveness.rs",
             "account_closure_worker_preserves_held_audit_and_expires_successor",

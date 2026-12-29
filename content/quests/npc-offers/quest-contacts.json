@@ -883,6 +883,7 @@
     {
       "npc": "oteryn:npc.sterling",
       "keywords": [
+        "adventure",
         "mission"
       ],
       "topic": 0,

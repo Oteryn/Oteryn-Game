@@ -1,5 +1,4 @@
 use crate::durability::runtime_scope_assignment::observe_current_incarnation;
-use crate::durability::db::commit_semantic_read;
 use super::*;
 use crate::native_admission_source::{account_closure::Publication, descriptor::Operation};
 use wire::digest;
@@ -236,23 +235,20 @@ impl DurabilityRoot {
         let recovery = a
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
-        self.issue_semantic_pass_in_turn()
-            .await?
-            .run(move |holder, deadline| {
-                Box::pin(async move {
-                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    assert_recovery_fence(&mut tx, &recovery).await?;
-                    let closed = sqlx::query_scalar(
+        // Every connection asks at each probe: a read connection answers.
+        self.run_look_in_turn(recovery, move |tx| {
+            Box::pin(async move {
+                Ok(
+                    sqlx::query_scalar(
                         "SELECT game_account_closure_closed(encode($1,'hex')::uuid)",
                     )
                     .bind(account.as_slice())
-                    .fetch_one(&mut *tx)
-                    .await?;
-                    commit_semantic_read(tx, deadline).await?;
-                    Ok(closed)
-                })
+                    .fetch_one(&mut **tx)
+                    .await?,
+                )
             })
-            .await
+        })
+        .await
     }
 }
 impl DurabilityRoot {

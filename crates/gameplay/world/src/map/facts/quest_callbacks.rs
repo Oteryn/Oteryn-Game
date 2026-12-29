@@ -2849,6 +2849,16 @@ impl BundleFacts {
             .unwrap_or_default()
     }
 
+    /// Whether any scope has a movement effect after this sequence.
+    pub fn has_movement_effects_since(&self, after: u64) -> bool {
+        self.callbacks.lock().is_ok_and(|states| {
+            states
+                .movement_effects
+                .iter()
+                .any(|(sequence, ..)| *sequence > after)
+        })
+    }
+
     /// Read only this exact private scope and owner generation. Legacy Channel
     /// effects and another House's entries are never a fallback.
     pub fn scoped_movement_effects_since(

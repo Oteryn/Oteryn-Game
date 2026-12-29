@@ -210,6 +210,52 @@ const BASE: &str = "oteryn:outfit.poltergeist/quest-grant/0";
 const CAPE: &str = "oteryn:item-grant.outfit.1270-1271.addon1";
 const EYES: &str = "oteryn:item-grant.outfit.1270-1271.addon2";
 
+async fn norbert(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    start: Position,
+    name: &str,
+) -> TestResult<String> {
+    let actor = admitted.runtime_actor.ok_or("actor")?;
+    super::l6_native_signs_fixtures::relocate(owner, actor, admitted.game_session_id, start)
+        .await?;
+    let report = oteryn_gameplay_quests::quest::reward_callbacks::load()?
+        .into_iter()
+        .find(|c| c.key == format!("oteryn:quest-reward/questpc7-feaster-{name}"))
+        .ok_or("report")?;
+    let npc = {
+        let runtime = owner.runtime.lock().await;
+        runtime
+            .visible_entities()
+            .npcs
+            .into_iter()
+            .find_map(|n| {
+                (runtime.npc_key(n.actor) == Some(report.npc.as_str())).then_some(
+                    oteryn_protocol_oteryn::world_spatial_entities::EntityRef {
+                        identity: n.actor.placement_identity(),
+                        generation: n.generation,
+                    },
+                )
+            })
+            .ok_or("Norbert")?
+    };
+    let command = admitted.continuity.next_command_id;
+    super::grizzly_npc_fixtures::wire::talk(
+        owner,
+        admitted,
+        npc,
+        &[
+            (command, "hi"),
+            (
+                command + 1,
+                report.keywords.first().ok_or("report keyword")?.as_str(),
+            ),
+        ],
+    )
+    .await?;
+    Ok(report.quest)
+}
+
 async fn journey(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
@@ -242,9 +288,12 @@ async fn journey(
         use_item(owner, admitted, h, HOOD, 800001).await?,
         UseDisposition::RequirementNotMet
     );
-    rewards(h, &[], 2, 1).await?;
+    rewards(h, &[], 2, 1, false).await?;
     for (i, name) in [
         "brain-head",
+        "bell-3",
+        "bell-4",
+        "bell-5",
         "netherworld-32883",
         "unaz",
         "irgix",
@@ -277,14 +326,32 @@ async fn journey(
                 .refresh_source_party_presence(actor, admitted.game_session_id)
                 .await
         );
-        if lever.is_some() {
+        if c.trigger == world_callbacks::Trigger::Use {
             assert_eq!(
-                actions::use_at(owner, admitted, p, c.selector.appearance.ok_or("lever")?).await?,
+                actions::use_at(
+                    owner,
+                    admitted,
+                    p,
+                    c.selector.appearance.ok_or("use target")?
+                )
+                .await?,
                 UseDisposition::Committed,
                 "{name}"
             );
         } else {
             actions::step(owner, admitted, StepDirection::East).await?;
+        }
+        if name.starts_with("bell-") {
+            assert_eq!(
+                actions::value(
+                    owner,
+                    admitted,
+                    "oteryn:quest-progress/questpc7/feaster/bells"
+                )
+                .await?,
+                i64::try_from(i)? + 3
+            );
+            continue;
         }
         let actual = owner
             .runtime
@@ -349,46 +416,23 @@ async fn journey(
             1,
             "{name}"
         );
+        if name == "brain-head" {
+            norbert(owner, admitted, start, "netherworld").await?;
+            assert_eq!(
+                actions::value(
+                    owner,
+                    admitted,
+                    "oteryn:quest-progress/questpc7/feaster/netherworld"
+                )
+                .await?,
+                1
+            );
+        }
         eprintln!("Feaster credit {name}");
     }
 
-    rewards(h, &[BASE], 2, 1).await?;
-    super::l6_native_signs_fixtures::relocate(owner, actor, admitted.game_session_id, start)
-        .await?;
-    let report = oteryn_gameplay_quests::quest::reward_callbacks::load()?
-        .into_iter()
-        .find(|c| c.key == "oteryn:quest-reward/questpc7-feaster-report")
-        .ok_or("report")?;
-    let npc = {
-        let runtime = owner.runtime.lock().await;
-        runtime
-            .visible_entities()
-            .npcs
-            .into_iter()
-            .find_map(|n| {
-                (runtime.npc_key(n.actor) == Some(report.npc.as_str())).then_some(
-                    oteryn_protocol_oteryn::world_spatial_entities::EntityRef {
-                        identity: n.actor.placement_identity(),
-                        generation: n.generation,
-                    },
-                )
-            })
-            .ok_or("Norbert")?
-    };
-    let command = admitted.continuity.next_command_id;
-    super::grizzly_npc_fixtures::wire::talk(
-        owner,
-        admitted,
-        npc,
-        &[
-            (command, "hi"),
-            (
-                command + 1,
-                report.keywords.first().ok_or("report keyword")?.as_str(),
-            ),
-        ],
-    )
-    .await?;
+    rewards(h, &[BASE], 2, 1, false).await?;
+    let quest = norbert(owner, admitted, start, "report").await?;
     assert_eq!(
         actions::value(
             owner,
@@ -398,27 +442,34 @@ async fn journey(
         .await?,
         7
     );
-    let completed:bool=sqlx::query_scalar("SELECT completed_character_revision IS NOT NULL FROM game_character_quest_states WHERE quest_key=$1").bind(&report.quest).fetch_one(&h.pool).await?;
+    let completed:bool=sqlx::query_scalar("SELECT completed_character_revision IS NOT NULL FROM game_character_quest_states WHERE quest_key=$1").bind(&quest).fetch_one(&h.pool).await?;
     assert!(completed);
+    rewards(h, &[BASE], 2, 1, true).await?;
     assert_eq!(
         use_item(owner, admitted, h, HOOD, 800002).await?,
         UseDisposition::Committed
     );
-    rewards(h, &[BASE, CAPE], 1, 1).await?;
+    rewards(h, &[BASE, CAPE], 1, 1, true).await?;
     assert_eq!(
         use_item(owner, admitted, h, CLAW, 800003).await?,
         UseDisposition::Committed
     );
-    rewards(h, &[BASE, CAPE, EYES], 1, 0).await?;
+    rewards(h, &[BASE, CAPE, EYES], 1, 0, true).await?;
     // Already owned commits feedback only. The spare hood must survive.
     assert_eq!(
         use_item(owner, admitted, h, HOOD, 800004).await?,
         UseDisposition::Committed
     );
-    rewards(h, &[BASE, CAPE, EYES], 1, 0).await
+    rewards(h, &[BASE, CAPE, EYES], 1, 0, true).await
 }
 
-async fn rewards(h: &Harness, expected: &[&str], hood: i64, claw: i64) -> TestResult {
+async fn rewards(
+    h: &Harness,
+    expected: &[&str],
+    hood: i64,
+    claw: i64,
+    reported: bool,
+) -> TestResult {
     assert_eq!(quantity(h, HOOD).await?, hood);
     assert_eq!(quantity(h, CLAW).await?, claw);
     let grants:Vec<String>=sqlx::query_scalar("SELECT unlock_key FROM game_account_appearance_unlock_receipts WHERE unlock_key=ANY($1) ORDER BY array_position($1,unlock_key)").bind(&[BASE,CAPE,EYES][..]).fetch_all(&h.pool).await?;
@@ -426,10 +477,7 @@ async fn rewards(h: &Harness, expected: &[&str], hood: i64, claw: i64) -> TestRe
     let achievements:(i64,i64)=sqlx::query_as("SELECT count(*) FILTER (WHERE achievement_key='oteryn:achievement/beyonder'),count(*) FILTER (WHERE achievement_key='oteryn:achievement/mainstreet_nightmare') FROM game_account_achievements").fetch_one(&h.pool).await?;
     assert_eq!(
         achievements,
-        (
-            i64::from(expected.contains(&BASE)),
-            i64::from(expected.contains(&EYES))
-        )
+        (i64::from(reported), i64::from(expected.contains(&EYES)))
     );
     Ok(())
 }
