@@ -8,7 +8,6 @@ use std::time::Duration;
 pub(super) struct Tooltip(Entity);
 
 pub(super) fn attach(commands: &mut Commands, skins: &Skins, parent: Entity, item: ItemEntry) {
-    commands.entity(parent).try_insert(Hovered::default());
     // Float outside the scrollable sidebar so its clip cannot hide the tooltip.
     commands
         .spawn((
@@ -86,6 +85,13 @@ pub(super) fn project(
     let target = window
         .filter(|window| window.cursor_position().is_some())
         .filter(|_| owner.settings.preferences.tooltips_enabled)
+        // The dragged item's picture is at the pointer instead.
+        .filter(|_| {
+            owner
+                .play
+                .as_ref()
+                .is_some_and(|play| play.link.item_movement().dragged.is_none())
+        })
         .and(hover.0);
     if target != state.target {
         state.target = target;

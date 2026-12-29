@@ -326,6 +326,7 @@ pub(super) fn slot_node(
                 ..default()
             },
             BorderColor::all(if selected { Color::WHITE } else { Color::NONE }),
+            bevy::picking::hover::Hovered::default(),
         ))
         .observe(actions::select)
         .observe(actions::click)

@@ -116,15 +116,22 @@ pub(super) fn resolve(sources: Sources, mut state: ResMut<HintState>) {
             }
         }
     }
+    // `uiitem.lua` and `uigamemap.lua` push the target cursor for the whole of an item drag.
+    let dragging = sources
+        .owner
+        .play
+        .as_ref()
+        .is_some_and(|play| play.link.item_movement().dragged.is_some());
     // OTClient sets the system's text cursor over a field at any time; its own text cursor gives
     // way to the crosshair (`uitextedit.cpp`, `onHoverChange`).
     let text_cursor = over_text && sources.owner.settings.preferences.system_cursor;
-    if !text_cursor
-        && sources
-            .owner
-            .play
-            .as_ref()
-            .is_some_and(|play| play.link.use_with_armed())
+    if dragging
+        || !text_cursor
+            && sources
+                .owner
+                .play
+                .as_ref()
+                .is_some_and(|play| play.link.use_with_armed())
     {
         state.cursor = SystemCursorIcon::Crosshair;
     }

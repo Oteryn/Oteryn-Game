@@ -11,6 +11,7 @@ mod bulk;
 #[cfg(test)]
 mod bulk_tests;
 mod dialogs;
+mod drag_picture;
 mod drop_target;
 mod expiry;
 mod extras;
@@ -255,7 +256,13 @@ pub(super) fn install(app: &mut App) {
                 .chain()
                 .after(view::project),
         );
-    app.add_systems(Update, expiry::project.after(view::project));
+    app.add_systems(Update, expiry::project.after(view::project))
+        .add_systems(
+            Update,
+            (drag_picture::picture, drag_picture::borders)
+                .chain()
+                .after(view::project),
+        );
     amount::install(app);
     bulk::install(app);
     world_drag::install(app);

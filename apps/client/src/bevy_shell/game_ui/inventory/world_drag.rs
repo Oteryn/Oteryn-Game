@@ -15,6 +15,10 @@ pub(super) struct GroundSource {
     item: DragItem,
 }
 impl GroundSource {
+    /// The ground item a drag of `handle` took up.
+    pub(super) fn binding(self, handle: oteryn_session::ItemHandle) -> Option<GroundItem> {
+        (self.item.handle == handle).then_some(self.binding)
+    }
     fn current(self, owner: &HostOwner) -> Option<DragItem> {
         if self.generation != owner.generation() || owner.modal_active() {
             return None;

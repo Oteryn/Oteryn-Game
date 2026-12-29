@@ -173,3 +173,69 @@ fn item_dropped_on_a_closed_bag_moves_into_that_bag() -> TestResult {
         Ok(())
     })
 }
+
+/// `UIItem:onDragEnter` shows the item at the pointer, a target cursor and borders until the drop.
+#[test]
+fn a_running_drag_shows_the_item_the_target_cursor_and_the_slot_under_the_pointer() -> TestResult {
+    use crate::bevy_shell::game_ui::{
+        inventory::drag_picture::DragPicture, projection::ItemArtwork,
+    };
+    use bevy::window::{CursorIcon, PrimaryWindow, SystemCursorIcon};
+    fn picture(app: &mut App) -> Option<(ItemArtwork, Node)> {
+        let world = app.world_mut();
+        world
+            .query_filtered::<(&ItemArtwork, &Node), With<DragPicture>>()
+            .iter(world)
+            .next()
+            .map(|(artwork, node)| (*artwork, node.clone()))
+    }
+    fn border(app: &mut App, slot: Option<Entity>) -> Option<Color> {
+        app.world()
+            .get::<BorderColor>(slot?)
+            .map(|border| border.top)
+    }
+    scenario(|| {
+        for size in SIZES {
+            let item = ItemEntry {
+                appearance_id: POUCH_LOOK,
+                ..entry(7, 1)?
+            };
+            let mut client = client(size, None, vec![item])?;
+            client.drag_watched(
+                ("the container item", |app| cell(app, true)),
+                ("the head slot", head),
+                |app| {
+                    let (artwork, node) = picture(app).ok_or("no picture at the pointer")?;
+                    assert_eq!(artwork.key, (POUCH_LOOK, 1, 0));
+                    let world = app.world_mut();
+                    let (window, cursor) = world
+                        .query_filtered::<(&Window, &CursorIcon), With<PrimaryWindow>>()
+                        .single(world)?;
+                    assert_eq!(*cursor, CursorIcon::System(SystemCursorIcon::Crosshair));
+                    let pointer = window.cursor_position().ok_or("pointer")?;
+                    let scale = world.resource::<UiScale>().0;
+                    assert_eq!(
+                        (node.left, node.top),
+                        (px(pointer.x / scale + 1.), px(pointer.y / scale + 1.))
+                    );
+                    for slot in [head(app), cell(app, true)] {
+                        assert_eq!(border(app, slot), Some(Color::WHITE));
+                    }
+                    assert_eq!(
+                        {
+                            let empty = cell(app, false);
+                            border(app, empty)
+                        },
+                        Some(Color::NONE)
+                    );
+                    Ok(())
+                },
+            )?;
+            client.wait("the picture gone after the drop", |app| {
+                let head = head(app);
+                picture(app).is_none() && border(app, head) == Some(Color::NONE)
+            })?;
+        }
+        Ok(())
+    })
+}
