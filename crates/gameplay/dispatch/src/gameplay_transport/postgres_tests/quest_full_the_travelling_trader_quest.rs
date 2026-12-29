@@ -318,6 +318,17 @@ async fn play(
     let npc = rashid.ok_or("Sunday")?;
     let next = a.continuity.next_command_id;
     super::grizzly_npc_fixtures::wire::talk(owner, a, npc, &[(next - 1, "mission")]).await?;
+    // A new request must be refused even after the wire replay returned its cached result.
+    owner.refresh_quest_session(a.game_session_id, false).await;
+    let next = a.continuity.next_command_id;
+    super::grizzly_npc_fixtures::wire::talk_refused(
+        owner,
+        a,
+        npc,
+        &[(next, "hi"), (next + 1, "mission")],
+    )
+    .await?;
+    assert_eq!(value(owner, a, track).await?, 13);
     let completed: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM game_character_quest_receipts WHERE quest_key=$1 AND completes",
     )
