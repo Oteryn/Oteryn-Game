@@ -115,6 +115,24 @@
   ],
   "rules": [
     {
+      "key": "oteryn:quest-npc/ape-city/brewster/cough-syrup",
+      "quest": "oteryn:quest.the_ape_city_quest",
+      "npc": "oteryn:npc.brewster",
+      "trigger": "say",
+      "keywords": [
+        "cough syrup"
+      ],
+      "guards": [],
+      "reply": [
+        "Ask Ustan about cough syrup. You can find him in the tavern."
+      ],
+      "effects": [],
+      "sources": [
+        "https://tibia.fandom.com/wiki/The_Ape_City_Quest/Spoiler",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/brewster.lua:61-62"
+      ]
+    },
+    {
       "key": "oteryn:quest-npc/ape-city/hairycles/greet-initial",
       "quest": "oteryn:quest.the_ape_city_quest",
       "npc": "oteryn:npc.hairycles",
@@ -2295,6 +2313,24 @@
       "path": "data-global/npc/the_blind_prophet.lua",
       "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
       "sha256": "6485485d8ef5effb9622280ea30bfbc181fd7025c23c94035ce510a1cc24fd8e"
+    },
+    {
+      "key": "oteryn:quest-npc/ape-city/ustan/cough-syrup",
+      "quest": "oteryn:quest.the_ape_city_quest",
+      "npc": "oteryn:npc.ustan",
+      "trigger": "say",
+      "keywords": [
+        "cough syrup"
+      ],
+      "guards": [],
+      "reply": [
+        "Apes stole my cough syrup. Ask Padreia at the druids’ guild in Carlin."
+      ],
+      "effects": [],
+      "sources": [
+        "https://tibia.fandom.com/wiki/The_Ape_City_Quest/Spoiler",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/ustan.lua:61-62"
+      ]
     }
   ]
 }
