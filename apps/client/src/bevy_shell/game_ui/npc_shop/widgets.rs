@@ -252,6 +252,8 @@ pub(super) fn build(
         conversation,
     }
 }
+// The list's own context: where it stands, what it lists and what is chosen.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn rows(
     commands: &mut Commands,
     skin: &Skins,
