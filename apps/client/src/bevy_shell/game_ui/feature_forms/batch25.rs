@@ -7,6 +7,12 @@ use crate::bevy_shell::{
 use bevy::prelude::*;
 
 mod account_friends;
+mod batch29_cast;
+mod batch29_hireling;
+mod batch29_hotkeys;
+mod batch29_memorial;
+mod batch29_premium;
+mod batch29_spells;
 mod batch32_animus;
 mod batch32_podium;
 mod batch32_public_channels;
