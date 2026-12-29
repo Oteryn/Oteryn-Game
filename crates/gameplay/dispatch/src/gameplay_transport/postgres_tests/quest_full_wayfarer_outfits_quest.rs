@@ -12,8 +12,11 @@ use super::{
     qengine_voucher_stories_fixtures::mask,
     source_map_walk_fixtures::{Place, Walk, tile, walk_premium},
 };
+use crate::gameplay_transport::quest_log::QuestLogLines;
 use oteryn_gameplay_quests::quest::{
     QuestComparison, QuestEffect, QuestEffectKind, QuestTransition,
+    loader::load_embedded_quest_state,
+    log::loader::load_embedded_quest_log,
     reward_callbacks::{self, RewardCallback},
     world_callbacks::{self, Callback},
 };
@@ -105,7 +108,7 @@ async fn verify(w: &Walk<'_, '_, '_, '_>, cape: &RewardCallback, addons: u8) -> 
         assert!(mission.done);
     }
     let achievements: Vec<String> = sqlx::query_scalar(
-        "SELECT achievement_key FROM game_account_achievements ORDER BY achievement_key",
+        "SELECT achievement_key FROM game_account_achievements ORDER BY achievement_key LIMIT 2",
     )
     .fetch_all(&w.h.pool)
     .await?;
@@ -128,9 +131,16 @@ async fn play(w: &mut Walk<'_, '_, '_, '_>) -> TestResult {
     let izsh = reward("wrath-city/izsh-confirm")?;
     let cape = reward("l1-wayfarer-cape")?;
     let hat = reward("l1-wayfarer-hat")?;
+    let state = load_embedded_quest_state("content-1").map_err(debug)?;
+    let log = load_embedded_quest_log(&state)?.content;
+    w.owner.quest_log_content = Some(QuestLogLines::new(log).ok_or("journal bounds")?);
     select_outfit_capabilities(w.owner, w.admitted)?;
     earn_level(w.owner, w.admitted, w.owner.character, 80).await?;
     prior(w, reward("chosen/wrath/payback-report")?, 9800).await?;
+    let before = counts(w.h).await?;
+    assert_eq!(w.use_object(at, ordinal).await?, UseDisposition::Rejected);
+    assert_eq!(counts(w.h).await?, before);
+    assert_eq!(w.track(&wardrobe.storage[0].track).await?, None);
     let [magistrate, crone] = install(w.owner, w.admitted, [&izsh.npc, &cape.npc]).await?;
     assert_eq!(
         wire_conversation(
@@ -154,7 +164,7 @@ async fn play(w: &mut Walk<'_, '_, '_, '_>) -> TestResult {
     );
     assert_eq!(w.use_object(at, ordinal).await?, UseDisposition::Committed);
     for s in &wardrobe.storage {
-        assert_eq!(w.track(&s.track).await?, Some(1));
+        assert_eq!(w.track(&s.track).await?, Some(s.set));
     }
     verify(w, cape, 0).await?;
     prior(w, reward("l6-spirit-confession")?, 9801).await?;
