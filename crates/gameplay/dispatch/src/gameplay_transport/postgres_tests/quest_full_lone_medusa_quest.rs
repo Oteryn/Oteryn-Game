@@ -4,18 +4,17 @@ use super::{
     fixture::{Harness, debug, id},
     kill_reward_e2e_fixtures::scenario_thread,
     lone_medusa_journey_fixtures,
-    quest_world_callbacks_fixtures::{local, wire},
+    quest_callbacks_fixtures::wire_use_targets_retained,
+    quest_world_callbacks_fixtures::local,
     source_quest_rewards_fixtures::{free_account, premium_claim_snapshot},
 };
 use crate::content::world_reward_claims::bind_embedded_reward_claims;
 use crate::foundation::ChannelContentPin;
 use crate::gameplay_transport::capabilities::SelectedCapabilities;
+use crate::gameplay_transport::connection::FreshAdmissionAuthority;
 use crate::map::overlay::TilePos;
-use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 use oteryn_gameplay_quests::quest::world_callbacks::Position;
-use oteryn_protocol_oteryn::world_object::{
-    COMMAND_TYPE_USE_INTENT, UseDisposition, decode_use_result, encode_use_intent,
-};
+use oteryn_protocol_oteryn::{CommandStatus, world_object::UseDisposition};
 use std::time::Instant;
 
 const NAME: &str = "lone_medusa_premium_journey";
@@ -129,6 +128,7 @@ async fn refuse_free_account(h: &Harness) -> TestResult {
         native.spell_book().clone(),
     )?;
     deps.combat_room = Some(room);
+    let premium = super::qengine_endgame_stories_fixtures::current_premium(h).await?;
     let free = free_account(h);
     let mut owner = deps.owner(h, &authority);
     owner.active_generation = Some(generation);
@@ -156,18 +156,25 @@ async fn refuse_free_account(h: &Harness) -> TestResult {
     .await?;
     let before = premium_claim_snapshot(h).await?;
     let command = admitted.continuity.next_command_id;
-    let reply = wire(
-        &mut owner,
-        &mut admitted,
-        command,
-        COMMAND_TYPE_USE_INTENT,
-        encode_use_intent(&target).map_err(debug)?,
-    )
-    .await?;
     assert_eq!(
-        decode_use_result(&reply).map_err(debug)?,
-        UseDisposition::Rejected
+        wire_use_targets_retained(&owner, &mut admitted, &[(command, &target)]).await?,
+        [(CommandStatus::Rejected, UseDisposition::Rejected)]
     );
     assert_eq!(premium_claim_snapshot(h).await?, before);
+
+    // Change only entitlement to rule out a bad target, stale actor or inaccessible tile.
+    owner.premium_coordinator = Some(&premium);
+    owner.admit_premium(id(40), admitted.game_session_id);
+    assert!(
+        owner
+            .session_premium_gate(admitted.game_session_id)
+            .await
+            .premium_current()
+    );
+    let command = admitted.continuity.next_command_id;
+    assert_eq!(
+        wire_use_targets_retained(&owner, &mut admitted, &[(command, &target)]).await?,
+        [(CommandStatus::Accepted, UseDisposition::Committed)]
+    );
     Ok(())
 }
