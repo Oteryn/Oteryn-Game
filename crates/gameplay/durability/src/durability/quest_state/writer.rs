@@ -31,8 +31,7 @@ pub(super) struct WriterFacts {
     pub(super) grizzly: &'static str,
     pub(super) inquisition: &'static str,
     pub(super) inquisition_track: &'static str,
-    pub(super) orchid_count: &'static str,
-    pub(super) lost_brother: &'static str,
+    pub(super) palace: super::lost_palace_raider::Milestones,
     pub(super) spike: &'static str,
     chest: &'static str,
     brooch: &'static str,
@@ -3359,7 +3358,7 @@ impl DurabilityRoot {
                             return Ok(Ok(super::stage_refusal::at_exit(&request)));
                         }
                     }
-                    if request.transition_key == super::lost_palace_raider::ORCHID {
+                    if request.transition_key == WRITER.palace.orchid {
                         super::lost_palace_raider::earn(&mut tx, character).await?;
                     }
                     super::hero_of_bounac::earn(&mut tx, fence, &request, &changes, lionheart.as_ref()).await?;
