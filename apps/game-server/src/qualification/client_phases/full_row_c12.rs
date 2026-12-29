@@ -1848,13 +1848,10 @@ async fn acquire_pema(
         y: p.y,
         floor: p.floor,
     });
-    let route_to_seller = |from| {
-        route(world, from, |at| {
-            placements
-                .clone()
-                .any(|placement| near_placement(at, placement))
-        })
-        .ok_or("no playable route within three tiles of a compiled Enpa-Deia Pema placement")
+    let near_seller = |at| {
+        placements
+            .clone()
+            .any(|placement| near_placement(at, placement))
     };
     use_blue_valley_portal(
         client,
@@ -1864,7 +1861,11 @@ async fn acquire_pema(
         portals.valley_landing,
     )
     .await?;
-    let path = route_to_seller(tile(client.world_spatial().actor_position)?)?;
+    let from = tile(client.world_spatial().actor_position)?;
+    let taken = visible_blocking_tiles(client);
+    let path = route_avoiding(world, from, near_seller, |at| !taken.contains(&at))
+        .or_else(|| route(world, from, near_seller))
+        .ok_or("no playable route within three tiles of a compiled Enpa-Deia Pema placement")?;
     walk_exact_route(client, world, &path).await?;
     let actor = npc_lookup::live_npc(client, world, seller).await?;
 
