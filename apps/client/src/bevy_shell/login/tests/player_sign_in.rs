@@ -28,6 +28,8 @@ use std::{
 };
 
 mod batch18_music;
+mod batch27_cancel;
+mod batch27_launcher;
 mod batch31_premium;
 mod batch31_survey;
 mod stay_signed_in;
@@ -295,6 +297,11 @@ fn typed_gateway_admits_the_player_after_login_is_clicked() -> TestResult {
 
 /// The answer of the sign-in page when the player's account is refused.
 fn refuse_sign_in(page: &str) -> TestResult {
+    answer_sign_in(page, "error=access_denied")
+}
+
+/// The browser returns from the sign-in page to the client with this answer.
+fn answer_sign_in(page: &str, answer: &str) -> TestResult {
     let value = |name: &str| {
         page.split(['?', '&'])
             .find_map(|pair| pair.strip_prefix(name)?.strip_prefix('='))
@@ -309,7 +316,7 @@ fn refuse_sign_in(page: &str) -> TestResult {
     let mut stream = std::net::TcpStream::connect(host)?;
     write!(
         stream,
-        "GET /callback?error=access_denied&state={state} HTTP/1.1\r\nhost: {host}\r\n\r\n"
+        "GET /callback?{answer}&state={state} HTTP/1.1\r\nhost: {host}\r\n\r\n"
     )?;
     // The page the browser shows is not under test.
     let _ = stream.read_to_end(&mut Vec::new());

@@ -3,6 +3,9 @@ use crate::cast_watch::{Input, channel};
 use bevy::input::keyboard::KeyCode;
 use oteryn_session::cast::{DisplayTile, Message, PublicMedia, Scene};
 
+#[path = "batch27_gateway.rs"]
+mod batch27_gateway;
+
 fn key(logical_key: Key, text: Option<&str>) -> KeyboardInput {
     KeyboardInput {
         key_code: KeyCode::KeyA,

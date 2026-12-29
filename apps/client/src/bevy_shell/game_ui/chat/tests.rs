@@ -931,6 +931,7 @@ mod batch18_log_and_tabs;
 #[path = "tests/batch20_message_menu.rs"]
 mod batch20_message_menu;
 mod batch22_help;
+mod batch27_guild_message;
 mod batch31_typing;
 #[path = "tests/batch9_channels.rs"]
 mod batch9_channels;

@@ -8,6 +8,10 @@ use oteryn_session::{Admission, CLIENT_SUPPORTED_CAPABILITIES, Session};
 use std::time::Duration;
 use tokio::io::DuplexStream;
 
+#[path = "live_state_tests/batch27_scope.rs"]
+mod batch27_scope;
+#[path = "live_state_tests/batch27_status.rs"]
+mod batch27_status;
 #[path = "live_state_tests/rows.rs"]
 mod rows;
 

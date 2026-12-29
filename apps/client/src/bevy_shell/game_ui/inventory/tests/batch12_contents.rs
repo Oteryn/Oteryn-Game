@@ -26,10 +26,14 @@ use oteryn_session::{
     },
 };
 
-const BACKPACK: u64 = 100;
+pub(super) const BACKPACK: u64 = 100;
 const BAG: u64 = 200;
 
-fn window(view_id: u8, handle: u64, entries: Vec<ItemEntry>) -> TestResult<ContainerView> {
+pub(super) fn window(
+    view_id: u8,
+    handle: u64,
+    entries: Vec<ItemEntry>,
+) -> TestResult<ContainerView> {
     Ok(ContainerView {
         view_id,
         container_handle: handle.try_into()?,
@@ -40,7 +44,7 @@ fn window(view_id: u8, handle: u64, entries: Vec<ItemEntry>) -> TestResult<Conta
     })
 }
 
-fn single(handles: &[u64]) -> TestResult<Vec<ItemEntry>> {
+pub(super) fn single(handles: &[u64]) -> TestResult<Vec<ItemEntry>> {
     handles.iter().map(|handle| entry(*handle, 1)).collect()
 }
 
@@ -52,7 +56,7 @@ fn encoded(views: Vec<ContainerView>) -> TestResult<Vec<u8>> {
 }
 
 /// The client in the game with these windows open, the first one being the worn backpack.
-fn join(size: [u32; 2], further: &[u32], views: Vec<ContainerView>) -> TestResult<Live> {
+pub(super) fn join(size: [u32; 2], further: &[u32], views: Vec<ContainerView>) -> TestResult<Live> {
     let inventory = item_view::encode_character_inventory_with_equip_drop(
         &item_view::CharacterInventory {
             main_backpack: Some(entry(BACKPACK, 1)?),
@@ -97,7 +101,7 @@ fn join(size: [u32; 2], further: &[u32], views: Vec<ContainerView>) -> TestResul
 }
 
 /// The handles of the items in this window.
-fn shown(app: &mut App, wanted: u8) -> Vec<u64> {
+pub(super) fn shown(app: &mut App, wanted: u8) -> Vec<u64> {
     let world = app.world_mut();
     let mut items: Vec<u64> = world
         .query::<&Slot>()
@@ -111,7 +115,7 @@ fn shown(app: &mut App, wanted: u8) -> Vec<u64> {
 }
 
 /// The cell with this item, in a window or among the worn items.
-fn cell(app: &mut App, handle: u64) -> Option<Entity> {
+pub(super) fn cell(app: &mut App, handle: u64) -> Option<Entity> {
     let world = app.world_mut();
     world
         .query::<(Entity, &Slot)>()
@@ -123,7 +127,7 @@ fn cell(app: &mut App, handle: u64) -> Option<Entity> {
         })
 }
 
-fn reads(app: &mut App, part: &str) -> bool {
+pub(super) fn reads(app: &mut App, part: &str) -> bool {
     let world = app.world_mut();
     world
         .query::<&Text>()
