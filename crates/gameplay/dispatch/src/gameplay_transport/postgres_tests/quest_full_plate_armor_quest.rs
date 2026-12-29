@@ -30,8 +30,7 @@ fn plate_armor_full_journey() -> TestResult {
         return Ok(());
     }
     let start = std::time::Instant::now();
-    let result =
-        super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(NAME, 256 << 20, scenario);
+    let result = super::scenario_thread::run_with_stack(NAME, 256 << 20, scenario);
     eprintln!(
         "POSTGRES_CASE_COMPLETED {NAME} duration={:?} success={}",
         start.elapsed(),
@@ -57,16 +56,37 @@ fn scenario() -> TestResult {
         serde_json::json!({"premium":true,"min_level":0})
     );
     assert_eq!(quest["claims"].as_array().ok_or("claims")?.len(), 1);
-    let cases = super::quest_catalogue_chests_fixtures::cases()?;
-    let selected: Vec<_> = cases
+    let claim = quest["claims"][0]["key"].as_str().ok_or("reward claim")?;
+    let rewards_json: Value = serde_json::from_str(include_str!(
+        "../../../../../../content/interactions/reward_claims/reward-claims-00000-00099.json"
+    ))?;
+    let reward = rewards_json["records"]
+        .as_array()
+        .ok_or("rewards")?
         .iter()
-        .filter(|c| quest["claims"][0]["key"] == c.claim && c.servable)
-        .collect();
-    let [chest] = selected.as_slice() else {
+        .map(|row| &row["definition"])
+        .find(|r| r["identity"]["key"] == claim)
+        .ok_or("coffin claim")?;
+    let [chest] = reward["placements"]
+        .as_array()
+        .ok_or("placements")?
+        .as_slice()
+    else {
         return Err("expected one coffin".into());
     };
-    assert_eq!((chest.unique, chest.appearance), (6173, 2474));
-    let (x, y, z) = chest.position;
+    assert_eq!(chest["appearance_tibia_id"], 2474);
+    let binding = &chest["source_binding"];
+    assert!(
+        binding["legacy_unique_ids"]
+            .as_array()
+            .ok_or("coffin ids")?
+            .iter()
+            .any(|id| id["server"] == "crystalserver" && id["unique_id"] == 6173)
+    );
+    let pos = &binding["project_position"];
+    let (x, y, floor): (u16, u16, i8) =
+        serde_json::from_value(serde_json::json!([pos["x"], pos["y"], pos["z"]]))?;
+    let z = -floor;
     let placements: Value = serde_json::from_str(include_str!(
         "../../../../../../content/world/npc-placements/placements-00000-00055.json"
     ))?;
@@ -162,7 +182,24 @@ fn scenario() -> TestResult {
         )?;
         deps.combat_room = Some(room);
 
-        let premium = super::qengine_endgame_stories_fixtures::current_premium(&h).await?;
+        use crate::gameplay_transport::spell_premium_coordinator::{
+            SpellPremiumCoordinator, purchase_fixture,
+        };
+        let (consumer, clock, activation, _) = purchase_fixture::current(id(40));
+        h.root
+            .latch_premium_activation(
+                &activation.activation_id,
+                activation.switch_over_us,
+                activation.switch_over_us + 60_000_000,
+            )
+            .await
+            .map_err(debug)?;
+        let premium = SpellPremiumCoordinator::new(
+            consumer,
+            Some(clock),
+            Some(activation),
+            Some(h.root.clone()),
+        );
         let mut owner = deps.owner(&h, &authority);
         owner.active_generation = Some(active);
         owner.movement_cells = (&cells).into();
@@ -319,7 +356,7 @@ fn scenario() -> TestResult {
         let coffin = (x, y, -z);
         use_object(&owner, &mut admitted, coffin, UseDisposition::Committed).await?;
         let expected = vec![("oteryn:item.tibia.i3357".to_string(), 1_i64)];
-        assert_eq!(rewards(&h, &chest.claim).await?, expected);
+        assert_eq!(rewards(&h, claim).await?, expected);
         drop(owner);
         // Retain the actor position but discard the ingress cache before a fresh USE.
         let mut reloaded = deps.owner(&h, &authority);
@@ -343,7 +380,7 @@ fn scenario() -> TestResult {
             UseDisposition::NothingToUse,
         )
         .await?;
-        assert_eq!(rewards(&h, &chest.claim).await?, expected);
+        assert_eq!(rewards(&h, claim).await?, expected);
 
         // Retrace the lower deck, climb the two ladders and enter the forcefield.
         walk(
@@ -392,7 +429,7 @@ fn scenario() -> TestResult {
             &[(South, 1, (33328, 32183, 5)), (South, 1, exit)],
         )
         .await?;
-        assert_eq!(rewards(&h, &chest.claim).await?, expected);
+        assert_eq!(rewards(&h, claim).await?, expected);
         drop(reloaded);
         drop(authority);
         drop(seal);
