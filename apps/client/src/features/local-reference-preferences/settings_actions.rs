@@ -266,6 +266,7 @@ impl SettingsState {
             custom_choices_refreshed: None,
             pending_chat_mode: None,
             chat_mode_seen: None,
+            combat_modes_seen: None,
             room_retry: [None; 8],
             unconfirmed_rooms: [None; 8],
             restore_closed_rooms: false,

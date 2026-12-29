@@ -98,6 +98,29 @@ fn expert_key(
     }
 }
 
+/// The panel opens the way the character left it, and each later change is saved.
+fn remember_minimised(
+    mut owner: NonSendMut<HostOwner>,
+    mut widget: ResMut<EquipmentWidget>,
+    mut seen: Local<Option<bool>>,
+) {
+    if owner.settings.preference_transfer_pending() {
+        return;
+    }
+    let saved = owner.settings.preferences.inventory_minimised;
+    if *seen != Some(saved) {
+        *seen = Some(saved);
+        if widget.minimised != saved {
+            widget.minimised = saved;
+        }
+    } else if widget.minimised != saved {
+        *seen = Some(widget.minimised);
+        let mut preferences = owner.settings.preferences.clone();
+        preferences.inventory_minimised = widget.minimised;
+        owner.settings.apply(preferences);
+    }
+}
+
 fn project_expert_group(
     owner: NonSend<HostOwner>,
     visibility: Res<ExpertVisibility>,
@@ -157,7 +180,7 @@ pub(super) fn install(app: &mut App) {
             death_report::project,
             battle::project,
             battle::live_status::project,
-            (expert_key, project_expert_group).chain(),
+            (remember_minimised, expert_key, project_expert_group).chain(),
             battle::marks::captions,
             battle::marks::hover,
             battle::portrait::project,

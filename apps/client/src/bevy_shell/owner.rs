@@ -462,6 +462,7 @@ impl HostOwner {
             self.settings.sync_presentation(&play.link);
             self.settings.sync_battle_lists(&play.link);
             self.settings.sync_chat_context(&play.link);
+            self.settings.sync_combat_modes(&play.link);
             if let Err(error) = self.settings.restore(&mut play.view, viewport) {
                 self.settings.feedback = error.to_string();
             }
