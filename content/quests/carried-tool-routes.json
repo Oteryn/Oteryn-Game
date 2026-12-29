@@ -224,6 +224,10 @@
     ],
     [
       "oteryn:quest.kilmaresh_quest",
+      "oteryn:quest-callback/kilmaresh/memory-"
+    ],
+    [
+      "oteryn:quest.kilmaresh_quest",
       "oteryn:quest-callback/kilmaresh/statue-"
     ],
     [
