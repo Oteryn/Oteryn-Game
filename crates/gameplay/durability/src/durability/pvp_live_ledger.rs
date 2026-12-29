@@ -15,6 +15,7 @@ pub(super) async fn record(
     tx: &mut Transaction<'_, Postgres>,
     facts: &LivePvpFacts,
     damage: u32,
+    assist: bool,
 ) -> Result<()> {
     let now: i64 =
         sqlx::query_scalar("SELECT (extract(epoch FROM clock_timestamp())*1000000)::bigint")
@@ -58,8 +59,8 @@ pub(super) async fn record(
     if compact.contains(&target) {
         // Migration 0081 forbids deleting an unexpired contributor. Keep its Damage
         // identity rather than attempting an impossible immediate full/compact swap.
-        sqlx::query("UPDATE game_character_pvp_ledger SET last_at=clock_timestamp(),compact_kind=1 WHERE victim_character_id=encode($1,'hex')::uuid AND contributor_character_id=$2::text::uuid")
-            .bind(facts.target.as_slice()).bind(&target).execute(&mut **tx).await?;
+        sqlx::query("UPDATE game_character_pvp_ledger SET last_at=clock_timestamp(),compact_kind=CASE WHEN $3 THEN 1 ELSE compact_kind END WHERE victim_character_id=encode($1,'hex')::uuid AND contributor_character_id=$2::text::uuid")
+            .bind(facts.target.as_slice()).bind(&target).bind(damage > 0).execute(&mut **tx).await?;
         return Ok(());
     }
     let already_full = full.iter().any(|(id, _)| id == &target);
@@ -81,6 +82,7 @@ pub(super) async fn record(
     }
     let bucket_at = now - now % 10_000_000;
     if let Some(bucket) = buckets.iter_mut().find(|b| b.at_us == bucket_at) {
+        bucket.assist |= assist;
         bucket.damage = bucket
             .damage
             .checked_add(u64::from(damage))
@@ -89,7 +91,7 @@ pub(super) async fn record(
         buckets.push(Bucket {
             at_us: bucket_at,
             damage: u64::from(damage),
-            assist: false,
+            assist,
         });
     }
     if buckets.len() > 31 {

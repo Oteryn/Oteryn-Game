@@ -165,6 +165,7 @@ impl ReentryProtection {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CreatureDamage {
     pub applied: u32,
+    pub shield_mana_spent: u32,
     pub health_after: u32,
 }
 
@@ -172,6 +173,7 @@ pub const fn creature_damage(health: u32, magnitude: u32) -> CreatureDamage {
     let health_after = health.saturating_sub(magnitude);
     CreatureDamage {
         applied: health - health_after,
+        shield_mana_spent: 0,
         health_after,
     }
 }
@@ -699,6 +701,7 @@ mod tests {
                 creature_damage(health, magnitude),
                 CreatureDamage {
                     applied,
+                    shield_mana_spent: 0,
                     health_after
                 }
             );

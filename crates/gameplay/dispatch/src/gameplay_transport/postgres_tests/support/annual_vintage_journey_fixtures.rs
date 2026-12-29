@@ -77,8 +77,28 @@ async fn pick_berry(
     admitted: AdmittedSession,
     h: &Harness,
     command: u64,
+    busy_season_lookup: bool,
 ) -> TestResult {
-    super::qengine_kill_stories_fixtures::death(owner, &admitted, WOLF, command).await?;
+    use crate::gameplay_transport::kill_reward::{DrainOutcome, VINTAGE_LOOT_BUSY};
+    if busy_season_lookup {
+        let target =
+            super::qengine_kill_stories_fixtures::queue_death(owner, &admitted, WOLF, command)
+                .await?;
+        let result = VINTAGE_LOOT_BUSY
+            .scope(
+                (),
+                Box::pin(owner.drain_kill_rewards(admitted.game_session_id)),
+            )
+            .await;
+        assert_eq!(
+            result,
+            DrainOutcome::Deferred,
+            "the busy season read defers the loot roll"
+        );
+        super::qengine_kill_stories_fixtures::drain_deaths(owner, &admitted, &[target]).await?;
+    } else {
+        super::qengine_kill_stories_fixtures::death(owner, &admitted, WOLF, command).await?;
+    }
     let found: Option<(sqlx::types::Uuid, sqlx::types::Uuid)> = sqlx::query_as(
         "SELECT item_instance_id, parent_item_instance_id
          FROM game_item_corpse_container_entries
@@ -205,7 +225,14 @@ pub(super) async fn exercise(
 
     arrive(owner, admitted, tile(HUNT)).await?;
     for total in 1..=10 {
-        pick_berry(owner, *admitted, h, 300 + u64::try_from(total)? * 2).await?;
+        pick_berry(
+            owner,
+            *admitted,
+            h,
+            300 + u64::try_from(total)? * 2,
+            total == 1,
+        )
+        .await?;
         assert_eq!(stage(h, COLLECTED).await?, Some(total));
         assert_eq!(carried(h, 12252).await?, total);
     }

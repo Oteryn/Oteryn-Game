@@ -308,6 +308,9 @@ async fn most_damage_player(
         .collect();
     let rows = sqlx::query("SELECT h.attacker::text AS attacker,sum(h.damage)::bigint AS total FROM game_character_pvp_harm h \
         WHERE h.victim=encode($1,'hex')::uuid AND h.damage>0 AND h.created_at>=clock_timestamp()-interval '5 minutes' \
+          AND h.created_at >= COALESCE((SELECT timestamptz 'epoch' + d.committed_at * interval '1 millisecond' \
+             FROM game_character_death_receipts d WHERE d.character_id=h.victim \
+             ORDER BY d.committed_character_revision DESC LIMIT 1), '-infinity'::timestamptz) \
           AND h.attacker IN (SELECT encode(c,'hex')::uuid FROM unnest($2::bytea[]) c) GROUP BY h.attacker LIMIT 81")
         .bind(victim.as_bytes().as_slice())
         .bind(&cohort)

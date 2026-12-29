@@ -120,7 +120,11 @@ impl DurabilityRoot {
                         "SELECT character_revision::text, level, total_experience, \
                                 profile_revision, ruleset_revision, content_revision, \
                                 simulation_revision, evidence_revision, declaration_revision, \
-                                policy_revision, reward_revision \
+                                policy_revision, reward_revision, EXISTS(
+                                    SELECT 1 FROM game_character_pvp_ledger l
+                                    WHERE l.victim_character_id = encode($1,'hex')::uuid
+                                      AND l.last_at >= clock_timestamp() - interval '5 minutes'
+                                ) AS live_pvp \
                            FROM game_character_progression_state \
                           WHERE character_id = encode($1,'hex')::uuid FOR UPDATE",
                     )
@@ -155,22 +159,7 @@ impl DurabilityRoot {
 
                     let level = u32::try_from(state.try_get::<i64, _>("level")?)
                         .map_err(|_| DurabilityError::InvalidStoredState)?;
-                    let live_contributors;
-                    let contributors = if request.pvp_contributors.is_empty() {
-                        live_contributors = match super::super::pvp_live::death_contributors_in_transaction(
-                            &mut tx, fence.character_id,
-                        ).await {
-                            Ok(contributors) => contributors,
-                            Err(error) => return Ok(Err(error)),
-                        };
-                        live_contributors.as_slice()
-                    } else {
-                        request.pvp_contributors.as_slice()
-                    };
-                    // Freeze all historical killer names before any public
-                    // revision/head lock is acquired by progression/root triggers.
-                    let public_players=public_cause::prepare_names(&mut tx,fence.character_id,contributors,request.public_cause).await?;
-                    let world = if !contributors.is_empty()
+                    let world = if (!request.pvp_contributors.is_empty() || state.try_get::<bool, _>("live_pvp")?)
                         && matches!(fence.runtime_scope, RuntimeScopeRefV1::Channel { .. })
                     {
                         match read_world_field_policy_in_transaction(
@@ -184,6 +173,23 @@ impl DurabilityRoot {
                     } else {
                         None
                     };
+                    let live_contributors;
+                    let contributors = if request.pvp_contributors.is_empty() {
+                        live_contributors = match super::super::pvp_live::death_contributors_in_transaction(
+                            &mut tx, fence.character_id,
+                            world.map_or(oteryn_gameplay_combat_rules::pvp::WorldPvpType::Open, FieldWorldType::combat_type),
+                            fence.scope_ownership_generation.get(),
+                        ).await {
+                            Ok(contributors) => contributors,
+                            Err(error) => return Ok(Err(error)),
+                        };
+                        live_contributors.as_slice()
+                    } else {
+                        request.pvp_contributors.as_slice()
+                    };
+                    // Freeze all historical killer names before any public
+                    // revision/head lock is acquired by progression/root triggers.
+                    let public_players=public_cause::prepare_names(&mut tx,fence.character_id,contributors,request.public_cause).await?;
                     let retro_world = world.map(FieldWorldType::combat_type).filter(|world| world.is_retro());
                     let adventurer_applied = retro_world.is_none() && adventurer::applies(
                         &mut tx, &durability, fence, level, !contributors.is_empty(),
@@ -473,6 +479,7 @@ impl DurabilityRoot {
                             request.death_cell.runtime_scope.world_id(),
                             request.occurrence.as_bytes(),
                             contributors,
+                            request.pvp_contributors.is_empty(),
                             retro_world.map(|world| RetroDeath {
                                 world,
                                 frag_owners: public_players.frag_owners(),

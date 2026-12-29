@@ -1342,6 +1342,7 @@ fn stage_hit_with_gate(
     // Crystal 201189f src/game/game.cpp:8142 excludes Undefined only from mana
     // shield, while creature.cpp:842-845 retains baseline mitigation and the
     // normal HP owner below retains reductions, Gift and the lethal lifecycle.
+    let mut shield_mana_spent = 0;
     if (mitigated || direct_health) && delivery != HitDelivery::Undefined {
         let capacity = next
             .conditions
@@ -1361,6 +1362,7 @@ fn stage_hit_with_gate(
                     .map_err(|_| SpellCastDisposition::Rejected)?;
             }
             next.mana -= mana_spent;
+            shield_mana_spent = mana_spent;
             remaining -= absorbed;
             primary_remaining = primary_remaining.saturating_sub(absorbed);
         }
@@ -1373,7 +1375,8 @@ fn stage_hit_with_gate(
     if mitigated || direct_health {
         next.apply_wheel_gift(remaining, now)?;
     }
-    let damage = crate::ability::creature_bite::floor_creature_damage(next.health, remaining);
+    let mut damage = crate::ability::creature_bite::floor_creature_damage(next.health, remaining);
+    damage.shield_mana_spent = shield_mana_spent;
     next.health = damage.health_after;
     if next.health == 0 {
         next.clear_wheel_gift_battle(now);
