@@ -8,6 +8,7 @@ use bevy::prelude::*;
 
 mod account_friends;
 mod batch32_animus;
+mod batch32_podium;
 mod boss_rewards;
 mod every_form;
 mod guild;
