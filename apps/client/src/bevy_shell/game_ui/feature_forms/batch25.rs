@@ -7,6 +7,7 @@ use crate::bevy_shell::{
 use bevy::prelude::*;
 
 mod account_friends;
+mod batch34_status;
 mod boss_rewards;
 mod every_form;
 mod guild;
