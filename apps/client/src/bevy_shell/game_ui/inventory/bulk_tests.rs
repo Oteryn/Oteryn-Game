@@ -945,36 +945,8 @@ mod inscription_attribution;
 #[path = "bulk_tests/browse_feedback.rs"]
 mod browse_feedback;
 
-fn body_scroll(app: &mut App, view: u8) -> Result<Entity> {
-    let name = format!("inventory.container.{view}.body");
-    app.world_mut()
-        .query::<(Entity, &Name)>()
-        .iter(app.world())
-        .find_map(|(entity, value)| (value.as_str() == name).then_some(entity))
-        .ok_or_else(|| name.into())
-}
-
-#[test]
-fn a_rebuild_keeps_the_scroll_offset_of_a_container_window() -> Result {
-    let (mut app, _commands, outbox) = app()?;
-    let old = body_scroll(&mut app, 0)?;
-    app.world_mut()
-        .entity_mut(old)
-        .insert(ScrollPosition(Vec2::new(0., 30.)));
-    let mut changed = views()?;
-    changed.views[1].entries = vec![tests::entry(21, 1)?];
-    replace_views(&outbox, changed);
-    app.update();
-    let new = body_scroll(&mut app, 0)?;
-    assert_ne!(old, new, "the window was rebuilt");
-    assert_eq!(
-        app.world()
-            .get::<ScrollPosition>(new)
-            .map(|scroll| scroll.0),
-        Some(Vec2::new(0., 30.))
-    );
-    Ok(())
-}
+#[path = "bulk_tests/body_scroll.rs"]
+mod body_scroll;
 
 #[test]
 fn move_contents_offers_no_nested_destination_and_names_the_others() -> Result {

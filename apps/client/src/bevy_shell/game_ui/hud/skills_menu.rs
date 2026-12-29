@@ -99,7 +99,7 @@ fn items(layout: &SkillsLayout) -> Vec<(popup::Item, Option<Choice>)> {
 }
 
 // The click reads the rows, the settings and the look of the menu.
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
 fn click(
     event: On<PointerClick>,
     heads: Query<&HeadRow>,
