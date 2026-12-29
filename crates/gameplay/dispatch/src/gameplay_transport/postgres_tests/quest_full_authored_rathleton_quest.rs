@@ -11,11 +11,13 @@ use super::{
 };
 use crate::foundation::{ChannelContentPin, WorldId};
 use crate::gameplay_transport::{
-    connection::FreshAdmissionAuthority,
+    connection::{FreshAdmissionAuthority, UseCommand},
     spell_premium_coordinator::{SpellPremiumCoordinator, purchase_fixture},
 };
 use crate::map::overlay::TilePos;
+use crate::map::view::{MapFacts, placement_key};
 use oteryn_gameplay_quests::quest::world_callbacks::Position;
+use oteryn_protocol_oteryn::world_object::WorldObjectTarget;
 use oteryn_protocol_oteryn::world_spatial::{StepDirection, StepDisposition};
 use oteryn_protocol_oteryn::{world_object::UseDisposition, world_spatial_entities::EntityRef};
 #[test]
@@ -217,23 +219,47 @@ async fn scenario(h: &Harness) -> TestResult {
     let election = oteryn_gameplay_world_change::owner::civic::rathleton().ok_or("election")?;
     let [chavis, marvin] = install(o, a, [&report.npc, &election.npc]).await?;
     let highest = election.ranks.last().ok_or("Squire")?.threshold;
+    // Direct dispatch does not advance the wire session. Keep its first ID
+    // reserved for the factory STEP and give each direct call a unique ID.
+    let mut commands = (a.continuity.next_command_id + 1)..;
     for earned in 1..=highest {
-        speak(o, a, chavis, &["hi", "food", "bye"]).await?;
+        speak(o, a, &mut commands, chavis, &["hi", "food", "bye"]).await?;
         for plant in &plants {
             approach(o, a, plant.position).await?;
+            let map = o.bundle_map().ok_or("root map")?;
+            let key = placement_key(tile(plant.position), plant.ordinal).ok_or("root placement")?;
+            let mut placement = map.overlay.base().digest().to_vec();
+            placement.extend_from_slice(&key.to_be_bytes());
+            let target = WorldObjectTarget {
+                placement,
+                expected_revision: map.facts.object_revision(key),
+            };
+            let current = o
+                .current_quest_fence(a.game_session_id)
+                .await
+                .map_err(debug)?
+                .ok_or("harvest fence")?;
+            let command = UseCommand {
+                game_session_id: a.game_session_id,
+                command_id: commands.next().ok_or("command")?,
+                item_fence: Some(current.item_fence()),
+            };
+            o.clock_origin -= std::time::Duration::from_secs(2);
             assert_eq!(
-                native::use_object(o, a, plant.position, plant.ordinal).await?,
+                o.use_world_object(a.runtime_actor.ok_or("actor")?, command, target)
+                    .await
+                    .disposition,
                 UseDisposition::Committed,
                 "bundle {earned}"
             );
         }
         relocate(o, a, start).await?;
         assert_eq!(
-            speak(o, a, chavis, &["hi", "marked bundle"]).await?,
+            speak(o, a, &mut commands, chavis, &["hi", "marked bundle"]).await?,
             report.reply
         );
         assert_eq!(track(h, &election.rights).await?, earned);
-        speak(o, a, chavis, &["bye"]).await?;
+        speak(o, a, &mut commands, chavis, &["bye"]).await?;
         if earned % 50 == 0 {
             eprintln!("Chavis credited {earned} rights");
         }
@@ -241,9 +267,9 @@ async fn scenario(h: &Harness) -> TestResult {
     assert_eq!(receipts(h, &report.key, None).await?, highest);
     // https://tibia.fandom.com/index.php?curid=68051&oldid=1141625
     // Marvin tells the player how to request promotion after spending votes.
-    let menu = speak(o, a, marvin, &["hi", "voting"]).await?;
+    let menu = speak(o, a, &mut commands, marvin, &["hi", "voting"]).await?;
     assert!(menu.iter().any(|line| line.contains("promotion")));
-    speak(o, a, marvin, &["status", "yes"]).await?;
+    speak(o, a, &mut commands, marvin, &["status", "yes"]).await?;
     assert_eq!(track(h, &election.journal_track).await?, 1);
     let lines: serde_json::Value = serde_json::from_str(include_str!(
         "../../../../../../content/npcs/quests-dialogue.json"
@@ -252,10 +278,13 @@ async fn scenario(h: &Harness) -> TestResult {
         .as_str()
         .ok_or("promotion refusal")?];
     assert_eq!(
-        speak(o, a, marvin, &["dungeon"]).await?,
+        speak(o, a, &mut commands, marvin, &["dungeon"]).await?,
         [lines["rathleton_rank"].as_str().ok_or("topic refusal")?]
     );
-    assert_eq!(speak(o, a, marvin, &["promotion"]).await?, refused);
+    assert_eq!(
+        speak(o, a, &mut commands, marvin, &["promotion"]).await?,
+        refused
+    );
     assert_eq!(track(h, &election.rank_track).await?, 0);
     let mut spent = 0;
     let mut awards = Vec::new();
@@ -277,6 +306,7 @@ async fn scenario(h: &Harness) -> TestResult {
         speak(
             o,
             a,
+            &mut commands,
             marvin,
             &["topic", topic, choice, &amount.to_string(), "yes"],
         )
@@ -296,7 +326,7 @@ async fn scenario(h: &Harness) -> TestResult {
         .await?;
         assert_eq!(tally, amount);
         assert_eq!(
-            speak(o, a, marvin, &["promotion", "yes"]).await?,
+            speak(o, a, &mut commands, marvin, &["promotion", "yes"]).await?,
             promotion.reply
         );
         assert_eq!(track(h, &election.rank_track).await?, i64::try_from(i + 1)?);
@@ -309,7 +339,10 @@ async fn scenario(h: &Harness) -> TestResult {
         .fetch_all(&h.pool)
         .await?;
         assert_eq!(earned, awards);
-        assert_eq!(speak(o, a, marvin, &["promotion"]).await?, refused);
+        assert_eq!(
+            speak(o, a, &mut commands, marvin, &["promotion"]).await?,
+            refused
+        );
         assert_eq!(receipts(h, &rank.transition, None).await?, 1);
         let state = o
             .root
@@ -324,7 +357,7 @@ async fn scenario(h: &Harness) -> TestResult {
             spent == highest
         );
         if rank.title == "Citizen" {
-            speak(o, a, marvin, &["bye"]).await?;
+            speak(o, a, &mut commands, marvin, &["bye"]).await?;
             approach(o, a, gate).await?;
             let near = at(o, a).await?;
             assert_ne!(Some(near), factory.teleport, "approach from outside");
@@ -342,7 +375,7 @@ async fn scenario(h: &Harness) -> TestResult {
             assert!(factory.is_read_only());
             assert_eq!(receipts(h, &factory.key, None).await?, 0);
             relocate(o, a, start).await?;
-            speak(o, a, marvin, &["hi", "voting"]).await?;
+            speak(o, a, &mut commands, marvin, &["hi", "voting"]).await?;
         }
     }
     Ok(())
@@ -351,13 +384,13 @@ async fn scenario(h: &Harness) -> TestResult {
 async fn speak(
     o: &mut ComposedFreshAdmission<'_, '_, '_>,
     a: &mut AdmittedSession,
+    commands: &mut std::ops::RangeFrom<u64>,
     npc: EntityRef,
     words: &[&str],
 ) -> TestResult<Vec<String>> {
     let mut reply = Vec::new();
     for word in words {
-        let command = a.continuity.next_command_id;
-        a.continuity.next_command_id += 1;
+        let command = commands.next().ok_or("command")?;
         reply = talk(o, a, npc, command, word).await?;
     }
     Ok(reply)
