@@ -264,3 +264,31 @@ fn a_guest_change_shows_the_server_answer() {
         assert_eq!(panel.feedback.as_deref(), Some(shown));
     }
 }
+
+/// The codec refuses these values, and its error ends the player's session.
+#[test]
+fn a_value_no_guild_request_can_carry_is_refused_with_a_reason() {
+    let mut panel = own_guild(true);
+    let rank = |level| Intent::SetRank {
+        character: [2; 16],
+        level,
+    };
+    for (intent, reason) in [
+        (Intent::Found("a".repeat(30)), "Enter a valid guild name"),
+        (Intent::Found("a\0b".into()), "Enter a valid guild name"),
+        (
+            Intent::Invite("a".repeat(30)),
+            "Enter a valid character name",
+        ),
+        (rank(0), "Enter a member row and a rank level"),
+        (rank(21), "Enter a member row and a rank level"),
+    ] {
+        assert!(request(&mut panel, intent.clone()).is_none(), "{intent:?}");
+        assert!(!panel.pending, "{intent:?}");
+        assert!(panel_text(&panel).ends_with(reason), "{intent:?}");
+    }
+    for intent in [Intent::Found("a".repeat(29)), rank(1), rank(20)] {
+        assert!(request(&mut panel, intent.clone()).is_some(), "{intent:?}");
+        panel.pending = false;
+    }
+}

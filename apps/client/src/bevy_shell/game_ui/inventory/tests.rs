@@ -509,6 +509,8 @@ mod batch14_soul_cap;
 mod batch19_minimised;
 #[path = "tests/batch20_expiry.rs"]
 mod batch20_expiry;
+#[path = "tests/batch25_parcel.rs"]
+mod batch25_parcel;
 #[path = "tests/batch27_house.rs"]
 mod batch27_house;
 #[path = "tests/batch31_manual_sort.rs"]

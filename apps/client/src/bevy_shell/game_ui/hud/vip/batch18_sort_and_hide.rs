@@ -66,7 +66,7 @@ fn publish(live: &mut Live, revision: u64, alice: Status, bob: Status) -> TestRe
 }
 
 /// Opens the menu of the list on its free part below the rows and clicks the entry.
-fn list_menu(live: &mut Live, entry: &str) -> TestResult {
+pub(super) fn list_menu(live: &mut Live, entry: &str) -> TestResult {
     let free = |app: &mut App| {
         let world = app.world_mut();
         world

@@ -13,7 +13,7 @@ use oteryn_client_runtime::boss_encounter::{
 };
 
 /// Key and name of the two bosses with prowess.
-const BOSSES: [(&str, &str); 2] = [
+pub(super) const BOSSES: [(&str, &str); 2] = [
     ("oteryn:creature.faceless_bane", "Faceless Bane"),
     ("oteryn:creature.maxxenius", "Maxxenius"),
 ];
@@ -26,15 +26,54 @@ fn action(app: &mut App, kind: Kind) -> Option<Entity> {
         .find_map(|(entity, action)| (action.kind == kind).then_some(entity))
 }
 
-fn press(client: &mut Client, what: &str, kind: Kind) -> TestResult {
+pub(super) fn press(client: &mut Client, what: &str, kind: Kind) -> TestResult {
     client.click_scrolled(what, |app| action(app, kind))
 }
 
-fn payload(client: &mut Client, kind: u32) -> TestResult<Vec<u8>> {
+pub(super) fn payload(client: &mut Client, kind: u32) -> TestResult<Vec<u8>> {
     client.command("boss command", |command| match command {
         PlayCommand::Feature(command) if command.kind == kind => Some(command.payload),
         _ => None,
     })
+}
+
+/// The window as its toolbar button opens it, with the two bosses and the slots asked for.
+pub(super) fn open(size: [u32; 2]) -> TestResult<Client> {
+    let mut client = Client::new(size, |_, outbox| {
+        outbox.bevy_bosstiary_initialize();
+        Ok(())
+    })?;
+    client.click("Boss Slots", |app| {
+        let world = app.world_mut();
+        world
+            .query::<(Entity, &ControlButton)>()
+            .iter(world)
+            .find_map(|(entity, button)| {
+                matches!(button, ControlButton::Extra(Extra::BossSlots)).then_some(entity)
+            })
+    })?;
+    payload(&mut client, 133)?;
+    let page = Page {
+        next: None,
+        points: 1500,
+        entries: BOSSES
+            .map(|(key, name)| Entry {
+                key: key.into(),
+                name: name.into(),
+                category: 1,
+                kills: 5,
+                thresholds: [5, 10, 20],
+                points: [10, 30, 60],
+                look: 1,
+                object: false,
+            })
+            .into(),
+    };
+    client
+        .outbox
+        .bevy_bosstiary_result(&accepted(page.encode().ok_or("catalogue")?));
+    assert_eq!(payload(&mut client, 491)?, [3, 0]);
+    Ok(client)
 }
 
 /// `DurabilityRoot::bosstiary_slots` of the server answers a query and a change with this.
@@ -65,40 +104,7 @@ fn slots(client: &Client, status: u8, now: u64, ready: u64, second: &str) -> Tes
 fn the_picked_boss_goes_into_slot_two_after_a_refused_try() -> TestResult {
     scenario(|| {
         for size in SIZES {
-            let mut client = Client::new(size, |_, outbox| {
-                outbox.bevy_bosstiary_initialize();
-                Ok(())
-            })?;
-            client.click("Boss Slots", |app| {
-                let world = app.world_mut();
-                world
-                    .query::<(Entity, &ControlButton)>()
-                    .iter(world)
-                    .find_map(|(entity, button)| {
-                        matches!(button, ControlButton::Extra(Extra::BossSlots)).then_some(entity)
-                    })
-            })?;
-            payload(&mut client, 133)?;
-            let page = Page {
-                next: None,
-                points: 1500,
-                entries: BOSSES
-                    .map(|(key, name)| Entry {
-                        key: key.into(),
-                        name: name.into(),
-                        category: 1,
-                        kills: 5,
-                        thresholds: [5, 10, 20],
-                        points: [10, 30, 60],
-                        look: 1,
-                        object: false,
-                    })
-                    .into(),
-            };
-            client
-                .outbox
-                .bevy_bosstiary_result(&accepted(page.encode().ok_or("catalogue")?));
-            assert_eq!(payload(&mut client, 491)?, [3, 0]);
+            let mut client = open(size)?;
             slots(&client, 0, 1_000, 0, "")?;
             client.wait("two empty slots", |app| {
                 let text = window_text(app);

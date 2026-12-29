@@ -2,6 +2,8 @@
 mod activity_refusals;
 #[path = "batch24_slot.rs"]
 mod batch24_slot;
+#[path = "batch25_lever.rs"]
+mod batch25_lever;
 #[path = "confirm_cases.rs"]
 mod confirm_cases;
 

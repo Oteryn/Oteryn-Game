@@ -2,7 +2,7 @@ mod input;
 mod state;
 pub use input::open_key;
 pub use oteryn_client_runtime::guild::{GuildCommand, GuildReply, guild};
-use state::{guest_edit_feedback, named_character};
+use state::{fits_request, guest_edit_feedback, named_character};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Intent {
@@ -50,6 +50,9 @@ pub struct GuildPanel {
     pub revoking: bool,
 }
 
+/// The most ranks a guild has, and so the highest rank level a request can carry.
+const MAX_RANKS: u8 = 20;
+
 pub fn request(panel: &mut GuildPanel, intent: Intent) -> Option<GuildCommand> {
     if !panel.selected || panel.pending {
         return None;
@@ -67,6 +70,19 @@ pub fn request(panel: &mut GuildPanel, intent: Intent) -> Option<GuildCommand> {
             guild: panel.own.as_ref()?.guild,
             after: Some(panel.next?),
         }),
+        // A value the codec cannot carry must not reach it: its error ends the session.
+        Intent::Found(name) if !fits_request(&name) => {
+            panel.feedback = Some("Enter a valid guild name".into());
+            return None;
+        }
+        Intent::Invite(name) if !fits_request(&name) => {
+            panel.feedback = Some(tr!("Enter a valid character name").into());
+            return None;
+        }
+        Intent::SetRank { level, .. } if !(1..=MAX_RANKS).contains(&level) => {
+            panel.feedback = Some(tr!("Enter a member row and a rank level").into());
+            return None;
+        }
         Intent::Found(name) => GuildCommand::Intent(guild::GuildIntent::Found { name }),
         Intent::Invite(name) => GuildCommand::Intent(guild::GuildIntent::Invite {
             guild: panel.own.as_ref()?.guild,
