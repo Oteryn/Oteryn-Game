@@ -86,9 +86,9 @@
           "url": "https://tibia.fandom.com/index.php?curid=76139&oldid=1082154"
         }
       ],
-      "reason": "The native World occurrence, spawn, loot and save lifecycle are bound. Banker suspension, announcements and recovery are pending.",
+      "reason": "The native World occurrence, spawn, loot and save lifecycle are bound. The affected bank suspends service until recovery or reset. The Board and Towncryer announce outstanding robberies. A fenced bag return reopens service and pays the finder atomically.",
       "missing_facts": [
-        "Banker suspension, announcements and fenced bag recovery are pending."
+        "Exact occurrence odds, city weights, unverified escorts and robber coin distributions remain provisional."
       ]
     },
     {

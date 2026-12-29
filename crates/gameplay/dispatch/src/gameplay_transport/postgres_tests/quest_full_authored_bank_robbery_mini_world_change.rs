@@ -47,6 +47,17 @@ async fn journey(h: &Harness) -> TestResult {
         "../../../../../../content/npcs/banking-dialogue.json"
     ))?;
     let cities = bank_robbery::cities()?;
+    let profile: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../../content/npcs/bank-robbery.json"
+    ))?;
+    assert_eq!(profile["city_count"], cities.len());
+    assert_eq!(profile["interval_ms"], 3_600_000);
+    assert_eq!(
+        profile["payout_item"],
+        crate::domain::currency::Coin::Platinum.production_key()
+    );
+    assert_eq!(profile["milestones"][0][0], 1);
+    assert_eq!(profile["milestones"][1][0], 5);
     let scope = super::fixture::fence(1)?.runtime_scope;
     let world = scope.world_id();
     let seal = h.recovery.seal_current().map_err(debug)?;

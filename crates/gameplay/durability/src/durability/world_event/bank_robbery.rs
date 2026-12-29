@@ -1,6 +1,4 @@
 //! World-owned Bank Robbery selection and Channel projection binding.
-use crate::durability::db::pass_locks::PassKeys;
-use crate::durability::db::commit_semantic_read;
 use super::creature_cycle::Look;
 use super::*;
 use crate::durability::character_authority::observe_recovery_fence;
@@ -8,11 +6,15 @@ use crate::durability::character_progression::{
     assert_runtime_scope_fence, observe_item_only_fence, observe_runtime_scope_fence,
 };
 use crate::durability::db::begin_observation_transaction;
+use crate::durability::db::commit_semantic_read;
+use crate::durability::db::pass_locks::PassKeys;
 use crate::foundation::{RuntimeScopeRefV1, ScopeOwnershipGeneration};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
-const HOUR_MS: i64 = 3_600_000;
+const HOUR_MS: i64 = PROFILE.interval_ms;
+const CITY_COUNT: usize = PROFILE.city_count;
+pub type LoadedCities = [bool; CITY_COUNT];
 const MAX_HOURS_PER_POLL: i64 = 24;
 
 oteryn_gameplay_domain::content_profile!(include_str!("../../../../../../content/npcs/bank-robbery.json"),
@@ -20,7 +22,11 @@ oteryn_gameplay_domain::content_profile!(include_str!("../../../../../../content
     board_line: Key,
     towncryer: Key,
     towncryer_line: Key,
-    payout_platinum: u32,
+    interval_ms: i64,
+    city_count: usize,
+    payout_item: Key,
+    payout_count: u32,
+    milestones: [(i64, Key); 2],
 );
 
 /// Reserved carrier wave number for the robbery's one normal-map cohort.
@@ -39,7 +45,7 @@ struct Config {
     city_weights_parity: String,
     spawn_cells_parity: String,
     source: String,
-    cities: [City; 4],
+    cities: [City; CITY_COUNT],
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -66,54 +72,67 @@ pub struct City {
 #[serde(deny_unknown_fields)]
 pub struct Escort {
     pub creature: String,
-    pub cells: [[u16; 3]; 4],
+    pub cells: Vec<[u16; 3]>,
 }
 
 fn config() -> Result<&'static Config, DurabilityError> {
     static CONFIG: std::sync::OnceLock<Option<Config>> = std::sync::OnceLock::new();
-    CONFIG.get_or_init(|| {
-        let config = serde_json::from_str::<Index>(include_str!(
-            "../../../../../../content/encounters/mini-world-changes/index.json"
-        )).ok()?.bank_robbery;
-        let pending = "PARITY_PENDING";
-        if config.hourly_roll.numerator == 0
-            || config.hourly_roll.numerator > config.hourly_roll.denominator
-            || config.hourly_roll.parity != pending
-            || config.city_weights_parity != pending
-            || config.spawn_cells_parity != pending
-            || config.source.is_empty()
-        {
-            return None;
-        }
-        let mut keys = std::collections::BTreeSet::new();
-        let mut robbers = std::collections::BTreeSet::new();
-        for city in &config.cities {
-            if !keys.insert(&city.key)
-                || !robbers.insert(&city.robber)
-                || city.weight == 0
-                || !city.robber.starts_with("oteryn:creature.")
-                || city.cell[2] > 15
+    CONFIG
+        .get_or_init(|| {
+            let config = serde_json::from_str::<Index>(include_str!(
+                "../../../../../../content/encounters/mini-world-changes/index.json"
+            ))
+            .ok()?
+            .bank_robbery;
+            let pending = "PARITY_PENDING";
+            if HOUR_MS <= 0
+                || CITY_COUNT == 0
+                || PROFILE.payout_count == 0
+                || config.hourly_roll.numerator == 0
+                || config.hourly_roll.numerator > config.hourly_roll.denominator
+                || config.hourly_roll.parity != pending
+                || config.city_weights_parity != pending
+                || config.spawn_cells_parity != pending
+                || config.source.is_empty()
             {
                 return None;
             }
-            let valid_escort = match (&city.escort, city.escort_parity.as_deref()) {
-                (Some(escort), None) if escort.creature.starts_with("oteryn:creature.") => {
-                    let mut cells = std::collections::BTreeSet::from([city.cell]);
-                    escort.cells.iter().all(|cell| cell[2] == city.cell[2] && cells.insert(*cell))
+            let mut keys = std::collections::BTreeSet::new();
+            let mut robbers = std::collections::BTreeSet::new();
+            for city in &config.cities {
+                if !keys.insert(&city.key)
+                    || !robbers.insert(&city.robber)
+                    || city.weight == 0
+                    || !city.robber.starts_with("oteryn:creature.")
+                    || city.cell[2] > 15
+                {
+                    return None;
                 }
-                (None, Some("PARITY_PENDING")) => true,
-                _ => false,
-            };
-            if !valid_escort {
-                return None;
+                let valid_escort = match (&city.escort, city.escort_parity.as_deref()) {
+                    (Some(escort), None) if escort.creature.starts_with("oteryn:creature.") => {
+                        let mut cells = std::collections::BTreeSet::from([city.cell]);
+                        !escort.cells.is_empty()
+                            && u16::try_from(escort.cells.len()).is_ok()
+                            && escort
+                                .cells
+                                .iter()
+                                .all(|cell| cell[2] == city.cell[2] && cells.insert(*cell))
+                    }
+                    (None, Some("PARITY_PENDING")) => true,
+                    _ => false,
+                };
+                if !valid_escort {
+                    return None;
+                }
             }
-        }
-        Some(config)
-    }).as_ref().ok_or(DurabilityError::InvalidStoredState)
+            Some(config)
+        })
+        .as_ref()
+        .ok_or(DurabilityError::InvalidStoredState)
 }
 
 /// The authored placements, in selection order.
-pub fn cities() -> Result<&'static [City; 4], DurabilityError> {
+pub fn cities() -> Result<&'static [City; CITY_COUNT], DurabilityError> {
     Ok(&config()?.cities)
 }
 
@@ -132,7 +151,6 @@ impl Projection {
         scope == self.scope && generation == self.generation
     }
 }
-
 
 fn draw(world: WorldId, epoch: u64, hour: i64, domain: u8, upper: u64) -> u64 {
     let limit = u64::MAX - u64::MAX % upper;
@@ -161,8 +179,13 @@ fn select(config: &Config, world: WorldId, epoch: u64, hour: i64) -> Option<&Cit
     if let Ok(forced) = TEST_CITY.try_with(|key| *key) {
         return config.cities.iter().find(|city| city.key == forced);
     }
-    if draw(world, epoch, hour, 0, u64::from(config.hourly_roll.denominator))
-        >= u64::from(config.hourly_roll.numerator)
+    if draw(
+        world,
+        epoch,
+        hour,
+        0,
+        u64::from(config.hourly_roll.denominator),
+    ) >= u64::from(config.hourly_roll.numerator)
     {
         return None;
     }
@@ -171,7 +194,11 @@ fn select(config: &Config, world: WorldId, epoch: u64, hour: i64) -> Option<&Cit
         epoch,
         hour,
         1,
-        config.cities.iter().map(|city| u64::from(city.weight)).sum(),
+        config
+            .cities
+            .iter()
+            .map(|city| u64::from(city.weight))
+            .sum(),
     );
     config.cities.iter().find(|city| {
         let weight = u64::from(city.weight);
@@ -205,12 +232,16 @@ impl DurabilityRoot {
         scope: RuntimeScopeRefV1,
         generation: ScopeOwnershipGeneration,
         epoch: u64,
-        loaded_cities: [bool; 4],
+        loaded_cities: LoadedCities,
     ) -> Result<Option<Projection>, DurabilityError> {
         let config = config()?;
-        let channel = scope.channel_id().ok_or(DurabilityError::InvalidStoredState)?;
+        let channel = scope
+            .channel_id()
+            .ok_or(DurabilityError::InvalidStoredState)?;
         let world = scope.world_id();
-        let recovery = authority.record_for(self).map_err(|_| DurabilityError::Unavailable)?;
+        let recovery = authority
+            .record_for(self)
+            .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
         let (projection, skipped) = self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -338,12 +369,16 @@ impl DurabilityRoot {
         scope: RuntimeScopeRefV1,
         generation: ScopeOwnershipGeneration,
         epoch: u64,
-        loaded_cities: [bool; 4],
+        loaded_cities: LoadedCities,
     ) -> Result<Look<Projection>, DurabilityError> {
         let config = config()?;
-        let channel = scope.channel_id().ok_or(DurabilityError::InvalidStoredState)?;
+        let channel = scope
+            .channel_id()
+            .ok_or(DurabilityError::InvalidStoredState)?;
         let world = scope.world_id();
-        let recovery = authority.record_for(self).map_err(|_| DurabilityError::Unavailable)?;
+        let recovery = authority
+            .record_for(self)
+            .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
         self.run_pooled_read(&mut (), move |connection, deadline, ()| Box::pin(async move {
             let mut tx = begin_observation_transaction(connection, deadline).await?;
@@ -415,19 +450,33 @@ pub(crate) async fn claim_death(
     scope: RuntimeScopeRefV1,
     firing: [u8; 16],
 ) -> Result<Option<String>, DurabilityError> {
-    let Some(channel) = scope.channel_id() else { return Ok(None); };
+    let Some(channel) = scope.channel_id() else {
+        return Ok(None);
+    };
     let world = scope.world_id();
     let world_id = world.as_bytes().as_slice();
     let epoch: Option<String> = sqlx::query_scalar(
-        "SELECT reset_epoch::text FROM game_world_reset_read_locked(encode($1,'hex')::uuid)"
-    ).bind(world_id).fetch_optional(&mut **tx).await?;
-    let Some(epoch) = epoch else { return Ok(None); };
-    sqlx::query_scalar("UPDATE game_bank_robbery_occurrences SET state=2
+        "SELECT reset_epoch::text FROM game_world_reset_read_locked(encode($1,'hex')::uuid)",
+    )
+    .bind(world_id)
+    .fetch_optional(&mut **tx)
+    .await?;
+    let Some(epoch) = epoch else {
+        return Ok(None);
+    };
+    sqlx::query_scalar(
+        "UPDATE game_bank_robbery_occurrences SET state=2
         WHERE world_id=encode($1,'hex')::uuid AND reset_epoch=$2::text::numeric
           AND firing_id=encode($3,'hex')::uuid AND channel_id=encode($4,'hex')::uuid AND state=1
-        RETURNING reset_epoch::text")
-        .bind(world_id).bind(epoch).bind(firing.as_slice()).bind(channel.as_bytes().as_slice())
-        .fetch_optional(&mut **tx).await.map_err(Into::into)
+        RETURNING reset_epoch::text",
+    )
+    .bind(world_id)
+    .bind(epoch)
+    .bind(firing.as_slice())
+    .bind(channel.as_bytes().as_slice())
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(Into::into)
 }
 
 pub(crate) async fn bind_bags(
@@ -438,10 +487,16 @@ pub(crate) async fn bind_bags(
 ) -> Result<(), DurabilityError> {
     for &(ordinal, bag) in bags {
         let ordinal = i16::try_from(ordinal).map_err(|_| DurabilityError::InvalidStoredState)?;
-        sqlx::query("INSERT INTO game_bank_robbery_bags(world_id,reset_epoch,ordinal,item_instance_id)
-            VALUES(encode($1,'hex')::uuid,$2::text::numeric,$3,encode($4,'hex')::uuid)")
-            .bind(world.as_bytes().as_slice()).bind(epoch).bind(ordinal).bind(bag.as_slice())
-            .execute(&mut **tx).await?;
+        sqlx::query(
+            "INSERT INTO game_bank_robbery_bags(world_id,reset_epoch,ordinal,item_instance_id)
+            VALUES(encode($1,'hex')::uuid,$2::text::numeric,$3,encode($4,'hex')::uuid)",
+        )
+        .bind(world.as_bytes().as_slice())
+        .bind(epoch)
+        .bind(ordinal)
+        .bind(bag.as_slice())
+        .execute(&mut **tx)
+        .await?;
     }
     Ok(())
 }
@@ -507,8 +562,13 @@ async fn current(
 ) -> Result<Option<Occurrence>, DurabilityError> {
     let epoch: Option<String> = sqlx::query_scalar(
         "SELECT reset_epoch::text FROM game_world_reset_read_locked(encode($1,'hex')::uuid)",
-    ).bind(world.as_bytes().as_slice()).fetch_optional(&mut **tx).await?;
-    let Some(epoch) = epoch else { return Ok(None); };
+    )
+    .bind(world.as_bytes().as_slice())
+    .fetch_optional(&mut **tx)
+    .await?;
+    let Some(epoch) = epoch else {
+        return Ok(None);
+    };
     lock_epoch(tx, world, &epoch).await?;
     occurrence(tx, world, &epoch).await
 }
@@ -521,7 +581,9 @@ async fn observe_current(
     let epoch: Option<String> = sqlx::query_scalar(
         "SELECT reset_epoch::text FROM game_world_reset_active WHERE world_id=encode($1,'hex')::uuid",
     ).bind(world.as_bytes().as_slice()).fetch_optional(&mut **tx).await?;
-    let Some(epoch) = epoch else { return Ok(None); };
+    let Some(epoch) = epoch else {
+        return Ok(None);
+    };
     occurrence(tx, world, &epoch).await
 }
 
@@ -534,19 +596,23 @@ async fn occurrence(
         "SELECT state, city FROM game_bank_robbery_occurrences
          WHERE world_id=encode($1,'hex')::uuid AND reset_epoch=$2::text::numeric AND state BETWEEN 1 AND 3",
     ).bind(world.as_bytes().as_slice()).bind(epoch).fetch_optional(&mut **tx).await?;
-    state.map(|(state, city)| {
-        let phase = match state {
-            1 => Phase::RobberAlive,
-            2 => Phase::BagOutstanding,
-            3 => Phase::Returned,
-            _ => return Err(DurabilityError::InvalidStoredState),
-        };
-        Ok(Occurrence {
-            epoch: epoch.parse().map_err(|_| DurabilityError::InvalidStoredState)?,
-            phase,
-            city,
+    state
+        .map(|(state, city)| {
+            let phase = match state {
+                1 => Phase::RobberAlive,
+                2 => Phase::BagOutstanding,
+                3 => Phase::Returned,
+                _ => return Err(DurabilityError::InvalidStoredState),
+            };
+            Ok(Occurrence {
+                epoch: epoch
+                    .parse()
+                    .map_err(|_| DurabilityError::InvalidStoredState)?,
+                phase,
+                city,
+            })
         })
-    }).transpose()
+        .transpose()
 }
 
 pub(super) async fn announced(
@@ -566,8 +632,12 @@ pub(in crate::durability) async fn bank_suspended(
     world: WorldId,
     npc: Option<&str>,
 ) -> Result<bool, DurabilityError> {
-    let Some(city) = npc.and_then(banker_city) else { return Ok(false); };
-    Ok(current(tx, world).await?.is_some_and(|o| o.city == city && o.phase.suspended()))
+    let Some(city) = npc.and_then(banker_city) else {
+        return Ok(false);
+    };
+    Ok(current(tx, world)
+        .await?
+        .is_some_and(|o| o.city == city && o.phase.suspended()))
 }
 
 /// [`bank_suspended`] as of the caller's snapshot, for a prompt that decides nothing.
@@ -576,8 +646,12 @@ pub(in crate::durability) async fn observe_bank_suspended(
     world: WorldId,
     npc: Option<&str>,
 ) -> Result<bool, DurabilityError> {
-    let Some(city) = npc.and_then(banker_city) else { return Ok(false); };
-    Ok(observe_current(tx, world).await?.is_some_and(|o| o.city == city && o.phase.suspended()))
+    let Some(city) = npc.and_then(banker_city) else {
+        return Ok(false);
+    };
+    Ok(observe_current(tx, world)
+        .await?
+        .is_some_and(|o| o.city == city && o.phase.suspended()))
 }
 
 /// The exact admitted conversation. The caller resolves it under the Channel owner lock.
@@ -664,11 +738,19 @@ async fn carried_bag(
            AND b.retired_transaction_id IS NULL AND i.lifecycle=1 AND i.quantity=1
            AND i.world_id=b.world_id AND i.definition_production_key=$5 AND c.kind IN ('container','nested')
          ORDER BY b.ordinal LIMIT 1 FOR UPDATE OF i";
-    let sql = if bag.is_some() { sql } else { sql.trim_end_matches(" FOR UPDATE OF i") };
+    let sql = if bag.is_some() {
+        sql
+    } else {
+        sql.trim_end_matches(" FOR UPDATE OF i")
+    };
     let bag: Option<String> = sqlx::query_scalar(sql)
-    .bind(world.as_bytes().as_slice()).bind(epoch.to_string())
-    .bind(fence.character_id.as_bytes().as_slice()).bind(bag.as_ref().map(|id| id.as_slice()))
-    .bind(BAG).fetch_optional(&mut **tx).await?;
+        .bind(world.as_bytes().as_slice())
+        .bind(epoch.to_string())
+        .bind(fence.character_id.as_bytes().as_slice())
+        .bind(bag.as_ref().map(|id| id.as_slice()))
+        .bind(BAG)
+        .fetch_optional(&mut **tx)
+        .await?;
     bag.as_deref().map(uuid_text).transpose()
 }
 
@@ -682,14 +764,19 @@ impl DurabilityRoot {
         generation: ScopeOwnershipGeneration,
         epoch: u64,
     ) -> Result<bool, DurabilityError> {
-        let recovery = authority.record_for(self).map_err(|_| DurabilityError::Unavailable)?;
+        let recovery = authority
+            .record_for(self)
+            .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
-        self.run_look_in_turn(recovery, move |tx| Box::pin(async move {
-            if !observe_runtime_scope_fence(tx, scope, generation, &node).await? {
-                return Ok(false);
-            }
-            announced(tx, scope.world_id(), epoch).await
-        })).await
+        self.run_look_in_turn(recovery, move |tx| {
+            Box::pin(async move {
+                if !observe_runtime_scope_fence(tx, scope, generation, &node).await? {
+                    return Ok(false);
+                }
+                announced(tx, scope.world_id(), epoch).await
+            })
+        })
+        .await
     }
 
     pub async fn bank_robbery_dialogue(
@@ -703,29 +790,43 @@ impl DurabilityRoot {
         let Some(city) = banker_city(&conversation.key) else {
             return Ok(None);
         };
-        let recovery = authority.record_for(self).map_err(|_| ProgressionError::AuthorityRejected)?;
+        let recovery = authority
+            .record_for(self)
+            .map_err(|_| ProgressionError::AuthorityRejected)?;
         let node = node.clone();
         // The hand-in proves the occurrence, the player and the bag again under their locks.
-        self.run_look_in_turn(recovery, move |tx| Box::pin(async move {
-            let Some(o) = observe_current(tx, fence.runtime_scope.world_id()).await? else { return Ok(Ok(None)); };
-            if city != o.city || o.epoch != conversation.reset_epoch {
-                return Ok(Ok(None));
-            }
-            if fence.runtime_scope.channel_id().is_none()
-                || observe_item_only_fence(tx, &fence, &node).await?.is_err()
-                || !controlled(tx, &fence).await?
-            {
-                return Ok(Err(ProgressionError::AuthorityRejected));
-            }
-            let bag = if greeting && o.phase == Phase::BagOutstanding {
-                carried_bag(tx, &fence, o.epoch, None).await?.map(|bag| RecognizedBag {
-                    fence, conversation, bag,
-                })
-            } else {
-                None
-            };
-            Ok(Ok(Some(Dialogue { phase: o.phase, bag })))
-        })).await?
+        self.run_look_in_turn(recovery, move |tx| {
+            Box::pin(async move {
+                let Some(o) = observe_current(tx, fence.runtime_scope.world_id()).await? else {
+                    return Ok(Ok(None));
+                };
+                if city != o.city || o.epoch != conversation.reset_epoch {
+                    return Ok(Ok(None));
+                }
+                if fence.runtime_scope.channel_id().is_none()
+                    || observe_item_only_fence(tx, &fence, &node).await?.is_err()
+                    || !controlled(tx, &fence).await?
+                {
+                    return Ok(Err(ProgressionError::AuthorityRejected));
+                }
+                let bag = if greeting && o.phase == Phase::BagOutstanding {
+                    carried_bag(tx, &fence, o.epoch, None)
+                        .await?
+                        .map(|bag| RecognizedBag {
+                            fence,
+                            conversation,
+                            bag,
+                        })
+                } else {
+                    None
+                };
+                Ok(Ok(Some(Dialogue {
+                    phase: o.phase,
+                    bag,
+                })))
+            })
+        })
+        .await?
     }
 
     pub async fn bank_robbery_return_receipt_exists(
@@ -749,18 +850,27 @@ impl DurabilityRoot {
         command: CommandRef,
         intent: Option<NpcTalkIntent>,
     ) -> Result<Option<ReturnReceipt>, ProgressionError> {
-        let recovery = authority.record_for(self).map_err(|_| ProgressionError::AuthorityRejected)?;
+        let recovery = authority
+            .record_for(self)
+            .map_err(|_| ProgressionError::AuthorityRejected)?;
         let node = node.clone();
-        self.issue_owned_pass_in_turn(PassKeys::of_character(fence.character_id)).await?.run(move |holder, deadline| Box::pin(async move {
-            let mut tx = begin_semantic_transaction(holder, deadline).await?;
-            assert_recovery_fence(&mut tx, &recovery).await?;
-            lock_admission_relations(&mut tx).await?;
-            let outcome = read_return(&mut tx, &fence, command, intent.as_ref()).await?;
-            if matches!(&outcome, Ok(Some(_))) && !player_fenced(&mut tx, &node, &fence).await? {
-                return Ok(Err(ProgressionError::AuthorityRejected));
-            }
-            Ok(outcome)
-        })).await?
+        self.issue_owned_pass_in_turn(PassKeys::of_character(fence.character_id))
+            .await?
+            .run(move |holder, deadline| {
+                Box::pin(async move {
+                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                    assert_recovery_fence(&mut tx, &recovery).await?;
+                    lock_admission_relations(&mut tx).await?;
+                    let outcome = read_return(&mut tx, &fence, command, intent.as_ref()).await?;
+                    if matches!(&outcome, Ok(Some(_)))
+                        && !player_fenced(&mut tx, &node, &fence).await?
+                    {
+                        return Ok(Err(ProgressionError::AuthorityRejected));
+                    }
+                    Ok(outcome)
+                })
+            })
+            .await?
     }
 
     pub async fn return_bank_robbery_bag<C: ItemLoopContent>(
@@ -773,13 +883,22 @@ impl DurabilityRoot {
         content: &C,
     ) -> Result<Option<ReturnReceipt>, ProgressionError> {
         permit.check_scope(fence.runtime_scope)?;
-        let HandIn { command, conversation, text, bag } = request;
-        if command.game_session_id() != fence.game_session_id || bag.fence != fence
-            || bag.conversation != conversation || !text.trim_matches(' ').eq_ignore_ascii_case("yes")
+        let HandIn {
+            command,
+            conversation,
+            text,
+            bag,
+        } = request;
+        if command.game_session_id() != fence.game_session_id
+            || bag.fence != fence
+            || bag.conversation != conversation
+            || !text.trim_matches(' ').eq_ignore_ascii_case("yes")
         {
             return Ok(None);
         }
-        let recovery = authority.record_for(self).map_err(|_| ProgressionError::AuthorityRejected)?;
+        let recovery = authority
+            .record_for(self)
+            .map_err(|_| ProgressionError::AuthorityRejected)?;
         let node = node.clone();
         let mut content = content;
         self.issue_semantic_pass_in_turn().await?.run_with_context(&mut content, move |holder, deadline, content| Box::pin(async move {
@@ -837,13 +956,11 @@ impl DurabilityRoot {
                 Err(crate::durability::reward_claim_mint::RewardClaimMintError::Refused(_)) => return Ok(Ok(None)),
                 Err(_) => return Err(DurabilityError::InvalidStoredState),
             }
-            let achievements: &[&str] = match return_count {
-                1 => &["oteryn:achievement/honest_finder"],
-                5 => &["oteryn:achievement/goldhunter"],
-                _ => &[],
-            };
+            let achievements: Vec<_> = PROFILE.milestones.iter()
+                .filter_map(|&(count, key)| (count == return_count).then_some(key))
+                .collect();
             crate::durability::account_achievement::grant_missing(
-                &mut tx, fence.character_id, achievements, "oteryn:bank-robbery", &bag.bag,
+                &mut tx, fence.character_id, &achievements, "oteryn:bank-robbery", &bag.bag,
             ).await?;
             tx.commit(deadline).await?;
             Ok(Ok(Some(ReturnReceipt {
@@ -870,26 +987,40 @@ async fn read_return(
         .bind(command.game_session_id().as_bytes().as_slice()).bind(command.command_id().get().to_string())
         .bind(fence.character_id.as_bytes().as_slice()).bind(world.as_bytes().as_slice())
         .fetch_optional(&mut **tx).await?;
-    let Some(row) = row else { return Ok(Ok(None)); };
+    let Some(row) = row else {
+        return Ok(Ok(None));
+    };
     let npc = oteryn_protocol_oteryn::world_spatial_entities::EntityRef {
-        identity: row.try_get::<Vec<u8>, _>("npc_identity")?.try_into().map_err(|_| DurabilityError::InvalidStoredState)?,
+        identity: row
+            .try_get::<Vec<u8>, _>("npc_identity")?
+            .try_into()
+            .map_err(|_| DurabilityError::InvalidStoredState)?,
         generation: crate::durability::character_progression::numeric_u64(&row, "npc_generation")?,
     };
     let text: &str = row.try_get("request_text")?;
-    if !row.try_get::<bool, _>("matches")? || intent.is_some_and(|i| i.npc_actor != npc || i.text != text) {
+    if !row.try_get::<bool, _>("matches")?
+        || intent.is_some_and(|i| i.npc_actor != npc || i.text != text)
+    {
         return Ok(Err(ProgressionError::ConflictingOccurrence));
     }
     Ok(Ok(Some(ReturnReceipt {
-        npc, npc_key: row.try_get("npc_key")?,
+        npc,
+        npc_key: row.try_get("npc_key")?,
         bag: uuid_text(row.try_get("bag_id")?)?,
         reset_epoch: crate::durability::character_progression::numeric_u64(&row, "reset_epoch")?,
-        prompt_generation: crate::durability::character_progression::numeric_u64(&row, "prompt_generation")?,
+        prompt_generation: crate::durability::character_progression::numeric_u64(
+            &row,
+            "prompt_generation",
+        )?,
     })))
 }
 
 fn payout_plan(bag: [u8; 16]) -> oteryn_gameplay_quests::quest::npc_rules::NpcRulePlan {
     use oteryn_gameplay_quests::quest::npc_rules::{NpcRuleEffect, NpcRulePlan};
-    let id = bag.iter().map(|byte| format!("{byte:02x}")).collect::<String>();
+    let id = bag
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect::<String>();
     NpcRulePlan {
         quest: "oteryn:world-change.bank-robbery".into(),
         completes: false,
@@ -900,10 +1031,8 @@ fn payout_plan(bag: [u8; 16]) -> oteryn_gameplay_quests::quest::npc_rules::NpcRu
         observed_tracks: Default::default(),
         track_changes: Vec::new(),
         effects: vec![NpcRuleEffect::GiveItem {
-            item: crate::domain::currency::Coin::Platinum
-                .production_key()
-                .into(),
-            count: PROFILE.payout_platinum,
+            item: PROFILE.payout_item.into(),
+            count: PROFILE.payout_count,
             subtype: None,
         }],
         inventory_before: Default::default(),
