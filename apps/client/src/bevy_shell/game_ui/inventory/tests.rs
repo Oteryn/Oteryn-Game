@@ -493,6 +493,8 @@ mod amount;
 mod batch11_stacks;
 #[path = "tests/batch11_windows.rs"]
 mod batch11_windows;
+#[path = "tests/batch12_purse.rs"]
+mod batch12_purse;
 #[path = "tests/extras.rs"]
 mod extras;
 #[path = "tests/item_commands.rs"]
