@@ -325,6 +325,8 @@ async fn play(h: &Harness) -> TestResult {
         let expected = board[message].as_str().ok_or("board text")?;
         assert!(lines.iter().any(|line| line == expected));
         let current = scene((epoch, layer))?;
+        // Each reset boots a different layer under the same bundle digest.
+        owner.states.loop_ground.invalidate();
         owner.movement_cells = Arc::new(
             current
                 .movement_cells(activated.qualified_room().movement_cells())

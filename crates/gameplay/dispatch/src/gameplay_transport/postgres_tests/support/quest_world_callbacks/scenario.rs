@@ -2983,6 +2983,7 @@ fn scenario_case(
                 Some(h.root.clone()),
             );
         let eligibility_premium = if cartography
+            || spirithunters
             || nightmare_document
             || regional_hunt_dialogue
             || feaster

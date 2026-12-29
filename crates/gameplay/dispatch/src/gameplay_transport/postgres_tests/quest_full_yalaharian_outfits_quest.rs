@@ -29,7 +29,7 @@ fn yalaharian_outfits_sewer_slice() -> TestResult {
     let result = super::kill_reward_e2e_fixtures::scenario_thread::run_async_with_stack(
         256 << 20,
         async |admin| {
-            let h = Harness::create_with_admission_seed(admin, NAME, true, false).await?;
+            let h = Harness::create_appearance(admin, NAME).await?;
             eprintln!("POSTGRES_CASE_STARTED {NAME}");
             let result = scenario(&h).await;
             h.cleanup().await?;
