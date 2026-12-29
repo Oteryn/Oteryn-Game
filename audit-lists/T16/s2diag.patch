@@ -1,0 +1,179 @@
+--- a/crates/gameplay/dispatch-quests/src/gameplay_transport/quest_callbacks.rs
++++ b/crates/gameplay/dispatch-quests/src/gameplay_transport/quest_callbacks.rs
+@@ -2356,6 +2356,15 @@
+                     && !quest_scripts::credits(&c.key)
+             })
+             .collect::<Vec<_>>();
++        if tool_definition.is_some_and(|key| key.ends_with("i3304")) {
++            let drains = callbacks.iter().filter(|c| c.key.contains("sewer-drain")).collect::<Vec<_>>();
++            eprintln!("DIAG drain all={} found={} drains={} direct={direct} tool={tool_definition:?} selected={} placement={:?} matched={:?} on={:?} act={:?} tracks={:?}",
++                callbacks.iter().count(), candidates.len(), drains.len(), selected_tool.is_some(), resolved.placement_key,
++                drains.iter().map(|c| matches(map, c, resolved.placement_key)).collect::<Vec<_>>(),
++                drains.iter().map(|c| c.item_on_target.as_ref().map(|t| t.item.clone())).collect::<Vec<_>>(),
++                drains.iter().map(|c| c.activation.as_ref().map(|a| (a.track.clone(), a.minimum, a.maximum))).collect::<Vec<_>>(),
++                session_tracks().map(|t| t.iter().filter(|(k, _)| k.contains("yalahar")).map(|(k, v)| (k.clone(), *v)).collect::<Vec<_>>()));
++        }
+         if let Some(row) = unmatched {
+             candidates = vec![row];
+         }
+--- a/crates/gameplay/dispatch-quests/src/gameplay_transport/quest_callbacks/execute.rs
++++ b/crates/gameplay/dispatch-quests/src/gameplay_transport/quest_callbacks/execute.rs
+@@ -2831,6 +2831,7 @@
+                 ground_actors,
+             ) = context;
+             let context = if let Some((source, intent)) = selected_tool {
++                eprintln!("DIAG selected {} resuming={resuming_publication} intent={intent:?}", callback.key);
+                 let projected =
+                     oteryn_gameplay_quests::quest::world_callbacks::timira_water::is_sparkle_callback(callback)
+                         || callback.key
+--- a/crates/gameplay/dispatch-items/src/gameplay_transport/item_craft/terrain.rs
++++ b/crates/gameplay/dispatch-items/src/gameplay_transport/item_craft/terrain.rs
+@@ -31,7 +31,9 @@
+ /// CONST_ME_POFF.
+ pub const POFF: u16 = 3;
+ 
++#[track_caller]
+ pub fn outcome(disposition: UseDisposition) -> UseOutcome {
++    eprintln!("DIAG terrain {disposition:?} {}", std::panic::Location::caller());
+     UseOutcome {
+         disposition,
+         ..UseOutcome::rejected()
+--- a/crates/gameplay/dispatch-core/src/gameplay_transport/connection.rs
++++ b/crates/gameplay/dispatch-core/src/gameplay_transport/connection.rs
+@@ -533,7 +533,9 @@
+ }
+ 
+ impl UseOutcome {
+-    pub const fn rejected() -> Self {
++    #[track_caller]
++    pub fn rejected() -> Self {
++        eprintln!("DIAG use rejected at {}", std::panic::Location::caller());
+         Self {
+             disposition: oteryn_protocol_oteryn::world_object::UseDisposition::Rejected,
+             committed: None,
+--- a/crates/gameplay/dispatch-core/src/gameplay_transport/connection/serve/integrity.rs
++++ b/crates/gameplay/dispatch-core/src/gameplay_transport/connection/serve/integrity.rs
+@@ -210,7 +210,9 @@
+ }
+ 
+ // Use the command's typed refusal when available. No authority method or side effect runs.
++#[track_caller]
+ pub fn refusal(selected: &SelectedCapabilities, command_type: u32) -> Dispatch {
++    eprintln!("DIAG refusal {command_type} {}", std::panic::Location::caller());
+     if !selected.command_selected(command_type) {
+         return Dispatch::Reply(CommandStatus::Rejected, Vec::new());
+     }
+--- a/crates/gameplay/dispatch-items/src/gameplay_transport/novelty_item_use.rs
++++ b/crates/gameplay/dispatch-items/src/gameplay_transport/novelty_item_use.rs
+@@ -27,7 +27,9 @@
+     pub static BEFORE_NOVELTY_WRITE: std::cell::Cell<Option<oteryn_gameplay_dispatch_core::gameplay_transport::logout::RetryBarrier>>;
+ }
+ 
++#[track_caller]
+ pub fn outcome(disposition: UseDisposition) -> UseOutcome {
++    eprintln!("DIAG novelty {disposition:?} {}", std::panic::Location::caller());
+     UseOutcome {
+         disposition,
+         ..UseOutcome::rejected()
+--- a/crates/gameplay/dispatch/src/gameplay_transport/connection/routing/use_item/from_memory.rs
++++ b/crates/gameplay/dispatch/src/gameplay_transport/connection/routing/use_item/from_memory.rs
+@@ -90,7 +90,10 @@
+     }
+     let behind = match authority.before_stored_items(*admitted).await {
+         StoredItems::NothingRemembered => return Ok(None),
+-        StoredItems::Behind => true,
++        StoredItems::Behind => {
++            eprintln!("DIAG use behind the save");
++            true
++        }
+         StoredItems::Saved => false,
+     };
+     let deadline = tokio::time::Instant::now() + transport::COMMAND_HOLDER_WINDOW;
+--- a/crates/gameplay/dispatch-npc/src/gameplay_transport/npc_command/reward_callbacks.rs
++++ b/crates/gameplay/dispatch-npc/src/gameplay_transport/npc_command/reward_callbacks.rs
+@@ -741,6 +741,18 @@
+                                 .collect(),
+                         });
+                     }
++                    if context.2.ends_with("sinatuki") {
++                        let named = callbacks.clone().filter(|c| matches_reward_request(c, &context.2, topic, &text)).collect::<Vec<_>>();
++                        eprintln!("DIAG fish text={text} topic={topic} named={} stage={} fish={:?} first={:?} tracks={:?}",
++                            named.len(), matching_stage.clone().count(),
++                            inventory.map(|f| f.quantities.iter().filter(|(k, _)| k.ends_with("i7158") || k.ends_with("i7159")).map(|(k, v)| (k.clone(), *v)).collect::<Vec<_>>()),
++                            inventory.and_then(|f| f.first_fish.as_ref().map(|(_, s)| format!("{s:?}"))),
++                            tracks.iter().filter(|(k, _)| k.contains("sinatuki") || k.contains("barbarian_test/questline") || k.contains("ice_islands/questline")).collect::<Vec<_>>());
++                        for c in named.iter().filter(|c| c.key.contains("-100-") || c.key.contains("-1-")) {
++                            eprintln!("DIAG fish row={} stored={} ops={} req={} quest_track={}", c.key, eligible(&c.storage),
++                                c.state_ops.iter().all(|op| op.advisory_holds(catalogue, tracks)), meets_requirements(c), c.quest);
++                        }
++                    }
+                     let mut selected = matching_stage.clone().filter(|c| {
+                         (c.quest != DIALOGUE.twenty_miles || meets_requirements(c))
+                             && c.inventory.iter().all(|rule| {
+--- a/crates/gameplay/durability/src/durability/db.rs
++++ b/crates/gameplay/durability/src/durability/db.rs
+@@ -2520,6 +2520,7 @@
+         refusal: &mut Refusal,
+     ) -> super::CheckoutResult<PoolConnection<Postgres>> {
+         use super::{CheckoutOutcome, CheckoutResult, HolderBusy};
++        eprintln!("DIAG holder {site}");
+         if pass_issuance_deadline().is_some_and(|deadline| TokioInstant::now() >= deadline) {
+             note_holder_use(None);
+             return CheckoutResult::from_outcome(CheckoutOutcome::Busy(HolderBusy::deadline()));
+--- a/crates/gameplay/durability/src/durability/db/read_pool.rs
++++ b/crates/gameplay/durability/src/durability/db/read_pool.rs
+@@ -580,6 +580,7 @@
+         &self,
+         pool: &PgPool,
+     ) -> Result<PoolConnection<Postgres>, DurabilityError> {
++        eprintln!("DIAG read settled={}", self.require_settled_writes().is_ok());
+         self.require_settled_writes()?;
+         let now = TokioInstant::now();
+         let deadline = [holder_deadline(), pass_issuance_deadline()]
+--- a/crates/gameplay/dispatch-npc/src/gameplay_transport/npc_command/catalogue.rs
++++ b/crates/gameplay/dispatch-npc/src/gameplay_transport/npc_command/catalogue.rs
+@@ -484,7 +484,7 @@
+         })
+         .map(|(_, areas)| areas);
+     let Some(appearance) = appearance else {
+-        return Some(Step::Refused);
++        return { eprintln!("DIAG catalogue refused {}", line!()); Some(Step::Refused) };
+     };
+     let needs_inventory = npc_program::requires_current_inventory(&request, &source);
+     let inventory = if needs_inventory {
+@@ -493,7 +493,7 @@
+         else {
+             // A failed or stale read cannot be replaced by optimistic counts,
+             // nor may it fall through to a speculative reply/topic.
+-            return Some(Step::Refused);
++            return { eprintln!("DIAG catalogue refused {}", line!()); Some(Step::Refused) };
+         };
+         Some(snapshot)
+     } else {
+@@ -521,7 +521,7 @@
+         ]
+         .contains(&p.source.quest.as_str())
+     }) {
+-        return Some(Step::Refused);
++        return { eprintln!("DIAG catalogue refused {}", line!()); Some(Step::Refused) };
+     }
+     let plan = match teleport
+         .as_ref()
+@@ -557,7 +557,7 @@
+             }
+             return None;
+         }
+-        Err(_) => return Some(Step::Refused),
++        Err(_) => return { eprintln!("DIAG catalogue refused {}", line!()); Some(Step::Refused) },
+     };
+     let next = Conversation {
+         context: context.clone(),
+@@ -578,7 +578,7 @@
+             )
+         })
+     {
+-        return Some(Step::Refused);
++        return { eprintln!("DIAG catalogue refused {}", line!()); Some(Step::Refused) };
+     }
+     let supersedes_topic = plan.effects.iter().any(|effect| {
+         matches!(
