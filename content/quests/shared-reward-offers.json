@@ -3581,7 +3581,7 @@
       "next_topic": 0,
       "storage": [],
       "reply": [
-        "Ask about the base outfit, the dream warden mask, or the dream warden claw."
+        "What addon you are looking? I need for first addon: {dream warden mask} and for second {dream warden claw}."
       ]
     },
     {
