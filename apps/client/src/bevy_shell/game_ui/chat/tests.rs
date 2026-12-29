@@ -929,6 +929,8 @@ mod export;
 #[path = "tests/motd_shown.rs"]
 mod motd_shown;
 mod review;
+#[path = "tests/typed_keys.rs"]
+mod typed_keys;
 
 #[test]
 fn native_refusal_empty_chat_reply_reaches_the_composer()
