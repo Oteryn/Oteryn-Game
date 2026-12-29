@@ -960,6 +960,8 @@ mod batch11_sorting;
 mod batch18_status_bar;
 #[path = "tests/batch18_two_lists.rs"]
 mod batch18_two_lists;
+#[path = "tests/batch30_battle_lists.rs"]
+mod batch30_battle_lists;
 #[path = "tests/battle_filters.rs"]
 mod battle_filters;
 

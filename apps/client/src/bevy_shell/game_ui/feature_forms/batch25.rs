@@ -7,6 +7,7 @@ use crate::bevy_shell::{
 use bevy::prelude::*;
 
 mod account_friends;
+mod batch30_communication;
 mod batch30_guild_guests;
 mod batch30_guild_pages;
 mod batch30_party_chat;
