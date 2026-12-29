@@ -85,6 +85,66 @@ def dedoras_starts():
     return rows
 
 
+def investigation_dialogues():
+    # The chosen route handles daughter at stage 6 and rumours at stage 2.
+    # Keep those events disjoint, even when both investigations are active.
+    chosen = "oteryn:quest-progress/chosen/secret-library/stage"
+    patron = "oteryn:quest-progress/quest/u11_40/cults_of_tibia/mot_a/mission"
+    rows = []
+
+    def add(name, npc, keyword, topic, next_topic, mission, before, after, lines, reply):
+        state = dict(track=TRACK + mission + "/questline", minimum=before, maximum=before, set=after)
+        if before == after:
+            state["preserve"] = True
+        sources = [CRYSTAL + f"npc/{npc}.lua:{lines}", WIKI]
+        row = dict(key=f"oteryn:quest-reward/secret-library/{name}", quest=QUEST,
+                   npc=f"oteryn:npc.{npc}", keywords=[keyword], topic=topic, next_topic=next_topic,
+                   storage=[state], take=[], give=None, outfit=None, achievement=None,
+                   reply=reply, sources=sources)
+        if npc == "gareth" and before == 1:
+            row["requires"] = [dict(track=patron, minimum=2, maximum=2147483647)]
+            sources.append(CRYSTAL + "npc/gareth.lua:81-95")
+        if name in ("daughter", "rumours"):
+            reserved = 6 if name == "daughter" else 2
+            for low, high, suffix in [(-1, reserved - 1, ""), (reserved + 1, 8, "-after-legacy")]:
+                guard = dict(track=chosen, minimum=low, maximum=high, set=low, preserve=True)
+                rows.append(dict(row, key=row["key"] + suffix, storage=[state, guard]))
+        else:
+            rows.append(row)
+
+    add("daughter", "gail", "daughter", 0, 1, "asuras", 3, 4, "79-82", [
+        "I always feared that I lost her. And yet, all those years, I still had a gleam of hope. I'm devastated to learn about her fate - but at least I have certainty now. Thank you for telling me.",
+    ])
+    add("museum-accept", "gareth", "yes", 12, 0, "mo_ta", 1, 2, "131-164", [
+        "You are a true patron of the arts! I have opened the construction site for you. Start your work right now!",
+    ])
+    add("museum-bone", "gareth", "bone", 0, 0, "mo_ta", 4, 5, "131-164", [
+        "Hmm, interesting. Several years ago I have read some books dealing with strange locking mechanisms. I think what you have found here is a bone lever of category 3.",
+        "Normally this is not used because it is not secure. The production failed and the lever can always be activated as follows: back, back, up, right, left. Just have a try, it should work.",
+    ])
+    add("museum-extension", "gareth", "extension", 0, 11, "mo_ta", 1, 1, "131-164", [
+        "It is planned to extend the MOTA. But this will take time, because our workers have faced a little problem.",
+    ])
+    add("museum-problem", "gareth", "problem", 11, 12, "mo_ta", 1, 1, "131-164", [
+        "Well, the situation is this: We have explored a portal, I would say a very aggressive, capriciously and dangerous one. Through this gate monsters entered the construction site and attacked our workers.",
+        "With enormous effort they could have been dispersed. When my fellows tried to fill up the portal, it appeared again and again. So the only thing they could do was to stop working for the moment. Are you eventually interested in further investigations?",
+    ])
+    add("museum-report", "gareth", "extension", 0, 0, "mo_ta", 6, 7, "131-164", [
+        "You have found an inscription I would like to translate for you. The tibianus cipher was used:",
+        "Those who are accorded the honour to visit this exclusive place will smash their blindness and face the truth.",
+        "Astonishingly, Dedoras from Cormaya has recently asked me for these kinds of inscriptions. For sure he is able to bring light into the darkness. You should visit him.",
+    ])
+    add("rumours", "spectulus", "rumours", 0, 25, "liquid_death", 1, 1, "420-426", [
+        "There are rumours of aggressive fishmen in northern Tiquanda. We have to find out if this is even remotely connected to the Njey.",
+        "What's puzzling me is that they were sighted above ground and then retreated into a temple ruin. If we find that ruin, we could find out if there's a relation.",
+        "Are you willing to help me?",
+    ])
+    add("rumours-yes", "spectulus", "yes", 25, 0, "liquid_death", 1, 1, "427-434", [
+        "Excellent, excellent. The rumours pointed to the north of Tiquanda, a sunken temple probably half drowned in water. Return to me if you find anything interesting!",
+    ])
+    return rows
+
+
 def documents():
     callbacks = []
     rules = []
@@ -208,7 +268,7 @@ def documents():
     )
     return {
         "native-reward-placement-aliases/r4_q115_secret_library.json": dict(schema=1, aliases=[scroll_alias]),
-        "npc-callbacks/q115-secret-library.json": dict(schema=1, callbacks=[*dedoras_starts(), postlude, legacy_postlude]),
+        "npc-callbacks/q115-secret-library.json": dict(schema=1, callbacks=[*dedoras_starts(), postlude, legacy_postlude, *investigation_dialogues()]),
         "world-callbacks/q115-secret-library.json": dict(schema=1, callbacks=callbacks),
         "native-death-bindings/q115-secret-library.json": dict(
             schema=1, runtime_enabled=True, quest=QUEST, rules=rules, tracks=tracks,
