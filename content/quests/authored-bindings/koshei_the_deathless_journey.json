@@ -221,9 +221,10 @@
               "outfit": null,
               "achievement": null,
               "reply": [
-                "At last... I have it back, my precious amulet."
+                "At least I have it back, my precious amulet. I am glad you didn't use it! I allow you to ....ahh....enter door ..... ahh"
               ],
               "sources": [
+                "https://tibia.fandom.com/wiki/Koshei_the_Deathless_Quest/Spoiler#Catacombs",
                 "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/koshei_the_deathless_quest/action_boss.lua#L3-L13"
               ]
             }
