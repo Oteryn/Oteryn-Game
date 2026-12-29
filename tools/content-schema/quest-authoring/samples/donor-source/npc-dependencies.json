@@ -15995,7 +15995,7 @@
   ],
   "input_provenance": {
     "corpus_manifest_sha256": "9823fd5e25796d5cfcd88a586530a60c0d7a9ca8a4f1130df25afbc2fb21b693",
-    "npc_capture_sha256": "54e4630e498a3b2e045513539d8dd169202243d51ce76730ec603594ca6d90e9"
+    "npc_capture_sha256": "d24d89bce69d6c16c2b0962717ce8b0a28e202852788c410765008f3e758551e"
   },
   "proofs": [
     {

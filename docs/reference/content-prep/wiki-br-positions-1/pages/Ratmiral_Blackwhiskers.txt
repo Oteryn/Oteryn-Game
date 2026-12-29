@@ -1,0 +1,263 @@
+Source: tibiawiki.com.br page source, read 2026-12-29. Text by the TibiaWiki BR contributors.
+￼
+￼
+￼
+￼
+￼
+￼
+￼
+￼
+I Smell a Rat Quest
+￼
+Há algo de podre sob Thais, e não é só o esgoto! Infiltre-se na cidade dos ratos, liberte um rei esquecido e enfrente o poder da ganância. Nosso spoiler mostra o caminho!
+Saiba mais ➔
+￼
+Winter Update 2026
+￼
+Explore as novas quests, bosses, criaturas e equipamentos. Confira nossos spoilers e guias e prepare-se para o lançamento oficial do Update de Inverno 2026!
+Saiba mais ➔
+￼
+Banner's Return Quest
+￼
+Desvende a traição contra Banner e conquiste seu Omega Knight Outfit! Confira mapas e estratégias do boss em nosso guia com Modo História e Modo Expresso.
+Saiba mais ➔
+￼
+Exibir código-fonte para Ratmiral Blackwhiskers
+← Ratmiral Blackwhiskers
+￼
+￼
+Ir para navegação
+Ir para pesquisar
+Você não possui permissão para editar esta página, pelo seguinte motivo:
+A ação que você tentou executar está limitada a usuários de um dos seguintes grupos: Usuários, Membros_Honorários, Ajudantes, Editores, Revisores, Burocratas, Administradores.
+￼
+Você pode ver e copiar o código desta página.
+{{Infobox_Criatura|List={{{1|}}}|GetValue={{{GetValue|}}}
+| name             = Ratmiral Blackwhiskers
+| hp               = 220000
+| exp              = 50000
+| boss             = 
+| isboss           = sim
+| bosstype         = archfoe
+| bosscooldown     = 
+| bosstimeout      = 
+| summon           = 
+| convince         = 
+| illusionable     = não
+| creatureclass    = Humanóides
+| primarytype      = Criaturas de Quests
+| secondarytype    = 
+| pushable         = não
+| pushobjects      = sim
+| speed            = 
+| charm            = 
+| defense          = 
+| mitigation       = 
+| ocorrencia       = 
+| dificuldade      = 
+| maxdmg           = 
+| abilities        = 
+| hab_physical     = 
+| hab_earth        = 
+| hab_fire         = 
+| hab_death        = 
+| hab_energy       = 
+| hab_holy         = 
+| hab_ice          = 
+| hab_lifedrain    = 
+| hab_manadrain    = 
+| hab_drowning     = 
+| hab_cura         = 
+| hab_invis        = 
+| hab_velocidade   = 
+| hab_debuff       = 
+| hab_invoca       = 
+| hab_drunk        = 
+| hab_paralyze     = 
+| hab_antitrap     = 
+| physicalDmgMod   = 100%
+| earthDmgMod      = 100%
+| fireDmgMod       = 100%
+| deathDmgMod      = 100%
+| energyDmgMod     = 100%
+| holyDmgMod       = 100%
+| iceDmgMod        = 100%
+| healDmgMod       = 100%
+| reflete          = 
+| immunities       = Invisibility, Paralysis
+| ignoresfields    = 
+| implemented      = 12.60
+| removed          = 
+| respawnblocked   = não
+| behavior         = 
+| sounds           = 
+| locationRaid     = 
+| lootcomum        = 0-1 [[Crystal Coin]], 0-10 [[Great Health Potion]]s, 0-10 [[Great Mana Potion]]s, 0-5 [[Mastermind Potion]]s, 0-8 [[Transcendence Potion]]s, 0-55 [[Pirate Coin]]s, 0-10 [[Ultimate Mana Potion]]s.
+| lootincomum      = 
+| lootsemiraro     = [[Cheesy Membership Card]], [[Golden Dustbin]], [[Golden Cheese Wedge]], [[Golden Skull]].
+| lootraro         = [[Ratmiral's Hat]], [[Throwing Axe]].
+| lootmuitoraro    = [[Exotic Amulet]], [[Bast Legs]], [[Bambus Jo]]], [[Exotic Legs]], [[Jungle Bow]], [[Jungle Flail]], [[Jungle Quiver]], [[Jungle Rod]], [[Jungle Survivor Legs]],  [[Jungle Wand]], [[Make-do Boots]], [[Makeshift Boots]], [[Soap]], [[Scrubbing Brush]].
+| lootEvent        = 
+| lootRaid         = 
+| notes            =
+| history          = 
+}}
+<noinclude>[[Categoria:Padrão Antigo]]</noinclude>
+
+Predefinições usadas nesta página:
+￼
+Bambus Jo (ver código-fonte)
+￼
+Bast Legs (ver código-fonte)
+￼
+Cheesy Membership Card (ver código-fonte)
+￼
+Crystal Coin (ver código-fonte)
+￼
+Exotic Amulet (ver código-fonte)
+￼
+Exotic Legs (ver código-fonte)
+￼
+Golden Cheese Wedge (ver código-fonte)
+￼
+Golden Dustbin (ver código-fonte)
+￼
+Golden Skull (ver código-fonte)
+￼
+Great Health Potion (ver código-fonte)
+￼
+Great Mana Potion (ver código-fonte)
+￼
+Jungle Bow (ver código-fonte)
+￼
+Jungle Flail (ver código-fonte)
+￼
+Jungle Quiver (ver código-fonte)
+￼
+Jungle Rod (ver código-fonte)
+￼
+Jungle Survivor Legs (ver código-fonte)
+￼
+Jungle Wand (ver código-fonte)
+￼
+Make-do Boots (ver código-fonte)
+￼
+Makeshift Boots (ver código-fonte)
+￼
+Mastermind Potion (ver código-fonte)
+￼
+Pirate Coin (ver código-fonte)
+￼
+Ratmiral's Hat (ver código-fonte)
+￼
+Scrubbing Brush (ver código-fonte)
+￼
+Soap (ver código-fonte)
+￼
+Throwing Axe (ver código-fonte)
+￼
+Transcendence Potion (ver código-fonte)
+￼
+Ultimate Mana Potion (ver código-fonte)
+￼
+Predefinição:Extension DPL (ver código-fonte) (protegida)
+￼
+Predefinição:ImagemOuUpload (ver código-fonte) (protegida)
+￼
+Predefinição:Infobox Criatura (ver código-fonte) (protegida)
+￼
+Predefinição:Infobox Criatura/CélulaDano (ver código-fonte) (protegida)
+￼
+Predefinição:Infobox Criatura/Template/Humanóides (ver código-fonte) (protegida)
+￼
+Predefinição:Infobox Item (ver código-fonte) (protegida)
+￼
+Predefinição:Loc (ver código-fonte)
+￼
+Predefinição:Loc/cat (ver código-fonte)
+￼
+Predefinição:Locations (ver código-fonte) (protegida)
+￼
+Predefinição:Loot (ver código-fonte) (protegida)
+￼
+Predefinição:Loot/Format (ver código-fonte) (protegida)
+￼
+Predefinição:Loot/Text (ver código-fonte) (protegida)
+￼
+Predefinição:Raid Locations (ver código-fonte) (protegida)
+￼
+Predefinição:Version Date (ver código-fonte) (protegida)
+Retornar para Ratmiral Blackwhiskers.
+Menu de navegação
+Crie uma conta
+Entrar
+Página
+Discussão
+Ler
+Ver código-fonte
+Ver histórico
+Pesquisa
+Pesquisar em Tibia Wiki - A Enciclopédia do Tibia
+Pesquisar
+Ir
+￼
+Home
+Mudanças recentes
+Página aleatória
+Rank Editores
+Contato
+Sobre Tibia
+O que é Tibia
+Guia Rapido
+Manual
+Dicas de Segurança
+Cyclopedia
+Itens
+Bestiary
+Charms
+Mapa
+Casas
+Guildhalls
+Bosstiary
+Store
+Magical Archive
+Utilidades
+Calculadoras
+Imbuement Tool
+Outfitter
+Menu
+Achievements
+Bibliotecas
+Cidades
+Construções
+Criaturas
+Locais de Caça
+Magias
+Mini World Changes
+Montarias
+NPCs
+Objetos
+Outfits
+Quests
+Runas
+Servidores
+Tasks Diárias
+Tibiadrome
+Updates
+World Changes
+World Quests
+Ferramentas
+Páginas afluentes
+Mudanças relacionadas
+Páginas especiais
+Informações da página
+
+
+
+
+￼
+Nossa política
+Sobre o Tibia Wiki - A Enciclopédia do Tibia
+Alerta de conteúdo
+￼
+￼

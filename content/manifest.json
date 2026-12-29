@@ -92,7 +92,7 @@
     },
     "Service.Trade": {
       "index": "content/services/trade/index.json",
-      "records": 345
+      "records": 346
     },
     "Service.Travel": {
       "index": "content/services/travel/index.json",
@@ -775,7 +775,7 @@
       "path": "content/services/trade/trade-00000-00323.json"
     },
     {
-      "path": "content/services/trade/trade-00324-00344.json"
+      "path": "content/services/trade/trade-00324-00345.json"
     },
     {
       "path": "content/services/travel/index.json"
@@ -1014,7 +1014,7 @@
             "kind": "rust_serde",
             "path": "apps/game-server/src/content/native_gameplay.rs#CreatureProfilesDocument"
           },
-          "sha256": "f9addd04c4cee2e56baf4fd6b55917f7377c2cf7198993f3c05b6d5416568517"
+          "sha256": "39e87af66879d499bebd157fe4a9ed1b427db148d6ee1467e1bba6bdcd2d3f3c"
         },
         {
           "creates_canonical_identities": false,
@@ -1085,7 +1085,7 @@
         {
           "creates_canonical_identities": false,
           "path": "content/items/definitions/spell-native-profiles.json",
-          "record_count": 12652,
+          "record_count": 12660,
           "representation": "native_profile_overlay",
           "runtime_activation": false,
           "schema": "OTERYN_NATIVE_ITEM_PROFILES/v1",
@@ -1093,7 +1093,7 @@
             "kind": "rust_serde",
             "path": "apps/game-server/src/content/native_gameplay.rs#ItemProfilesDocument"
           },
-          "sha256": "3feb257a7cfae0acd149799f9513d36968dd7e5d088a6281c97726ddf5bdfa3b"
+          "sha256": "481f441cfff2f66c9ef99a0745fd2d667f39c2d69466a26637bdc051cb1cc242"
         },
         {
           "creates_canonical_identities": false,

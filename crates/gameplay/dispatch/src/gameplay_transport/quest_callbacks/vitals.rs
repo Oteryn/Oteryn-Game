@@ -19,8 +19,6 @@ use world_callbacks::{Harm, HarmElement};
 #[allow(unused_imports)]
 use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::vitals::strike;
 #[cfg(test)]
-pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::vitals::hurt;
-#[cfg(test)]
 #[allow(unused_imports)]
 pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::vitals::draw;
 #[cfg(test)]

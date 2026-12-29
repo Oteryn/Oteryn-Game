@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "npcs": [
+    {
+      "npc": "oteryn:npc.larfion_the_shaman",
+      "greet": "I am... waiting for {something}.",
+      "farewell": "Farewell.",
+      "walkaway": "Farewell.",
+      "sources": [
+        "https://tibia.fandom.com/index.php?curid=64475&oldid=1133999#Cultivated_Magic"
+      ]
+    }
+  ]
+}

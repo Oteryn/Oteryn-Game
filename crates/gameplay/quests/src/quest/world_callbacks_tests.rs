@@ -854,7 +854,12 @@ mod tests {
 
     #[test]
     fn registry_accepts_only_disjoint_phases_of_one_quest() -> Result<(), String> {
-        let mut phase_zero = load()?.into_iter().next().ok_or("callback")?;
+        // The Adventurers Guild magic door now sorts first and uses a Use trigger.
+        let mut phase_zero = load()?
+            .into_iter()
+            .find(|row| row.key == "oteryn:quest-callback/alawars-vault-entrance")
+            .ok_or("Alawar step entrance")?;
+        assert_eq!(phase_zero.trigger, Trigger::StepIn);
         phase_zero.storage = vec![Storage {
             track: "oteryn:quest-progress/fixture/phase".into(),
             minimum: 0,
@@ -1839,6 +1844,19 @@ mod tests {
         for edit in 0..3 {
             let mut value: serde_json::Value =
                 serde_json::from_str(source).map_err(|e| e.to_string())?;
+            // Isolate the outfit-only Crystal citation. The second, general
+            // 201189f citation independently admits a message-only callback.
+            let sources = value["callbacks"][0]["sources"]
+                .as_array_mut()
+                .ok_or("sources")?;
+            assert_eq!(sources.len(), 2);
+            assert!(
+                sources[1]
+                    .as_str()
+                    .is_some_and(|source| source.starts_with("crystal:201189f"))
+            );
+            sources.truncate(1);
+            assert_eq!(parse(&value.to_string())?.len(), 2);
             match edit {
                 0 => value["callbacks"][0]["effects"]["outfit_reward"] = serde_json::Value::Null,
                 1 => value["callbacks"][0]["effects"]["outfit_reward"]["addons"] = 4.into(),
@@ -1865,6 +1883,19 @@ mod tests {
         for edit in 0..3 {
             let mut value: serde_json::Value =
                 serde_json::from_str(source).map_err(|e| e.to_string())?;
+            // Isolate the outfit-only Crystal citation. The second, general
+            // 201189f citation independently admits a message-only callback.
+            let sources = value["callbacks"][0]["sources"]
+                .as_array_mut()
+                .ok_or("sources")?;
+            assert_eq!(sources.len(), 2);
+            assert!(
+                sources[1]
+                    .as_str()
+                    .is_some_and(|source| source.starts_with("crystal:201189f"))
+            );
+            sources.truncate(1);
+            assert_eq!(parse(&value.to_string())?.len(), 2);
             match edit {
                 0 => value["callbacks"][0]["effects"]["outfit_reward"] = serde_json::Value::Null,
                 1 => value["callbacks"][0]["effects"]["outfit_reward"]["addons"] = 4.into(),

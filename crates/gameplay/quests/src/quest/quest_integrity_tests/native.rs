@@ -367,6 +367,8 @@ fn witness_search<'a>(
             .collect();
         for &goal in &missing {
             if !enabled.contains(&goal.key) {
+                // A long journey may spend the first search's expansions.
+                search.budget = STATE_LIMIT;
                 search.explore(&cone_of_influence(transitions, goal), &[goal], enabled);
             }
         }
@@ -374,7 +376,7 @@ fn witness_search<'a>(
             .iter()
             .filter(|goal| !enabled.contains(&goal.key))
             .count();
-        if left == 0 || left == missing.len() || search.budget == 0 {
+        if left == 0 || left == missing.len() {
             break;
         }
     }
@@ -408,7 +410,7 @@ struct Witnesses<'c, 'a> {
     catalogue: &'c QuestStateCatalogue,
     writes: BTreeMap<&'a str, Writes>,
     reached: Vec<Reached<'a>>,
-    /// Expansions left.
+    /// Expansions left in the current search.
     budget: usize,
 }
 
@@ -602,7 +604,11 @@ impl<'c, 'a> Witnesses<'c, 'a> {
         let mut starts: Vec<_> = starts.into_values().collect();
         starts.sort_unstable();
         for (_, id) in starts.into_iter().take(COMBINE_LIMIT) {
-            if self.combine_from(id, goal, enabled) {
+            // Effect order is not action order. Candra must receive the water
+            // before the pearl is collected, even though the pearl guard comes first.
+            if self.combine_from(id, goal, enabled, false)
+                || self.combine_from(id, goal, enabled, true)
+            {
                 return;
             }
         }
@@ -613,9 +619,15 @@ impl<'c, 'a> Witnesses<'c, 'a> {
         mut id: usize,
         goal: &'a QuestTransition,
         enabled: &mut BTreeSet<&'a String>,
+        reverse: bool,
     ) -> bool {
         let catalogue = self.catalogue;
-        for effect in &goal.effects {
+        for index in 0..goal.effects.len() {
+            let effect = &goal.effects[if reverse {
+                goal.effects.len() - 1 - index
+            } else {
+                index
+            }];
             let meets = |state: &BTreeMap<String, i64>| {
                 distance(effect.from, stored(catalogue, state, &effect.track)) == 0
             };

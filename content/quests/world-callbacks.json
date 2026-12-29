@@ -7382,10 +7382,11 @@
       "return_on_failure": false,
       "failure_message": null,
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_explorer_society/actions_findings.lua:1-90"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_explorer_society/actions_findings.lua:1-90",
+        "https://tibia.fandom.com/wiki/Wrinkled_Parchment"
       ],
       "item_reward": {
-        "item": "oteryn:item.tibia.i173",
+        "item": "oteryn:item.tibia.i4846",
         "count": 1,
         "contents": []
       }
@@ -8339,10 +8340,11 @@
       "return_on_failure": false,
       "failure_message": null,
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_explorer_society/actions_findings.lua:1-90"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_explorer_society/actions_findings.lua:1-90",
+        "https://tibia.fandom.com/wiki/Strange_Powder"
       ],
       "item_reward": {
-        "item": "oteryn:item.tibia.i13974",
+        "item": "oteryn:item.tibia.i4838",
         "count": 1,
         "contents": []
       }
@@ -8687,6 +8689,13 @@
           "maximum": 48,
           "set": 48,
           "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/banshee_door",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
         }
       ],
       "offerings": [],
@@ -8694,7 +8703,8 @@
       "return_on_failure": false,
       "failure_message": null,
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_explorer_society/actions_findings.lua:1-90"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_explorer_society/actions_findings.lua:1-90",
+        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler#The_Spectral_Dress"
       ],
       "item_reward": {
         "item": "oteryn:item.tibia.i4836",
@@ -14917,10 +14927,24 @@
       "quest": "oteryn:quest.the_travelling_trader_quest",
       "trigger": "use",
       "selector": {
-        "position": null,
+        "position": {
+          "x": 32660,
+          "y": 32192,
+          "floor": -8
+        },
         "unique": null,
         "action": 1108,
-        "appearance": 1642
+        "appearance": 1642,
+        "ordinal": 1,
+        "native": {
+          "position": {
+            "x": 32660,
+            "y": 32192,
+            "floor": -8
+          },
+          "appearance": 1642,
+          "ordinal": 1
+        }
       },
       "lever": [
         1642,
@@ -14928,7 +14952,11 @@
       ],
       "reversible": false,
       "passages": [],
-      "teleport": null,
+      "teleport": {
+        "x": 32660,
+        "y": 32192,
+        "floor": -8
+      },
       "storage": [
         {
           "track": "oteryn:quest-progress/quest/u8_1/the_travelling_trader/mission02",
@@ -14943,8 +14971,13 @@
       "failure_message": "The door seems to be sealed against unwanted intruders.",
       "sources": [
         "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/quests/the_travelling_trader/actions_outlaw_camp_door.lua:1-15",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_travelling_trader/actions_outlaw_camp_door.lua:1-15"
-      ]
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_travelling_trader/actions_outlaw_camp_door.lua:1-15",
+        "https://tibia.fandom.com/wiki/The_Travelling_Trader_Quest/Spoiler",
+        "content/world/placements/region-z08-x127-y125.b3: untagged sealed door 1642 at 32660,32192,-8 ordinal 1 beside the package box."
+      ],
+      "effects": {
+        "scripted_teleport": true
+      }
     },
     {
       "key": "oteryn:quest-callback/outlaw-camp-entrance",

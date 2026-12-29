@@ -117,6 +117,65 @@ async fn activate(
     Ok(())
 }
 
+// The finished quest refuses "mission". Still send "yes" in the same conversation
+// and check both the wire status and the NPC answer for every utterance.
+async fn replay_firewater(
+    o: &mut ComposedFreshAdmission<'_, '_, '_>,
+    a: &mut AdmittedSession,
+    npc: EntityRef,
+) -> TestResult {
+    use oteryn_protocol_oteryn::{
+        CommandStatus,
+        npc_service::{
+            COMMAND_TYPE_NPC_TALK_INTENT, NpcIntentDisposition as Answer, NpcTalkIntent,
+            decode_npc_intent_result, encode_npc_talk_intent,
+        },
+    };
+    let expected = [
+        ("hi", Answer::Ok),
+        ("mission", Answer::Rejected),
+        ("yes", Answer::Rejected),
+    ];
+    let mut commands = Vec::new();
+    for (i, (text, _)) in expected.iter().enumerate() {
+        let payload = encode_npc_talk_intent(&NpcTalkIntent {
+            npc_actor: npc,
+            text: (*text).into(),
+        })
+        .map_err(debug)?;
+        commands.push((
+            a.continuity.next_command_id + u64::try_from(i)?,
+            COMMAND_TYPE_NPC_TALK_INTENT,
+            payload,
+        ));
+    }
+    o.clock_origin -= std::time::Duration::from_secs(2);
+    let exchange = super::quest_world_callbacks_fixtures::wire_commands_observing(
+        o,
+        a,
+        commands,
+        |_| {},
+        move |i, status| {
+            let want = if expected[i].1 == Answer::Rejected {
+                CommandStatus::Rejected
+            } else {
+                CommandStatus::Accepted
+            };
+            assert_eq!(status, want, "{}", expected[i].0);
+        },
+    );
+    let replies = tokio::time::timeout(std::time::Duration::from_secs(30), exchange).await??;
+    assert_eq!(replies.len(), expected.len());
+    for (reply, (word, want)) in replies.iter().zip(expected) {
+        assert_eq!(
+            decode_npc_intent_result(reply).map_err(debug)?,
+            want,
+            "{word}"
+        );
+    }
+    Ok(())
+}
+
 async fn state(h: &Harness, q: i64, m: u8, value: i64) -> TestResult {
     eprintln!("Checking questline {q}, mission {m}, stage {value}");
     let mission = format!(
@@ -462,8 +521,12 @@ async fn play(
     }
     assert_eq!(carried(h, 3465).await?, 2);
     assert_eq!(carried(h, 10198).await?, 0);
-    for _ in 0..2 {
-        say(o, a, lazaran, &accept).await?;
+    for replay in [false, true] {
+        if replay {
+            replay_firewater(o, a, lazaran).await?;
+        } else {
+            say(o, a, lazaran, &accept).await?;
+        }
         state(h, 15, 6, 3).await?;
         assert_eq!(carried(h, 3465).await?, 1);
         assert_eq!(carried(h, 10198).await?, 1);

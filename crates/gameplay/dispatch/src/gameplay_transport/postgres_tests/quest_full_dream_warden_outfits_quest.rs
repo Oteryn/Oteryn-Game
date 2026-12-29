@@ -5,7 +5,7 @@ use super::classic_quest_native_fixtures::{use_object, use_tool};
 use super::classic_quests_fixtures::{install_positions, progress};
 use super::fixture::{Harness, debug, id, run};
 use super::qengine_kill_stories_fixtures::move_actor;
-use super::qengine_outfit_stories_fixtures::{quantity, select_outfit_capabilities};
+use super::qengine_outfit_stories_fixtures::quantity;
 use super::qengine_rewards_fixtures::{counts, wire_reward};
 use super::quest_world_callbacks_fixtures::{local, world_cells};
 use super::{
@@ -13,7 +13,7 @@ use super::{
 };
 use crate::content::{NativeEntryStart, channel_content_pin::ChannelContentPin};
 use crate::foundation::{ChannelRuntimeV1, NodeId};
-use crate::gameplay_transport::connection::FirstEntryOutcome;
+use crate::gameplay_transport::connection::{FirstEntryOutcome, FreshAdmissionAuthority};
 use oteryn_gameplay_quests::quest::{
     loader, reward_callbacks,
     world_callbacks::{self, Position, Trigger},
@@ -261,7 +261,17 @@ fn journey() -> TestResult {
         }
         // The use evidence names the World day the holder serves.
         owner.reset_epoch = 2;
-        select_outfit_capabilities(&owner, &mut admitted)?;
+        // Tea preparation needs carried-item and world targets as well as outfit grants.
+        let offered = crate::gameplay_transport::appearance_change::offer::offered(
+            owner.offered_capabilities(),
+            owner.appearance_available(),
+        );
+        admitted.continuity.selected_capabilities =
+            crate::gameplay_transport::capabilities::SelectedCapabilities::select(
+                &offered,
+                &[3, 4, 6, 11, 15, 18, 25],
+            )
+            .ok_or("capabilities")?;
         assert!(owner.track_restored(
             session,
             deps.actor,
@@ -311,6 +321,10 @@ fn journey() -> TestResult {
                         .ok_or("broken dream")?
                         .parse()?;
                     let before = quantity(&h, &tool.item).await?;
+                    tokio::time::sleep(
+                        crate::gameplay_transport::map_door::WORLD_USE_WITH_COOLDOWN,
+                    )
+                    .await;
                     assert_eq!(
                         use_tool(&mut owner, &mut admitted, item, at, 1, 0).await?,
                         UseDisposition::Committed,

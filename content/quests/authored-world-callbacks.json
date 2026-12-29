@@ -282,7 +282,8 @@
             "kind": "set_now"
           }
         }
-      ]
+      ],
+      "success_message": "You have found a tinder box."
     },
     {
       "quest": "oteryn:quest.authored.voodoo_doll_quest",
@@ -5053,6 +5054,224 @@
       }
     },
     {
+      "key": "oteryn:quest-callback/authored-life-ring-bridge-south",
+      "quest": "oteryn:quest.life_ring_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32414,
+          "y": 32252,
+          "floor": -10
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 2772,
+        "ordinal": 2
+      },
+      "lever": [
+        2772,
+        2773
+      ],
+      "reversible": true,
+      "passages": [],
+      "teleport": null,
+      "offerings": [],
+      "storage": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "oteryn-authored:retained-source-native-life-ring-bridge:r1",
+        "https://tibia.fandom.com/wiki/Life_Ring_Quest/Spoiler",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:241-246",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/thais_quest/actions_life_ring_lever.lua:1-37",
+        "content/world/placements/region-z10-x126-y125.b3",
+        "Southern switch 2772 above 351 and 6379 at ordinal 2, without AID 30007. Both levers use native water 4598."
+      ],
+      "effects": {
+        "scene": {
+          "open": [
+            {
+              "position": {
+                "x": 32410,
+                "y": 32231,
+                "floor": -10
+              },
+              "remove": 4598,
+              "create": 5770,
+              "passable": true,
+              "allow_missing": false
+            },
+            {
+              "position": {
+                "x": 32411,
+                "y": 32231,
+                "floor": -10
+              },
+              "remove": 4598,
+              "create": 5770,
+              "passable": true,
+              "allow_missing": false
+            },
+            {
+              "position": {
+                "x": 32412,
+                "y": 32231,
+                "floor": -10
+              },
+              "remove": 4598,
+              "create": 5770,
+              "passable": true,
+              "allow_missing": false
+            },
+            {
+              "position": {
+                "x": 32410,
+                "y": 32232,
+                "floor": -10
+              },
+              "remove": 4598,
+              "create": 5770,
+              "passable": true,
+              "allow_missing": false
+            },
+            {
+              "position": {
+                "x": 32411,
+                "y": 32232,
+                "floor": -10
+              },
+              "remove": 4598,
+              "create": 5770,
+              "passable": true,
+              "allow_missing": false
+            },
+            {
+              "position": {
+                "x": 32412,
+                "y": 32232,
+                "floor": -10
+              },
+              "remove": 4598,
+              "create": 5770,
+              "passable": true,
+              "allow_missing": false
+            }
+          ],
+          "close": [
+            {
+              "position": {
+                "x": 32410,
+                "y": 32231,
+                "floor": -10
+              },
+              "remove": 5770,
+              "create": 4598,
+              "passable": false,
+              "allow_missing": false
+            },
+            {
+              "position": {
+                "x": 32411,
+                "y": 32231,
+                "floor": -10
+              },
+              "remove": 5770,
+              "create": 4598,
+              "passable": false,
+              "allow_missing": false
+            },
+            {
+              "position": {
+                "x": 32412,
+                "y": 32231,
+                "floor": -10
+              },
+              "remove": 5770,
+              "create": 4598,
+              "passable": false,
+              "allow_missing": false
+            },
+            {
+              "position": {
+                "x": 32410,
+                "y": 32232,
+                "floor": -10
+              },
+              "remove": 5770,
+              "create": 4598,
+              "passable": false,
+              "allow_missing": false
+            },
+            {
+              "position": {
+                "x": 32411,
+                "y": 32232,
+                "floor": -10
+              },
+              "remove": 5770,
+              "create": 4598,
+              "passable": false,
+              "allow_missing": false
+            },
+            {
+              "position": {
+                "x": 32412,
+                "y": 32232,
+                "floor": -10
+              },
+              "remove": 5770,
+              "create": 4598,
+              "passable": false,
+              "allow_missing": false
+            }
+          ],
+          "remove_self": false,
+          "relocations": [
+            {
+              "from": [
+                {
+                  "x": 32410,
+                  "y": 32231,
+                  "floor": -10
+                },
+                {
+                  "x": 32411,
+                  "y": 32231,
+                  "floor": -10
+                },
+                {
+                  "x": 32412,
+                  "y": 32231,
+                  "floor": -10
+                },
+                {
+                  "x": 32410,
+                  "y": 32232,
+                  "floor": -10
+                },
+                {
+                  "x": 32411,
+                  "y": 32232,
+                  "floor": -10
+                },
+                {
+                  "x": 32412,
+                  "y": 32232,
+                  "floor": -10
+                }
+              ],
+              "to": {
+                "x": 32409,
+                "y": 32231,
+                "floor": -10
+              },
+              "occupants": "top"
+            }
+          ]
+        }
+      }
+    },
+    {
       "quest": "oteryn:quest.life_ring_quest",
       "lever": null,
       "reversible": false,
@@ -5103,9 +5322,10 @@
       "sources": [
         "oteryn-authored:chosen-recipe:life-ring:quest-r1",
         "https://tibia.fandom.com/index.php?curid=2853&oldid=748882",
-        "https://github.com/zimbadev/crystalserver/blob/9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d/data-global/startup/tables/tile_pick.lua",
-        "https://github.com/zimbadev/crystalserver/blob/9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d/data-global/scripts/lib/register_actions.lua",
-        "Native pick ground355 ordinal0 at32437,32239,z10; cache2469 ordinal1 at32443,32238,z11; no fake action101 or UID6131. See CONTRACT-NOTES.md."
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile_pick.lua:20",
+        "Crystal startup binds action 101 to ground 355 at 32437,32239,z10 (ordinal 0).",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/lib/register_actions.lua:611-613",
+        "tools/content-schema/world-authoring/samples/classic-quest-startup.json applies action 101 to ground 355 at 32437,32239,z10 during map boot."
       ],
       "key": "oteryn:quest-callback/authored-life-ring-pick",
       "trigger": "use",
@@ -5118,7 +5338,7 @@
         "appearance": 355,
         "ordinal": 0,
         "unique": null,
-        "action": null
+        "action": 101
       },
       "storage": [
         {
@@ -6394,7 +6614,7 @@
         {
           "track": "oteryn:quest-progress/chosen/treasure-island/stage",
           "minimum": 1,
-          "maximum": 1,
+          "maximum": 2,
           "set": 2
         }
       ],
@@ -6406,6 +6626,10 @@
         "replacement": null,
         "target_replacement": 615
       },
+      "effects": {
+        "reset_after_ms": 20000,
+        "reset_to": 231
+      },
       "return_on_failure": false,
       "failure_message": null,
       "sources": [
@@ -6413,6 +6637,9 @@
         "https://tibia.fandom.com/index.php?curid=9859&oldid=742171",
         "https://github.com/opentibiabr/canary/blob/47dfd51f45280a59a1d3e50ba7edd573d7234446/data-otservbr-global/npc/captain_waverider.lua",
         "https://github.com/opentibiabr/canary/blob/47dfd51f45280a59a1d3e50ba7edd573d7234446/data-otservbr-global/scripts/lib/register_actions.lua",
+        "https://tibia.fandom.com/wiki/Treasure_Map_(Pirate)",
+        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/lib/register_actions.lua#L425-L429",
+        "Restore the sand after 20 seconds. Allow another dig at stage 2 if the opening closes before descent.",
         "Conservative selected spot: retained sand231 at32126,32934,z7 ordinal0 above native rope386 at z8; source action100 is absent, so literal position binds deterministic map-gated opening615 without fabricated AID. Selected no-item exploration programme."
       ],
       "premium_required": true,
@@ -6627,6 +6854,12 @@
           "minimum": 3,
           "maximum": 3,
           "set": 4
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/the_travelling_trader/mission02",
+          "minimum": 0,
+          "maximum": 3,
+          "set": 4
         }
       ],
       "offerings": [],
@@ -6643,7 +6876,8 @@
       "sources": [
         "oteryn-authored:chosen-recipe:travelling-trader:authored-r1",
         "https://github.com/opentibiabr/canary/blob/47dfd51f45280a59a1d3e50ba7edd573d7234446/data-otservbr-global/npc/snake_eye.lua",
-        "OTERYN_CONSERVATIVE_NATIVE_BINDING: retained sole nearby box at32661,32192,-8 appearance2472ordinal1 is untagged; require exact literal source tile after Willard and Snake Eye, never fabricate UID."
+        "OTERYN_CONSERVATIVE_NATIVE_BINDING: retained sole nearby box at32661,32192,-8 appearance2472ordinal1 is untagged; require exact literal source tile after Willard and Snake Eye, never fabricate UID.",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/other/others/quest_system2.lua:20-27"
       ]
     },
     {
@@ -7077,7 +7311,7 @@
         "reusable": true,
         "selected_instance": true
       },
-      "success_message": "You oil this construction machine.",
+      "success_message": "You successfully maintained the saw. It's humming smoothly again.",
       "use_range": 2,
       "requires_world_admission": true
     },
@@ -7131,7 +7365,7 @@
         "reusable": true,
         "selected_instance": true
       },
-      "success_message": "You oil this construction machine.",
+      "success_message": "You successfully maintained the treadmill. It smoothly rotates on and on.",
       "use_range": 2,
       "requires_world_admission": true
     },
@@ -7185,7 +7419,7 @@
         "reusable": true,
         "selected_instance": true
       },
-      "success_message": "You oil this construction machine.",
+      "success_message": "You successfully maintained the crane. It's working without a hitch.",
       "use_range": 2,
       "requires_world_admission": true
     },
@@ -7239,7 +7473,7 @@
         "reusable": true,
         "selected_instance": true
       },
-      "success_message": "You oil this construction machine.",
+      "success_message": "You successfully maintained the saw. It's humming smoothly again.",
       "use_range": 2,
       "requires_world_admission": true
     },
@@ -7293,7 +7527,7 @@
         "reusable": true,
         "selected_instance": true
       },
-      "success_message": "You oil this construction machine.",
+      "success_message": "You successfully maintained the treadmill. It smoothly rotates on and on.",
       "use_range": 2,
       "requires_world_admission": true
     },
@@ -7347,7 +7581,7 @@
         "reusable": true,
         "selected_instance": true
       },
-      "success_message": "You oil this construction machine.",
+      "success_message": "You successfully maintained the crane. It's working without a hitch.",
       "use_range": 2,
       "requires_world_admission": true
     },
@@ -7401,7 +7635,7 @@
         "reusable": true,
         "selected_instance": true
       },
-      "success_message": "You oil this construction machine.",
+      "success_message": "You successfully maintained the saw. It's humming smoothly again.",
       "use_range": 2,
       "requires_world_admission": true
     },
@@ -7455,7 +7689,7 @@
         "reusable": true,
         "selected_instance": true
       },
-      "success_message": "You oil this construction machine.",
+      "success_message": "You successfully maintained the treadmill. It smoothly rotates on and on.",
       "use_range": 2,
       "requires_world_admission": true
     },
@@ -7509,7 +7743,7 @@
         "reusable": true,
         "selected_instance": true
       },
-      "success_message": "You oil this construction machine.",
+      "success_message": "You successfully maintained the crane. It's working without a hitch.",
       "use_range": 2,
       "requires_world_admission": true
     },
@@ -8888,6 +9122,51 @@
       ]
     },
     {
+      "key": "oteryn:quest-callback/authored-machinery-war-plans-campaign-east",
+      "quest": "oteryn:quest.machinery_of_war_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 32975,
+            "y": 31773,
+            "floor": -8
+          },
+          "appearance": 8071,
+          "ordinal": 2
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/m07/machinery_of_war/war_plans",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/m07/machinery_of_war/war_plans": 0
+      },
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": "You cannot make sense of the drawings.",
+      "success_message": "You study the war plans and should report them to Baxter.",
+      "requires_world_admission": true,
+      "sources": [
+        "oteryn-authored:native-counterpart:machinery-of-war-plans",
+        "https://tibia.fandom.com/index.php?curid=25591&oldid=898558",
+        "content/world/placements/region-z08-x128-y124.b3: northern-wall chalk board at 32974-32975,31773,8"
+      ]
+    },
+    {
       "key": "oteryn:quest-callback/authored-machinery-war-plans-east",
       "quest": "oteryn:quest.machinery_of_war_quest",
       "trigger": "use",
@@ -8916,10 +9195,62 @@
           "minimum": 1,
           "maximum": 1,
           "set": 2
+        },
+        {
+          "track": "oteryn:quest-progress/m07/machinery_of_war/war_plans",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
         }
       ],
       "track_initials": {
         "oteryn:quest-progress/machinery-of-war/war-plans": 0
+      },
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": "You cannot make sense of the drawings.",
+      "success_message": "You study the war plans and should report them to Baxter.",
+      "requires_world_admission": true,
+      "sources": [
+        "oteryn-authored:native-counterpart:machinery-of-war-plans",
+        "https://tibia.fandom.com/index.php?curid=25591&oldid=898558",
+        "content/world/placements/region-z08-x128-y124.b3: northern-wall chalk board at 32974-32975,31773,8"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/authored-machinery-war-plans-campaign-west",
+      "quest": "oteryn:quest.machinery_of_war_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 32974,
+            "y": 31773,
+            "floor": -8
+          },
+          "appearance": 8070,
+          "ordinal": 2
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/m07/machinery_of_war/war_plans",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/m07/machinery_of_war/war_plans": 0
       },
       "offerings": [],
       "return_on_failure": false,
@@ -8961,6 +9292,13 @@
           "minimum": 1,
           "maximum": 1,
           "set": 2
+        },
+        {
+          "track": "oteryn:quest-progress/m07/machinery_of_war/war_plans",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
         }
       ],
       "track_initials": {

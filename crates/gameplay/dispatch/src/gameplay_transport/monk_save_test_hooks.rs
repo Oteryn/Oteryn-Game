@@ -4,8 +4,6 @@
 //! product code cannot call. A hook that product code calls therefore lives here, once.
 #![allow(clippy::expect_used)]
 
-use std::cell::Cell;
-
 pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::monk_save::test_hooks::{NOT_EXPIRED, SAVES};
 
 pub(in crate::gameplay_transport) fn record_not_expired() {

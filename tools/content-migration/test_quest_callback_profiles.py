@@ -271,11 +271,15 @@ class QuestCallbackProfiles(unittest.TestCase):
         self.assertIn('CharacterInventory', rows[reward['item']]['admission']['legal_destinations'])
 
     def test_authored_unknown_stack_reward_gets_custody_without_canonical_mutation(self):
-        key = 'oteryn:item.tibia.i3208'
-        path = ROOT / 'content/items/definitions/items-19000-19499.json'
+        key = 'oteryn:item.tibia.i12204'
+        path = next(
+            path for path in sorted((ROOT / 'content/items/definitions').glob('items-*.json'))
+            if any(r['definition']['identity']['key'] == key
+                   for r in json.loads(path.read_bytes())['records']))
         canonical = path.read_bytes()
         definition = next(r['definition'] for r in json.loads(canonical)['records']
                           if r['definition']['identity']['key'] == key)
+        self.assertEqual(definition['stack_class'], 'Unknown')
         (self.root / 'content/quests/authored-world-callbacks.json').write_text(json.dumps(
             {'schema': 1, 'callbacks': [{'effects': {'item_reward': {'item': key, 'count': 1}}}]}))
         self.admit()
@@ -317,7 +321,7 @@ class QuestCallbackProfiles(unittest.TestCase):
                     'oteryn:item.tibia.i3341', 'oteryn:item.tibia.i5803',
                     'oteryn:item.tibia.i6527', 'oteryn:item.tibia.i235',
                     'oteryn:item.tibia.i7870', 'oteryn:item.tibia.i7935',
-                    'oteryn:item.tibia.i8021', 'oteryn:item.tibia.i12510',
+                    'oteryn:item.tibia.i8021',
                     'oteryn:item.tibia.i23733', 'oteryn:item.tibia.i23734', 'oteryn:item.tibia.i23738'):
             row = rows[key]
             self.assertEqual(row['admission'], {'materializable': True,
@@ -366,6 +370,13 @@ class QuestCallbackProfiles(unittest.TestCase):
             for placement in row['definition']['placements']
             for item in placement['reward'].get('items', [])
         }
+        # The giant smithhammer's complete weapon profile has its own provider.
+        smith = json.loads((ROOT / 'tools/content-schema/native-gameplay/'
+                            'questpc7-smith-item-profile.json').read_bytes())
+        hammer = 'oteryn:item.tibia.i3208'
+        self.assertIn(hammer, json.dumps(smith))
+        self.assertNotIn(hammer, rows)
+        expected.remove(hammer)
         self.assertEqual(sorted(expected - rows.keys()), [])
         for key in expected:
             self.assertTrue(rows[key]['admission']['materializable'], key)

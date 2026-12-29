@@ -59,11 +59,11 @@
     },
     {
       "path": "content/items/definitions/items-18500-18999.json",
-      "sha256": "496da966bb4e5c2b63fdc33695a8bb0ca06085844fd6e688332b5b1eea5f5b06"
+      "sha256": "de0304df92fe5cc97a81df5e3ca922065d0021320dbd9f32bfe77d029213d6ea"
     },
     {
       "path": "content/items/definitions/items-19000-19499.json",
-      "sha256": "aaa426abd85bbfbbab86a294173a0f75501df4d2640430daa7a6752b0d4abdfe"
+      "sha256": "ba0a761f0b3757779914d027a2e5b914810d64049ddc0870d265a5c7df1703ce"
     }
   ],
   "donor_rules": [

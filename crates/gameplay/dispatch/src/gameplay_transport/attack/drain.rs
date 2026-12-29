@@ -5,15 +5,9 @@ use super::charm_combat;
 #[cfg(test)]
 use super::charm_combat::AutoAttackTarget;
 use super::*;
-#[cfg(test)]
-use crate::durability::task_board::BountyTalismanSnapshot;
 use crate::gameplay_transport::node_metrics::{RuntimeUser, wait_runtime};
 #[cfg(test)]
-use crate::spell::formula::FormulaInputs;
-#[cfg(test)]
 use oteryn_gameplay_combat_rules::resolution::equipped_offence::EquippedOffence;
-#[cfg(test)]
-use sha2::Digest;
 
 #[cfg(test)]
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::attack::drain::creature_melee_damage;

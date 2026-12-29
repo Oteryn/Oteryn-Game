@@ -1,0 +1,28 @@
+{
+  "schema": 1,
+  "rows": [
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/asura-palace/sealed-door",
+      "on": {
+        "callback": "oteryn:quest-callback/engenc/asura/s3/door"
+      },
+      "require": [
+        {
+          "check": {
+            "track": {
+              "track": "oteryn:quest-progress/engenc/asura/s3/count",
+              "minimum": 2
+            }
+          },
+          "message": "You see the images of liches, fire and energy elementals, hydras and destroyers over the doorframe. They're dark and faint."
+        }
+      ],
+      "then": [],
+      "sources": [
+        "https://tibia.fandom.com/index.php?curid=75336&oldid=1138350",
+        "content/quests/authored-bindings/engenc-asura-palace.json#s3-door"
+      ]
+    }
+  ]
+}

@@ -177,7 +177,12 @@ fn scenario(case: Case) -> TestResult {
             })
         };
         let target = target_at(chest.0)?;
-        let premium = super::source_quest_rewards_fixtures::reward_premium(&harness, claim).await?;
+        let lone_medusa = claim == "oteryn:reward-claim.quest.u8_5.lone_medusa";
+        let premium = if lone_medusa {
+            Some(super::qengine_endgame_stories_fixtures::current_premium(&harness).await?)
+        } else {
+            super::source_quest_rewards_fixtures::reward_premium(&harness, claim).await?
+        };
         {
             let mut owner = deps.owner(&harness, &authority);
             owner.premium_coordinator = premium.as_ref();
@@ -203,6 +208,30 @@ fn scenario(case: Case) -> TestResult {
                 count, 0,
                 "stale authority cannot reserve any part of the reward"
             );
+        }
+        if lone_medusa {
+            use super::source_quest_rewards_fixtures::{free_account, premium_claim_snapshot};
+            let free = free_account(&harness);
+            let mut owner = deps.owner(&harness, &authority);
+            owner.premium_coordinator = Some(&free);
+            owner.admit_premium(id(40), admitted.game_session_id);
+            owner.active_generation = Some(generation);
+            owner.movement_cells = (&cells).into();
+            owner.admit_progression_session(&mut admitted).await;
+            deps.initialize(&owner).await;
+            assert!(
+                !owner
+                    .session_premium_gate(admitted.game_session_id)
+                    .await
+                    .premium_current()
+            );
+            let before = premium_claim_snapshot(&harness).await?;
+            assert_eq!(
+                wire_use_targets(&owner, admitted, &[(1, &target)]).await?,
+                [(CommandStatus::Rejected, UseDisposition::Rejected)]
+            );
+            assert_eq!(premium_claim_snapshot(&harness).await?, before);
+            owner.release_premium(id(40), admitted.game_session_id);
         }
         let mut original = None;
         for cold in [false, true] {
@@ -492,9 +521,6 @@ fn qready2_plate_armor_quest_1() -> TestResult {
         "QREADY2_PLATE_ARMOR_QUEST_1",
     )
 }
-
-
-
 
 #[test]
 fn qready2_six_rubies_quest_1() -> TestResult {

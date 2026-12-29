@@ -33,14 +33,37 @@ fn decaying_defender_outfits_full_journey() -> TestResult {
                 world,
                 "content-1",
             )?;
-        let room = pin.qualified_room().clone();
-        let pin = pin.into_channel_pin();
-        let deps = Dependencies::with_content_and_capacity(
+        // The inventory-only room does not offer carried USE. Bind the same
+        // entry and NPC area to a bundle before negotiating capabilities.
+        let room = pin.qualified_room();
+        let start = room.entry_start();
+        let x = u16::try_from(start.x)?;
+        let y = u16::try_from(start.y)?;
+        let terrain = crate::map::spell_tiles::tests::movement_arena::rectangle(
+            (x, y),
+            (x + 3, y + 2),
+            -i8::try_from(start.floor)?,
+        );
+        let cells = terrain
+            .movement_cells(room.movement_cells())
+            .map_err(debug)?;
+        let room = super::rust_lottery_fixtures::bundle_action_room(room, &terrain, world, &cells)?;
+        let pin = crate::content::channel_content_pin::ChannelContentPin::from_activation(
+            world,
+            pin.activation_sequence(),
+            pin.identity().server_artifact_digest(),
+            pin.identity().client_artifact_digest(),
+            room.frame_binding().digest(),
+            room.map_revision_digest(),
+            (start.x, start.y, start.floor),
+        );
+        let mut deps = Dependencies::with_content_and_capacity(
             pin.clone(),
-            room,
+            room.clone(),
             crate::spell::cast::v1_spell_book().map_err(debug)?,
             16,
         )?;
+        deps.combat_room = Some(room);
         // Give the player spending money as starting inventory. The access
         // track, the fee burn and every boss credit must come from their owners.
         let crystal = Coin::Crystal;
@@ -84,6 +107,7 @@ fn decaying_defender_outfits_full_journey() -> TestResult {
         owner.premium_coordinator = Some(&premium);
         let active = controller.active().ok_or("active generation")?;
         owner.active_generation = Some(active);
+        owner.movement_cells = (&cells).into();
         {
             let mut runtime = deps.runtime.lock().await;
             runtime.use_classic_creature_deaths().map_err(debug)?;
@@ -251,6 +275,12 @@ fn decaying_defender_outfits_full_journey() -> TestResult {
                 &offered, &selected,
             )
             .ok_or("USE capabilities")?;
+        assert!(
+            admitted
+                .continuity
+                .selected_capabilities
+                .contains(oteryn_protocol_oteryn::world_object::CAPABILITY_ITEM_USE_V1)
+        );
         admitted.item_fence = Some(current(&owner, session).await?.item_fence());
         owner.admit_quest_session(&admitted).await;
         let item = |key: &str| -> TestResult<u16> {

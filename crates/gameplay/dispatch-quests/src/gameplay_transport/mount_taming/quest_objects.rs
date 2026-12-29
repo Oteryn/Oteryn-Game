@@ -304,7 +304,7 @@ mod tests {
                     && callback.item_on_target.is_some()
             })
             .collect();
-        assert_eq!(tools.len(), 132);
+        assert_eq!(tools.len(), 138);
         assert!(tools.iter().all(|callback| accepts(callback)));
         let mut unrelated = tools[0].clone();
         unrelated.quest = "oteryn:quest.tibia_tales".into();

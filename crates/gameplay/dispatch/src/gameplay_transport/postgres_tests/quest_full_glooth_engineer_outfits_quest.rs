@@ -12,7 +12,7 @@ use super::{
 };
 use crate::foundation::{ChannelContentPin, WorldId};
 use crate::gameplay_transport::{
-    connection::{FreshAdmissionAuthority, UseCommand},
+    connection::UseCommand,
     item_move::{LoopMoveResult, LoopTarget},
     item_view::ItemKey,
     spell_premium_coordinator::{SpellPremiumCoordinator, purchase_fixture},

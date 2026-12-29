@@ -10,7 +10,7 @@ use crate::gameplay_transport::{
 };
 use crate::map::overlay::TilePos;
 use oteryn_gameplay_quests::quest::{reward_callbacks, world_callbacks::Position};
-use oteryn_protocol_oteryn::world_object::UseDisposition;
+use oteryn_protocol_oteryn::{npc_service::NpcIntentDisposition, world_object::UseDisposition};
 
 #[test]
 fn lurik_and_barrel_refuse_without_ice_islands_progress() -> TestResult {
@@ -239,8 +239,16 @@ async fn scenario(h: &Harness) -> TestResult {
     .await?;
     super::classic_quests_fixtures::talk(&mut owner, &admitted, npc, 101, "hi").await?;
     let request = handoff.keywords.first().ok_or("mission keyword")?;
-    let lines =
-        super::classic_quests_fixtures::talk(&mut owner, &admitted, npc, 102, request).await?;
+    let lines = super::classic_quests_fixtures::talk_expecting(
+        &mut owner,
+        &admitted,
+        npc,
+        102,
+        request,
+        NpcIntentDisposition::Rejected,
+    )
+    .await?;
+    assert!(lines.is_empty(), "premature mission reply: {lines:?}");
     assert!(!lines.iter().any(|line| handoff.reply.contains(line)));
     let state = owner
         .root

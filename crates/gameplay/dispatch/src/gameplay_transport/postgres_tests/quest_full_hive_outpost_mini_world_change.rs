@@ -258,6 +258,7 @@ fn outpost_defence_and_survey() -> TestResult {
                             .clock_origin
                             .checked_sub(Duration::from_secs(3))
                             .ok_or("swing clock")?;
+                        owner.refresh_attack_weapon(actor, session).await;
                         owner.drain_auto_attacks().await;
                         if owner
                             .runtime
@@ -281,7 +282,9 @@ fn outpost_defence_and_survey() -> TestResult {
                     assert_eq!(value(h, counter.track).await?, kill);
                 }
                 assert_eq!(value(h, phase).await?, 1);
-                let claim = 3 + u64::try_from(counter.maximum)?;
+                // Direct attack calls do not consume wire command IDs.
+                let claim = admitted.continuity.next_command_id;
+                assert_eq!(claim, 3);
                 assert_eq!(
                     use_marker(&owner, &mut admitted, survey, claim).await?,
                     UseDisposition::Committed

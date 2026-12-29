@@ -39,13 +39,22 @@ const CAVE: &[u8] = include_bytes!(concat!(
     "/../../../content/world/placements/region-z08-x129-y127.b3"
 ));
 
-#[test]
-fn tibia_tales_independent_missions() -> TestResult {
+fn case(name: &'static str, body: impl FnOnce() -> TestResult + Send + 'static) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
     let start = Instant::now();
-    run_with_stack("tibia-tales", 256 << 20, || {
+    run_with_stack("tibia-tales", 256 << 20, body)?;
+    eprintln!(
+        "POSTGRES_CASE_COMPLETED {name} duration={:?}",
+        start.elapsed()
+    );
+    Ok(())
+}
+
+#[test]
+fn tibia_tales_shared_journal() -> TestResult {
+    case("tibia_tales_shared_journal", || {
         for route in [Treaty::UmarFirst, Treaty::UbaidFirst, Treaty::Peace] {
             run(async move |admin| {
                 reset();
@@ -54,6 +63,13 @@ fn tibia_tales_independent_missions() -> TestResult {
                 with_fixture(h, async |h| shared_journal(h, route).await).await
             })?;
         }
+        Ok(())
+    })
+}
+
+#[test]
+fn tibia_tales_independent_missions() -> TestResult {
+    case("tibia_tales_independent_missions", || {
         for (name, selector) in [
             ("qengine-rewards-tibia-tales-spider-cult", "spider-egg-"),
             (
@@ -73,15 +89,17 @@ fn tibia_tales_independent_missions() -> TestResult {
                 .ok_or("mission target")?;
             super::quest_world_callbacks_fixtures::scenario(name, target, false)?;
         }
+        Ok(())
+    })
+}
+
+#[test]
+fn tibia_tales_bone_and_crystal_rewards() -> TestResult {
+    case("tibia_tales_bone_and_crystal_rewards", || {
         super::qengine_rewards_fixtures::scenario_on_large_stack("qengine-rewards-m39-bone")?;
         // Separate native scene for the final supported action at the crystal.
         super::qengine_rewards_fixtures::scenario_on_large_stack("qengine-rewards-m56-wax")
-    })?;
-    eprintln!(
-        "POSTGRES_CASE_COMPLETED tibia_tales_independent_missions duration={:?}",
-        start.elapsed()
-    );
-    Ok(())
+    })
 }
 
 #[derive(Clone, Copy)]

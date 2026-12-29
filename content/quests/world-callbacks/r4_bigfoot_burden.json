@@ -2121,6 +2121,7 @@
           "apply": {
             "Outfit": {
               "look_type": 33,
+              "creature": "oteryn:creature.skeleton",
               "duration_ms": 2000
             }
           }
@@ -2177,6 +2178,7 @@
           "apply": {
             "Outfit": {
               "look_type": 33,
+              "creature": "oteryn:creature.skeleton",
               "duration_ms": 2000
             }
           }
@@ -2233,6 +2235,7 @@
           "apply": {
             "Outfit": {
               "look_type": 33,
+              "creature": "oteryn:creature.skeleton",
               "duration_ms": 2000
             }
           }
@@ -2289,6 +2292,7 @@
           "apply": {
             "Outfit": {
               "look_type": 33,
+              "creature": "oteryn:creature.skeleton",
               "duration_ms": 2000
             }
           }
@@ -2345,6 +2349,7 @@
           "apply": {
             "Outfit": {
               "look_type": 33,
+              "creature": "oteryn:creature.skeleton",
               "duration_ms": 2000
             }
           }
@@ -2401,6 +2406,7 @@
           "apply": {
             "Outfit": {
               "look_type": 33,
+              "creature": "oteryn:creature.skeleton",
               "duration_ms": 2000
             }
           }
@@ -2457,6 +2463,7 @@
           "apply": {
             "Outfit": {
               "look_type": 33,
+              "creature": "oteryn:creature.skeleton",
               "duration_ms": 2000
             }
           }
@@ -2513,6 +2520,7 @@
           "apply": {
             "Outfit": {
               "look_type": 33,
+              "creature": "oteryn:creature.skeleton",
               "duration_ms": 2000
             }
           }
@@ -2569,6 +2577,7 @@
           "apply": {
             "Outfit": {
               "look_type": 33,
+              "creature": "oteryn:creature.skeleton",
               "duration_ms": 2000
             }
           }
@@ -2625,6 +2634,7 @@
           "apply": {
             "Outfit": {
               "look_type": 33,
+              "creature": "oteryn:creature.skeleton",
               "duration_ms": 2000
             }
           }
@@ -2681,6 +2691,7 @@
           "apply": {
             "Outfit": {
               "look_type": 33,
+              "creature": "oteryn:creature.skeleton",
               "duration_ms": 2000
             }
           }
@@ -2737,6 +2748,7 @@
           "apply": {
             "Outfit": {
               "look_type": 33,
+              "creature": "oteryn:creature.skeleton",
               "duration_ms": 2000
             }
           }
@@ -2793,6 +2805,7 @@
           "apply": {
             "Outfit": {
               "look_type": 33,
+              "creature": "oteryn:creature.skeleton",
               "duration_ms": 2000
             }
           }
@@ -2849,6 +2862,7 @@
           "apply": {
             "Outfit": {
               "look_type": 33,
+              "creature": "oteryn:creature.skeleton",
               "duration_ms": 2000
             }
           }
@@ -2905,6 +2919,7 @@
           "apply": {
             "Outfit": {
               "look_type": 33,
+              "creature": "oteryn:creature.skeleton",
               "duration_ms": 2000
             }
           }
@@ -2960,6 +2975,7 @@
           "apply": {
             "Outfit": {
               "look_type": 33,
+              "creature": "oteryn:creature.skeleton",
               "duration_ms": 2000
             }
           }
@@ -3017,6 +3033,7 @@
           "apply": {
             "Outfit": {
               "look_type": 33,
+              "creature": "oteryn:creature.skeleton",
               "duration_ms": 2000
             }
           }
@@ -3074,6 +3091,7 @@
           "apply": {
             "Outfit": {
               "look_type": 33,
+              "creature": "oteryn:creature.skeleton",
               "duration_ms": 2000
             }
           }
@@ -3131,6 +3149,7 @@
           "apply": {
             "Outfit": {
               "look_type": 33,
+              "creature": "oteryn:creature.skeleton",
               "duration_ms": 2000
             }
           }

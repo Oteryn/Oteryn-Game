@@ -817,7 +817,7 @@ fn storage_owner_preserves_order_and_rejects_unowned_effects() -> Result<(), Npc
 
 // The accepted source cohorts from both parents retain these exact predecessors.
 // Draconia has no historical definition; Stag and schema2 have separate owners.
-const EXPECTED_LEGACY_QUESTS: [&str; 37] = [
+const EXPECTED_LEGACY_QUESTS: [&str; 39] = [
     "oteryn:quest.a_father_s_burden_quest",
     "oteryn:quest.a_pirates_tail",
     "oteryn:quest.adventurers_guild",
@@ -848,8 +848,10 @@ const EXPECTED_LEGACY_QUESTS: [&str; 37] = [
     "oteryn:quest.the_hidden_city_of_beregar_quest",
     "oteryn:quest.the_inquisition_quest",
     super::super::isle_of_evil::QUEST,
+    "oteryn:quest.the_order_of_the_lion_quest",
     "oteryn:quest.the_paradox_tower_quest",
     "oteryn:quest.the_postman_missions_quest",
+    "oteryn:quest.the_shattered_isles_quest",
     "oteryn:quest.the_white_raven_monastery_quest",
     "oteryn:quest.tibia_tales",
     "oteryn:quest.tower_defence_quest",
@@ -969,6 +971,7 @@ fn npc_activation_keeps_exact_legacy_hashes_defaults_and_rejects_incompatible_ro
         "oteryn:quest.dangerous_depths_quest",
         "oteryn:quest.blood_brothers_quest",
         "oteryn:quest.draconia_quest",
+        "oteryn:quest.explorer_brooch_quest",
         "oteryn:quest.forgotten_knowledge_quest",
         "oteryn:quest.elemental_spheres_quest",
         "oteryn:quest.hero_of_rathleton_quest",
@@ -990,8 +993,10 @@ fn npc_activation_keeps_exact_legacy_hashes_defaults_and_rejects_incompatible_ro
         "oteryn:quest.the_inquisition_quest",
         super::super::isle_of_evil::QUEST,
         "oteryn:quest.the_order_of_the_stag_quest",
+        "oteryn:quest.the_order_of_the_lion_quest",
         "oteryn:quest.the_paradox_tower_quest",
         "oteryn:quest.the_postman_missions_quest",
+        "oteryn:quest.the_shattered_isles_quest",
         "oteryn:quest.the_white_raven_monastery_quest",
         "oteryn:quest.spike_task",
         "oteryn:quest.sea_of_light_quest",
@@ -1045,7 +1050,8 @@ fn npc_activation_keeps_exact_legacy_hashes_defaults_and_rejects_incompatible_ro
     // The distinct quest set counts Gnomus once; its second source programme
     // and the separately checked authored programmes each add a runtime owner.
     // Train 3 adds three programmes. Andrew Lyze shares Dream Courts with Stricken Soul.
-    assert_eq!(runtime.programs().len(), expected_programmes.len() + 10);
+    // Markwin shares Postman. Devovorga's Essence adds a fifth schema 2 programme.
+    assert_eq!(runtime.programs().len(), expected_programmes.len() + 12);
     assert_eq!(
         runtime
             .programs()
@@ -1055,6 +1061,7 @@ fn npc_activation_keeps_exact_legacy_hashes_defaults_and_rejects_incompatible_ro
             .collect::<std::collections::BTreeSet<_>>(),
         std::collections::BTreeSet::from([
             "oteryn:quest.authored.annual_autumn_vintage",
+            "oteryn:quest.authored.devovorga_s_essence_mini_world_change",
             "oteryn:quest.authored.measuring_tibia_quest",
             "oteryn:quest.authored.mystery_of_the_valley_quest",
             "oteryn:quest.authored.royal_bounacean_advisor_outfits_quest",
@@ -1099,8 +1106,7 @@ fn npc_activation_keeps_exact_legacy_hashes_defaults_and_rejects_incompatible_ro
             .iter()
             .all(|rule| rule.npc.starts_with("oteryn:npc.corym_"))
     );
-    // The historical frozen catalogue has no Draconia definition to alias, and the Pits of
-    // Inferno programme uses only the tracks of its own definition.
+    // The frozen catalogue predates Draconia, Explorer Brooch and Pits of Inferno.
     let expected_legacy = expected_programmes
         .iter()
         .copied()
@@ -1109,6 +1115,7 @@ fn npc_activation_keeps_exact_legacy_hashes_defaults_and_rejects_incompatible_ro
                 *quest,
                 "oteryn:quest.draconia_quest"
                     | "oteryn:quest.the_order_of_the_stag_quest"
+                    | "oteryn:quest.explorer_brooch_quest"
                     | "oteryn:quest.the_pits_of_inferno_quest"
                     | crate::quest::sea_serpent::QUEST
             )
@@ -1146,14 +1153,20 @@ fn npc_activation_keeps_exact_legacy_hashes_defaults_and_rejects_incompatible_ro
     // Oramond adds Doubleday's survey equipment epoch, starting at 0.
     // Andrew adds one absent bait timer and two zero-initialized progress tracks.
     // Dream Courts registers its main quest line, which Myzzi starts from 0.
-    // Blood Brothers, Shadows of Yalahar, The Pits of Inferno and Bigfoot's Burden add 13
-    // absent and 48 zero-initialized tracks.
+    // Blood Brothers adds 5 absent and 26 zero defaults, Shadows of Yalahar 6 and 22.
+    // Explorer Brooch, Markwin and Pits of Inferno add one absent default each.
+    // Bounac Guard and Shattered Isles Tavern add two zeroes each, Bigfoot's Burden one.
     assert_eq!(
         defaults,
-        BTreeMap::from([(-1, 220 + 5 + 2 + 1 + 13), (0, 104 + 10 + 3 + 2 + 1 + 48)])
+        BTreeMap::from([(-1, 220 + 5 + 2 + 1 + 14), (0, 104 + 10 + 3 + 2 + 1 + 53)])
     );
     let postman = runtime
-        .program("oteryn:quest.the_postman_missions_quest")
+        .programs()
+        .iter()
+        .find(|p| {
+            p.document.quest == "oteryn:quest.the_postman_missions_quest"
+                && p.document.program_key.as_deref() == Some("oteryn:quest-npc-program.postman")
+        })
         .ok_or("Postman programme")?;
     assert_eq!(postman.document.tracks.len(), 18);
     assert!(
@@ -1247,12 +1260,17 @@ fn npc_activation_keeps_exact_legacy_hashes_defaults_and_rejects_incompatible_ro
     let loaded = super::super::loader::load_embedded_quest_state("npc-legacy")
         .map_err(|e| format!("{e:?}"))?;
     let mut expected_loaded_legacy = expected_legacy;
+    // The authored binding of Shadows of Yalahar owns its defaults, and the Pits of Inferno
+    // programme adds to its own definition.
+    assert!(expected_loaded_legacy.remove("oteryn:quest.shadows_of_yalahar_quest"));
+    assert!(expected_loaded_legacy.insert("oteryn:quest.the_pits_of_inferno_quest"));
     let before_bindings = super::super::loader::lower_embedded_quest_state("npc-legacy")
         .map_err(|e| format!("{e:?}"))?;
     for quest in [
         "oteryn:quest.forgotten_knowledge_quest",
-        "oteryn:quest.shadows_of_yalahar_quest",
         "oteryn:quest.the_hidden_city_of_beregar_quest",
+        // Vulturenose's two tavern rules precede the authored Shattered Isles route.
+        "oteryn:quest.the_shattered_isles_quest",
     ] {
         assert!(expected_loaded_legacy.remove(quest));
         let (hash, _) = &before_bindings.catalogue().npc_legacy[quest];
@@ -1472,6 +1490,12 @@ fn npc_activation_keeps_exact_legacy_hashes_defaults_and_rejects_incompatible_ro
                 super::super::isle_of_evil::QUEST => {
                     Some("oteryn:quest-npc-program.isle-of-evil-travel")
                 }
+                "oteryn:quest.the_order_of_the_lion_quest" => {
+                    Some("oteryn:quest-npc-program.bounac-guard")
+                }
+                "oteryn:quest.the_shattered_isles_quest" => {
+                    Some("oteryn:quest-npc-program.shattered-isles-tavern")
+                }
                 "oteryn:quest.the_postman_missions_quest" => {
                     Some("oteryn:quest-npc-program.postman")
                 }
@@ -1488,6 +1512,11 @@ fn npc_activation_keeps_exact_legacy_hashes_defaults_and_rejects_incompatible_ro
         })
         .collect();
     expected_programmes.extend([
+        ("oteryn:quest.explorer_brooch_quest", None),
+        (
+            "oteryn:quest.the_postman_missions_quest",
+            Some("oteryn:quest-npc-program.markwin"),
+        ),
         (
             "oteryn:quest.the_dream_courts_quest",
             Some("oteryn:quest-npc-program.dream-courts-unsafe-release"),
@@ -1587,11 +1616,12 @@ fn npc_activation_keeps_exact_legacy_hashes_defaults_and_rejects_incompatible_ro
     // Oramond adds Doubleday's survey equipment epoch, starting at 0.
     // Andrew adds one absent bait timer and two zero-initialized progress tracks.
     // Dream Courts registers its main quest line, which Myzzi starts from 0.
-    // Blood Brothers, Shadows of Yalahar, The Pits of Inferno and Bigfoot's Burden add 13
-    // absent and 48 zero-initialized tracks.
+    // Blood Brothers adds 5 absent and 26 zero defaults, Shadows of Yalahar 6 and 22.
+    // Explorer Brooch, Markwin and Pits of Inferno add one absent default each.
+    // Bounac Guard and Shattered Isles Tavern add two zeroes each, Bigfoot's Burden one.
     assert_eq!(
         defaults,
-        BTreeMap::from([(-1, 220 + 5 + 2 + 1 + 13), (0, 104 + 10 + 3 + 2 + 1 + 48)])
+        BTreeMap::from([(-1, 220 + 5 + 2 + 1 + 14), (0, 104 + 10 + 3 + 2 + 1 + 53)])
     );
     for program in NpcRuleCatalog::embedded()
         .map_err(|e| e.to_string())?
@@ -1649,8 +1679,11 @@ fn npc_activation_keeps_exact_legacy_hashes_defaults_and_rejects_incompatible_ro
     let loaded = super::super::loader::load_embedded_quest_state("npc-legacy")
         .map_err(|e| format!("{e:?}"))?;
     let mut expected_loaded_legacy = std::collections::BTreeSet::from(EXPECTED_LEGACY_QUESTS);
+    assert!(expected_loaded_legacy.remove("oteryn:quest.shadows_of_yalahar_quest"));
+    assert!(expected_loaded_legacy.insert("oteryn:quest.the_pits_of_inferno_quest"));
     assert!(expected_loaded_legacy.remove("oteryn:quest.forgotten_knowledge_quest"));
     assert!(expected_loaded_legacy.remove("oteryn:quest.the_hidden_city_of_beregar_quest"));
+    assert!(expected_loaded_legacy.remove("oteryn:quest.the_shattered_isles_quest"));
     assert_eq!(
         loaded
             .catalogue()

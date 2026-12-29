@@ -100,13 +100,22 @@ def materialize(quest, check=False):
         raise ValueError(f"Wrong quest source: {source}")
     if quest == "bigfoot_burden":
         grindstone_reports(document)
+    if quest == "fathers_burden":
+        # https://tibia.fandom.com/wiki/A_Father%27s_Burden_Quest/Spoiler#Mission
+        # Tereban initializes every pending material to 1 on acceptance (Crystal
+        # tereban_functions.lua:173-181). An absent flag cannot authorize a debit.
+        for rule in document["rules"]:
+            if rule.get("keyword_mode") == "exact" and rule["key"].endswith("-offer"):
+                [pending] = rule["guards"]
+                pending.update(op="eq", value=1)
+                rule["sources"].append(PIN + "data-global/npc/tereban_functions.lua:173-181")
     validate_document(document)
     if quest == "the_hidden_city_of_beregar":
         # Native STEP measures the 180-second payment window from its start.
         [payment] = [rule for rule in document["rules"]
                      if rule["key"].endswith("/pythius_the_rotten/golden-mug")]
         [clock] = [effect for effect in payment["effects"]
-                   if effect["kind"] == "set_now_plus" and effect["value"] == 180]
+                   if effect["kind"] == "set_now_plus" and effect["value"] in (0, 180)]
         clock["value"] = 0
     payload = json.dumps(document, ensure_ascii=False, indent=2) + "\n"
     if check:

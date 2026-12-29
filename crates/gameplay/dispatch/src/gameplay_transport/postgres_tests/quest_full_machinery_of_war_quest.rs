@@ -4,7 +4,7 @@ use super::{
     AdmittedSession, ComposedFreshAdmission, TestResult,
     classic_quest_native_fixtures::{use_object, walkable},
     fixture::{Harness, debug},
-    l6_world_pickups_fixtures::{NativeCrop, native_scene_without},
+    l6_world_pickups_fixtures::{NativeCrop, native_scene_with_appearances},
     quest_world_callbacks_fixtures::{input_item, scenario::quest_npc_scenario},
 };
 use oteryn_gameplay_quests::quest::{
@@ -97,7 +97,7 @@ fn crop(rows: &[&Callback]) -> TestResult<NativeCrop> {
     let bytes: &'static [u8] = match region {
         (7, 128, 123) => region_bytes!("z07-x128-y123"),
         (7, 128, 124) => region_bytes!("z07-x128-y124"),
-        (9, 128, 123) => region_bytes!("z09-x128-y123"),
+        (8, 128, 124) => region_bytes!("z08-x128-y124"),
         _ => return Err("unexpected Machinery region".into()),
     };
     let (mut x0, mut y0, mut x1, mut y1) = (p.x, p.y, p.x, p.y);
@@ -191,7 +191,12 @@ async fn play(
     let rows = world_callbacks::embedded_callbacks()?;
     let board = rows
         .iter()
-        .find(|c| c.quest == request.quest && c.storage[0].track == request.storage[0].track)
+        .find(|c| {
+            c.quest == request.quest
+                && c.storage[0].track == request.storage[0].track
+                && c.key
+                    .ends_with("/authored-machinery-war-plans-campaign-west")
+        })
         .ok_or("board")?;
     let mut groups = Vec::new();
     for gate in &request.requires {
@@ -231,7 +236,7 @@ async fn play(
         .active_generation
         .and_then(|g| g.native_gameplay())
         .ok_or("native")?;
-    let world = native_scene_without(native, crops, &appearances, &[20659])?;
+    let world = native_scene_with_appearances(native, crops, &[], &appearances)?;
     let town = owner.movement_cells.clone();
     let field = Arc::new(world.movement_cells(&town).map_err(debug)?);
     super::qd_world_fixtures::select_talk_capabilities(owner, a, &[3, 4, 6, 11, 15, 18, 25])?;
@@ -244,16 +249,17 @@ async fn play(
     assert_eq!(track(h, &starter.storage[0].track).await?, None);
     let talk = async |owner: &mut ComposedFreshAdmission<'_, '_, '_>,
                       a: &mut AdmittedSession,
-                      c: &RewardCallback|
+                      c: &RewardCallback,
+                      expected: NpcIntentDisposition|
            -> TestResult {
         owner.refresh_quest_session(a.game_session_id, false).await;
         let (status, _, _) =
             super::qengine_rewards_fixtures::wire_reward(owner, a, npc, c, false).await?;
-        assert_eq!(status, NpcIntentDisposition::Ok, "{}", c.key);
+        assert_eq!(status, expected, "{}", c.key);
         Ok(())
     };
     assert_eq!(starter.keywords[0], "orc war");
-    talk(owner, a, &starter).await?;
+    talk(owner, a, &starter, NpcIntentDisposition::Ok).await?;
     assert_eq!(track(h, &starter.storage[0].track).await?, Some(1));
     owner.movement_cells = field.clone().into();
     let fence = owner
@@ -315,17 +321,18 @@ async fn play(
     )
     .await?;
     assert_eq!(xp(h).await?, before);
-    talk(owner, a, equipment).await?;
+    talk(owner, a, equipment, NpcIntentDisposition::Ok).await?;
     let after_equipment = before + equipment.experience.ok_or("equipment XP")?;
     assert_eq!(track(h, equipment_phase).await?, Some(1));
     assert_eq!(xp(h).await?, after_equipment);
     // The same keyword cannot pay twice or promote before the plans report.
-    talk(owner, a, equipment).await?;
+    talk(owner, a, equipment, NpcIntentDisposition::Rejected).await?;
+    assert_eq!(track(h, equipment_phase).await?, Some(1));
     assert_eq!(track(h, rank).await?, None);
     assert_eq!(xp(h).await?, after_equipment);
     let phase = &request.storage[0].track;
     assert_eq!(track(h, phase).await?, None);
-    talk(owner, a, request).await?;
+    talk(owner, a, request, NpcIntentDisposition::Ok).await?;
     assert_eq!(track(h, phase).await?, Some(1));
     assert_eq!(track(h, independent_phase).await?, None);
     owner.movement_cells = field.into();
@@ -345,15 +352,15 @@ async fn play(
     )
     .await?;
     assert_eq!(xp(h).await?, after_equipment);
-    talk(owner, a, report).await?;
+    talk(owner, a, report, NpcIntentDisposition::Ok).await?;
     let award = report.experience.ok_or("XP")?;
     assert_eq!(track(h, phase).await?, Some(3));
     assert_eq!(xp(h).await?, after_equipment + award);
-    talk(owner, a, report).await?;
+    talk(owner, a, report, NpcIntentDisposition::Rejected).await?;
     assert_eq!(track(h, phase).await?, Some(3));
     assert_eq!(xp(h).await?, after_equipment + award);
     assert_eq!(track(h, independent_phase).await?, None);
-    talk(owner, a, promotion).await?;
+    talk(owner, a, promotion, NpcIntentDisposition::Ok).await?;
     assert_eq!(track(h, rank).await?, Some(1));
     assert_eq!(xp(h).await?, after_equipment + award);
     Ok(())

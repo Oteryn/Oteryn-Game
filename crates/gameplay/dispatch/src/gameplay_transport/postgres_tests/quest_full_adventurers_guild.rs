@@ -21,6 +21,7 @@ use crate::content::npc_catalogue::quest_shops;
 use crate::durability::character_authority::ReconciledCharacterAuthority;
 use crate::map::overlay::TilePos;
 
+use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 use oteryn_gameplay_quests::quest::world_callbacks::Position;
 use oteryn_protocol_oteryn::{
     world_object::UseDisposition,
@@ -219,6 +220,21 @@ async fn exercise(h: &Harness, part: Part) -> TestResult {
         .map_err(|()| "quest fence")?
         .ok_or("quest fence")?;
     admitted.item_fence = Some(fence.item_fence());
+    owner
+        .runtime
+        .lock()
+        .await
+        .bind_attacker_lease(
+            deps.actor,
+            admitted.game_session_id,
+            crate::foundation::CharacterLease::new(
+                crate::foundation::CharacterId::decode(fence.character_id.as_bytes())
+                    .map_err(debug)?,
+                fence.character_lease_generation,
+            )
+            .map_err(debug)?,
+        )
+        .map_err(debug)?;
     sqlx::query("INSERT INTO game_control_scope_grants VALUES (session_user, encode($1,'hex')::uuid, encode($2,'hex')::uuid, 4)")
         .bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&h.pool).await?;
     sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid, encode($2,'hex')::uuid, 1, NULL, $3, $4, $5)")
@@ -263,6 +279,9 @@ async fn exercise(h: &Harness, part: Part) -> TestResult {
     );
     deps.initialize(&owner).await;
     owner.admit_quest_session(&admitted).await;
+    native
+        .install_companion_policies(&mut *owner.runtime.lock().await)
+        .map_err(debug)?;
 
     if part == Part::LostBrother {
         lost_brother(&mut owner, &mut admitted, h, &authority, tarun).await

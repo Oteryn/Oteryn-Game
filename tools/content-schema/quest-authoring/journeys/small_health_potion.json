@@ -10,9 +10,9 @@
     {
       "talk": "yes",
       "npc": "oteryn:npc.billy",
-      "after": [{"say": "pan", "reply": "Did you find a pan for me?"}],
+      "after": [{"say": "pan", "reply": "Have you found a pan for me?"}],
       "expect": "ok",
-      "reply": "At last, a pan! Take this potion in case my cousin's cooking disagrees with you.",
+      "reply": "A pan! At last! Take this in case you eat something my cousin has cooked.",
       "takes": [{"item": "oteryn:item.tibia.i3466", "quantity": 1}],
       "gives": [{"item": "oteryn:item.tibia.i7876", "quantity": 1}]
     }

@@ -401,6 +401,14 @@
         {
           "path": "content/encounters/world-changes/down-the-drain-source.json",
           "locator": "Crystal spawn witnesses and bounded route"
+        },
+        {
+          "path": "content/encounters/world-changes/world-board.json",
+          "locator": "changes.down_the_drain; Tibia Fandom 76219 revision 887142, MWC Messages parameter 1"
+        },
+        {
+          "path": "content/npcs/towncryer.json",
+          "locator": "changes.down_the_drain; Tibia Fandom 76219 revision 887142, MWC Messages parameter 2"
         }
       ],
       "source_refs": [
@@ -439,6 +447,10 @@
       "quest": "oteryn:quest.authored.fire_from_the_earth_mini_world_change",
       "status": "QUALIFIED",
       "evidence": [
+        {
+          "path": "content/npcs/towncryer.json",
+          "locator": "changes.fire_from_the_earth; Tibia Fandom 76221 revision 887143, MWC Messages parameter 2"
+        },
         {
           "path": "content/quests/definitions/quests-00300-00351.json",
           "locator": "oteryn:quest.authored.fire_from_the_earth_mini_world_change"

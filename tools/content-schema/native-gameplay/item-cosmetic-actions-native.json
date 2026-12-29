@@ -4551,7 +4551,8 @@
               "binding": "canary.appearance:effect/green_hitarea",
               "effect_id": 272
             }
-          ]
+          ],
+          "speech": "You may wear the tailcoat now."
         }
       ]
     },
@@ -4574,7 +4575,8 @@
               "binding": "canary.appearance:effect/green_hitarea",
               "effect_id": 272
             }
-          ]
+          ],
+          "speech": "You may wear the hat now."
         }
       ]
     },

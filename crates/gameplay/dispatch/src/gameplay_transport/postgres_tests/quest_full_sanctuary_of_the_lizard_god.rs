@@ -9,7 +9,6 @@ use super::questpc7_outfit_items_fixtures::quantity;
 use super::questpc8_venore_fixtures::carry;
 use super::{ComposedFreshAdmission, Dependencies, TestResult};
 use crate::content::channel_content_pin::ChannelContentPin;
-use crate::durability::fresh_admission::FreshAdmissionStore;
 use crate::foundation::ChannelRuntimeV1;
 use crate::gameplay_transport::capabilities::SelectedCapabilities;
 use crate::gameplay_transport::connection::{FirstEntryOutcome, FreshAdmissionAuthority};

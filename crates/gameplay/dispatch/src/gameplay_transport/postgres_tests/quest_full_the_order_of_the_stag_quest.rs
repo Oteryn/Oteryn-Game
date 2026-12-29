@@ -99,6 +99,8 @@ async fn exercise(h: &Harness) -> TestResult {
     super::qengine_outfit_stories_fixtures::seed_production_progression_context(h, &owner, session)
         .await?;
     super::w11_journey_session::prepare(&deps, &owner, &mut admitted).await?;
+    // Level refresh only applies facts for the live actor’s vocation.
+    super::character_build_fixtures::initialize_build(&owner, session, "monk", 90).await?;
     let level = offer
         .guards
         .iter()
@@ -124,6 +126,14 @@ async fn exercise(h: &Harness) -> TestResult {
     owner.states.level_refresh.mark([fence.character_id]);
     Box::pin(owner.refresh_level_up_vitals(deps.actor, session)).await;
     assert!(!owner.states.level_refresh.is_marked(fence.character_id));
+    {
+        let runtime = owner.runtime.lock().await;
+        let states = owner.states.spell_states.lock().await;
+        let live = states
+            .get(&runtime, deps.actor, session)
+            .ok_or("live Stag actor")?;
+        assert_eq!(i64::from(live.character_facts().level), level);
+    }
     let [kesar] = install(&owner, &admitted, [&offer.npc]).await?;
     talk(&mut owner, &admitted, kesar, 1000, "hi").await?;
     let refused = talk(&mut owner, &admitted, kesar, 1001, "help").await?;

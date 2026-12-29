@@ -214,8 +214,7 @@ async fn rewards(
     native
         .install_companion_policies(&mut *owner.runtime.lock().await)
         .map_err(debug)?;
-    // Empty bag only. No seeded voucher, unlock or quest stage.
-    super::item_look_fixtures::seed_main_backpack(h, &[]).await?;
+    // The scenario granted an empty main backpack. No seeded voucher, unlock or quest stage.
     super::creature_death_fixtures::death(owner, admitted, &rule.creature, 1000).await?;
     assert_eq!(stage(h, &credit.track).await?, Some(1));
     let trust = "oteryn:quest-progress/quest/u12_60/apirates_tail/trust_points";

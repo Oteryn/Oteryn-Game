@@ -1,9 +1,10 @@
 //! Slice: accept the household circuit, refuse premature reports and exercise
 //! the independent lab with prepared ingredients.
-use super::classic_quests_fixtures::talk;
+use super::classic_quests_fixtures::{talk, talk_expecting};
 use super::fixture::Harness;
 use super::{AdmittedSession, ComposedFreshAdmission, TestResult};
 use oteryn_gameplay_quests::quest::world_callbacks::{self, Position};
+use oteryn_protocol_oteryn::npc_service::NpcIntentDisposition;
 use std::time::Instant;
 
 const NAME: &str = "assistant_offer_and_blender_slice";
@@ -125,11 +126,23 @@ async fn opening(
         ["Well, what are you waiting for? Sweep the furniture in the house!"]
     );
     assert_eq!(ledger(h).await?, accepted);
-    for (command, word) in [(5, "feed"), (6, "mission"), (7, "mission"), (8, "yes")] {
+    for (command, word) in [(5, "feed"), (6, "mission"), (7, "mission")] {
         let lines = talk(owner, admitted, npc, command, word).await?;
         assert!(lines.is_empty(), "unexpected {word} response: {lines:?}");
         assert_eq!(ledger(h).await?, accepted, "{word}");
     }
+    // No mission was offered at the sweep stage, so there is nothing to confirm.
+    let lines = talk_expecting(
+        owner,
+        admitted,
+        npc,
+        8,
+        "yes",
+        NpcIntentDisposition::Rejected,
+    )
+    .await?;
+    assert!(lines.is_empty(), "unexpected yes response: {lines:?}");
+    assert_eq!(ledger(h).await?, accepted, "yes");
     eprintln!("POSTGRES_ECLESIUS assistant accepted once, no premature payout");
     Ok(())
 }

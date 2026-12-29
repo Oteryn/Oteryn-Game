@@ -2925,45 +2925,12 @@
               "maximum": 12
             }
           ]
-        },
-        {
-          "item": {
-            "family": "Item",
-            "key": "oteryn:item.tibia.i10216",
-            "revision": "definition-r1"
-          },
-          "direction": "SellToPlayer",
-          "unit_price": 2500,
-          "requirements": [
-            {
-              "quest": "oteryn:quest.the_new_frontier_quest",
-              "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/tomeof_knowledge",
-              "initial": 0,
-              "minimum": 11,
-              "maximum": 12
-            }
-          ]
-        },
-        {
-          "item": {
-            "family": "Item",
-            "key": "oteryn:item.tibia.i10288",
-            "revision": "definition-r1"
-          },
-          "direction": "SellToPlayer",
-          "unit_price": 5000,
-          "requirements": [
-            {
-              "quest": "oteryn:quest.the_new_frontier_quest",
-              "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/tomeof_knowledge",
-              "initial": 0,
-              "minimum": 12,
-              "maximum": 12
-            }
-          ]
         }
       ],
       "sources": [
+        "https://tibia.fandom.com/wiki/Tomes_of_Knowledge_Quest/Spoiler",
+        "https://tibia.fandom.com/wiki/Dragon_Statue_Kit",
+        "https://tibia.fandom.com/wiki/Dragon_Throne_Kit",
         "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/npc/cael.lua:33-38:sha256:d08aefb047d8318f0da923d4cb30bb71f0aa21a40aeb660962f0194b1e808af6"
       ]
     },
@@ -3190,7 +3157,7 @@
               "quest": "oteryn:quest.the_ape_city_quest",
               "track": "oteryn:quest-progress/quest/u7_6/the_ape_city/questline",
               "initial": 0,
-              "minimum": 18,
+              "minimum": 12,
               "maximum": 18
             }
           ]
@@ -3257,6 +3224,7 @@
         }
       ],
       "sources": [
+        "https://tibia.fandom.com/wiki/The_Ape_City_Quest/Spoiler",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/hairycles.lua:498-517",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:14546-14560",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/other/construction_kits.lua:38-40"
@@ -3932,6 +3900,150 @@
       ]
     },
     {
+      "npc": "oteryn:npc.kaya",
+      "service": "oteryn:service.quest_shop.kaya",
+      "offers": [
+        {
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i3503",
+            "revision": "definition-r1"
+          },
+          "direction": "SellToPlayer",
+          "unit_price": 15,
+          "requirements": [],
+          "prices": [
+            {
+              "unit_price": 10,
+              "requirements": [
+                {
+                  "quest": "oteryn:quest.the_postman_missions_quest",
+                  "track": "oteryn:quest-progress/quest/u7_24/the_postman_missions/rank",
+                  "initial": 0,
+                  "minimum": 1,
+                  "maximum": 5
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i3505",
+            "revision": "definition-r1"
+          },
+          "direction": "SellToPlayer",
+          "unit_price": 8,
+          "requirements": [],
+          "prices": [
+            {
+              "unit_price": 5,
+              "requirements": [
+                {
+                  "quest": "oteryn:quest.the_postman_missions_quest",
+                  "track": "oteryn:quest-progress/quest/u7_24/the_postman_missions/rank",
+                  "initial": 0,
+                  "minimum": 1,
+                  "maximum": 5
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i3507",
+            "revision": "definition-r1"
+          },
+          "direction": "SellToPlayer",
+          "unit_price": 1,
+          "requirements": []
+        }
+      ],
+      "sources": [
+        "docs/reference/content-prep/item-cyclopedia-capture-1/items.jsonl:831,833,835",
+        "https://www.tibiawiki.com.br/index.php?oldid=433364",
+        "https://www.tibiawiki.com.br/index.php?oldid=433362",
+        "https://www.tibiawiki.com.br/index.php?oldid=398199",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bertram.lua:64",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/kevin.lua:212-213"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.lokur",
+      "service": "oteryn:service.quest_shop.lokur",
+      "offers": [
+        {
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i3503",
+            "revision": "definition-r1"
+          },
+          "direction": "SellToPlayer",
+          "unit_price": 15,
+          "requirements": [],
+          "prices": [
+            {
+              "unit_price": 10,
+              "requirements": [
+                {
+                  "quest": "oteryn:quest.the_postman_missions_quest",
+                  "track": "oteryn:quest-progress/quest/u7_24/the_postman_missions/rank",
+                  "initial": 0,
+                  "minimum": 1,
+                  "maximum": 5
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i3505",
+            "revision": "definition-r1"
+          },
+          "direction": "SellToPlayer",
+          "unit_price": 8,
+          "requirements": [],
+          "prices": [
+            {
+              "unit_price": 5,
+              "requirements": [
+                {
+                  "quest": "oteryn:quest.the_postman_missions_quest",
+                  "track": "oteryn:quest-progress/quest/u7_24/the_postman_missions/rank",
+                  "initial": 0,
+                  "minimum": 1,
+                  "maximum": 5
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i3507",
+            "revision": "definition-r1"
+          },
+          "direction": "SellToPlayer",
+          "unit_price": 1,
+          "requirements": []
+        }
+      ],
+      "sources": [
+        "docs/reference/content-prep/item-cyclopedia-capture-1/items.jsonl:831,833,835",
+        "https://www.tibiawiki.com.br/index.php?oldid=433364",
+        "https://www.tibiawiki.com.br/index.php?oldid=433362",
+        "https://www.tibiawiki.com.br/index.php?oldid=398199",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bertram.lua:64",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/kevin.lua:212-213"
+      ]
+    },
+    {
       "npc": "oteryn:npc.nah_bob",
       "service": "oteryn:service.quest.djinn.nah_bob",
       "offers": [
@@ -4578,6 +4690,43 @@
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/nah_bob.lua:146:sha256:7598ed6c02bba9fe6705c56d9b63601d3727259ead8561a4f0db3e3ca8acdb83"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.smaralda",
+      "service": "oteryn:service.quest_shop.smaralda",
+      "offers": [
+        {
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i12237",
+            "revision": "definition-r1"
+          },
+          "direction": "SellToPlayer",
+          "unit_price": 500,
+          "count": 1,
+          "sub_type": null,
+          "requirements": [
+            {
+              "quest": "oteryn:quest.authored.a_pirate_s_death_to_me",
+              "track": "oteryn:quest-progress/authored/a_pirate_s_death_to_me/bag",
+              "initial": 0,
+              "minimum": 1,
+              "maximum": 1
+            },
+            {
+              "quest": "oteryn:quest.authored.a_pirate_s_death_to_me",
+              "track": "oteryn:quest-progress/authored/a_pirate_s_death_to_me/captures",
+              "initial": 0,
+              "minimum": 0,
+              "maximum": 4
+            }
+          ]
+        }
+      ],
+      "sources": [
+        "https://tibia.fandom.com/index.php?curid=50864&oldid=1050342",
+        "content/quests/authored-bindings/m01a-a-pirates-death-to-me.json#s2-bag"
       ]
     },
     {

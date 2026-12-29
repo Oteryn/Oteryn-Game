@@ -4269,6 +4269,8 @@ mod tests {
                 + 3
                 + 5
                 + 3
+                + 6 // Four searing fires and two traps from campfire_item_profiles.MAP_IDS.
+                + 2 // client-item-admissions.json adds i8903 and i908.
         );
         for key in admitted {
             let policy = state.item_policy(key, "definition-r1").unwrap();

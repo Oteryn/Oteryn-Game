@@ -20,7 +20,8 @@
       "quest": "oteryn:quest.outfit_and_addon_quests",
       "npc": "oteryn:npc.morgan",
       "keywords": [
-        "knight's sword"
+        "knight's sword",
+        "knights sword"
       ],
       "topic": 1,
       "next_topic": 0,
@@ -49,11 +50,15 @@
       },
       "achievement": "oteryn:achievement/in_shining_armor",
       "reply": [
-        "Thank you for your help."
+        "Alright! As a matter of fact, I have one in store. Here you go!"
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/morgan.lua:sha256:fbef2b0d61842368915e506ff5d2e1e96f00a3f55bb3cad4ee97178824832610",
+        "https://tibia.fandom.com/wiki/Knight_Outfits_Quest/Spoiler",
         "https://tibia.fandom.com/index.php?curid=62856&oldid=753037"
+      ],
+      "failure_reply": [
+        "You do not have all the required items."
       ],
       "forbids_addons": [
         {
@@ -106,12 +111,24 @@
       },
       "achievement": "oteryn:achievement/master_of_war",
       "reply": [
-        "Thank you for your help."
+        "Thank you! Let me reward you with something I stumbled across recently and which might fit your warmaster outfit perfectly."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/cael.lua:sha256:4d4d0c4aa36722ebb85925c685b7631471889dd1f51e641711cee51568336dcd",
+        "https://tibia.fandom.com/wiki/Warmaster_Outfits_Quest/Spoiler",
+        "https://tibia.fandom.com/wiki/Warmaster_Outfits",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/cael.lua:341-375",
         "https://tibia.fandom.com/index.php?curid=42269&oldid=795619"
       ],
+      "magic_effects": [
+        {
+          "effect": "CONST_ME_MAGIC_BLUE"
+        }
+      ],
+      "failure_reply": [
+        "You don't have a crest or already have this Outfitaddon."
+      ],
+      "failure_topic": 0,
       "addon_only": true,
       "requires_outfits": [
         "oteryn:outfit.warmaster"
@@ -173,12 +190,24 @@
       },
       "achievement": "oteryn:achievement/master_of_war",
       "reply": [
-        "Thank you for your help."
+        "Thank you! Let me reward you with something I stumbled across recently and which might fit your warmaster outfit perfectly."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/cael.lua:sha256:4d4d0c4aa36722ebb85925c685b7631471889dd1f51e641711cee51568336dcd",
+        "https://tibia.fandom.com/wiki/Warmaster_Outfits_Quest/Spoiler",
+        "https://tibia.fandom.com/wiki/Warmaster_Outfits",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/cael.lua:341-375",
         "https://tibia.fandom.com/index.php?curid=42269&oldid=795619"
       ],
+      "magic_effects": [
+        {
+          "effect": "CONST_ME_MAGIC_BLUE"
+        }
+      ],
+      "failure_reply": [
+        "You don't have a crest or already have this Outfitaddon."
+      ],
+      "failure_topic": 0,
       "addon_only": true,
       "requires_outfits": [
         "oteryn:outfit.warmaster"
@@ -233,11 +262,21 @@
       },
       "achievement": "oteryn:achievement/peazzekeeper",
       "reply": [
-        "Thank you for your help."
+        "Hm, alright zen. Give me a minute. ...",
+        "Zo, zere you go. Now finally leave me be."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/cranky_lizard_crone.lua:sha256:8ac41cc1e41785f8b3bf0d2d4b965673e73428511b5290fc327a2b2ea1ddaa3f",
+        "https://tibia.fandom.com/wiki/Wayfarer_Outfits_Quest/Spoiler#Transcripts",
         "https://tibia.fandom.com/index.php?curid=46398&oldid=844411"
+      ],
+      "magic_effects": [
+        {
+          "effect": "CONST_ME_MAGIC_BLUE"
+        }
+      ],
+      "failure_reply": [
+        "You do not have all the required items."
       ],
       "requires_completed_quests": [
         "oteryn:quest.the_spirit_will_get_you_quest"
@@ -294,11 +333,21 @@
       },
       "achievement": "oteryn:achievement/peazzekeeper",
       "reply": [
-        "Thank you for your help."
+        "Alright let me zee. ...",
+        "Here you are. Now begone."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/cranky_lizard_crone.lua:sha256:8ac41cc1e41785f8b3bf0d2d4b965673e73428511b5290fc327a2b2ea1ddaa3f",
+        "https://tibia.fandom.com/wiki/Wayfarer_Outfits_Quest/Spoiler#Transcripts",
         "https://tibia.fandom.com/index.php?curid=46398&oldid=844411"
+      ],
+      "magic_effects": [
+        {
+          "effect": "CONST_ME_MAGIC_BLUE"
+        }
+      ],
+      "failure_reply": [
+        "You do not have all the required items."
       ],
       "requires_completed_quests": [
         "oteryn:quest.the_spirit_will_get_you_quest"
@@ -583,6 +632,120 @@
       ]
     },
     {
+      "key": "oteryn:quest-reward/l4-nobleman-first-hat-first-complete",
+      "quest": "oteryn:quest.nobleman_outfits_quest",
+      "npc": "oteryn:npc.irmana",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 24,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_8/nobleman_outfits/nobleman_second_addon",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_8/nobleman_outfits/nobleman_first_addon",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": {
+        "outfit": "oteryn:outfit.nobleman",
+        "addons": 1
+      },
+      "achievement": "oteryn:achievement/aristocrat",
+      "reply": [
+        "Congratulations! Here is your brand-new accessory, I hope you like it. Please visit us again!"
+      ],
+      "sources": [
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/irmana.lua:sha256:08e9d63f771a43f2fa147e58f7fb474deef6b541a3a749258ec9a040c8993c03",
+        "https://tibia.fandom.com/wiki/Nobleman_Outfits_Quest",
+        "https://tibia.fandom.com/wiki/Nobleman_Outfits_Quest/Spoiler",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/irmana.lua:50-199"
+      ],
+      "fee": {
+        "gold": 150000,
+        "include_bank": false
+      },
+      "requires_premium": true,
+      "magic_effects": [
+        {
+          "effect": "CONST_ME_MAGIC_BLUE"
+        }
+      ],
+      "failure_reply": [
+        "You do not have enough money."
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/l4-nobleman-second-hat-first-complete",
+      "quest": "oteryn:quest.nobleman_outfits_quest",
+      "npc": "oteryn:npc.irmana",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 30,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_8/nobleman_outfits/nobleman_second_addon",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_8/nobleman_outfits/first_purchase",
+          "minimum": -1,
+          "maximum": -1,
+          "set": 2
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": {
+        "outfit": "oteryn:outfit.nobleman",
+        "addons": 2
+      },
+      "achievement": null,
+      "reply": [
+        "Congratulations! Here is your brand-new accessory, I hope you like it. Please visit us again!"
+      ],
+      "sources": [
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/irmana.lua:sha256:08e9d63f771a43f2fa147e58f7fb474deef6b541a3a749258ec9a040c8993c03",
+        "https://tibia.fandom.com/wiki/Nobleman_Outfits_Quest",
+        "https://tibia.fandom.com/wiki/Nobleman_Outfits_Quest/Spoiler",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/irmana.lua:50-199"
+      ],
+      "fee": {
+        "gold": 150000,
+        "include_bank": false
+      },
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_8/nobleman_outfits/nobleman_first_addon",
+          "minimum": -1,
+          "maximum": 0
+        }
+      ],
+      "requires_premium": true,
+      "magic_effects": [
+        {
+          "effect": "CONST_ME_MAGIC_BLUE"
+        }
+      ],
+      "failure_reply": [
+        "You do not have enough money."
+      ]
+    },
+    {
       "key": "oteryn:quest-reward/l4-pirate-hat-full-outfit",
       "quest": "oteryn:quest.outfit_and_addon_quests",
       "npc": "oteryn:npc.ariella",
@@ -859,15 +1022,29 @@
       },
       "achievement": "oteryn:achievement/swift_death",
       "reply": [
-        "Thank you for your help."
+        "I see you brought my stuff. Good. I'll keep my promise: Here's a katana in return.."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/atrad.lua:60-105:sha256:ffdc0e1b8d0d5455be4be4c6875b3f832dca3a488440ed08020bfa20bd7bde01",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/atrad.lua:53-105",
+        "https://tibia.fandom.com/wiki/Assassin_Outfits_Quest",
+        "https://tibia.fandom.com/wiki/Assassin_Outfits_Quest/Spoiler",
         "https://tibia.fandom.com/index.php?curid=62886&oldid=753279"
       ],
       "requires_actor_conditions": [
         "fire"
       ],
+      "requires_addons": [
+        {
+          "outfit": "oteryn:outfit.assassin",
+          "addons": 1
+        }
+      ],
+      "requires_premium": true,
+      "failure_reply": [
+        "You don't have it..."
+      ],
+      "failure_topic": 0,
       "requires": [
         {
           "track": "oteryn:quest-progress/quest/u7_8/assassin_outfits/assassin_first_addon",
@@ -906,11 +1083,25 @@
       },
       "achievement": "oteryn:achievement/swift_death",
       "reply": [
-        "Thank you for your help."
+        "Thanks. That's it, you're done. Good job, |PLAYERNAME|. I keep my promise. Here's my old assassin head piece."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/erayo.lua:57-114:sha256:dc6c54417c8bfdd32abcea9f068322f17d029c4d7722f1acfdeb6cd795a4c48f",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/erayo.lua:55-120",
+        "https://tibia.fandom.com/wiki/Assassin_Outfits_Quest",
+        "https://tibia.fandom.com/wiki/Assassin_Outfits_Quest/Spoiler",
         "https://tibia.fandom.com/index.php?curid=62886&oldid=753279"
+      ],
+      "requires_premium": true,
+      "failure_reply": [
+        "You don't have the required items."
+      ],
+      "failure_topic": 0,
+      "magic_effects": [
+        {
+          "effect": "CONST_ME_MAGIC_BLUE",
+          "target": "player"
+        }
       ],
       "requires": [
         {
@@ -927,7 +1118,8 @@
       "keywords": [
         "adorn",
         "outfit",
-        "addon"
+        "addon",
+        "adorned helmet"
       ],
       "topic": 0,
       "next_topic": 0,
@@ -959,11 +1151,15 @@
       },
       "achievement": "oteryn:achievement/in_shining_armor",
       "reply": [
-        "Thank you for your help."
+        "Just in time, |PLAYERNAME|. Your helmet is finished, I hope you like it."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/sam.lua:67-88:sha256:ed713aa63d597133355328a16e9c36d1b382c0e1d7e40dc199211f4fc4d14e6b",
+        "https://tibia.fandom.com/wiki/Knight_Outfits_Quest/Spoiler",
         "https://tibia.fandom.com/index.php?curid=62856&oldid=753037"
+      ],
+      "failure_reply": [
+        "Please have some patience, |PLAYERNAME|. Forging is hard work!"
       ],
       "state_ops": [
         {

@@ -2586,7 +2586,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "I will add your findings to the library research."
+        "This is incredible! Thank you so much for digging out that hint!"
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/dedoras.lua:142-153:sha256:75b3c6e0215ce23ab7f2f6812a77d71a80d3f4ff1565a33eb3308f3c21310fd1"
@@ -2635,7 +2635,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "I will add your findings to the library research."
+        "That's simply a scientific sensation. It will provide me with lots of much needed knowledge!"
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/dedoras.lua:114-124:sha256:75b3c6e0215ce23ab7f2f6812a77d71a80d3f4ff1565a33eb3308f3c21310fd1"
@@ -2684,7 +2684,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "I will add your findings to the library research."
+        "You brought incredible news. This book proves an invaluable clue!"
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/dedoras.lua:119-131:sha256:75b3c6e0215ce23ab7f2f6812a77d71a80d3f4ff1565a33eb3308f3c21310fd1"
@@ -2733,7 +2733,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "I will add your findings to the library research."
+        "Thank you so much for your efforts to provide this valuable piece of the puzzle!"
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/dedoras.lua:153-165:sha256:75b3c6e0215ce23ab7f2f6812a77d71a80d3f4ff1565a33eb3308f3c21310fd1"
@@ -2782,7 +2782,8 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "I will add your findings to the library research."
+        "This is ...",
+        "An astonishing find to say the least! I'm certain it will help the efforts of accessing the library a lot!"
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/dedoras.lua:104-115:sha256:75b3c6e0215ce23ab7f2f6812a77d71a80d3f4ff1565a33eb3308f3c21310fd1"
@@ -2831,7 +2832,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "I will add your findings to the library research."
+        "You brought incredible news. This book proves an invaluable clue!"
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/dedoras.lua:131-142:sha256:75b3c6e0215ce23ab7f2f6812a77d71a80d3f4ff1565a33eb3308f3c21310fd1"
@@ -2853,12 +2854,118 @@
       ]
     },
     {
+      "key": "oteryn:quest-reward/l7-druid-hat-female",
+      "quest": "oteryn:quest.outfit_and_addon_quests",
+      "npc": "oteryn:npc.a_majestic_warwolf",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_8/druid_outfits/druid_hat_addon",
+          "minimum": 9,
+          "maximum": 9,
+          "set": 10
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": {
+        "outfit": "oteryn:outfit.druid",
+        "addons": 2
+      },
+      "achievement": "oteryn:achievement/of_wolves_and_bears",
+      "reply": [
+        "From now on, you shall be known as |PLAYERNAME|, the wolf girl. You shall be fast and smart as Morgrar, the great white wolf. He shall guide your path."
+      ],
+      "sources": [
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/a_majestic_warwolf.lua:48-75:sha256:9fa8cee3622cacee85aec7770960d7d1bf46d25569f3a6ef857d0605bc842572",
+        "https://tibia.fandom.com/index.php?curid=8780&oldid=795584",
+        "https://tibia.fandom.com/index.php?curid=8781&oldid=974990",
+        "https://tibia.fandom.com/index.php?curid=62870&oldid=753005"
+      ],
+      "requires_premium": true,
+      "forbids_addons": [
+        {
+          "outfit": "oteryn:outfit.druid",
+          "addons": 2
+        }
+      ],
+      "addon_only": true,
+      "achievement_requires_full_outfit": true,
+      "creation_sex": "female"
+    },
+    {
+      "key": "oteryn:quest-reward/l7-druid-replace-waterskin",
+      "quest": "oteryn:quest.outfit_and_addon_quests",
+      "npc": "oteryn:npc.ceiron",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 13,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_8/druid_outfits/druid_hat_addon",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_8/druid_outfits/ceirons_waterskin",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i5938",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Here, take my waterskin and try to fill it with water from this special trickle."
+      ],
+      "sources": [
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/ceiron.lua:60-194:sha256:fb4cc1a978148a1ea552764b78930c098afd735af56738433797f20aa17da780",
+        "https://tibia.fandom.com/index.php?curid=8780&oldid=795584",
+        "https://tibia.fandom.com/index.php?curid=8781&oldid=974990",
+        "https://tibia.fandom.com/wiki/Ceiron%27s_Waterskin"
+      ],
+      "fee": {
+        "gold": 1000,
+        "include_bank": true
+      },
+      "repeatable": true,
+      "inventory": [
+        {
+          "item": "oteryn:item.tibia.i5938",
+          "minimum": 0,
+          "maximum": 0
+        },
+        {
+          "item": "oteryn:item.tibia.i5939",
+          "minimum": 0,
+          "maximum": 0
+        }
+      ],
+      "requires_premium": true
+    },
+    {
       "key": "oteryn:quest-reward/sven-bear-report",
       "quest": "oteryn:quest.the_ice_islands_quest",
       "npc": "oteryn:npc.sven",
       "keywords": [
         "hug",
-        "bear hugging"
+        "bear hugging",
+        "bearhugging"
       ],
       "topic": 0,
       "next_topic": 0,
@@ -2884,7 +2991,8 @@
         "Your last test is to push the mammoth northwest of town. Come back when you succeed."
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/sven.lua:96-105:sha256:885076bfc128330b5ab9c41599bc6e604e710927b75367f9945d5cd3034bbe95"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/sven.lua:96-105:sha256:885076bfc128330b5ab9c41599bc6e604e710927b75367f9945d5cd3034bbe95",
+        "https://tibia.fandom.com/wiki/Barbarian_Test_Quest/Spoiler"
       ],
       "requires_premium": true
     },
@@ -2957,10 +3065,11 @@
       "outfit": null,
       "achievement": "oteryn:achievement/honorary_barbarian",
       "reply": [
-        "You passed all three tests. Welcome as an honorary barbarian."
+        "You passed all three tests. Welcome as an honorary barbarian. You can now become a citizen. Ask Iskan in the north of town about his dogs."
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/sven.lua:107-115:sha256:885076bfc128330b5ab9c41599bc6e604e710927b75367f9945d5cd3034bbe95"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/sven.lua:107-115:sha256:885076bfc128330b5ab9c41599bc6e604e710927b75367f9945d5cd3034bbe95",
+        "https://tibia.fandom.com/wiki/Barbarian_Test_Quest/Spoiler"
       ],
       "completes": true,
       "participants": [

@@ -281,9 +281,9 @@ pub(super) async fn defend(
         "Pocaro reveals Recifar only after eligible combat"
     );
     assert_eq!(receipts(h).await?, 1);
-    let line = super::super::quest_world_callbacks_fixtures::native_journal_description(
+    let line = super::super::quest_world_callbacks_fixtures::native_journal_description_and_resume(
         owner,
-        *admitted,
+        admitted,
         "Make Believe",
         "Defend Salgadora",
         true,
@@ -348,7 +348,9 @@ async fn hit(
                 identity: target.placement_identity(),
                 generation: actor.generation,
             },
-            runtime.live_creature_health(target).ok_or("live Juggernaut health")?,
+            runtime
+                .live_creature_health(target)
+                .ok_or("live Juggernaut health")?,
         )
     };
     let command = admitted.continuity.next_command_id;

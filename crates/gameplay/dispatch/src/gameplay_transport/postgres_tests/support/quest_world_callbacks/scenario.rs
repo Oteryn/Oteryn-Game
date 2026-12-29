@@ -576,11 +576,14 @@ fn scenario_case(
         super::super::explorer_society_journey_fixtures::START
     } else if frontier {
         super::super::new_frontier_journey_fixtures::start()
-    } else if name == "qengine-rewards-smith-story" {
+    } else if matches!(name, "qengine-rewards-smith-story" | "authored-smith-cache") {
+        let entry = callback("authored-smith-cache")?
+            .selector
+            .position
+            .ok_or("smith cache approach")?;
         Position {
-            x: 32775,
-            y: 32254,
-            floor: -8,
+            x: entry.x - 1,
+            ..entry
         }
     } else if courtyard_sightline {
         courtyard::START
@@ -2502,6 +2505,8 @@ fn scenario_case(
         };
 
         let initial_level: Option<u32> = match name {
+            // Kesar checks the live level as well as the durable Stag prerequisite.
+            "catalogue-npc" => Some(250),
             _ if custom.is_some_and(|case| case.level.is_some()) => custom.and_then(|case| case.level),
             // The quest admits level 100; the Firewalker Boots it ends with are worn from 130.
             beregar_railway::NAME => Some(130),
@@ -3003,6 +3008,7 @@ fn scenario_case(
                 Some(h.root.clone()),
             );
         let eligibility_premium = if cartography
+            || spirithunters
             || nightmare_document
             || regional_hunt_dialogue
             || feaster

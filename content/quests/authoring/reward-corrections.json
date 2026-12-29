@@ -525,7 +525,13 @@
           ],
           "sources": [
             "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/flickering_soul.lua:sha256:67a704c084d2490ea37ad337d472a7f3075375f0a3a043b1a615be12d5ac2405",
-            "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data/scripts/actions/items/usable_outfit_items.lua:26-31:sha256:69b5b133b329a76628dcd678f13d86bc3e5bd97902dc79998340c886e860af37"
+            "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data/scripts/actions/items/usable_outfit_items.lua:26-31:sha256:69b5b133b329a76628dcd678f13d86bc3e5bd97902dc79998340c886e860af37",
+            "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/scripts/actions/items/usable_outfit_items.lua:26-27,90"
+          ],
+          "magic_effects": [
+            {
+              "effect": "CONST_ME_HOLYAREA"
+            }
           ],
           "carried_item": "oteryn:item.tibia.i34075",
           "minimum_level": 250,
@@ -567,7 +573,13 @@
           ],
           "sources": [
             "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/flickering_soul.lua:sha256:67a704c084d2490ea37ad337d472a7f3075375f0a3a043b1a615be12d5ac2405",
-            "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data/scripts/actions/items/usable_outfit_items.lua:26-31:sha256:69b5b133b329a76628dcd678f13d86bc3e5bd97902dc79998340c886e860af37"
+            "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data/scripts/actions/items/usable_outfit_items.lua:26-31:sha256:69b5b133b329a76628dcd678f13d86bc3e5bd97902dc79998340c886e860af37",
+            "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/scripts/actions/items/usable_outfit_items.lua:26-27,90"
+          ],
+          "magic_effects": [
+            {
+              "effect": "CONST_ME_HOLYAREA"
+            }
           ],
           "carried_item": "oteryn:item.tibia.i34076",
           "minimum_level": 250,
@@ -4176,6 +4188,114 @@
           ]
         },
         {
+          "key": "oteryn:quest-reward/l9-crystal-warlord-base",
+          "quest": "oteryn:quest.crystal_warlord_outfits_quest",
+          "npc": "oteryn:npc.gnomally",
+          "keywords": [
+            "yes"
+          ],
+          "topic": 103,
+          "next_topic": 0,
+          "storage": [],
+          "take": [
+            {
+              "item": "oteryn:item.tibia.i16129",
+              "count": 20
+            }
+          ],
+          "give": {
+            "item": "oteryn:item.tibia.i16255",
+            "count": 1,
+            "contents": []
+          },
+          "outfit": null,
+          "achievement": null,
+          "reply": [
+            "Here have one of our gnomish voucher type CBs."
+          ],
+          "sources": [
+            "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomally.lua:75-169:sha256:e598782edbd947acf0de2a13e42b4791536b5b8923d5132841891a77604133b1",
+            "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:35033:sha256:8a4a526c6e45b5a282679334eb1e1e25a5b72af13aa92c8a0d409755ebdbc509"
+          ],
+          "msg_contains": true,
+          "clear_topic_on_refusal": true,
+          "failure_reply": [
+            "Sorry, you don't have enough major tokens with you."
+          ]
+        },
+        {
+          "key": "oteryn:quest-reward/l9-crystal-warlord-first",
+          "quest": "oteryn:quest.crystal_warlord_outfits_quest",
+          "npc": "oteryn:npc.gnomally",
+          "keywords": [
+            "yes"
+          ],
+          "topic": 104,
+          "next_topic": 0,
+          "storage": [],
+          "take": [
+            {
+              "item": "oteryn:item.tibia.i16128",
+              "count": 70
+            }
+          ],
+          "give": {
+            "item": "oteryn:item.tibia.i16256",
+            "count": 1,
+            "contents": []
+          },
+          "outfit": null,
+          "achievement": null,
+          "reply": [
+            "Here have one of our gnomish voucher type CA1s."
+          ],
+          "sources": [
+            "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomally.lua:75-169:sha256:e598782edbd947acf0de2a13e42b4791536b5b8923d5132841891a77604133b1",
+            "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:35037:sha256:8a4a526c6e45b5a282679334eb1e1e25a5b72af13aa92c8a0d409755ebdbc509"
+          ],
+          "msg_contains": true,
+          "clear_topic_on_refusal": true,
+          "failure_reply": [
+            "Sorry, you don't have enough minor tokens with you."
+          ]
+        },
+        {
+          "key": "oteryn:quest-reward/l9-gnomish-supply",
+          "quest": "oteryn:quest.bigfoot_s_burden_quest",
+          "npc": "oteryn:npc.gnomally",
+          "keywords": [
+            "yes"
+          ],
+          "topic": 105,
+          "next_topic": 0,
+          "storage": [],
+          "take": [
+            {
+              "item": "oteryn:item.tibia.i16128",
+              "count": 2
+            }
+          ],
+          "give": {
+            "item": "oteryn:item.tibia.i15698",
+            "count": 1,
+            "contents": []
+          },
+          "outfit": null,
+          "achievement": null,
+          "reply": [
+            "Here have one of our gnomish supply packages."
+          ],
+          "sources": [
+            "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomally.lua:75-169:sha256:e598782edbd947acf0de2a13e42b4791536b5b8923d5132841891a77604133b1",
+            "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:33637:sha256:8a4a526c6e45b5a282679334eb1e1e25a5b72af13aa92c8a0d409755ebdbc509"
+          ],
+          "msg_contains": true,
+          "clear_topic_on_refusal": true,
+          "failure_reply": [
+            "Sorry, you don't have enough minor tokens with you."
+          ]
+        },
+        {
           "key": "oteryn:quest-reward/l9-soil-guardian-base",
           "quest": "oteryn:quest.soil_guardian_outfits_quest",
           "npc": "oteryn:npc.gnomally",
@@ -4477,6 +4597,23 @@
         {
           "npc": "oteryn:npc.gnomally",
           "keywords": [
+            "addition to the crystal warlord armor outfit"
+          ],
+          "topic": 0,
+          "next_topic": 104,
+          "storage": [],
+          "reply": [
+            "Do you want to trade a gnomish voucher type CA1 for 70 minor tokens?"
+          ],
+          "any_topic": true,
+          "sources": [
+            "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomally.lua:75-169:sha256:e598782edbd947acf0de2a13e42b4791536b5b8923d5132841891a77604133b1",
+            "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:35037:sha256:8a4a526c6e45b5a282679334eb1e1e25a5b72af13aa92c8a0d409755ebdbc509"
+          ]
+        },
+        {
+          "npc": "oteryn:npc.gnomally",
+          "keywords": [
             "addition to the soil guardian outfit"
           ],
           "topic": 0,
@@ -4490,6 +4627,23 @@
         {
           "npc": "oteryn:npc.gnomally",
           "keywords": [
+            "basic crystal warlord outfit"
+          ],
+          "topic": 0,
+          "next_topic": 103,
+          "storage": [],
+          "reply": [
+            "Do you want to trade a gnomish voucher type CB for 20 major tokens?"
+          ],
+          "any_topic": true,
+          "sources": [
+            "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomally.lua:75-169:sha256:e598782edbd947acf0de2a13e42b4791536b5b8923d5132841891a77604133b1",
+            "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:35033:sha256:8a4a526c6e45b5a282679334eb1e1e25a5b72af13aa92c8a0d409755ebdbc509"
+          ]
+        },
+        {
+          "npc": "oteryn:npc.gnomally",
+          "keywords": [
             "basic soil guardian outfit"
           ],
           "topic": 0,
@@ -4499,6 +4653,66 @@
             "Do you want to trade a gnomish voucher type MB for 20 major tokens?"
           ],
           "any_topic": true
+        },
+        {
+          "npc": "oteryn:npc.gnomally",
+          "keywords": [
+            "equipment"
+          ],
+          "topic": 0,
+          "next_topic": 0,
+          "storage": [],
+          "reply": [
+            "You can buy different equipment for minor or for major tokens. So, which is the equipment you are interested in, the one for {minor} or {major} tokens? ...",
+            "By the way, if you want to have a look on the prismatic and gill items first, just head over to the depot and check the market."
+          ],
+          "any_topic": true,
+          "preserve_topic": true,
+          "reward_order": "before",
+          "msg_contains": true,
+          "sources": [
+            "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomally.lua:106-110:sha256:e598782edbd947acf0de2a13e42b4791536b5b8923d5132841891a77604133b1"
+          ]
+        },
+        {
+          "npc": "oteryn:npc.gnomally",
+          "keywords": [
+            "major"
+          ],
+          "topic": 0,
+          "next_topic": 0,
+          "storage": [],
+          "reply": [
+            "For ten major tokens, I can offer you a {gill gugel}, a {gill coat}, {gill legs}, a {spellbook} of vigilance, a {prismatic helmet}, a {prismatic armor}, {prismatic legs}, {prismatic boots} or a {prismatic shield} ...",
+            "For twenty major tokens, I can offer you a {basic soil guardian outfit}, a {basic crystal warlord outfit}, an {iron loadstone} or a {glow wine}."
+          ],
+          "any_topic": true,
+          "preserve_topic": true,
+          "reward_order": "before",
+          "msg_contains": true,
+          "sources": [
+            "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomally.lua:111-115:sha256:e598782edbd947acf0de2a13e42b4791536b5b8923d5132841891a77604133b1"
+          ]
+        },
+        {
+          "npc": "oteryn:npc.gnomally",
+          "keywords": [
+            "minor"
+          ],
+          "topic": 0,
+          "next_topic": 0,
+          "storage": [],
+          "reply": [
+            "For two minor tokens, you can buy one gnomish {supply} package! For eight tokens, you can buy a {muck} remover! For ten tokens, you can buy a {mission} crystal. For fifteen tokens, you can buy a crystal {lamp} or a mushroom {backpack}. ...",
+            "For seventy tokens, I can offer you a voucher for an {addition to the soil guardian outfit}, or a voucher for an {addition to the crystal warlord armor outfit}."
+          ],
+          "any_topic": true,
+          "preserve_topic": true,
+          "reward_order": "before",
+          "msg_contains": true,
+          "sources": [
+            "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomally.lua:116-120:sha256:e598782edbd947acf0de2a13e42b4791536b5b8923d5132841891a77604133b1"
+          ]
         },
         {
           "npc": "oteryn:npc.gnomally",

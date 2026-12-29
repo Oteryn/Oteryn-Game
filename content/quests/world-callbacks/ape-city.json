@@ -653,12 +653,16 @@
       "return_on_failure": false,
       "failure_message": null,
       "sources": [
+        "https://tibia.fandom.com/wiki/The_Ape_City_Quest/Spoiler",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_ape_city/actions_mission9_snake_destroyer.lua:23-40",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm"
       ],
       "requires_world_admission": true,
       "item_on_target": {
         "item": "oteryn:item.tibia.i4835",
+        "alternatives": [
+          "oteryn:item.tibia.i3304"
+        ],
         "count": 1,
         "replacement": null,
         "target_replacement": null,
@@ -718,12 +722,16 @@
       "return_on_failure": false,
       "failure_message": null,
       "sources": [
+        "https://tibia.fandom.com/wiki/The_Ape_City_Quest/Spoiler",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_ape_city/actions_mission9_snake_destroyer.lua:23-40",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm"
       ],
       "requires_world_admission": true,
       "item_on_target": {
         "item": "oteryn:item.tibia.i4835",
+        "alternatives": [
+          "oteryn:item.tibia.i3304"
+        ],
         "count": 1,
         "replacement": null,
         "target_replacement": null,
@@ -783,12 +791,16 @@
       "return_on_failure": false,
       "failure_message": null,
       "sources": [
+        "https://tibia.fandom.com/wiki/The_Ape_City_Quest/Spoiler",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_ape_city/actions_mission9_snake_destroyer.lua:23-40",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm"
       ],
       "requires_world_admission": true,
       "item_on_target": {
         "item": "oteryn:item.tibia.i4835",
+        "alternatives": [
+          "oteryn:item.tibia.i3304"
+        ],
         "count": 1,
         "replacement": null,
         "target_replacement": null,
@@ -848,12 +860,16 @@
       "return_on_failure": false,
       "failure_message": null,
       "sources": [
+        "https://tibia.fandom.com/wiki/The_Ape_City_Quest/Spoiler",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_ape_city/actions_mission9_snake_destroyer.lua:23-40",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm"
       ],
       "requires_world_admission": true,
       "item_on_target": {
         "item": "oteryn:item.tibia.i4835",
+        "alternatives": [
+          "oteryn:item.tibia.i3304"
+        ],
         "count": 1,
         "replacement": null,
         "target_replacement": null,
@@ -1059,9 +1075,10 @@
       "requires_world_admission": true,
       "effects": {
         "transform": 4851,
-        "reset_after_ms": 30000
+        "reset_after_ms": 40000
       },
       "sources": [
+        "https://tibia.fandom.com/wiki/The_Ape_City_Quest/Spoiler",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_ape_city/actions_mission9_snake_destroyer.lua:44-64",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm"
       ]

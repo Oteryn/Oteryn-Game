@@ -110,5 +110,3 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::paced_movement::special_m
 pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::paced_movement::special_movement::{SnowDeparture, publish_snow_departures, snow_departures};
 #[cfg(test)]
 pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::paced_movement::special_movement::{command_movement_policy, tile_entries, trap};
-#[cfg(test)]
-pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::paced_movement::special_movement::transform;

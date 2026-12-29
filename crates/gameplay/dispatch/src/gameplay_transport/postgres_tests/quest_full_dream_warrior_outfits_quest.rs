@@ -33,6 +33,7 @@ const STEPS: &[&str] = &[
     "ward-okolnir",
     "ward-port-hope",
     "onyx-1",
+    "skeleton-container",
     "slime-barrier-32279-2",
     "idol-1-0",
     "idol-2-0",
@@ -129,7 +130,15 @@ async fn scenario(h: &Harness, suffix: &str) -> TestResult {
         })
         .collect::<Result<Vec<_>, _>>()?;
     let mut sites = positions.map(|p| (p.x, p.y)).to_vec();
-    for c in &route {
+    // Each egg has a callback per bucket stage. Visit each location at most once.
+    let eggs: Vec<_> = callbacks
+        .iter()
+        .filter(|c| {
+            c.key.starts_with("oteryn:quest-callback/dream-courts/egg-")
+                && c.key.ends_with("-29310")
+        })
+        .collect();
+    for c in route.iter().chain(&eggs) {
         let p = c.selector.native.as_ref().ok_or("map target")?.position;
         sites.push((p.x, p.y));
     }
@@ -247,6 +256,18 @@ async fn scenario(h: &Harness, suffix: &str) -> TestResult {
     )
     .await?;
     let [contact, soul, andrew] = install_positions(&owner, &admitted, keys, positions).await?;
+    // Stricken Soul checks the spoken name against the character root at commit.
+    let player = h
+        .root
+        .read_character_chat_name(&authority, fence.character_id)
+        .await
+        .map_err(debug)?
+        .ok_or("character name")?;
+    owner
+        .states
+        .chat
+        .admit(admitted.game_session_id, player.as_str(), owner.owner_now());
+    owner.states.chat.set_npc_service(admitted.game_session_id);
     let o = &mut owner;
     let a = &mut admitted;
     let mut command = 80000;
@@ -324,7 +345,12 @@ async fn scenario(h: &Harness, suffix: &str) -> TestResult {
                 {
                     let id = item_id(guard["item"].as_str().ok_or("material")?)?;
                     let needed = guard["count"].as_i64().ok_or("count")? - quantity(h, id).await?;
-                    if needed > 0 {
+                    if stage == "/charge" {
+                        // Compass crystals are individual instances, unlike the glass plates.
+                        for _ in 0..needed {
+                            mint_at(o, a, id, 1, &mut ordinal, start).await?;
+                        }
+                    } else if needed > 0 {
                         mint_at(o, a, id, u16::try_from(needed)?, &mut ordinal, start).await?;
                     }
                 }
@@ -335,21 +361,28 @@ async fn scenario(h: &Harness, suffix: &str) -> TestResult {
         }
         if *name == "onyx-1" {
             approach(o, a, positions[1]).await?;
-            let player = o
-                .states
-                .chat
-                .speaker_name(a.game_session_id)
-                .ok_or("player name")?;
             for word in ["hi", "yes", "yes", player.as_str()] {
                 command += 1;
                 talk(o, a, soul, command, word).await?;
             }
+        }
+        if name.starts_with("slime-barrier") {
+            Box::pin(fill_bucket(h, o, a, &eggs)).await?;
         }
         if *name == "ward-catedral" {
             command += 1;
             death(o, a, "oteryn:creature.faceless_bane", command).await?;
         }
         Box::pin(interact(o, a, c, name, &mut ordinal)).await?;
+        if name.starts_with("slime-barrier") {
+            assert_eq!(quantity(h, 29310).await?, 1);
+            let cellar = c
+                .storage
+                .iter()
+                .find(|s| s.track.ends_with("/cellar"))
+                .ok_or("cellar")?;
+            assert_eq!(track(h, &cellar.track).await?, 1);
+        }
         if name.starts_with("ward-") {
             stones += 1;
             assert_eq!(track(h, &count).await?, stones, "{name}");
@@ -376,7 +409,10 @@ async fn scenario(h: &Harness, suffix: &str) -> TestResult {
         ("shield", 30168, 1, 3, false),
         ("shield", 30168, 1, 3, true),
     ] {
-        mint_at(o, a, id, amount, &mut ordinal, start).await?;
+        // Pomegranates and shields are non-stackable.
+        for _ in 0..amount {
+            mint_at(o, a, id, 1, &mut ordinal, start).await?;
+        }
         for prompt in ["addon", "yes", "yes"] {
             command += 1;
             talk(o, a, contact, command, prompt).await?;
@@ -419,6 +455,82 @@ fn item_id(key: &str) -> TestResult<u16> {
         .parse()?)
 }
 
+// Crystal actions_strange_bucket.lua consumes each egg, even on an unsuccessful roll.
+async fn fill_bucket(
+    h: &Harness,
+    o: &mut ComposedFreshAdmission<'_, '_, '_>,
+    a: &mut AdmittedSession,
+    eggs: &[&Callback],
+) -> TestResult {
+    let mut stages = [29307, 29308, 29309].into_iter();
+    let mut bucket = 29310;
+    assert_eq!(quantity(h, bucket).await?, 1);
+    for egg in eggs {
+        let target = egg.selector.native.as_ref().ok_or("mutated egg")?;
+        approach(o, a, target.position).await?;
+        tokio::time::sleep(crate::gameplay_transport::map_door::WORLD_USE_WITH_COOLDOWN).await;
+        let result = use_tool(o, a, bucket, target.position, target.ordinal, 0).await?;
+        if result == UseDisposition::NothingToUse {
+            assert_eq!(quantity(h, bucket).await?, 1);
+            continue;
+        }
+        assert_eq!(result, UseDisposition::Committed, "{}", egg.key);
+        assert_eq!(quantity(h, bucket).await?, 0);
+        bucket = stages.next().ok_or("bucket stage")?;
+        assert_eq!(quantity(h, bucket).await?, 1);
+        if bucket == 29309 {
+            return Ok(());
+        }
+    }
+    Err("no full bucket after all mutated eggs".into())
+}
+
+async fn pour_bucket(
+    o: &ComposedFreshAdmission<'_, '_, '_>,
+    a: &mut AdmittedSession,
+) -> TestResult {
+    use oteryn_protocol_oteryn::world_object::{UseIntent, UseTarget, encode_item_use_intent};
+    let actor = a.runtime_actor.ok_or("player")?;
+    let generation = o
+        .runtime
+        .lock()
+        .await
+        .visible_entities()
+        .players
+        .iter()
+        .find(|p| p.actor == actor)
+        .ok_or("visible player")?
+        .generation;
+    let payload = encode_item_use_intent(&UseIntent {
+        target: UseTarget::Item(std::num::NonZeroU64::MIN),
+        use_with: Some(oteryn_protocol_oteryn::world_spatial_entities::EntityRef {
+            identity: actor.placement_identity(),
+            generation,
+        }),
+        use_with_map_item: None,
+        use_with_position: None,
+    })
+    .map_err(debug)?;
+    let reference = o
+        .active_generation
+        .and_then(|g| g.native_gameplay())
+        .and_then(|n| n.item_index())
+        .ok_or("item index")?
+        .definition_ref("Item", "oteryn:item.tibia.i29309", "definition-r1")
+        .ok_or("full bucket")?;
+    let (next, result, _) = super::rust_lottery_fixtures::exchange_latest_source(
+        o,
+        *a,
+        a.continuity.next_command_id,
+        &payload,
+        Some(reference),
+    )
+    .await?;
+    *a = next;
+    assert_eq!(result, UseDisposition::Committed, "slime disguise");
+    Ok(())
+}
+
 async fn interact(
     o: &mut ComposedFreshAdmission<'_, '_, '_>,
     a: &mut AdmittedSession,
@@ -431,6 +543,7 @@ async fn interact(
     eprintln!("Dream Courts {name}");
     if name.starts_with("slime-barrier") {
         relocate(o, a, Position { x: p.x + 1, ..p }).await?;
+        Box::pin(pour_bucket(o, a)).await?;
         super::questpc8_authored_programmes_fixtures::step(
             o,
             a,
@@ -438,6 +551,10 @@ async fn interact(
             StepDirection::West,
         )
         .await?;
+        assert_eq!(
+            super::l6_paradox_native_fixtures::at(o, a).await?,
+            c.teleport.ok_or("cellar destination")?
+        );
         return Ok(());
     }
     if name.starts_with("lake-") {
@@ -450,8 +567,8 @@ async fn interact(
         if name.starts_with("idol-") || name.starts_with("lake-") {
             mint_at(o, a, id, tool.count, ordinal, p).await?;
         }
-        // At most five item uses are admitted per second (ITEMUSE0-RL-01).
-        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+        // Using a tool on a map target has its own cooldown between sites.
+        tokio::time::sleep(crate::gameplay_transport::map_door::WORLD_USE_WITH_COOLDOWN).await;
         use_tool(o, a, id, p, target.ordinal, 0).await?
     } else {
         use_object(o, a, p, target.ordinal).await?
@@ -478,25 +595,25 @@ async fn approach(
     a: &AdmittedSession,
     pos: Position,
 ) -> TestResult {
+    // A corner object can be reached from a diagonal on the same floor.
     let near = [
-        Position {
-            x: pos.x - 1,
-            ..pos
-        },
-        Position {
-            x: pos.x + 1,
-            ..pos
-        },
-        Position {
-            y: pos.y - 1,
-            ..pos
-        },
-        Position {
-            y: pos.y + 1,
-            ..pos
-        },
+        (-1, 0),
+        (1, 0),
+        (0, -1),
+        (0, 1),
+        (-1, -1),
+        (-1, 1),
+        (1, -1),
+        (1, 1),
     ]
     .into_iter()
+    .filter_map(|(dx, dy)| {
+        Some(Position {
+            x: pos.x.checked_add_signed(dx)?,
+            y: pos.y.checked_add_signed(dy)?,
+            ..pos
+        })
+    })
     .find(|&cell| walkable(o, cell))
     .ok_or_else(|| format!("no approach to {pos:?}"))?;
     relocate(o, a, near).await

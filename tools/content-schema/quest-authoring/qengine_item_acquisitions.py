@@ -40,6 +40,12 @@ def build(source_packet, outfits, outfit_source, source_packet_sha256):
     grants = {r['key']: r for r in packet['grants']}
     decisions = []
     for rule in packet['rules']:
+        if rule['item_id'] in (37604, 37605):
+            # https://tibia.fandom.com/wiki/Formal_Dress_Outfits_Quest/Spoiler
+            # The Brass Button is used first, even though Crystal assigns it bit 2.
+            choice, = rule['choices']
+            choice['speech'] = ('You may wear the tailcoat now.' if rule['item_id'] == 37604
+                                else 'You may wear the hat now.')
         if rule['item_id'] == 50064:
             # TibiaWiki curid=107446, oldid=1091408: opening the green box
             # awards Fiend Rider with the Primal Demonosaur.

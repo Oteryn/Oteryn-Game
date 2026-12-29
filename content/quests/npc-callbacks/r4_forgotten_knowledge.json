@@ -2,6 +2,129 @@
   "schema": 1,
   "callbacks": [
     {
+      "key": "oteryn:quest-reward/forgotten-knowledge/astral-rune-accept",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "npc": "oteryn:npc.albinius",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 8,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/last_lore_killed",
+          "minimum": 1,
+          "maximum": 9223372036854775807,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i24954",
+          "count": 1
+        },
+        {
+          "item": "oteryn:item.tibia.i24955",
+          "count": 1
+        },
+        {
+          "item": "oteryn:item.tibia.i24956",
+          "count": 1
+        },
+        {
+          "item": "oteryn:item.tibia.i24957",
+          "count": 1
+        },
+        {
+          "item": "oteryn:item.tibia.i24958",
+          "count": 1
+        },
+        {
+          "item": "oteryn:item.tibia.i24959",
+          "count": 1
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i24960",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "As you wish."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/albinius.lua:64-71,144-169",
+        "https://tibia.fandom.com/wiki/Astral_Shaper_Rune"
+      ],
+      "repeatable": true,
+      "failure_reply": [
+        "I'm sorry but you lack the needed rune parts."
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/forgotten-knowledge/astral-rune-decline",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "npc": "oteryn:npc.albinius",
+      "keywords": [
+        "no"
+      ],
+      "topic": 8,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/last_lore_killed",
+          "minimum": 1,
+          "maximum": 9223372036854775807,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "ok."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/albinius.lua:64-71,144-169",
+        "https://tibia.fandom.com/wiki/Astral_Shaper_Rune"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/forgotten-knowledge/astral-rune-offer",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "npc": "oteryn:npc.albinius",
+      "keywords": [
+        "astral shaper rune"
+      ],
+      "topic": 0,
+      "next_topic": 8,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/last_lore_killed",
+          "minimum": 1,
+          "maximum": 9223372036854775807,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Do you wish to merge your rune parts into an astral shaper rune?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/albinius.lua:64-71,144-169",
+        "https://tibia.fandom.com/wiki/Astral_Shaper_Rune"
+      ]
+    },
+    {
       "key": "oteryn:quest-reward/forgotten-knowledge/catch-parrot",
       "quest": "oteryn:quest.forgotten_knowledge_quest",
       "npc": "oteryn:npc.a_weakened_forest_fury",
@@ -119,6 +242,37 @@
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/a_dragon_mother.lua:101-106"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/forgotten-knowledge/dragon-egg",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "npc": "oteryn:npc.a_dragon_mother",
+      "keywords": [
+        "egg"
+      ],
+      "topic": 4,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/baby_dragon",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "As I told you, fiendish ice creatures dragged my egg into the lower caves. ...",
+        "Without enough heat the egg will die soon. Venture there and save my hatchling and the knowledge you seeek shall be yours!"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/a_dragon_mother.lua:110-117",
+        "https://tibia.fandom.com/wiki/Forgotten_Knowledge_Quest/Spoiler#Dragon_in_Distress_-_Ice_Portal"
       ]
     },
     {
@@ -244,13 +398,14 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Papa- my father has recently started an adventure on his own. His name is Silus; he is a member of the Edron academy. ...",
-        "Ever since he joined what he called a 'special research division', he went on and on about Zao and how venturing there would help him get ahead. ...",
-        "You must know he lives for science, especially concerning faraway lands and cultures. He talked about the importance of practical field studies but, frankly, he isn't particularly cut out for that. ...",
-        "I know he has to focus to get his research done right now, and I simply cannot leave my duties in the temple. You seem like a person who travels a lot; would you be willing to help me?"
+        "Papa- my father has recently started an adventure on his own. His name is Silus, he is a member of the Edron academy. ...",
+        "Ever since he has joined what he called a 'special research division', he went on and on about Zao and how venturing there would help him get ahead. ...",
+        "You must know he lives for science, especially concerning far-away lands and cultures. He talked about the importance of practical field studies but, frankly, he isn't particularly cut out for that. ...",
+        "I know he has to focus to get his research done right now and I simply cannot leave my duties in the temple. You seem like a person who travels a lot, would you be willing to help me?"
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/ivalisse.lua:78-86"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/ivalisse.lua:78-86",
+        "https://tibia.fandom.com/wiki/Forgotten_Knowledge_Quest/Spoiler#The_Unwary_Mage_-_Fire_Portal"
       ],
       "requires": [
         {
@@ -302,6 +457,160 @@
       ]
     },
     {
+      "key": "oteryn:quest-reward/forgotten-knowledge/fire-report",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "npc": "oteryn:npc.ivalisse",
+      "keywords": [
+        "father"
+      ],
+      "topic": 5,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/access_fire",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/access_lava_teleport",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/dragonking_killed",
+          "minimum": 1,
+          "maximum": 9223372036854775807,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/ivalisse",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "What? You're telling me you found father? How is he, what did papa say? A chalice? As a disguise? The whole time? ...",
+        "Well, I am not as much surprised as I am happy to hear that he's alright. You know, after the incident with the duck and the umbrella - it doesn't get to me that easily anymore. ...",
+        "Thank you very much for doing all this for me, I will be forever grateful. I have nothing to repay you with but you are already blessed to have been able to lay eyes on the sacred shaper ruins."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/ivalisse.lua:89-98",
+        "https://tibia.fandom.com/wiki/Forgotten_Knowledge_Quest/Spoiler#The_Unwary_Mage_-_Fire_Portal"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/forgotten-knowledge/fire-report-hi",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "npc": "oteryn:npc.ivalisse",
+      "keywords": [
+        "hi"
+      ],
+      "topic": 0,
+      "next_topic": 4,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/access_fire",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/access_lava_teleport",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/dragonking_killed",
+          "minimum": 1,
+          "maximum": 9223372036854775807,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/ivalisse",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Hello, worshipper of the {Astral Shapers}! Welcome to the {temple}! While you are here to pay tribute, you can also learn something about the ancient art of {imbuing}."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/ivalisse.lua:122",
+        "https://tibia.fandom.com/wiki/Forgotten_Knowledge_Quest/Spoiler#The_Unwary_Mage_-_Fire_Portal"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/forgotten-knowledge/fire-report-temple",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "npc": "oteryn:npc.ivalisse",
+      "keywords": [
+        "temple"
+      ],
+      "topic": 4,
+      "next_topic": 5,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/access_fire",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/access_lava_teleport",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/dragonking_killed",
+          "minimum": 1,
+          "maximum": 9223372036854775807,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/ivalisse",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Well, I hope you like it here. We tried to rebuild in the {Shaper}'s will. I am a bit preoccupied at the moment because of the absence of my {father}. I may not be the best of help currently, sorry."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/ivalisse.lua:61-63",
+        "https://tibia.fandom.com/wiki/Forgotten_Knowledge_Quest/Spoiler#The_Unwary_Mage_-_Fire_Portal"
+      ]
+    },
+    {
       "key": "oteryn:quest-reward/forgotten-knowledge/fire-search",
       "quest": "oteryn:quest.forgotten_knowledge_quest",
       "npc": "oteryn:npc.ivalisse",
@@ -325,14 +634,16 @@
       "achievement": null,
       "reply": [
         "Thank you! He told me the other researchers in his team discovered a bridge leading to a cave with a dragon sculpture somewhere in a muggy, grassy area. ...",
-        "The cave is said to lead to a temple complex underground which is ued as a gathering place for a race called 'draken'. He left right away and tried to enter Zao on his own. ...",
-        "I was even more worried when he explained the route he chose. he wanted to head straight through a giant steppe and through a massive mountainous ridge to reach the grassy plains of lower Zao. ...",
-        "If you're interested: I know that the Shapers where active in all corners of Tibia. If you happen to find Shaper ruins there, you may even be able to gather some of their lost knowledge. ...",
+        "The cave is said to lead to a temple complex underground which is used as a gathering place for a race called 'draken'. He left right away and tried to enter Zao on his own. ...",
+        "I was even more worried when he explained the route he chose. He wanted to head straight through a giant steppe and through a massive mountainous ridge to reach the grassy plains of lower Zao. ...",
+        "If you're interested: I know that the Shapers were active in all corners of Tibia. If you happen to find Shaper ruins there, you may even be able to gather some of their lost knowledge. ...",
         "I may have been a bit stubborn and angry the day he left, I even refused to say farewell. And now I worry if he is safe. ...",
-        "I can not do much to help you but I can open a portal to get you quite close to his last known location in Zao. What do you say, will you help me find my father?"
+        "I can not do much to help you but I can point you to the fiery orange gate to get you quite close to his last known location in Zao. ...",
+        "You will be able to enter it as long as you are already familiar with Zao and visited its steppes and jungles at least once. What do you say, will you help me find my father?"
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/ivalisse.lua:78-86,99-109"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/ivalisse.lua:78-86,99-109",
+        "https://tibia.fandom.com/wiki/Forgotten_Knowledge_Quest/Spoiler#The_Unwary_Mage_-_Fire_Portal"
       ],
       "requires": [
         {
@@ -397,11 +708,12 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Indeed, you will. Take one of these cages, which have been crafted generations ago to rob a creature of its freedom for that it may earn it again truthfully. Return the birds back to their home in the glade. ...",
-        "You will find {phials} for water near this sacred well which will take you safely to the glade. No seeds are left, they are in the hands of the intruders now. Have faith in yourself, guardian."
+        "Indeed, you will. Take one of these {cages}, which have been crafted generations ago to rob a creature of its freedom for that it may earn it again truthfully. Return the birds back to their home in the glade. ...",
+        "You will find {phials} for {water} near this sacred well which will take you safely to the glade. No seeds are left, they are in the hands of the {intruders} now. Have faith in yourself, guardian."
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/a_weakened_forest_fury.lua:71-79"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/a_weakened_forest_fury.lua:71-79",
+        "https://tibia.fandom.com/wiki/Forgotten_Knowledge_Quest/Spoiler#The_Desecrated_Glade_-_Earth_Portal"
       ]
     },
     {
@@ -616,6 +928,286 @@
       ],
       "carried_exchange": true,
       "repeatable": true
+    },
+    {
+      "key": "oteryn:quest-reward/forgotten-knowledge/silus-chalice",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "npc": "oteryn:npc.a_strange_chalice",
+      "keywords": [
+        "chalice"
+      ],
+      "topic": 6,
+      "next_topic": 1,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/chalice",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/access_lava_teleport",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Finally. That's what I... oh wait, you're still talking to me - you will blow my cover! What do you want? Oh wait, did my {daughter} send you? It has been some time now, indeed."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/a_strange_chalice.lua:60-63",
+        "https://tibia.fandom.com/wiki/Forgotten_Knowledge_Quest/Spoiler#The_Unwary_Mage_-_Fire_Portal"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/forgotten-knowledge/silus-daughter",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "npc": "oteryn:npc.a_strange_chalice",
+      "keywords": [
+        "daughter"
+      ],
+      "topic": 1,
+      "next_topic": 2,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/chalice",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/access_lava_teleport",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Well, besides being a renowned sorcerer and scholar at the magic academy in Edron, I am also the proud father of a beautiful daughter, Ivalisse. My little endeavour here must have troubled the poor thing all the time since I left. ...",
+        "Tell her I love her and that I will take care. I have to press on! My research is most valuable to the 'Edron-Zaoan Exploration Division'. You don't happen to have some water, do you? Ah nevermind. It's a long {story}."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/a_strange_chalice.lua:65-71",
+        "https://tibia.fandom.com/wiki/Forgotten_Knowledge_Quest/Spoiler#The_Unwary_Mage_-_Fire_Portal"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/forgotten-knowledge/silus-disguised",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "npc": "oteryn:npc.a_strange_chalice",
+      "keywords": [
+        "disguised"
+      ],
+      "topic": 3,
+      "next_topic": 4,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/chalice",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/access_lava_teleport",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Oh yes, so since I wanted to study the Draken up close, I came up with an idea. Based on my research, and some slight bruises and a scar, the perfect hiding place is often right in the middle of subjects. ...",
+        "If I could enter their lair unseen and establish a forward camp, I would be able to study the draken in peace - or so I thought. Turns out the whole place was empty. I set up my camp and waited. ...",
+        "Then something happened, lizardfolk started to appear, searching the place. I had to retreat from my hiding place and advance through a safer position. ...",
+        "I needed to get close and blend in. So I came up with the ultimate disguise: a chalice. I could establish foothold right in their midst, would never be identified as an intruder and could even analyse their drinks! ...",
+        "I quickly dug a tunnel to get into what I assume is a throne room and waited for them to pick me up an carry me around! ...",
+        "They also 'used' me a bit, you don't want to go into any details here. I am really {thirsty}."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/a_strange_chalice.lua:84-94",
+        "https://tibia.fandom.com/wiki/Forgotten_Knowledge_Quest/Spoiler#The_Unwary_Mage_-_Fire_Portal"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/forgotten-knowledge/silus-hi",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "npc": "oteryn:npc.a_strange_chalice",
+      "keywords": [
+        "hi"
+      ],
+      "topic": 0,
+      "next_topic": 6,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/chalice",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/access_lava_teleport",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Hi? What do you mean 'hi' - can't you see I am a... I have to lower my voice. Did it occur to you, that this '{chalice}' does not want to be disturbed?! Leave me alone!"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/a_strange_chalice.lua:117",
+        "https://tibia.fandom.com/wiki/Forgotten_Knowledge_Quest/Spoiler#The_Unwary_Mage_-_Fire_Portal"
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/questpc7/forgotten/father",
+          "minimum": -1,
+          "maximum": -1
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/forgotten-knowledge/silus-learned",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "npc": "oteryn:npc.a_strange_chalice",
+      "keywords": [
+        "learned"
+      ],
+      "topic": 5,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/chalice",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/access_lava_teleport",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Yes, well for instance I tried for some time to figure out how to enter the fiery portal in this complex. Most of the draken never come up here. They rather hide somewhere down there, planning and plotting. ...",
+        "I already know how to enter it, you need to step in and yell 'zzubaran'. Unfortunately they never took me with them. ...",
+        "I heard them say it once, when a seemingly drunk guard yelled it in front of a wall mounted torch, hitting his head against it afterwards. He spilt all my contents on the floor, hmpf."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/a_strange_chalice.lua:106-113",
+        "https://tibia.fandom.com/wiki/Forgotten_Knowledge_Quest/Spoiler#The_Unwary_Mage_-_Fire_Portal"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/forgotten-knowledge/silus-story",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "npc": "oteryn:npc.a_strange_chalice",
+      "keywords": [
+        "story"
+      ],
+      "topic": 2,
+      "next_topic": 3,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/chalice",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/access_lava_teleport",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "No water then? Ah drat - er, don't worry, no problem. So, from the day I received news of the discovery of Zao, I wanted to study its inhabitants, wildlife, plants and geography. ...",
+        "The academy instated the 'Edron-Zaoan Exploration Division' shortly after. I was a founding member and head of the 'Draken' research branch. ...",
+        "Since my valued and practical oriented colleague and mentor Spectulus did not join us, there is only one member of the academy exploration division to actually venture out to see the place - me. ...",
+        "You must know, most things in the academy happen 'inside', behind closed doors. But some of us simply refuse to let theory reign over practical experience in science. ...",
+        "Well, basically Spectulus is the only one likeminded so far. In fact, he incited me to work in the field in first place. So here I am! {Disguised} as a chalice."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/a_strange_chalice.lua:73-82",
+        "https://tibia.fandom.com/wiki/Forgotten_Knowledge_Quest/Spoiler#The_Unwary_Mage_-_Fire_Portal"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/forgotten-knowledge/silus-thirsty",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "npc": "oteryn:npc.a_strange_chalice",
+      "keywords": [
+        "thirsty"
+      ],
+      "topic": 4,
+      "next_topic": 5,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/chalice",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/access_lava_teleport",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Ah did I say that? Nevermind, I'm not really thirsty. It's part of this illusion. Somehow, I've been in hiding for so long, I started to... become... a vessel. ...",
+        "I don't know, I have that constant urge to drink but in this form I would not need to, there is no mouth, no stomach, no flesh and no actual need to eat, drink or sleep. ...",
+        "I basically communicate by making the metal of this goblet vibrate and using its form as a body of sound. Like a real voice, don't you think?? Yes, alright I know it's creepy. ...",
+        "I am still in the middle of my research and do not want to go home, so please tell my daughter to not worry about my - this will be a breakthrough! I already {learned} a lot!"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/a_strange_chalice.lua:96-104",
+        "https://tibia.fandom.com/wiki/Forgotten_Knowledge_Quest/Spoiler#The_Unwary_Mage_-_Fire_Portal"
+      ]
     }
   ]
 }
