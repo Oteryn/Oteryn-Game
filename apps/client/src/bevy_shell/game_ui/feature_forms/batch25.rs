@@ -1,8 +1,30 @@
 //! The generic feature forms under the player's pointer, on the whole client.
-use super::{Control, FormWindow};
+use super::{Control, Field, FormWindow};
+use crate::bevy_shell::{
+    click_harness::{Client, TestResult},
+    game_ui::live_client_tests::texts,
+};
 use bevy::prelude::*;
 
 mod every_form;
+mod guild;
+
+/// A UUIDv7 of this byte.
+const fn id(marker: u8) -> [u8; 16] {
+    let mut bytes = [marker; 16];
+    bytes[6] = 0x70;
+    bytes[8] = 0x80;
+    bytes
+}
+
+/// The input field of this number in the shown form.
+fn field(app: &mut App, wanted: usize) -> Option<Entity> {
+    let world = app.world_mut();
+    world
+        .query::<(Entity, &Field)>()
+        .iter(world)
+        .find_map(|(entity, field)| (field.0 == wanted).then_some(entity))
+}
 
 /// The root node of the shown form.
 fn window(app: &mut App) -> Option<Entity> {
@@ -20,4 +42,40 @@ fn button(app: &mut App, action: Option<usize>) -> Option<Entity> {
         .find_map(|(entity, control)| {
             (control.root == root && control.action == action).then_some(entity)
         })
+}
+
+/// The button of the shown form that reads this.
+fn captioned(app: &mut App, caption: &str) -> Option<Entity> {
+    let root = window(app)?;
+    let world = app.world_mut();
+    let buttons: Vec<Entity> = world
+        .query::<(Entity, &Control)>()
+        .iter(world)
+        .filter_map(|(entity, control)| (control.root == root).then_some(entity))
+        .collect();
+    buttons
+        .into_iter()
+        .find(|button| texts(world, *button) == caption)
+}
+
+/// Clicks the button of the shown form that reads this.
+fn press(client: &mut Client, caption: &str) -> TestResult {
+    client.option_press(caption, |app| captioned(app, caption))
+}
+
+/// Types over the field of this number in the shown form.
+fn fill(client: &mut Client, number: usize, text: &str) -> TestResult {
+    client.option_type(&format!("field {number}"), |app| field(app, number), text)
+}
+
+/// Waits until the shown form reads this.
+fn reads(client: &mut Client, part: &str) -> TestResult {
+    let shown = |app: &mut App| window(app).map(|root| texts(app.world(), root));
+    let read = client.wait(part, |app| {
+        shown(app).is_some_and(|text| text.contains(part))
+    });
+    read.map_err(|error| {
+        let text = shown(&mut client.app).unwrap_or_else(|| "no form".to_owned());
+        format!("{error}; the form shows\n{text}").into()
+    })
 }
