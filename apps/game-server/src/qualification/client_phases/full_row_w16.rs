@@ -424,15 +424,41 @@ async fn fight(
     if here != start {
         return Err(format!("placed at {here:?} instead of {start:?}").into());
     }
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
     match boss.entry {
         Entry::Lever(lever, ordinal, _) => {
             let placement = crate::map::view::placement_key(lever, ordinal)
                 .ok_or("the lever has no placement key")?;
             let mut key = world.base().digest().to_vec();
             key.extend_from_slice(&placement.to_be_bytes());
-            let used = client.session_mut().use_object(&key, 0).await?.disposition;
-            if used != oteryn_protocol_oteryn::world_object::UseDisposition::Committed {
-                return Err(format!("lever USE answered {used:?}").into());
+            use oteryn_protocol_oteryn::world_object::UseDisposition;
+            let mut repeats = 0;
+            loop {
+                let used = client.session_mut().use_object(&key, 0).await?;
+                if used.disposition == UseDisposition::Committed {
+                    break;
+                }
+                let detail = client.session_mut().last_refusal_detail();
+                if used.disposition != UseDisposition::Rejected || detail.is_some() {
+                    return Err(format!(
+                        "lever USE answered {:?} detail={detail:?}",
+                        used.disposition
+                    )
+                    .into());
+                }
+                let pause = Duration::from_millis(250);
+                if tokio::time::Instant::now() + pause >= deadline {
+                    return Err(format!("lever USE still Rejected after {repeats} resends").into());
+                }
+                client.service_liveness(pause).await?;
+                if tokio::time::Instant::now() >= deadline {
+                    return Err(format!("lever USE still Rejected after {repeats} resends").into());
+                }
+                repeats += 1;
+                evidence(&format!(
+                    "W16_USE boss={:?} command={} Rejected detail=none resend={repeats}",
+                    boss.name, used.command_id
+                ));
             }
         }
         Entry::Tile(from, target) => {
@@ -448,7 +474,6 @@ async fn fight(
             }
         }
     }
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
     let mut arrived = false;
     let actor = loop {
         arrived |= tile(client.world_spatial().actor_position)? == boss.arrival;
@@ -466,10 +491,16 @@ async fn fight(
             break entity.entity;
         }
         if tokio::time::Instant::now() >= deadline {
+            let visible = seen.is_some();
+            let mut feedback = Vec::new();
+            for event in client.take_events() {
+                if let SessionEvent::NpcConversation(delta) = event {
+                    feedback.extend(delta.value.lines);
+                }
+            }
             return Err(format!(
-                "after the entry: arrived={arrived} at={:?} boss-in-view={}",
-                client.world_spatial().actor_position,
-                seen.is_some()
+                "after the entry: arrived={arrived} at={:?} boss-in-view={visible} feedback={feedback:?}",
+                client.world_spatial().actor_position
             )
             .into());
         }
