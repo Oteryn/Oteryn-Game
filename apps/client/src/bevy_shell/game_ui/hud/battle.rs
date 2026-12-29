@@ -4,6 +4,7 @@
 mod filter_icon;
 #[path = "battle/glyphs.rs"]
 mod glyphs;
+pub(in crate::bevy_shell::game_ui) use glyphs::Glyphs;
 #[path = "battle/live_status.rs"]
 pub(super) mod live_status;
 #[path = "battle/marks.rs"]

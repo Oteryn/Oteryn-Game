@@ -18,7 +18,7 @@ pub(super) enum Kind {
 pub(in crate::bevy_shell::game_ui::hud) struct Mark(EntityRef, Kind);
 
 #[derive(Default)]
-pub(in crate::bevy_shell::game_ui::hud) struct Glyphs {
+pub(in crate::bevy_shell::game_ui) struct Glyphs {
     graphics: Option<Arc<TibiaGraphics>>,
     shields: [Option<Handle<Image>>; SHIELD_ICONS],
     skulls: [Option<Handle<Image>>; SKULL_ICONS],
@@ -51,14 +51,8 @@ pub(super) fn spawn(commands: &mut Commands, actor: EntityRef, kind: Kind) -> En
 }
 
 impl Glyphs {
-    pub(super) fn project(
-        &mut self,
-        graphics: Option<Arc<TibiaGraphics>>,
-        party: &[PartyIcon],
-        images: &mut Assets<Image>,
-        time: &Time<Real>,
-        marks: &mut Query<(&Mark, &mut ImageNode, &mut Node)>,
-    ) {
+    /// Forgets the pictures of another graphics bundle.
+    fn follow(&mut self, graphics: Option<Arc<TibiaGraphics>>) {
         let same_graphics = match (&self.graphics, &graphics) {
             (None, None) => true,
             (Some(old), Some(new)) => Arc::ptr_eq(old, new),
@@ -69,6 +63,34 @@ impl Glyphs {
             self.shields.fill(None);
             self.skulls.fill(None);
         }
+    }
+
+    /// The picture of one skull, by its number on the wire.
+    pub(in crate::bevy_shell::game_ui) fn skull(
+        &mut self,
+        graphics: Option<Arc<TibiaGraphics>>,
+        value: u8,
+        images: &mut Assets<Image>,
+    ) -> Option<Handle<Image>> {
+        self.follow(graphics);
+        let entry = self.skulls.get_mut(usize::from(value).checked_sub(1)?)?;
+        let pixels = self.graphics.as_ref().and_then(|art| art.skull(value));
+        Some(
+            entry
+                .get_or_insert_with(|| images.add(glyph_image(pixels, Kind::Skull, value)))
+                .clone(),
+        )
+    }
+
+    pub(super) fn project(
+        &mut self,
+        graphics: Option<Arc<TibiaGraphics>>,
+        party: &[PartyIcon],
+        images: &mut Assets<Image>,
+        time: &Time<Real>,
+        marks: &mut Query<(&Mark, &mut ImageNode, &mut Node)>,
+    ) {
+        self.follow(graphics);
         for (mark, mut image, mut node) in marks {
             let value =
                 party

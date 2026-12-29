@@ -8,6 +8,7 @@ use oteryn_session::{ChaseMode, EntityRef, FightMode};
 
 #[path = "hud/battle.rs"]
 mod battle;
+pub(super) use battle::Glyphs;
 #[cfg(test)]
 pub(super) use battle::live_state_tests as wire_tests;
 #[path = "hud/blessings.rs"]

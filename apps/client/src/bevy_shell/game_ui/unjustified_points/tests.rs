@@ -79,9 +79,9 @@ fn toolbar_pvp_reply_projects_risk_timer_and_controls() -> Result {
             .single(world)?;
         assert_eq!(details.display == Display::Flex, expanded);
         let summary = world
-            .query_filtered::<&Node, With<Summary>>()
+            .query_filtered::<&Node, With<summary::Summary>>()
             .single(world)?;
-        assert_eq!(summary.display == Display::Flex, !expanded);
+        assert_eq!(summary.display, Display::Flex);
         if i == 2 {
             break;
         }
@@ -132,14 +132,13 @@ fn toolbar_pvp_reply_projects_risk_timer_and_controls() -> Result {
         .party_skull_panel();
     assert_eq!(timer_text(&panel, 0), "Red skull: 61s remaining");
     assert!(timer_text(&panel, 60001).contains("0s remaining"));
-    let refresh = app
-        .world_mut()
-        .query::<(Entity, &Control)>()
-        .iter(app.world())
-        .find(|(_, c)| !c.close)
-        .map(|(e, _)| e)
-        .ok_or("refresh")?;
-    app.world_mut().trigger(Activate { entity: refresh });
+    let tick = |app: &mut App, seconds| {
+        app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+            std::time::Duration::from_secs(seconds),
+        ));
+        app.update();
+    };
+    tick(&mut app, 3);
     let crate::combat_input::PlayCommand::Feature(refresh_command) = receiver.try_recv()? else {
         return Err("refresh command".into());
     };
@@ -152,9 +151,8 @@ fn toolbar_pvp_reply_projects_risk_timer_and_controls() -> Result {
             payload: vec![0],
         },
     );
-    app.update();
+    tick(&mut app, 0);
     assert_eq!(app.world().resource::<State>().root, root);
-    assert!(app.world().get::<Control>(refresh).is_some());
     assert_eq!(risk_count(&mut app), 0);
     assert!(
         app.world_mut()
@@ -162,10 +160,7 @@ fn toolbar_pvp_reply_projects_risk_timer_and_controls() -> Result {
             .iter(app.world())
             .any(|text| text.0.contains("Invalid PvP status reply"))
     );
-    app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
-        std::time::Duration::from_secs(3),
-    ));
-    app.update();
+    tick(&mut app, 3);
     let crate::combat_input::PlayCommand::Feature(live) = receiver.try_recv()? else {
         return Err("bounded live PvP query missing".into());
     };
@@ -185,10 +180,7 @@ fn toolbar_pvp_reply_projects_risk_timer_and_controls() -> Result {
             payload: refreshed.encode().map_err(|e| format!("{e:?}"))?,
         },
     );
-    app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
-        std::time::Duration::ZERO,
-    ));
-    app.update();
+    tick(&mut app, 0);
     assert_eq!(risk_count(&mut app), 6);
     assert!(
         app.world_mut()
@@ -198,11 +190,8 @@ fn toolbar_pvp_reply_projects_risk_timer_and_controls() -> Result {
     );
     let close = app
         .world_mut()
-        .query::<(Entity, &Control)>()
-        .iter(app.world())
-        .find(|(_, c)| c.close)
-        .map(|(e, _)| e)
-        .ok_or("close")?;
+        .query_filtered::<Entity, With<Control>>()
+        .single(app.world())?;
     app.world_mut().trigger(Activate { entity: close });
     app.update();
     assert!(app.world().resource::<State>().root.is_none());
