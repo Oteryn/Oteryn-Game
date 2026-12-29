@@ -1,6 +1,7 @@
 //! Drefia's paired gates, Premium exploration credit, chosen guardians and personal coffin.
 use super::{
     TestResult,
+    classic_quest_native_fixtures::walkable,
     explorer_brooch_journey_fixtures::{chest, claims, rewards, use_expect, walk_to},
     fixture::debug,
     quest_catalogue_chests_fixtures::cases,
@@ -30,8 +31,8 @@ fn medusa_shield_full_journey() -> TestResult {
     // The two action-1060 doors are in region-z11-x129-y126.b3.
     let place = Place {
         from: tile(32986, 32388, -12),
-        to: tile(33060, 32414, -10),
-        start: tile(33031, 32398, -11),
+        to: tile(33060, 32420, -7),
+        start: tile(32996, 32413, -7),
     };
     walk_premium("medusa_shield_full", place, |w| Box::pin(play(w)))?;
     eprintln!(
@@ -75,6 +76,18 @@ async fn play(w: &mut Walk<'_, '_, '_, '_>) -> TestResult {
         ],
     )
     .ok_or("movement capabilities")?;
+    // Fandom's main entrance. The retained third floor has an open hole
+    // (607), so the player can descend without using the shovel (606 -> 607).
+    for tool in ["oteryn:item.tibia.i3003", "oteryn:item.tibia.i3457"] {
+        w.give(tool, tile(32996, 32413, -7)).await?;
+    }
+    for landing in [
+        tile(32996, 32413, -8),
+        tile(32997, 32397, -11),
+        tile(33031, 32398, -11),
+    ] {
+        walk_to(w.owner, w.admitted, landing).await?;
+    }
     let west = tile(33032, 32398, -11);
     let east = tile(33037, 32398, -11);
     level(w.owner, w.admitted, minimum - 1).await?;
@@ -108,7 +121,7 @@ async fn play(w: &mut Walk<'_, '_, '_, '_>) -> TestResult {
         (
             "42000-43999",
             "oteryn:spawn.x32987_y32406_z12",
-            0,
+            0usize,
             "oteryn:creature.vampire",
             631,
         ),
@@ -137,11 +150,33 @@ async fn play(w: &mut Walk<'_, '_, '_, '_>) -> TestResult {
             .map(|r| &r["declaration"])
             .find(|d| d["identity"]["key"] == group)
             .ok_or(group)?;
-        let point = &spawn["points"][index as usize];
+        let point = &spawn["points"][index];
         assert_eq!(point["creature"], creature);
         let mut at: Position = serde_json::from_value(point["cell"].clone())?;
         at.floor = -at.floor;
-        w.stand(tile(at.x + 1, at.y, at.floor)).await?;
+        let beside = [
+            (1, 0),
+            (0, 1),
+            (-1, 0),
+            (0, -1),
+            (1, 1),
+            (1, -1),
+            (-1, 1),
+            (-1, -1),
+        ]
+        .into_iter()
+        .filter_map(|(dx, dy)| {
+            Some(Position {
+                x: at.x.checked_add_signed(dx)?,
+                y: at.y.checked_add_signed(dy)?,
+                ..at
+            })
+        })
+        .find(|p| walkable(w.owner, *p))
+        .ok_or_else(|| format!("no approach to {group}"))?;
+        w.stand(tile(beside.x, beside.y, beside.floor))
+            .await
+            .map_err(|e| format!("guardian approach {beside:?}: {e}"))?;
         let actor = admit_room_boss(w.owner, creature, at).await?;
         lethal_creature(w.owner, w.admitted, actor, command, creature).await?;
         w.owner
@@ -166,10 +201,14 @@ async fn play(w: &mut Walk<'_, '_, '_, '_>) -> TestResult {
         assert_eq!(claim, key);
         assert_eq!(bag, &case.root);
         assert_eq!(original.get_or_insert_with(|| instance.clone()), instance);
-        let children:Vec<(String,i64)>=sqlx::query_as("SELECT i.definition_production_key, i.quantity::bigint
+        let children: Vec<(String, i64)> = sqlx::query_as(
+            "SELECT i.definition_production_key, i.quantity::bigint
              FROM game_item_nested_entries e JOIN game_item_instances i USING(item_instance_id)
-             WHERE e.parent_item_instance_id=encode($1,'hex')::uuid ORDER BY i.definition_production_key LIMIT 4")
-            .bind(instance).fetch_all(&w.h.pool).await?;
+             WHERE e.parent_item_instance_id=encode($1,'hex')::uuid ORDER BY i.definition_production_key LIMIT 4",
+        )
+        .bind(instance)
+        .fetch_all(&w.h.pool)
+        .await?;
         // Crystal 201189f8 data-global/startup/tables/chest.lua:2017-2024.
         assert_eq!(
             children,
