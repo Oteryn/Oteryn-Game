@@ -4877,6 +4877,8 @@ async fn companion_behavior(
         }
         client.service_liveness(Duration::from_millis(25)).await?;
     }
+    // In a corridor the owner stands between the two, and its own fists kill the rat first.
+    open_ground(client, world, &[owned]).await?;
     // The creature can also lose its enemy to another fighter; the next one is attacked then.
     let mut lost = Vec::new();
     let mut avoided = excluded.to_vec();
@@ -4898,7 +4900,7 @@ async fn companion_behavior(
 }
 
 /// Enemies a companion is sent at before its attack counts as missing.
-const COMPANION_ENEMIES: usize = 3;
+const COMPANION_ENEMIES: usize = 6;
 
 /// Selects one enemy and waits for the companion's own damage on it. The inner error names an
 /// enemy that left the view or survived unhurt.
