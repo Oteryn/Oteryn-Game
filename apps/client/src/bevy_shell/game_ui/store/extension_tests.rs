@@ -164,12 +164,24 @@ fn banner_displayed(app: &mut App, top: f32) -> bool {
         })
 }
 
+fn step_banner(app: &mut App, forward: bool) -> ResultTest {
+    let entity = app
+        .world_mut()
+        .query::<(Entity, &extensions::BannerStep)>()
+        .iter(app.world())
+        .find_map(|(entity, step)| (step.forward == forward).then_some(entity))
+        .ok_or("banner arrow")?;
+    app.world_mut().trigger(Activate { entity });
+    app.update();
+    Ok(())
+}
+
 fn edit_name(app: &mut App, value: &str) -> ResultTest {
     let entity = app
         .world_mut()
         .query::<(Entity, &Field)>()
         .iter(app.world())
-        .find_map(|(entity, field)| (field.0 == 4).then_some(entity))
+        .find_map(|(entity, field)| (field.0 == NEW_NAME).then_some(entity))
         .ok_or("Character Name Change input")?;
     app.world_mut()
         .entity_mut(entity)
@@ -250,8 +262,40 @@ fn store_gap_0586_home() -> ResultTest {
                     .advance_by(Duration::from_secs(5));
                 app.update();
                 assert!(text(&mut app).contains("Armoured Archer"));
+                // Each arrow shows the neighbouring picture and gives it its full time.
+                app.world_mut()
+                    .resource_mut::<Time<Real>>()
+                    .advance_by(Duration::from_secs(4));
+                step_banner(&mut app, false)?;
+                assert!(text(&mut app).contains("Podium of Tenacity"));
+                app.world_mut()
+                    .resource_mut::<Time<Real>>()
+                    .advance_by(Duration::from_secs(4));
+                app.update();
+                assert!(text(&mut app).contains("Podium of Tenacity"));
+                step_banner(&mut app, true)?;
+                assert!(text(&mut app).contains("Armoured Archer"));
+
+                // A product of the home opens among the products.
+                click(&mut app, Kind::Open(0))?;
+                let opened = receive(
+                    &mut peer,
+                    browse::COMMAND_TYPE,
+                    b"SBQ1\x08\0featured\x0a\0store:test\0\0\0",
+                )
+                .await?;
+                respond(
+                    &mut peer,
+                    opened,
+                    &result.encode().map_err(|e| format!("{e:?}"))?,
+                )
+                .await?;
+                until(|| self::link(&app).is_ok_and(|link| !link.store_panel().pending)).await?;
+                app.update();
                 click(&mut app, Kind::Buy)?;
-                assert!(text(&mut app).contains("Buy Recently added mount"));
+                assert!(text(&mut app).contains(
+                    "Do you want to buy the product \"Recently added mount\" for 100 regular coins?"
+                ));
                 Ok(())
             })
     })
@@ -279,8 +323,9 @@ fn store_gap_0587_name_input() -> ResultTest {
                 .await?;
                 until(|| !link.store_panel().pending).await?;
                 app.update();
-                assert!(text(&mut app).contains("New character name"));
-                click_caption(&mut app, "Check name")?;
+                click(&mut app, Kind::Buy)?;
+                assert!(text(&mut app).contains("Please enter the new name for your character:"));
+                click_caption(&mut app, "Ok")?;
                 let invalid = receive(&mut peer, wire::COMMAND_TYPE_NAME_INPUT, b"").await?;
                 respond(&mut peer, invalid, &[0]).await?;
                 until(|| self::link(&app).is_ok_and(|link| !link.store_panel().pending)).await?;
@@ -289,7 +334,7 @@ fn store_gap_0587_name_input() -> ResultTest {
 
                 edit_name(&mut app, "Al Dric")?;
                 assert!(!text(&mut app).contains("Name has invalid syntax"));
-                click_caption(&mut app, "Check name")?;
+                click_caption(&mut app, "Ok")?;
                 let stale = receive(&mut peer, wire::COMMAND_TYPE_NAME_INPUT, b"Al Dric").await?;
                 edit_name(&mut app, "Al  Dric")?;
                 respond(&mut peer, stale, &[1]).await?;
@@ -297,7 +342,7 @@ fn store_gap_0587_name_input() -> ResultTest {
                 app.update();
                 assert!(!text(&mut app).contains("Name syntax is valid"));
 
-                click_caption(&mut app, "Check name")?;
+                click_caption(&mut app, "Ok")?;
                 let current =
                     receive(&mut peer, wire::COMMAND_TYPE_NAME_INPUT, b"Al  Dric").await?;
                 respond(&mut peer, current, &[0]).await?;
@@ -306,15 +351,12 @@ fn store_gap_0587_name_input() -> ResultTest {
                 assert!(text(&mut app).contains("Name has invalid syntax"));
 
                 edit_name(&mut app, "Al Dric")?;
-                click_caption(&mut app, "Check name")?;
+                click_caption(&mut app, "Ok")?;
                 let valid = receive(&mut peer, wire::COMMAND_TYPE_NAME_INPUT, b"Al Dric").await?;
                 respond(&mut peer, valid, &[1]).await?;
                 until(|| self::link(&app).is_ok_and(|link| !link.store_panel().pending)).await?;
                 app.update();
-                assert!(text(&mut app).contains("Name syntax is valid"));
-                click(&mut app, Kind::Buy)?;
-                assert!(text(&mut app).contains("New character name: Al Dric"));
-                click(&mut app, Kind::Confirm)?;
+                // The accepted name is bought at once.
 
                 let frame = tokio::time::timeout(DEADLINE, read_frame(&mut peer)).await??;
                 let envelope = protocol::decode_wire_envelope(&frame)?;
@@ -424,7 +466,7 @@ fn prior_completion_clears(hireling: bool, next_kind: u32, refusal: &'static str
                         .query::<(&Field, &mut EditableText)>()
                         .iter_mut(app.world_mut())
                     {
-                        if field.0 == 0 {
+                        if field.0 == HIRELING {
                             *value = EditableText::new("Morgan");
                         }
                     }

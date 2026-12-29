@@ -82,11 +82,11 @@ fn store(size: [u32; 2], total: u64) -> TestResult<Live> {
 fn buy_small(live: &mut Live) -> TestResult<(u64, wire::StorePurchaseRequest)> {
     let client = &mut live.client;
     client.click_scrolled("the second offer", action(Kind::Product(1)))?;
-    live.reads("Price: 40 TIBIA_COIN", window)?;
+    live.reads("40 coins", window)?;
     live.client
         .click_scrolled("the Buy button", action(Kind::Buy))?;
     live.reads(
-        "Buy Small box for 40 TIBIA_COIN?\nOffer: store:test-small",
+        "Do you want to buy the product \"Small box\" for 40 regular coins?",
         window,
     )?;
     live.client
@@ -157,7 +157,8 @@ fn a_refused_purchase_says_why_and_is_not_sent_again() -> TestResult {
                 window,
             )?;
             live.client
-                .click_scrolled("the Products tab", action(Kind::Products))?;
+                .click_scrolled("the Ok of the refusal", action(Kind::Dismiss))?;
+            // The shown offers may be out of date, so they are read again.
             live.request(browse::COMMAND_TYPE)?;
         }
         Ok(())
@@ -176,13 +177,14 @@ fn uuid(id: &[u8; 16]) -> String {
     )
 }
 
-/// Asks the server to review a gift of 25 coins and returns the number of the request.
+/// Gives 25 coins in the transfer window and returns the number of the first request.
 fn review(live: &mut Live, recipient: &str) -> TestResult<u64> {
     let client = &mut live.client;
-    client.click_scrolled("the Gift coins tab", action(Kind::Gift))?;
-    client.option_type("the recipient", field(0), recipient)?;
-    client.option_type("the coins", field(1), "25")?;
-    client.click_scrolled("the Review button", action(Kind::GiftControl(0)))?;
+    client.click_scrolled("the Transfer coins button", action(Kind::Transfer))?;
+    client.option_type("the recipient", field(RECIPIENT), recipient)?;
+    live.reads("Amount to gift: 25", window)?;
+    let client = &mut live.client;
+    client.click_scrolled("the Gift button", action(Kind::GiftControl(0)))?;
     let (id, payload) = live.request(coin_transfer::COMMAND)?;
     assert_eq!(
         coin_transfer::decode(&payload).map_err(|error| format!("{error:?}"))?,
@@ -219,10 +221,7 @@ fn twenty_five_coins_go_to_the_reviewed_player() -> TestResult {
                     r#"{{"result":"ok","quote":"{quote}","recipient":"Alice","amount":"25","expires_in_seconds":60,"transferable":"100","non_transferable":"50"}}"#
                 ),
             )?;
-            live.reads("Reviewed recipient: Alice; coins: 25", window)?;
-            live.reads("Review gift to Alice: 25 coins. Balance: 150.", window)?;
-            live.client
-                .click_scrolled("the gift's confirmation", action(Kind::GiftControl(1)))?;
+            // The server's quote names the same gift, so it goes out without a second question.
             let (id, payload) = live.request(coin_transfer::COMMAND)?;
             let sent = coin_transfer::decode(&payload).map_err(|error| format!("{error:?}"))?;
             assert_eq!(
@@ -245,7 +244,8 @@ fn twenty_five_coins_go_to_the_reviewed_player() -> TestResult {
             )?;
             // The next command reads the new balance: the gift itself was sent once.
             live.request(browse::COMMAND_TYPE)?;
-            live.reads(&format!("Gift receipt: {operation}"), window)?;
+            live.reads("Gift receipt:", window)?;
+            assert!(!live.says(&operation), "the number of the gift");
             live.reads("Balance after: 125", window)?;
         }
         Ok(())
@@ -264,8 +264,12 @@ fn a_refused_gift_says_why_and_offers_no_confirmation() -> TestResult {
                 window,
             )?;
             let app = &mut live.client.app;
-            let confirm = action(Kind::GiftControl(1))(app).ok_or("the confirmation")?;
-            assert!(app.world().get::<InteractionDisabled>(confirm).is_some());
+            assert!(action(Kind::GiftControl(3))(app).is_none(), "a retry");
+            live.client
+                .click_scrolled("the Ok of the refusal", action(Kind::Dismiss))?;
+            live.client.wait("the box has gone", |app| {
+                action(Kind::Dismiss)(app).is_none()
+            })?;
         }
         Ok(())
     })

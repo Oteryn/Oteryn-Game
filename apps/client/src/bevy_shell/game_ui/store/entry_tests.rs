@@ -436,8 +436,8 @@ fn store_search_after_refused_cyclopedia_xp_boost_from_recent_uses_browse() -> R
     assert!(!link(&app)?.store_browse_page(&panel, 1));
     assert!(!link(&app)?.store_browse_page(&panel, -1));
     assert!(rx.try_recv().is_err());
-    click(&mut app, Kind::Search)?;
-    query(&mut rx)?;
+    search(&mut app, "XP Boost")?;
+    assert_eq!(query(&mut rx)?.search, "XP Boost");
     Ok(())
 }
 
@@ -447,15 +447,19 @@ fn store_refused_category_from_recent_then_search_sends_browse_6118() -> ResultT
     click(&mut app, Kind::Category(2))?;
     assert_eq!(query(&mut rx)?.category, "cosmetics.outfits");
     refuse(&mut app, &outbox);
-    click(&mut app, Kind::Search)?;
-    assert_eq!(query(&mut rx)?.category, "cosmetics.outfits");
+    search(&mut app, "Sword")?;
+    let found = query(&mut rx)?;
+    assert_eq!(
+        (found.category.as_str(), found.search.as_str()),
+        ("featured", "Sword")
+    );
     Ok(())
 }
 
 fn search(app: &mut App, value: &str) -> ResultTest {
     let world = app.world_mut();
     for (field, mut text) in world.query::<(&Field, &mut EditableText)>().iter_mut(world) {
-        if field.0 == 3 {
+        if field.0 == SEARCH {
             *text = EditableText::new(value);
         }
     }
@@ -475,13 +479,13 @@ fn refused_search() -> Result<(App, Receiver, Outbox), Box<dyn std::error::Error
 }
 
 #[test]
-fn store_refused_search_keeps_draft_for_next_category_request() -> ResultTest {
+fn store_category_after_a_refused_search_shows_all_of_its_products() -> ResultTest {
     let (mut app, mut rx, _) = refused_search()?;
     click(&mut app, Kind::Category(2))?;
     let proposed = query(&mut rx)?;
     assert_eq!(proposed.category, "cosmetics.outfits");
-    assert_eq!(proposed.search, "Shield");
-    assert_eq!(app.world().resource::<State>().fields[3], "Shield");
+    assert_eq!(proposed.search, "");
+    assert_eq!(app.world().resource::<State>().fields[SEARCH], "");
     Ok(())
 }
 

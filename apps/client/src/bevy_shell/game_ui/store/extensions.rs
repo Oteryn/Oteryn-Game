@@ -16,8 +16,16 @@ pub(super) fn register_art(app: &mut App) {
 pub(super) struct Banner {
     data: Banners,
     image: Entity,
-    started: Option<Duration>,
+    /// Since when the shown picture stands; none until the next frame starts its time.
+    since: Option<Duration>,
+    index: usize,
     active: Option<usize>,
+}
+/// An arrow at a side of the banner; `forward` is the right one.
+#[derive(Component, Clone, Copy)]
+pub(super) struct BannerStep {
+    pub(super) banner: Entity,
+    pub(super) forward: bool,
 }
 
 impl Banner {
@@ -25,7 +33,8 @@ impl Banner {
         Self {
             data,
             image,
-            started: None,
+            since: None,
+            index: 0,
             active: None,
         }
     }
@@ -39,18 +48,21 @@ pub(super) fn rotate_banners(
 ) {
     let now = time.as_deref().map_or(Duration::ZERO, Time::elapsed);
     for (mut banner, mut caption) in &mut banners {
-        let started = banner.started.unwrap_or(now);
-        if banner.started.is_none() {
-            banner.started = Some(started);
+        let delay = Duration::from_secs(u64::from(banner.data.delay_seconds.max(1)));
+        let since = *banner.since.get_or_insert(now);
+        let turns = now.saturating_sub(since).as_secs() / delay.as_secs();
+        if turns > 0 {
+            let count = banner.data.images.len().max(1);
+            banner.index = (banner.index + turns as usize) % count;
+            banner.since = Some(since + delay * turns as u32);
         }
-        let index = ((now.saturating_sub(started).as_secs() / u64::from(banner.data.delay_seconds))
-            % banner.data.images.len() as u64) as usize;
+        let index = banner.index;
         let Ok((mut image, mut node)) = images.get_mut(banner.image) else {
             continue;
         };
         if banner.active != Some(index) {
             // Map protocol keys to the two original illustrations in the embedded sheet.
-            let (title, top) = match banner.data.images[index].as_str() {
+            let (title, top) = match banner.data.images.get(index).map_or("", String::as_str) {
                 "home/banner_armouredarcher.png" => ("Armoured Archer", Some(0.)),
                 "home/banner_podiumoftenacity.png" => ("Podium of Tenacity", Some(512.)),
                 _ => ("Promotional artwork unavailable", None),
@@ -75,6 +87,28 @@ pub(super) fn rotate_banners(
     }
 }
 
+/// A click on an arrow shows the neighbouring banner and gives it its full time.
+pub(super) fn step_banner(
+    event: On<Activate>,
+    steps: Query<&BannerStep>,
+    mut banners: Query<&mut Banner>,
+    guard: ModalGuard,
+) {
+    if !guard.allows(event.entity) {
+        return;
+    }
+    let Ok(step) = steps.get(event.entity) else {
+        return;
+    };
+    let Ok(mut banner) = banners.get_mut(step.banner) else {
+        return;
+    };
+    let count = banner.data.images.len().max(1);
+    let by = if step.forward { 1 } else { count - 1 };
+    banner.index = (banner.index + by) % count;
+    banner.since = None;
+}
+
 #[derive(Component)]
 pub(super) struct NameFeedback;
 
@@ -87,7 +121,7 @@ pub(super) fn name_feedback(
     let Some(snapshot) = &state.seen else {
         return;
     };
-    let Some((_, text)) = fields.iter().find(|(field, _)| field.0 == 4) else {
+    let Some((_, text)) = fields.iter().find(|(field, _)| field.0 == NEW_NAME) else {
         return;
     };
     let status = snapshot

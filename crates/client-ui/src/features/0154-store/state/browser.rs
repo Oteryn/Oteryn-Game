@@ -307,12 +307,16 @@ pub fn reload_page(panel: &mut StorePanel) -> Option<ServerMechanicCommand> {
     Some(command)
 }
 
-/// Ask for the Character Name Change offer by its stable key; it can sit on any page.
-pub fn open_name_change(panel: &mut StorePanel) -> Option<ServerMechanicCommand> {
-    let command = browse(panel, "featured", store::CHARACTER_NAME_CHANGE_OFFER, 0, 0)?;
+/// Open an offer among its category by its stable key; it can sit on any page of the category.
+pub fn open_offer(
+    panel: &mut StorePanel,
+    category: &str,
+    offer: &str,
+) -> Option<ServerMechanicCommand> {
+    let command = browse(panel, category, offer, 0, 0)?;
     if let Some(pending) = &mut panel.browser.pending {
         pending.choice = Choice::Offer {
-            key: store::CHARACTER_NAME_CHANGE_OFFER.into(),
+            key: offer.into(),
             tokens: false,
         };
     }

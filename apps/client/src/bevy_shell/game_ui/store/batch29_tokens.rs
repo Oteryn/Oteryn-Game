@@ -81,7 +81,7 @@ fn buy(played: &mut Played) -> TestResult {
     played
         .client
         .click_scrolled("the Buy button", action(Kind::Buy))?;
-    played.reads("Buy War Boar for 40 COSMETIC_TOKEN?\nOffer: store:test-boar")?;
+    played.reads("Do you want to buy the product \"War Boar\" for 40 cosmetic tokens?")?;
     let early = played.unread(cosmetic_tokens::PURCHASE);
     assert!(early.is_empty(), "bought without the confirmation");
     played
@@ -132,16 +132,22 @@ fn the_second_mount_is_paid_with_tokens_and_no_coins() -> TestResult {
             played
                 .client
                 .click_scrolled("the second mount", action(Kind::Product(1)))?;
-            played.reads("Price: 40 TIBIA_COIN")?;
+            played.reads("40 coins")?;
             played
                 .client
                 .click_scrolled("the token price", action(Kind::TokenPayment))?;
-            played.reads("Price: 40 COSMETIC_TOKEN")?;
+            played.reads("40 tokens")?;
             buy(&mut played)?;
             played.reads("Purchase completed.")?;
             // The new balance is the server's answer after the purchase.
-            played.reads("Cosmetic Tokens (this character): 210")?;
-            played.reads("Coin balance: 700")?;
+            played.texts("the spent tokens and the kept coins", |texts| {
+                ["Cosmetic Tokens (this character): 210", "Coin balance: 700"]
+                    .iter()
+                    .all(|part| texts.iter().any(|text| text == part))
+            })?;
+            played
+                .client
+                .click_scrolled("the Ok of the purchase", action(Kind::Dismiss))?;
 
             buy(&mut played)?;
             played.reads("You do not have enough of the selected currency for this purchase.")?;

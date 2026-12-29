@@ -150,21 +150,6 @@ impl PlayLink {
     }
 
     #[cfg(bevy_shell)]
-    pub(crate) fn store_browse_recent(&self, search: &str, sort: u8, step: i8) {
-        let mut mailbox = lock(&self.mailbox);
-        if let Some(command) =
-            oteryn_client_ui::store::browse_recent(&mut mailbox.store, search, sort, step)
-            && self
-                .commands
-                .send(PlayCommand::ServerMechanic(command))
-                .is_err()
-        {
-            mailbox.store.abandon_browse();
-            mailbox.store.feedback = Some(tr!("The session has ended").into());
-        }
-    }
-
-    #[cfg(bevy_shell)]
     pub(crate) fn store_validate_name(&self, name: &str) -> bool {
         use oteryn_client_ui::store::{self, NameInputStatus};
         let mut mailbox = lock(&self.mailbox);
@@ -391,21 +376,12 @@ impl PlayLink {
         }
     }
 
-    /// Selects the Character Name Change offer, loading it unless the shown page has it.
+    /// Opens one offer among the products of its category.
     #[cfg(bevy_shell)]
-    pub(crate) fn store_open_name_change(&self) -> bool {
+    pub(crate) fn store_open_offer(&self, category: &str, offer: &str) -> bool {
         let mut mailbox = lock(&self.mailbox);
         let store = &mut mailbox.store;
-        let shown = store.browser.page.as_ref().and_then(|page| {
-            page.products.iter().position(|product| {
-                product.offer.offer_key
-                    == oteryn_client_runtime::cui3::store::CHARACTER_NAME_CHANGE_OFFER
-            })
-        });
-        if let Some(index) = shown {
-            return oteryn_client_ui::store::select_product(store, index);
-        }
-        let Some(command) = oteryn_client_ui::store::open_name_change(store) else {
+        let Some(command) = oteryn_client_ui::store::open_offer(store, category, offer) else {
             return false;
         };
         if self

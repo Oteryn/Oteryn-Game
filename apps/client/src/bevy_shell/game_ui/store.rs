@@ -1,6 +1,10 @@
-//! Coin store window over the retained catalogue, purchase and coin-transfer owners.
+//! The Store of OTClient's modules/game_store over the retained catalogue, purchase and
+//! coin-transfer owners: categories and search left, the products or the history right, the coins
+//! below, and its boxes over the window.
 mod actions;
 mod extensions;
+mod notices;
+mod offers;
 #[cfg(test)]
 mod tests;
 mod widgets;
@@ -13,12 +17,16 @@ use bevy::{
     input_focus::InputFocus, prelude::*, text::EditableText, ui::InteractionDisabled,
     ui_widgets::Activate,
 };
-use oteryn_client_runtime::cui3::store::StoreCataloguePage;
+use oteryn_client_runtime::{
+    cui3::store::cosmetic_tokens,
+    cui3::store::{CoinHistoryPage, StoreCataloguePage, StoreHistoryPage, browse::Category},
+};
 use oteryn_client_ui::{
     purchase_history,
     store::{self, StorePanel},
 };
 use oteryn_client_ui_bevy as source;
+use std::collections::BTreeMap;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Key {
     generation: u64,
@@ -32,19 +40,23 @@ struct Action {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Kind {
     Buy,
+    /// Another amount of the shown product, by its place on the page.
+    BuyOther(usize),
     Cancel,
     Category(usize),
     ClearSearch,
     Close,
     CoinCheckout,
     Confirm,
-    Gift,
+    /// The Ok of a box.
+    Dismiss,
     GiftControl(usize),
     HirelingSex(u8),
     History(bool),
-    Home,
+    HistoryBack,
     Ledger(bool),
-    NameChange,
+    /// A product of the home page, which opens it among the products.
+    Open(usize),
     Page(i8),
     Product(usize),
     Products,
@@ -59,12 +71,29 @@ enum Kind {
 enum Page {
     #[default]
     Products,
-    Gift,
     History,
     Ledger,
-    NameChange,
+}
+/// The windows that OTClient opens over the Store.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Dialog {
+    #[default]
+    None,
+    Rename,
     Transfer,
 }
+/// What the server has been asked about the gift.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Gifting {
+    Quote,
+    Transfer,
+}
+/// The places of the typed texts.
+const HIRELING: usize = 0;
+const SEX: usize = 1;
+const NEW_NAME: usize = 2;
+const SEARCH: usize = 3;
+const RECIPIENT: usize = 4;
 #[derive(Component)]
 struct Overlay;
 #[derive(Component)]
@@ -95,16 +124,80 @@ struct State {
     root: Option<Entity>,
     body: Option<Entity>,
     page: Page,
+    dialog: Dialog,
     confirmation: Option<Confirmation>,
     fields: [String; 5],
+    /// The coins to transfer.
+    coins: u32,
     /// The offer the typed purchase details belong to.
     offer: Option<String>,
-    /// The products' category, search and sort from before the Name Change lookup.
-    products: Option<(String, String, u8)>,
-    /// The player moved on from the shown purchase result.
-    notice_ended: bool,
+    categories: Vec<Category>,
+    /// The names of the offers seen so far, for the history.
+    titles: BTreeMap<String, String>,
+    purchases: Pages<StoreHistoryPage>,
+    ledger: Pages<CoinHistoryPage>,
+    /// The new name the server checks before the purchase.
+    renaming: Option<String>,
+    gifting: Option<Gifting>,
+    /// A purchase was sent and the player has not closed its result.
+    bought: bool,
+    gift_notice: bool,
+    processing_hidden: bool,
+    /// The message the player has closed.
+    read: Option<String>,
     dirty: bool,
     pending: Option<(Action, Entity)>,
+}
+/// The pages of a history that came from the server: it only leads on, so the way back is kept.
+struct Pages<T> {
+    pages: Vec<T>,
+    at: usize,
+    next: bool,
+    seen: Option<T>,
+}
+impl<T> Default for Pages<T> {
+    fn default() -> Self {
+        Self {
+            pages: Vec::new(),
+            at: 0,
+            next: false,
+            seen: None,
+        }
+    }
+}
+impl<T: Clone + PartialEq> Pages<T> {
+    fn take(&mut self, page: Option<&T>) {
+        let Some(page) = page.filter(|page| self.seen.as_ref() != Some(page)) else {
+            return;
+        };
+        if !std::mem::take(&mut self.next) {
+            self.pages.clear();
+        }
+        self.pages.push(page.clone());
+        self.at = self.pages.len() - 1;
+        self.seen = Some(page.clone());
+    }
+    fn shown(&self) -> Option<&T> {
+        self.pages.get(self.at)
+    }
+    /// Shows the next page, asking for it when it is not here yet. `None` when the server is not
+    /// on the last page any more, so the history has to start again.
+    fn forward(&mut self, ask: impl FnOnce() -> bool) -> Option<bool> {
+        if self.at + 1 < self.pages.len() {
+            self.at += 1;
+            return Some(true);
+        }
+        if self.seen.as_ref() != self.pages.last() {
+            return None;
+        }
+        self.next = ask();
+        Some(self.next)
+    }
+    fn first(&mut self) {
+        self.next = false;
+        self.at = 0;
+        self.pages.truncate(1);
+    }
 }
 pub(super) fn install(app: &mut App) {
     extensions::register_art(app);
@@ -151,11 +244,19 @@ fn project(
     let Ok((overlay, mut node)) = overlays.single_mut() else {
         return;
     };
-    let snapshot = owner
-        .play
-        .as_ref()
-        .map(|p| Snapshot::read(&p.link))
-        .filter(|s| s.store.open);
+    let read = || {
+        owner
+            .play
+            .as_ref()
+            .map(|p| Snapshot::read(&p.link))
+            .filter(|s| s.store.open)
+    };
+    let mut snapshot = read();
+    if let Some(seen) = &snapshot
+        && notices::advance(&owner, &mut state, &seen.store, &fields)
+    {
+        snapshot = read();
+    }
     let Some(snapshot) = snapshot else {
         if node.display != Display::None {
             node.display = Display::None;
@@ -199,22 +300,13 @@ fn project(
             commands.entity(root).despawn();
         }
         *state = State::default();
-        state.fields[3] = snapshot.store.browser.search.clone();
+        state.fields[SEARCH] = searched(&snapshot.store);
     } else {
         // Actions already captured their input; do not overwrite a newly selected form.
         if !state.dirty {
             for (_, field, text) in &fields {
                 state.fields[field.0] = text.value().to_string();
             }
-        }
-        if matches!(state.page, Page::Gift | Page::Transfer)
-            && state
-                .seen
-                .as_ref()
-                .is_some_and(|seen| seen.store.gift_fields != snapshot.store.gift_fields)
-        {
-            state.fields[0] = snapshot.store.gift_fields[0].clone();
-            state.fields[1] = snapshot.store.gift_fields[1].clone();
         }
         if state.seen.as_ref() != Some(&snapshot) {
             state.confirmation = None;
@@ -226,12 +318,25 @@ fn project(
         .is_some_and(|seen| seen.store.product_navigation != snapshot.store.product_navigation)
     {
         state.page = Page::Products;
-        state.products = None;
-        // A gift amount typed before must not read as a chosen hireling sex.
-        state.fields[1].clear();
-        state.fields[3] = snapshot.store.browser.search.clone();
+        state.dialog = Dialog::None;
+        state.fields[SEARCH] = searched(&snapshot.store);
     }
-    state.notice_ended &= snapshot.store.purchase.is_some();
+    if snapshot.store.confirmed_purchase.is_some() {
+        state.bought = true;
+    }
+    if snapshot.store.feedback.is_none() {
+        state.read = None;
+    }
+    if let Some(page) = &snapshot.store.browser.page {
+        state.categories.clone_from(&page.categories);
+        for product in &page.products {
+            state
+                .titles
+                .insert(product.offer.offer_key.clone(), product.offer.title.clone());
+        }
+    }
+    state.purchases.take(snapshot.history.page.as_ref());
+    state.ledger.take(snapshot.store.coin_history.page.as_ref());
     let offer = snapshot
         .store
         .catalogue
@@ -241,13 +346,10 @@ fn project(
     if let Some(offer) = offer
         && state.offer.as_ref() != Some(offer)
     {
-        // Details typed for one product must not buy another. Gifts use the same fields.
-        if state.offer.is_some() && !matches!(state.page, Page::Gift | Page::Transfer) {
-            for field in &mut state.fields[..3] {
+        // Details typed for one product must not buy another.
+        if state.offer.is_some() {
+            for field in &mut state.fields[..SEARCH] {
                 field.clear();
-            }
-            if state.page != Page::NameChange {
-                state.fields[4].clear();
             }
         }
         state.offer = Some(offer.clone());
@@ -313,25 +415,51 @@ fn keyboard(
     owner: NonSend<HostOwner>,
     mut state: ResMut<State>,
     overlays: Query<Entity, With<Overlay>>,
+    focus: Res<InputFocus>,
+    fields: Query<(Entity, &Field, &EditableText)>,
     guard: ModalGuard,
 ) {
     for event in events.read() {
         if event.state != bevy::input::ButtonState::Pressed
             || event.repeat
-            || event.key_code != KeyCode::Escape
+            || !overlays.iter().any(|e| guard.allows(e))
         {
             continue;
         }
-        if let Some(key) = state.key
-            && overlays.iter().any(|e| guard.allows(e))
-        {
-            let kind = if state.confirmation.is_some() {
-                Kind::Cancel
-            } else {
-                Kind::Close
-            };
-            actions::perform(&owner, &mut state, Action { key, kind }, Default::default());
+        let Some(key) = state.key else {
+            continue;
+        };
+        match event.key_code {
+            KeyCode::Escape => {
+                let kind = notices::escape(&state);
+                let values = state.fields.clone();
+                actions::perform(&owner, &mut state, Action { key, kind }, values);
+            }
+            KeyCode::Enter | KeyCode::NumpadEnter => {
+                let focused = focus.get().and_then(|id| fields.get(id).ok());
+                let Some((entity, field, _)) = focused else {
+                    continue;
+                };
+                let kind = match field.0 {
+                    SEARCH => Kind::Search,
+                    NEW_NAME => Kind::ValidateName,
+                    RECIPIENT => Kind::GiftControl(0),
+                    _ => continue,
+                };
+                actions::submit(&owner, &mut state, Action { key, kind }, entity, &fields);
+            }
+            _ => {}
         }
+    }
+}
+/// The words of the shown search. A product opened from the home is found by its key, which is not
+/// for the player.
+fn searched(panel: &StorePanel) -> String {
+    let search = &panel.browser.search;
+    if search.starts_with("store:") {
+        String::new()
+    } else {
+        search.clone()
     }
 }
 const HIRE_OFFER: &str = "store:hireling:25440";
@@ -345,7 +473,7 @@ fn hireling_sexes() -> [(u8, &'static str); 2] {
 fn hireling_sex(fields: &[String; 5]) -> Option<&'static str> {
     hireling_sexes()
         .into_iter()
-        .find_map(|(sex, name)| (fields[1] == sex.to_string()).then_some(name))
+        .find_map(|(sex, name)| (fields[SEX] == sex.to_string()).then_some(name))
 }
 fn hiring(quote: &StoreCataloguePage) -> bool {
     quote
@@ -356,30 +484,4 @@ fn hiring(quote: &StoreCataloguePage) -> bool {
 /// No Store request can start while another one, or a gift, is on its way.
 fn idle(panel: &StorePanel) -> bool {
     panel.selected && !panel.pending && panel.gift.pending.is_none()
-}
-fn buy_enabled(panel: &StorePanel, fields: &[String; 5]) -> bool {
-    if !idle(panel) {
-        return false;
-    }
-    let Some(quote) = store::confirmation_quote(panel) else {
-        return false;
-    };
-    let Some(offer) = quote.offers.first() else {
-        return false;
-    };
-    if offer.offer_key == oteryn_client_runtime::cui3::store::CHARACTER_NAME_CHANGE_OFFER
-        && (!panel.name_input_supported
-            || !matches!(&panel.name_input, Some((name, store::NameInputStatus::Valid)) if *name == fields[4]))
-    {
-        return false;
-    }
-    if hiring(&quote) && hireling_sex(fields).is_none() {
-        return false;
-    }
-    let balance = match offer.currency.as_str() {
-        "TIBIA_COIN" => Some(quote.total_coins),
-        "COSMETIC_TOKEN" if panel.token_supported => panel.cosmetic_tokens,
-        _ => None,
-    };
-    balance.is_some_and(|balance| balance >= offer.price)
 }
