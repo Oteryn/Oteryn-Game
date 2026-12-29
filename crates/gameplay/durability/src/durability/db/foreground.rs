@@ -1,4 +1,5 @@
 //! Bounded foreground preference for the single ready durability holder.
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::{Duration, Instant};
@@ -12,6 +13,8 @@ struct State {
     active: Option<Instant>,
     background_turn_until: Option<Instant>,
     active_background: Option<Weak<OnceLock<Instant>>>,
+    /// When each scheduled job that waits for a turn was first refused since its last pass.
+    refused: HashMap<super::Site, Instant>,
 }
 
 pub(super) const BACKGROUND_HANDOFF: Duration = Duration::from_millis(100);
@@ -20,6 +23,14 @@ pub(super) const BACKGROUND_HANDOFF: Duration = Duration::from_millis(100);
 /// may hold its demand over long waits that need no holder; without this limit the scheduled
 /// work of a World with players shared one pass per window while the holder stood idle.
 const FOREGROUND_QUIET: Duration = Duration::from_millis(100);
+
+/// How long one scheduled job may be refused before its next attempt waits for a turn. All
+/// scheduled jobs share one turn per foreground window, so without this limit a job that asks
+/// less often than the others never got one while the World was busy.
+const BACKGROUND_PATIENCE: Duration = Duration::from_secs(10);
+
+/// How long such an attempt waits for the holder's return; foreground owners wait behind it.
+pub(super) const OVERDUE_WAIT: Duration = Duration::from_secs(1);
 
 impl State {
     fn prefers_foreground(&self, now: Instant) -> bool {
@@ -226,6 +237,29 @@ impl HolderPriority {
         true
     }
 
+    /// Records a refusal of the scheduled job at `site`; whether it has waited too long.
+    pub(super) fn refused_too_long(&self, site: super::Site, now: Instant) -> bool {
+        self.state.lock().is_ok_and(|mut state| {
+            let since = *state.refused.entry(site).or_insert(now);
+            now.saturating_duration_since(since) >= BACKGROUND_PATIENCE
+        })
+    }
+
+    pub(super) fn had_turn(&self, site: super::Site) {
+        if let Ok(mut state) = self.state.lock() {
+            state.refused.remove(&site);
+        }
+    }
+
+    /// Ends the foreground window and keeps the next return of the holder for scheduled work.
+    /// The background checkout that takes it starts a new foreground window.
+    pub(super) fn claim_background_turn(&self, now: Instant, until: Instant) {
+        if let Ok(mut state) = self.state.lock() {
+            state.until = Some(now);
+            state.background_turn_until = Some(until);
+        }
+    }
+
     fn current_grant(&self) -> Option<Arc<OnceLock<Instant>>> {
         BACKGROUND_OPERATION
             .try_with(|operation| {
@@ -279,6 +313,29 @@ mod tests {
     use super::*;
 
     const WINDOW: Duration = Duration::from_secs(5);
+
+    #[test]
+    fn a_job_refused_for_too_long_gets_the_next_turn() {
+        let priority = Arc::new(HolderPriority::default());
+        let site = std::panic::Location::caller();
+        let start = Instant::now();
+        let demand = priority.foreground(start, WINDOW);
+        assert!(demand.is_some());
+        assert!(!priority.refused_too_long(site, start));
+        assert!(!priority.refused_too_long(site, start + BACKGROUND_PATIENCE / 2));
+        let now = start + BACKGROUND_PATIENCE;
+        // Another scheduled job took the turn of this window.
+        assert_eq!(priority.background(now, WINDOW, || Some(())), Some(()));
+        assert_eq!(priority.background(now, WINDOW, || Some(())), None);
+        assert!(priority.refused_too_long(site, now));
+        priority.claim_background_turn(now, now + WINDOW);
+        assert!(!priority.foreground_can_attempt(now));
+        assert_eq!(priority.background(now, WINDOW, || Some(())), Some(()));
+        priority.had_turn(site);
+        assert!(priority.foreground_can_attempt(now));
+        assert_eq!(priority.background(now, WINDOW, || Some(())), None);
+        assert!(!priority.refused_too_long(site, now));
+    }
 
     #[test]
     fn expired_background_operation_cannot_reuse_its_grant()

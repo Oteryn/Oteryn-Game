@@ -91,6 +91,17 @@ impl DurabilityRoot {
         authority: &ReconciledCharacterAuthority<'_, '_>,
     ) -> Result<Option<Publication>> {
         let recovery = authority.record_for(self).map_err(invalid)?;
+        // Its row lock and its proof stay with the pass that has an audit to hand out.
+        if !self
+            .finds_work(
+                recovery.clone(),
+                "SELECT EXISTS(SELECT 1 FROM game_t94_publications
+                  WHERE NOT audit_acknowledged AND octet_length(audit)>0)",
+            )
+            .await?
+        {
+            return Ok(None);
+        }
         self.issue_semantic_pass_in_turn().await?.run(move|holder,deadline|Box::pin(async move{
    let mut tx=begin_semantic_transaction(holder,deadline).await?;assert_recovery_fence(&mut tx,&recovery).await?;
    let Some(_c)=control(&mut tx,recovery.recovery_generation).await?else{return Ok(None)};

@@ -3011,6 +3011,49 @@ impl DurabilityRoot {
         Self::legacy_checkout(self.checkout_background_semantic_pass())
     }
 
+    /// [`Self::try_issue_background_semantic_pass`] for a job that must not starve: once its
+    /// attempts have been refused for too long, one attempt waits for the holder's next return
+    /// ahead of foreground owners.
+    #[track_caller]
+    pub(crate) fn issue_overdue_background_semantic_pass(
+        &self,
+    ) -> impl Future<Output = Result<IssuedSemanticPass, DurabilityError>> + Send + '_ {
+        let caller = std::panic::Location::caller();
+        async move {
+            let first =
+                Self::legacy_checkout(self.checkout_background_semantic_pass_at(caller, None));
+            let now = Instant::now();
+            if !matches!(first, Err(DurabilityError::RootNotReady))
+                || holder_wait_forbidden()
+                || !self.holder_priority.refused_too_long(caller, now)
+            {
+                if first.is_ok() {
+                    self.holder_priority.had_turn(caller);
+                }
+                return first;
+            }
+            let end = now + foreground::OVERDUE_WAIT;
+            loop {
+                let mut returned = std::pin::pin!(self.recovery.readiness.notified());
+                returned.as_mut().enable();
+                self.holder_priority
+                    .claim_background_turn(Instant::now(), end);
+                let pass =
+                    Self::legacy_checkout(self.checkout_background_semantic_pass_at(caller, None));
+                if !matches!(pass, Err(DurabilityError::RootNotReady)) {
+                    self.holder_priority.had_turn(caller);
+                    return pass;
+                }
+                if tokio::time::timeout_at(TokioInstant::from_std(end), returned)
+                    .await
+                    .is_err()
+                {
+                    return pass;
+                }
+            }
+        }
+    }
+
     #[track_caller]
     pub fn checkout_background_semantic_pass(&self) -> super::CheckoutResult<IssuedSemanticPass> {
         let caller = std::panic::Location::caller();

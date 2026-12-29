@@ -106,7 +106,33 @@ impl DurabilityRoot {
         })
     }
 }
+/// Whether [`CoinOwner::tick`] has an offer to expire or a pair to match in World `$1`.
+const MARKET_WORK: &str = "SELECT EXISTS(SELECT 1 FROM game_coin_market_offers
+    WHERE world_id=$1::uuid AND state=1 AND expires_at<=clock_timestamp())
+  OR EXISTS(SELECT 1 FROM game_coin_market_offers b JOIN game_coin_market_offers s
+      ON s.world_id=b.world_id AND s.side=2 AND s.state=1 AND s.account_id<>b.account_id
+         AND s.price<=b.price
+    WHERE b.world_id=$1::uuid AND b.side=1 AND b.state=1)";
+/// Whether [`CoinOwner::pending`] has an operation to send in World `$1`.
+const PENDING_WORK: &str = "SELECT EXISTS(SELECT 1 FROM game_coin_operations
+    WHERE world_id=$1::uuid AND next_attempt<=clock_timestamp()
+      AND (phase=0 OR (phase=2 AND kind='reserve' AND held_gold>0)))";
 impl CoinOwner {
+    /// The worker asks every second. A tick without work leaves the write connection alone;
+    /// the write that follows a yes proves the node and the World again.
+    async fn finds(&self, question: &'static str) -> Result<bool> {
+        let world = uuid(self.world.as_bytes())?;
+        self.root
+            .run_look_in_turn(self.recovery.clone(), move |tx| {
+                Box::pin(async move {
+                    Ok(sqlx::query_scalar(question)
+                        .bind(world)
+                        .fetch_one(&mut **tx)
+                        .await?)
+                })
+            })
+            .await
+    }
     async fn run<T: Send + 'static>(
         &self,
         work: impl for<'a> FnOnce(&'a mut PgConnection, Identity) -> Work<'a, T> + Send + 'static,
@@ -150,6 +176,9 @@ impl CoinOwner {
             .filter(|(of, ..)| *of == world)
             .cloned()
             .collect();
+        if unsent.is_empty() && !self.finds(PENDING_WORK).await? {
+            return Ok(None);
+        }
         let retired = unsent.clone();
         let scheduled = Arc::new(ScheduledAttempt {
             unsent: Arc::clone(&self.root.unsent_coin_attempts),
@@ -320,6 +349,9 @@ impl CoinOwner {
         Ok(())
     }
     pub async fn tick(&self) -> Result<()> {
+        if !self.finds(MARKET_WORK).await? {
+            return Ok(());
+        }
         self.run(|tx, id| Box::pin(async move { jobs::tick(tx, &id.world).await }))
             .await
     }

@@ -106,6 +106,19 @@ impl HouseAuctions<'_, '_, '_> {
             {
                 None => return None,
                 Some(Ok(true)) => continue,
+                Some(Err(error)) if error.is_holder_unavailable() => {
+                    retry.push((key, kind, rent, tiles));
+                    // The next listing would meet the same busy connection at once.
+                    let now = tokio::time::Instant::now();
+                    super::super::cancellation::first(
+                        self.root.wait_holder_retry(
+                            now + std::time::Duration::from_millis(100),
+                            now + std::time::Duration::from_secs(1),
+                        ),
+                        stop.cancelled(),
+                    )
+                    .await?;
+                }
                 Some(Ok(false) | Err(_)) => retry.push((key, kind, rent, tiles)),
             }
         }
