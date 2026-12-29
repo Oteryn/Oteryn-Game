@@ -69,11 +69,11 @@ fn a_release_after_a_refused_save_drops_a_death_of_that_play() -> TestResult {
         let journal = owner.states.journal.get().ok_or("the open list")?;
         journal.drop_play_for_test(session);
         {
-            let mut runtime = owner.runtime.lock().await;
+            let runtime = owner.runtime.lock().await;
             let mut states = owner.states.spell_states.lock().await;
             let now = SemanticTimeMicros::from_micros(owner.owner_now().get());
             states
-                .apply_creature_damage(&mut runtime, actor, session, 100_000, now)
+                .apply_creature_damage_native(&runtime, actor, session, 100_000, now)
                 .ok_or("damage")?;
             assert!(states.player_death(&runtime, actor, session).is_some());
         }
