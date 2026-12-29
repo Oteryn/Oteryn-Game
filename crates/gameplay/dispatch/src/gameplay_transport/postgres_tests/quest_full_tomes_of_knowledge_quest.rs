@@ -8,18 +8,20 @@ use super::{
     m39_bone_journey_fixtures::{carried, grant, stage, use_at},
     m39_tomes_journey_fixtures::{FRONTIER, world},
     prepare_current_session,
+    qengine_outfit_stories_fixtures::commit_fixture,
     qengine_rewards_fixtures::wire_conversation,
     quest_world_callbacks_fixtures::{local, wire},
     rottin_rewards_fixtures::experience,
 };
-use crate::foundation::{ChannelContentPin, ChannelRuntimeV1, CommandId, CommandRef};
+use crate::foundation::{ChannelContentPin, ChannelRuntimeV1};
 
 use crate::gameplay_transport::{
     connection::{FirstEntryOutcome, FreshAdmissionAuthority},
     spell_premium_coordinator::{SpellPremiumCoordinator, purchase_fixture},
 };
 use oteryn_gameplay_quests::quest::{
-    QuestRefusal, QuestStateCatalogue, loader,
+    QuestComparison, QuestEffect, QuestEffectKind, QuestRefusal, QuestStateCatalogue,
+    QuestTransition, loader,
     reward_callbacks::{self, RewardCallback},
     world_callbacks,
 };
@@ -29,9 +31,6 @@ use oteryn_protocol_oteryn::{
     world_spatial::{self, StepDirection, StepDisposition},
 };
 use std::time::Instant;
-
-#[path = "support/m39_tomes_journey/prerequisites.rs"]
-mod prerequisites;
 
 #[test]
 fn tomes_sources_handins_and_exchanges() -> TestResult {
@@ -56,10 +55,52 @@ fn tomes_sources_handins_and_exchanges() -> TestResult {
 fn scenario() -> TestResult {
     let callbacks = reward_callbacks::load()?;
     let trigger = world::start()?;
-    let catalogue = loader::load_embedded_quest_state("content-1")
-        .map_err(debug)?
-        .catalogue()
-        .clone();
+    let source = loader::load_embedded_quest_state("content-1").map_err(debug)?;
+    let canonical = source.catalogue();
+    // Keep the production transitions intact. Only the three other quests'
+    // entry conditions are prepared. Their authored routes own those writes
+    // in the full catalogue, so use the M39 callback catalogue here.
+    let mut tracks: std::collections::BTreeMap<_, _> = canonical
+        .declared_tracks()
+        .map(|t| (t.key.clone(), t.clone()))
+        .collect();
+    for key in ["l2-alliance-finish", "l2-zalamon-tome"] {
+        for state in &step(&callbacks, key)?.storage {
+            tracks.get_mut(&state.track).ok_or("mission track")?.initial = state.minimum;
+        }
+    }
+    let worlds = world_callbacks::load()?;
+    let mut transitions = callbacks
+        .iter()
+        .map(|row| &row.key)
+        .chain(worlds.iter().map(|row| &row.key))
+        .filter_map(|key| canonical.transition(key).cloned())
+        .collect::<Vec<_>>();
+    for (name, key) in [
+        ("frontier-eight", "l2-cael-tome-1"),
+        ("frontier-end", "l2-cael-tome-7"),
+    ] {
+        let row = step(&callbacks, key)?;
+        let req = row.requires.last().ok_or("Frontier prerequisite")?;
+        transitions.push(QuestTransition {
+            key: format!("oteryn:quest-transition/tomes-fixture/{name}"),
+            quest: row.quest.clone(),
+            world_change: None,
+            completes: false,
+            experience: None,
+            effects: vec![QuestEffect {
+                track: req.track.clone(),
+                from: QuestComparison::Any,
+                effect: QuestEffectKind::Set(req.minimum),
+            }],
+        });
+    }
+    let catalogue = oteryn_gameplay_quests::quest::QuestStateCatalogue::new(
+        canonical.content_revision(),
+        tracks.into_values().collect(),
+        transitions,
+    )
+    .map_err(debug)?;
     run(async |admin| {
         let h = Harness::create_quest_reward(admin, "tomes_of_knowledge", false).await?;
         {
@@ -250,10 +291,19 @@ async fn play(
     .await?;
     assert_eq!(stage(h, counter).await?, None);
     assert_eq!(carried(h, book).await?, 0);
-    prerequisites::install(owner, a, h, true, false).await?;
-    prerequisites::frontier_ready(owner, a, h, false).await?;
-    println!("POSTGRES_TOMES frontier eight complete");
+    commit_fixture(
+        owner,
+        a,
+        "oteryn:quest-transition/tomes-fixture/frontier-eight",
+        18000,
+    )
+    .await
+    .map_err(|e| format!("Frontier mission eight: {e}"))?;
+    owner.refresh_quest_session(a.game_session_id, false).await;
     assert_eq!(grant(owner, a, cael, "l2-cael-tome-1").await?.0, Rejected);
+    assert_eq!(stage(h, counter).await?, None);
+    assert_eq!(stage(h, &first.state_ops[0].track).await?, None);
+    println!("POSTGRES_TOMES refused without book");
     for (npc, key) in [(curos, "l2-alliance-finish"), (zalamon, "l2-zalamon-tome")] {
         let before = carried(h, book).await?;
         assert_eq!(grant(owner, a, npc, key).await?.0, Accepted, "{key}");
@@ -328,7 +378,14 @@ async fn play(
     println!("POSTGRES_TOMES first book committed, early delivery refused");
     // The database requires SET_NOW to equal transaction_timestamp(). The Rust
     // fixture clock cannot advance that clock. Never edit a saved delivery.
-    prerequisites::frontier_finished(owner, a, h, false).await?;
+    commit_fixture(
+        owner,
+        a,
+        "oteryn:quest-transition/tomes-fixture/frontier-end",
+        18001,
+    )
+    .await?;
+    owner.refresh_quest_session(a.game_session_id, false).await;
     let catalogue = owner.quest_catalogue.as_ref().ok_or("catalogue")?;
     let mut state = std::collections::BTreeMap::new();
     for track in [counter, clock, &first.requires[0].track] {
