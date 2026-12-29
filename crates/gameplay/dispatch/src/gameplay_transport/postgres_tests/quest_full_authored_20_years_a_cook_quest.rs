@@ -9,7 +9,6 @@ use super::questpc8_authored_programmes_fixtures::step;
 use super::questpc8_mystery_geometry_fixtures::arrive;
 use super::{Dependencies, TestResult, prepare_current_session};
 use crate::foundation::{ChannelContentPin, WorldId};
-use crate::gameplay_transport::connection::FreshAdmissionAuthority;
 use crate::gameplay_transport::spell_premium_coordinator::{
     SpellPremiumCoordinator, purchase_fixture,
 };
@@ -192,7 +191,7 @@ async fn journey(h: &Harness) -> TestResult {
         ("s7-exit", StepDirection::South),
         ("s6-enter", StepDirection::West),
         ("s6-exit", StepDirection::South),
-        ("s2-enter", StepDirection::East),
+        ("s2-enter", StepDirection::West),
         ("s2-return", StepDirection::South),
     ] {
         let approach = match key {
