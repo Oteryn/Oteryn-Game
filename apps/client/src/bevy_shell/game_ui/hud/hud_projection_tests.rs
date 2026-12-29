@@ -509,6 +509,31 @@ fn status_bar_projects_selected_skills_and_visibility() -> TestResult {
     let shown = texts_under(&app, top);
     assert!(shown.contains(&"Sword 24".to_owned()));
     assert!(!shown.contains(&"Axe 24".to_owned()));
+    // The bar beside the level has the progress to the next one.
+    let fills: Vec<_> = app
+        .world_mut()
+        .query::<(&super::top_bar::SkillFill, &Node)>()
+        .iter(app.world())
+        .filter_map(|(skill, node)| (skill.0 == 3).then_some(node.width))
+        .collect();
+    assert_eq!(fills, [percent(45.)]);
+    // Alone it has the whole row, with a second skill half of it.
+    let widths = |app: &mut App| -> Vec<Val> {
+        app.world_mut()
+            .query::<(&super::top_bar::SkillCell, &Node)>()
+            .iter(app.world())
+            .filter(|(_, node)| node.display == Display::Flex)
+            .map(|(_, node)| node.width)
+            .collect()
+    };
+    assert_eq!(widths(&mut app), [percent(100.)]);
+    app.world_mut()
+        .non_send_mut::<HostOwner>()
+        .settings
+        .preferences
+        .status_bar_skills[4] = true;
+    app.update();
+    assert_eq!(widths(&mut app), [percent(50.); 2]);
     app.world_mut()
         .non_send_mut::<HostOwner>()
         .settings

@@ -401,12 +401,18 @@ fn top_bar_shows_unavailable_when_current_levels_absent() -> Result<(), Box<dyn 
                 .find_map(|(value, text)| (value.0 == 3).then_some(text.0.as_str()))
                 .ok_or("Sword skill")?;
             assert_eq!(widget, "20 / 23 / —");
-            let (node, text) = app
+            let node = app
                 .world_mut()
-                .query_filtered::<(&Node, &Text), With<super::super::top_bar::SelectedSkills>>()
+                .query_filtered::<&Node, With<super::super::top_bar::SelectedSkills>>()
                 .single(app.world())?;
             assert_eq!(node.display, Display::Flex);
-            assert_eq!(text.0, "Sword —");
+            let text = app
+                .world_mut()
+                .query::<(&super::super::top_bar::SkillText, &Text)>()
+                .iter(app.world())
+                .find_map(|(skill, text)| (skill.0 == 3).then_some(text.0.as_str()))
+                .ok_or("Sword on the status bar")?;
+            assert_eq!(text, "Sword —");
             task.abort();
             Ok(())
         },

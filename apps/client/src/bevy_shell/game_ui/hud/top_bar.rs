@@ -22,8 +22,22 @@ pub(super) struct LevelText;
 pub(super) struct WeaponText;
 #[derive(Component)]
 pub(super) struct XpFill;
+/// The chosen skills in rows of two under the experience.
 #[derive(Component)]
 pub(super) struct SelectedSkills;
+/// The place of one skill, by its family.
+#[derive(Component)]
+pub(super) struct SkillCell(pub(super) usize);
+#[derive(Component)]
+pub(super) struct SkillText(pub(super) usize);
+#[derive(Component)]
+pub(super) struct SkillFill(pub(super) usize);
+
+/// The skill families in the order of OTClient's stats bar.
+const SKILL_ORDER: [usize; 8] = [0, 4, 2, 5, 1, 6, 3, 7];
+/// The height of a row of skills and of the bar in it.
+const SKILL_ROW: f32 = 20.;
+const SKILL_BAR: f32 = 5.;
 #[derive(Component)]
 pub(super) struct BarBody;
 #[derive(Component)]
@@ -204,18 +218,66 @@ pub(super) fn setup(commands: &mut Commands, skins: &Skins, parent: Entity) -> E
     let skills = commands
         .spawn((
             SelectedSkills,
-            source::text("", font),
             Node {
                 display: Display::None,
+                width: percent(100.),
+                flex_wrap: FlexWrap::Wrap,
                 ..default()
             },
         ))
         .id();
+    for family in SKILL_ORDER {
+        let cell = skill_cell(commands, &font, family);
+        commands.entity(skills).add_child(cell);
+    }
     commands
         .entity(bar)
         .add_children(&[vitals, experience, skills, conditions]);
     commands.entity(parent).add_child(bar);
     conditions
+}
+
+/// A skill with its level and the bar of its progress.
+fn skill_cell(commands: &mut Commands, font: &TextFont, family: usize) -> Entity {
+    commands
+        .spawn((
+            SkillCell(family),
+            Node {
+                display: Display::None,
+                width: percent(50.),
+                height: px(SKILL_ROW),
+                align_items: AlignItems::Center,
+                column_gap: px(5.),
+                padding: UiRect::horizontal(px(7.)),
+                ..default()
+            },
+        ))
+        .with_children(|cell| {
+            cell.spawn((SkillText(family), source::text("", font.clone())));
+            cell.spawn((
+                Node {
+                    flex_grow: 1.,
+                    height: px(SKILL_BAR),
+                    border: UiRect::all(px(1.)),
+                    ..default()
+                },
+                BorderColor::all(Color::BLACK),
+                BackgroundColor(Color::srgb_u8(30, 30, 30)),
+                Pickable::IGNORE,
+                children![(
+                    SkillFill(family),
+                    Name::new("Status bar skill fill"),
+                    Node {
+                        width: percent(0.),
+                        height: percent(100.),
+                        ..default()
+                    },
+                    BackgroundColor(Color::srgb_u8(0, 192, 0)),
+                    Pickable::IGNORE,
+                )],
+            ));
+        })
+        .id()
 }
 
 /// XP Boost opens the store, where Tibia sells the boost.
@@ -318,65 +380,93 @@ pub(super) fn equipped_weapon(
     }
 }
 
+// The markers keep the mutable Node queries disjoint.
+#[allow(clippy::type_complexity)]
 pub(super) fn project_skills(
     owner: NonSend<HostOwner>,
     region: Option<Res<super::super::StatusBar>>,
-    mut nodes: Query<&mut Node, Without<SelectedSkills>>,
-    mut skills: Query<(&mut Node, &mut Text), With<SelectedSkills>>,
+    mut nodes: Query<
+        &mut Node,
+        (
+            Without<SelectedSkills>,
+            Without<SkillCell>,
+            Without<SkillFill>,
+        ),
+    >,
+    mut skills: Query<&mut Node, (With<SelectedSkills>, Without<SkillCell>, Without<SkillFill>)>,
+    mut cells: Query<(&SkillCell, &mut Node), Without<SkillFill>>,
+    mut texts: Query<(&SkillText, &mut Text)>,
+    mut fills: Query<(&SkillFill, &mut Node)>,
 ) {
     let prefs = &owner.settings.preferences;
     if let Some(region) = region
         && let Ok(mut node) = nodes.get_mut(region.0)
     {
-        let display = if prefs.status_bar_visible {
-            Display::Flex
-        } else {
-            Display::None
-        };
+        let display = shown(prefs.status_bar_visible);
         if node.display != display {
             node.display = display;
         }
     }
     let Some(play) = &owner.play else { return };
-    let Ok((mut node, mut text)) = skills.single_mut() else {
-        return;
-    };
     let panel = play.link.skill_progress_panel();
     let snapshot = panel
         .complete
         .map(|complete| complete.trained)
         .or(panel.snapshot);
-    let labels = oteryn_client_ui::skill_progress::SKILL_LABELS;
-    let values: Vec<_> = snapshot
+    let chosen: Vec<usize> = SKILL_ORDER
         .into_iter()
-        .flat_map(|snapshot| {
-            snapshot
-                .skills
-                .into_iter()
-                .enumerate()
-                .filter(|(index, _)| prefs.status_bar_skills[*index])
-                .map(|(index, skill)| {
-                    let level = match panel.complete {
-                        Some(full) => full
-                            .current_levels
-                            .map_or_else(|| "—".to_owned(), |levels| levels[index].to_string()),
-                        None => skill.level.to_string(),
-                    };
-                    format!("{} {level}", labels[index])
-                })
-        })
+        .filter(|family| snapshot.is_some() && prefs.status_bar_skills[*family])
         .collect();
-    let display = if values.is_empty() {
-        Display::None
-    } else {
-        Display::Flex
-    };
-    if node.display != display {
-        node.display = display;
+    for mut node in &mut skills {
+        let display = shown(!chosen.is_empty());
+        if node.display != display {
+            node.display = display;
+        }
     }
-    let next = values.join("   ");
-    if text.0 != next {
-        text.0 = next;
+    for (cell, mut node) in &mut cells {
+        let display = shown(chosen.contains(&cell.0));
+        // The last skill of an odd number has its row for itself.
+        let alone = chosen.len() % 2 == 1 && chosen.last() == Some(&cell.0);
+        let width = percent(if alone { 100. } else { 50. });
+        if node.display != display || node.width != width {
+            node.display = display;
+            node.width = width;
+        }
+    }
+    for (label, mut text) in &mut texts {
+        let next = snapshot
+            .as_ref()
+            .filter(|_| chosen.contains(&label.0))
+            .map_or_else(String::new, |snapshot| {
+                let level = match panel.complete {
+                    Some(full) => full
+                        .current_levels
+                        .map_or_else(|| "—".to_owned(), |levels| levels[label.0].to_string()),
+                    None => snapshot.skills[label.0].level.to_string(),
+                };
+                let name = oteryn_client_ui::skill_progress::SKILL_LABELS[label.0];
+                format!("{name} {level}")
+            });
+        if text.0 != next {
+            text.0 = next;
+        }
+    }
+    for (fill, mut node) in &mut fills {
+        let share = snapshot
+            .as_ref()
+            .map_or(0, |snapshot| snapshot.skills[fill.0].percent.min(10_000));
+        let width = percent(f32::from(share) / 100.);
+        if node.width != width {
+            node.width = width;
+        }
+    }
+}
+
+fn shown(visible: bool) -> Display {
+    if visible {
+        Display::Flex
+    } else {
+        Display::None
     }
 }
 
