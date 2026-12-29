@@ -89,6 +89,8 @@ pub(crate) struct DeathState {
     pub(crate) dead: bool,
     deaths: u64,
     acknowledged: u64,
+    /// The death whose window the player closed; the respawn may still be on its way.
+    accepted: u64,
     respawned: bool,
     pub(super) observed: ObservedDeath,
     query_death: u64,
@@ -150,6 +152,9 @@ impl DeathState {
 
     pub(in crate::play) fn awaiting_acknowledgement(&self) -> bool {
         self.deaths > self.acknowledged
+    }
+    pub(super) fn accepted(&self) -> bool {
+        self.accepted == self.deaths
     }
     pub(in crate::play) fn respawned(&self) -> bool {
         self.respawned
@@ -291,7 +296,23 @@ impl PlayView {
         true
     }
 
+    /// Ok in the death window: the window closes at once and play goes on as soon as the server
+    /// has brought the character back.
+    #[cfg(bevy_shell)]
+    pub(crate) fn accept_death(&mut self, link: &PlayLink) {
+        if !self.death.awaiting_acknowledgement() {
+            return;
+        }
+        let deaths = self.death.deaths;
+        self.death.accepted = deaths;
+        lock(&link.mailbox).death.accepted = deaths;
+        self.acknowledge_death(link);
+    }
+
     pub(in crate::play) fn project_death(&mut self, link: &PlayLink) -> Result<(), BatchError> {
+        if self.death.awaiting_acknowledgement() && self.death.accepted() {
+            self.acknowledge_death(link);
+        }
         let (state, blocked) = {
             let mailbox = lock(&link.mailbox);
             (mailbox.death.clone(), mailbox.world_input_blocked())

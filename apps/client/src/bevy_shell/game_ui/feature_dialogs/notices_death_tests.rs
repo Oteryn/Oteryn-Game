@@ -69,10 +69,10 @@ fn tick(app: &mut App) -> Result {
     Ok(())
 }
 #[test]
-fn death_continue_and_leave_are_mouse_accessible() -> Result {
+fn death_ok_and_cancel_are_mouse_accessible() -> Result {
     let (mut app, _, mut receiver) = fixture()?;
     let mut buttons = Vec::new();
-    for caption in ["Continue", "Leave"] {
+    for caption in ["Ok", "Cancel"] {
         let label = app
             .world_mut()
             .query::<(Entity, &Text)>()
@@ -92,7 +92,7 @@ fn death_continue_and_leave_are_mouse_accessible() -> Result {
             .death_modal_notice()
             .is_none()
     );
-    // Replaying the old Leave control after acknowledgement must do nothing.
+    // Replaying the old Cancel control after acknowledgement must do nothing.
     app.world_mut().trigger(Activate { entity: buttons[1] });
     tick(&mut app)?;
     assert!(receiver.try_recv().is_err());
@@ -100,7 +100,7 @@ fn death_continue_and_leave_are_mouse_accessible() -> Result {
 }
 
 #[test]
-fn death_leave_and_escape_use_safe_logout_and_keypad_enter_acknowledges() -> Result {
+fn death_cancel_and_escape_use_safe_logout_and_keypad_enter_acknowledges() -> Result {
     for key in [None, Some(KeyCode::Escape), Some(KeyCode::NumpadEnter)] {
         let (mut app, _, mut receiver) = fixture()?;
         if let Some(key_code) = key {
@@ -120,8 +120,8 @@ fn death_leave_and_escape_use_safe_logout_and_keypad_enter_acknowledges() -> Res
                 .world_mut()
                 .query::<(Entity, &Text)>()
                 .iter(app.world())
-                .find_map(|(e, t)| (t.0 == "Leave").then_some(e))
-                .ok_or("Leave")?;
+                .find_map(|(e, t)| (t.0 == "Cancel").then_some(e))
+                .ok_or("Cancel")?;
             let entity = app.world().get::<ChildOf>(label).ok_or("button")?.parent();
             app.world_mut().trigger(Activate { entity });
         }
@@ -176,8 +176,8 @@ fn death_scroll_resets_when_the_next_report_opens() -> Result {
         .world_mut()
         .query::<(Entity, &Text)>()
         .iter(app.world())
-        .find_map(|(entity, text)| (text.0 == "Continue").then_some(entity))
-        .ok_or("Continue")?;
+        .find_map(|(entity, text)| (text.0 == "Ok").then_some(entity))
+        .ok_or("Ok")?;
     let button = app.world().get::<ChildOf>(label).ok_or("button")?.parent();
     app.world_mut().trigger(Activate { entity: button });
     assert!(
@@ -210,7 +210,7 @@ fn death_occurrence_id() -> [u8; 16] {
 }
 
 #[test]
-fn empty_death_report_is_visible_in_native_modal() -> Result {
+fn empty_death_report_is_told_after_the_reference_window() -> Result {
     use crate::combat_input::PlayCommand;
     use oteryn_session::death_protection::COMMAND_TYPE_DEATH_REPORT_QUERY;
 
@@ -220,11 +220,11 @@ fn empty_death_report_is_visible_in_native_modal() -> Result {
     };
     assert_eq!(query.kind, COMMAND_TYPE_DEATH_REPORT_QUERY);
     outbox.bevy_death_query_reply(&query, vec![0]);
-    assert_death_modal_text(&mut app, "No death report is available.")
+    assert_reference_window_then_report(&mut app, "No death report is available.")
 }
 
 #[test]
-fn empty_death_occurrence_is_visible_in_native_modal() -> Result {
+fn empty_death_occurrence_is_told_after_the_reference_window() -> Result {
     use crate::combat_input::PlayCommand;
     use oteryn_session::death_protection::{
         COMMAND_TYPE_DEATH_OCCURRENCE, COMMAND_TYPE_DEATH_PROTECTION_QUERY, DeathProtection,
@@ -246,17 +246,23 @@ fn empty_death_occurrence_is_visible_in_native_modal() -> Result {
     };
     assert_eq!(query.kind, COMMAND_TYPE_DEATH_OCCURRENCE);
     outbox.bevy_death_query_reply(&query, vec![0]);
-    assert_death_modal_text(&mut app, "No death occurrence is available.")
+    assert_reference_window_then_report(&mut app, "No death occurrence is available.")
 }
 
-fn assert_death_modal_text(app: &mut App, feedback: &str) -> Result {
+fn assert_reference_window_then_report(app: &mut App, feedback: &str) -> Result {
     tick(app)?;
     app.update();
     let text = app
         .world_mut()
         .query_filtered::<&Text, With<DeathText>>()
         .single(app.world())?;
-    assert!(text.0.contains(feedback), "{}", text.0);
+    assert!(text.0.starts_with("Alas! Brave adventurer"), "{}", text.0);
+    assert!(!text.0.contains(feedback), "{}", text.0);
+    let mut owner = app.world_mut().non_send_mut::<HostOwner>();
+    let play = owner.play.as_mut().ok_or("play")?;
+    play.view.accept_death(&play.link);
+    let (_, told) = play.view.death_hud_notice().ok_or("the HUD report")?;
+    assert!(told.contains(feedback), "{told}");
     Ok(())
 }
 
@@ -278,8 +284,8 @@ fn leave(app: &mut App, key: Option<KeyCode>) -> Result {
             .world_mut()
             .query::<(Entity, &Text)>()
             .iter(app.world())
-            .find_map(|(entity, text)| (text.0 == "Leave").then_some(entity))
-            .ok_or("Leave")?;
+            .find_map(|(entity, text)| (text.0 == "Cancel").then_some(entity))
+            .ok_or("Cancel")?;
         let entity = app.world().get::<ChildOf>(label).ok_or("button")?.parent();
         app.world_mut().trigger(Activate { entity });
     }

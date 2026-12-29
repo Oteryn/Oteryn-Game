@@ -98,10 +98,23 @@ fn shows(played: &mut Played, part: &str) -> TestResult<String> {
     last.ok_or_else(|| "no death window".into())
 }
 
+/// Waits until the received details of the death have this part.
+fn told(played: &mut Played, part: &str) -> TestResult<String> {
+    let mut last = None;
+    played
+        .client
+        .wait(part, |app| {
+            last = Live::play(app).and_then(|play| play.view.death_modal_notice());
+            last.as_ref().is_some_and(|text| text.contains(part))
+        })
+        .map_err(|error| format!("{error}: {last:?}"))?;
+    last.ok_or_else(|| "no death details".into())
+}
+
 /// Three deaths: the item of the second one is named, the receipt of another death is not taken
 /// for the first one, and a refusal is said.
 #[test]
-fn the_death_window_names_the_protection_that_this_death_used() -> TestResult {
+fn the_death_report_names_the_protection_that_this_death_used() -> TestResult {
     scenario(|| {
         for size in SIZES {
             let alive = vitals(150, None)?;
@@ -143,7 +156,7 @@ fn the_death_window_names_the_protection_that_this_death_used() -> TestResult {
                 died.store(death, Ordering::SeqCst);
                 let revision = u64::from(death) * 2 - 1;
                 change(&mut played, revision, 0, Some(death))?;
-                shows(&mut played, "You are dead.")?;
+                shows(&mut played, "Alas! Brave adventurer")?;
                 assert!(
                     played
                         .unread(COMMAND_TYPE_DEATH_PROTECTION_QUERY)
@@ -152,14 +165,17 @@ fn the_death_window_names_the_protection_that_this_death_used() -> TestResult {
                 );
                 change(&mut played, revision + 1, 150, None)?;
                 assert!(played.sent(COMMAND_TYPE_DEATH_PROTECTION_QUERY)?.is_empty());
-                shows(&mut played, "You have respawned.")?;
-                let text = shows(&mut played, expected)?;
+                let text = told(&mut played, expected)?;
                 assert_eq!(text.contains("Twist Of Fate"), death == 2, "{text}");
                 assert!(!text.contains("Spiritual Shielding"), "{text}");
-                played.press("Continue")?;
+                shows(&mut played, "Alas! Brave adventurer")?;
+                played.press_named("death.ok")?;
                 played
                     .client
                     .wait("the closed death window", |app| window(app).is_none())?;
+                if death > 1 {
+                    played.reads(expected)?;
+                }
                 // The window also closes when play ends.
                 let status = &played.client.app.world().non_send::<HostOwner>().status;
                 assert!(Live::play(&played.client.app).is_some(), "{status}");

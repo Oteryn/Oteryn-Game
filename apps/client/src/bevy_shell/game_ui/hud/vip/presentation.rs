@@ -50,7 +50,6 @@ fn heading(commands: &mut Commands, skins: &Skins, group: Option<u8>, name: &str
             },
             Name::new("vip.group_heading"),
             source::text(name, font),
-            TextColor(Color::srgb_u8(247, 247, 247)),
             Node {
                 width: percent(100.),
                 margin: UiRect::top(px(3.)),
@@ -60,9 +59,8 @@ fn heading(commands: &mut Commands, skins: &Skins, group: Option<u8>, name: &str
                 ..default()
             },
             BorderColor::all(Color::srgb_u8(120, 120, 120)),
-            Pickable::IGNORE,
         ))
-        .try_insert(TextLayout::linebreak(bevy::text::LineBreak::NoWrap))
+        .try_insert(TextColor(Color::srgb_u8(247, 247, 247)))
         .id()
 }
 #[derive(Resource, Default)]

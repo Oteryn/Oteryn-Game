@@ -241,6 +241,7 @@ pub(crate) fn caption(source: &'static str) -> &'static str {
         "Corners" => "Narożniki",
         "Show Offline Training Messages" => "Pokaż komunikaty o treningu offline",
         "Show Banner" => "Pokaż baner",
+        "Auto Reconnect After Death" => "Wracaj do gry automatycznie po śmierci",
         "Lock all bottom bars" => "Zablokuj dolne paski",
         "Show numeric cooldowns" => "Pokaż czas odnowienia w liczbach",
         "Show graphical cooldowns" => "Pokaż czas odnowienia graficznie",

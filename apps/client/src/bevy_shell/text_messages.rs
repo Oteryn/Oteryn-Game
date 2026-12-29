@@ -49,6 +49,7 @@ struct ScreenMessages {
     namespace: u64,
     chat_cursor: Option<(u64, u64)>,
     last_look: Option<u64>,
+    deaths: u64,
 }
 
 // Lua's #text counts UTF-8 bytes. This fork uses 50 ms/byte with a four-second minimum.
@@ -114,6 +115,14 @@ impl ScreenMessages {
             };
             self.show(area, &text, colour, now);
         }
+    }
+    /// The reference says it in the centre line unless a message is there (`displayDeadMessage`).
+    fn observe_death(&mut self, view: &PlayView, now: Duration) {
+        let deaths = view.death_sequence();
+        if deaths > self.deaths && self.visible(Area::Top, now).is_none() {
+            self.show(Area::Top, tr!("You are dead."), [255; 3], now);
+        }
+        self.deaths = deaths;
     }
     fn observe_look(&mut self, message: &LookMessage, now: Duration) {
         if self.last_look != Some(message.receipt) {
@@ -221,6 +230,7 @@ fn project(
             };
         }
         state.observe(&play.view, now);
+        state.observe_death(&play.view, now);
         let (reset, notices) = play.link.take_screen_notices(&mut state.chat_cursor);
         if reset
             && state.slots[Area::Private as usize]

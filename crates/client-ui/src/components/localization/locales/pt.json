@@ -1211,5 +1211,7 @@
   "Any": "Todos",
   "Journal filters active": "Filtros do diário ativos",
   "Destination is out of range.": "O destino está fora de alcance.",
-  "Details unavailable": "Sem detalhes"
+  "Details unavailable": "Sem detalhes",
+  "Alas! Brave adventurer, you have met a sad fate.\nBut do not despair, for the gods will bring you back\ninto this world in exchange for a small sacrifice\n\nSimply click on Ok to resume your journeys!": "Ai! Bravo aventureiro, você encontrou um triste destino.\nMas não se desespere, pois os deuses o trarão de volta\na este mundo em troca de um pequeno sacrifício\n\nClique em Ok para retomar sua jornada!",
+  "You are dead.": "Você está morto."
 }

@@ -1211,5 +1211,7 @@
   "Any": "Alla",
   "Journal filters active": "Aktiva bokfilter",
   "Destination is out of range.": "Målet är utom räckvidd.",
-  "Details unavailable": "Detaljer saknas"
+  "Details unavailable": "Detaljer saknas",
+  "Alas! Brave adventurer, you have met a sad fate.\nBut do not despair, for the gods will bring you back\ninto this world in exchange for a small sacrifice\n\nSimply click on Ok to resume your journeys!": "Ack! Modige äventyrare, du har mött ett sorgligt öde.\nMen misströsta inte, för gudarna för dig tillbaka\ntill denna värld i utbyte mot en liten uppoffring\n\nKlicka på Ok för att fortsätta din resa!",
+  "You are dead.": "Du är död."
 }

@@ -156,7 +156,7 @@ pub(super) const CONSOLE: [Row; 19] = [
         console.line_limit
     ),
 ];
-pub(super) const GAME_WINDOW: [Row; 20] = [
+pub(super) const GAME_WINDOW: [Row; 21] = [
     check!(
         "game_window.own_spells",
         "Show Own Spells",
@@ -256,6 +256,11 @@ pub(super) const GAME_WINDOW: [Row; 20] = [
         game_window.offline_training_messages
     ),
     check!("game_window.banner", "Show Banner", game_window.banner),
+    check!(
+        "game_window.auto_reconnect",
+        "Auto Reconnect After Death",
+        game_window.auto_reconnect
+    ),
 ];
 macro_rules! side_bars {
     ($id:literal,$label:literal,$($row:literal),+) => {

@@ -175,6 +175,7 @@ const IDS: &[&str] = &[
     "exit.panel",
     "exit.yes",
     "game_window.attack_animation",
+    "game_window.auto_reconnect",
     "game_window.banner",
     "game_window.boosted_messages",
     "game_window.combat_frames",

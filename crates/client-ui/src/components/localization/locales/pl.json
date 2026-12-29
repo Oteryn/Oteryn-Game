@@ -1211,5 +1211,7 @@
   "Any": "Wszystkie",
   "Journal filters active": "Aktywne filtry księgi",
   "Destination is out of range.": "Cel jest poza zasięgiem.",
-  "Details unavailable": "Brak szczegółów"
+  "Details unavailable": "Brak szczegółów",
+  "Alas! Brave adventurer, you have met a sad fate.\nBut do not despair, for the gods will bring you back\ninto this world in exchange for a small sacrifice\n\nSimply click on Ok to resume your journeys!": "Biada! Dzielny poszukiwaczu przygód, spotkał cię smutny los.\nNie rozpaczaj jednak, bo bogowie przywrócą cię\ndo tego świata w zamian za niewielką ofiarę\n\nKliknij OK, aby kontynuować podróż!",
+  "You are dead.": "Nie żyjesz."
 }

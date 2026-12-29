@@ -277,19 +277,25 @@ fn tick(app: &mut App) -> TestResult {
     Ok(())
 }
 
+/// Waits for the received death report, which the HUD shows after the death window.
 async fn death_text(app: &mut App, value: &str) -> TestResult {
     tokio::time::timeout(Duration::from_secs(2), async {
         loop {
             tick(app)?;
             app.update();
-            if texts(app).iter().any(|text| text.contains(value)) {
+            if death_report(app).is_some_and(|text| text.contains(value)) {
                 return Ok::<(), Box<dyn std::error::Error>>(());
             }
             tokio::time::sleep(Duration::from_millis(1)).await;
         }
     })
     .await
-    .map_err(|_| format!("death projection timed out: {:?}", texts(app)))?
+    .map_err(|_| format!("death projection timed out: {:?}", death_report(app)))?
+}
+
+fn death_report(app: &App) -> Option<String> {
+    let play = app.world().non_send::<HostOwner>().play.as_ref()?;
+    play.view.death_modal_notice()
 }
 
 fn install_report_views(app: &mut App) {
@@ -416,7 +422,7 @@ fn cyclopedia_gap_0584_renders_blessing_holdings_and_committed_death_report() ->
             );
             respawn(outbox, Some(id(7)));
             death_text(app, "Experience lost: 1234").await?;
-            assert!(texts(app).iter().any(|text| text.contains("PvP")));
+            assert!(death_report(app).is_some_and(|text| text.contains("PvP")));
             Ok(())
         },
     )
@@ -516,14 +522,9 @@ fn cyclopedia_gap_0584_preserves_legacy_blessings_and_death_bytes() -> TestResul
             rendered(app, "You are not protected by any blessing.").await?;
             respawn(outbox, None);
             death_text(app, "Protection details are unavailable for this death.").await?;
-            assert!(
-                !texts(app)
-                    .iter()
-                    .any(|text| text.contains("No blessings or Twist of Fate"))
-            );
-            assert!(texts(app).iter().any(|text| {
-                text.contains("Exact experience, skill and item losses are unavailable.")
-            }));
+            let report = death_report(app).ok_or("death report")?;
+            assert!(!report.contains("No blessings or Twist of Fate"));
+            assert!(report.contains("Exact experience, skill and item losses are unavailable."));
             Ok(())
         },
     )

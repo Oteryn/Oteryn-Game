@@ -252,7 +252,7 @@ mod text_input;
 mod text_window;
 
 #[test]
-fn death_acknowledgement_enter_waits_for_respawn_and_respects_frontmost_modal() -> Result {
+fn death_acknowledgement_enter_respects_frontmost_modal() -> Result {
     use bevy::input::{
         ButtonState,
         keyboard::{Key as LogicalKey, KeyboardInput},
@@ -295,8 +295,6 @@ fn death_acknowledgement_enter_waits_for_respawn_and_respects_frontmost_modal() 
         repeat: false,
         window: Entity::PLACEHOLDER,
     };
-    app.world_mut().write_message(enter());
-    app.update();
     let notice = |app: &App| {
         app.world()
             .get_non_send::<HostOwner>()
@@ -305,7 +303,7 @@ fn death_acknowledgement_enter_waits_for_respawn_and_respects_frontmost_modal() 
     };
     assert!(
         notice(&app).is_some(),
-        "Enter cannot invent a server respawn"
+        "nobody has agreed to the respawn yet"
     );
     outbox.push(vitals(150));
     {

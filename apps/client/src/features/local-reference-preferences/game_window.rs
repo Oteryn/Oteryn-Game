@@ -25,6 +25,8 @@ pub struct GameWindowPreferences {
     pub pvp_frame: bool,
     pub loot_highlight: bool,
     pub banner: bool,
+    /// After a death the window accepts by itself (characterlist.lua, `autoReconnect`).
+    pub auto_reconnect: bool,
 }
 impl Default for GameWindowPreferences {
     fn default() -> Self {
@@ -47,6 +49,7 @@ impl Default for GameWindowPreferences {
             pvp_frame: false,
             loot_highlight: false,
             banner: true,
+            auto_reconnect: false,
             target_frame: true,
             loot_messages: true,
         }
