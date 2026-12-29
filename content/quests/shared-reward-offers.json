@@ -3276,7 +3276,7 @@
       "next_topic": 1,
       "storage": [],
       "reply": [
-        "Choose armor, boots or helmet for your golden commission."
+        "In exchange for a truly generous donation, I will offer a special outfit. Do you want to make a donation?"
       ]
     },
     {
@@ -3288,7 +3288,8 @@
       "next_topic": 2,
       "storage": [],
       "reply": [
-        "Choose armor, boots or helmet for your golden commission."
+        "Excellent! Donate 1,000,000,000 gold pieces to wear the full Golden outfit.",
+        "The armor costs 500,000,000 gold pieces, the boots an additional 250,000,000 and the helmet another 250,000,000. What will it be?"
       ]
     },
     {
@@ -3308,7 +3309,7 @@
         }
       ],
       "reply": [
-        "The chosen commission costs 500000000 gold. Do you agree? If your account already owns it, say {already owned}."
+        "Would you like to donate 500000000 gold to wear the unique armor? If your account already owns it, say {already owned}."
       ]
     },
     {
@@ -3328,7 +3329,7 @@
         }
       ],
       "reply": [
-        "The chosen commission costs 250000000 gold. Do you agree? If your account already owns it, say {already owned}."
+        "Would you like to donate 250000000 gold to wear the unique boots? If your account already owns it, say {already owned}."
       ]
     },
     {
@@ -3348,7 +3349,7 @@
         }
       ],
       "reply": [
-        "The chosen commission costs 250000000 gold. Do you agree? If your account already owns it, say {already owned}."
+        "Would you like to donate 250000000 gold to wear the unique helmet? If your account already owns it, say {already owned}."
       ]
     },
     {
@@ -6586,7 +6587,7 @@
       "next_topic": 1,
       "storage": [],
       "reply": [
-        "Choose armor, boots or helmet for your golden commission."
+        "In exchange for a truly generous donation, I will offer a special outfit. Do you want to make a donation?"
       ]
     },
     {
@@ -6598,7 +6599,8 @@
       "next_topic": 2,
       "storage": [],
       "reply": [
-        "Choose armor, boots or helmet for your golden commission."
+        "Excellent! Donate 1,000,000,000 gold pieces to wear the full Golden outfit.",
+        "The armor costs 500,000,000 gold pieces, the boots an additional 250,000,000 and the helmet another 250,000,000. What will it be?"
       ]
     },
     {
@@ -6618,7 +6620,7 @@
         }
       ],
       "reply": [
-        "The chosen commission costs 500000000 gold. Do you agree? If your account already owns it, say {already owned}."
+        "Would you like to donate 500000000 gold to wear the unique armor? If your account already owns it, say {already owned}."
       ]
     },
     {
@@ -6638,7 +6640,7 @@
         }
       ],
       "reply": [
-        "The chosen commission costs 250000000 gold. Do you agree? If your account already owns it, say {already owned}."
+        "Would you like to donate 250000000 gold to wear the unique boots? If your account already owns it, say {already owned}."
       ]
     },
     {
@@ -6658,7 +6660,7 @@
         }
       ],
       "reply": [
-        "The chosen commission costs 250000000 gold. Do you agree? If your account already owns it, say {already owned}."
+        "Would you like to donate 250000000 gold to wear the unique helmet? If your account already owns it, say {already owned}."
       ]
     },
     {
@@ -8288,7 +8290,7 @@
       "next_topic": 1,
       "storage": [],
       "reply": [
-        "Choose armor, boots or helmet for your golden commission."
+        "In exchange for a truly generous donation, I will offer a special outfit. Do you want to make a donation?"
       ]
     },
     {
@@ -8300,7 +8302,8 @@
       "next_topic": 2,
       "storage": [],
       "reply": [
-        "Choose armor, boots or helmet for your golden commission."
+        "Excellent! Donate 1,000,000,000 gold pieces to wear the full Golden outfit.",
+        "The armor costs 500,000,000 gold pieces, the boots an additional 250,000,000 and the helmet another 250,000,000. What will it be?"
       ]
     },
     {
@@ -8320,7 +8323,7 @@
         }
       ],
       "reply": [
-        "The chosen commission costs 500000000 gold. Do you agree? If your account already owns it, say {already owned}."
+        "Would you like to donate 500000000 gold to wear the unique armor? If your account already owns it, say {already owned}."
       ]
     },
     {
@@ -8340,7 +8343,7 @@
         }
       ],
       "reply": [
-        "The chosen commission costs 250000000 gold. Do you agree? If your account already owns it, say {already owned}."
+        "Would you like to donate 250000000 gold to wear the unique boots? If your account already owns it, say {already owned}."
       ]
     },
     {
@@ -8360,7 +8363,7 @@
         }
       ],
       "reply": [
-        "The chosen commission costs 250000000 gold. Do you agree? If your account already owns it, say {already owned}."
+        "Would you like to donate 250000000 gold to wear the unique helmet? If your account already owns it, say {already owned}."
       ]
     },
     {
