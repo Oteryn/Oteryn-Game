@@ -3024,7 +3024,7 @@ mod outfit_reward_predecessor_tests {
             // later full-outfit branches. Chondur's four commission callbacks and the
             // Dream Warden commission callback are held.
             // The female Druid hat, replacement waterskin and Elane's full gloves
-            // join the catalogue. Only the first two survive the full-outfit filter.
+            // join the catalogue after the retained definition.
             169 + 3
         );
         document.callbacks.retain(|callback| {
@@ -3040,7 +3040,7 @@ mod outfit_reward_predecessor_tests {
             .iter()
             .filter(|callback| callback.quest == QUEST)
             .count();
-        assert_eq!(owned, 114 + 2);
+        assert_eq!(owned, 114);
         let participants = document
             .callbacks
             .iter()

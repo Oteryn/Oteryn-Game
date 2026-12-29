@@ -38,6 +38,7 @@ crate::quest::native_facts::objects::facts!("loader.json",
     payback_entrance: &'static str => text,
     outfit_quest: &'static str => text,
     late_outfit_transitions: [&'static str; 1] => texts,
+    late_outfit_tracks: [&'static str; 1] => texts,
 );
 
 const EMBEDDED: &str = include_str!("../../../../../content/quests/missions/quest-state.json");
@@ -611,10 +612,12 @@ const OUTFIT_QUEST: &str = FACTS.outfit_quest;
 /// World callbacks added to the Outfit quest after its NPC and reward predecessors
 /// were published (q115 Druid Griffinclaw, 16fbd31e55).
 const LATE_OUTFIT_TRANSITIONS: [&str; 1] = FACTS.late_outfit_transitions;
+/// Tracks that only those late callbacks use.
+const LATE_OUTFIT_TRACKS: [&str; 1] = FACTS.late_outfit_tracks;
 
 fn take_late_outfit_transitions(
     catalogue: &mut QuestStateCatalogue,
-) -> Result<Vec<QuestTransition>, QuestLoadError> {
+) -> Result<(Vec<QuestTransition>, Vec<QuestTrack>), QuestLoadError> {
     let mut late = Vec::new();
     for key in LATE_OUTFIT_TRANSITIONS {
         if catalogue
@@ -628,14 +631,28 @@ fn take_late_outfit_transitions(
         }
         late.extend(catalogue.transitions.remove(key));
     }
+    let mut tracks = Vec::new();
+    for key in LATE_OUTFIT_TRACKS {
+        if catalogue
+            .tracks
+            .get(key)
+            .is_none_or(|track| track.quest != OUTFIT_QUEST)
+        {
+            return Err(QuestLoadError::Json(format!("late Outfit track {key}")));
+        }
+        tracks.extend(catalogue.tracks.remove(key));
+    }
     rehash_outfit(catalogue);
-    Ok(late)
+    Ok((late, tracks))
 }
 
 fn restore_late_outfit_transitions(
     catalogue: &mut QuestStateCatalogue,
-    late: Vec<QuestTransition>,
+    (late, tracks): (Vec<QuestTransition>, Vec<QuestTrack>),
 ) {
+    for track in tracks {
+        catalogue.tracks.insert(track.key.clone(), track);
+    }
     for transition in late {
         catalogue
             .transitions

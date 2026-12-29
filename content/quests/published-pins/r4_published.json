@@ -5278,7 +5278,7 @@
       "kind": "content_train_successor",
       "quest": "oteryn:quest.authored.cartography_101_quest",
       "unit": "d6ad472a3ca29a8f0ce288902152fa2c0bef809e4b60247817716d286cf9cc4d",
-      "train": "cc2720ec84cf3d51cf5cda9b348d944636e967b8e82ae13eab564639f16251ca",
+      "train": "5f676e0e28f2e4b84feefe737d2ebfbca6d12e69dc9d237b3bc13f51d0452d50",
       "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 5cb668e4ab."
     },
     {
@@ -6843,6 +6843,20 @@
       "note": "Quest repair batch. Measured with tibia_tales_before_fountain on 39b3c63787 and 5cb668e4ab."
     },
     {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.the_new_frontier_quest",
+      "unit": "61034f9e3365c8817d659f8ffa59a0f21e404d2a41dfc6099a48a5cedd71018f",
+      "train": "adcad37fd53ec8864e585a2acdf52696afddc6279811a2265acdfc61a252f4c3",
+      "note": "Quest repair batch. Measured with lower_embedded_quest_state on 39b3c63787 and 5cb668e4ab."
+    },
+    {
+      "kind": "content_train_successor",
+      "quest": "oteryn:quest.the_new_frontier_quest",
+      "unit": "6aba631a049bcb9213d7192bcc98fcaf7c94ef7ce643c4c741c7f738f3e0a233",
+      "train": "adcad37fd53ec8864e585a2acdf52696afddc6279811a2265acdfc61a252f4c3",
+      "note": "Quest repair batch. Measured with lower_embedded_quest_state on 39b3c63787 and 5cb668e4ab."
+    },
+    {
       "kind": "authored_gameplay",
       "quest": "oteryn:quest.bored_mini_world_change",
       "current": "fdd442fa935b131c13ee941c9f04b7fcf879c8a3f9c401e41e33832351a72dcf",
@@ -7068,7 +7082,7 @@
     {
       "kind": "authored_gameplay",
       "quest": "oteryn:quest.authored.cartography_101_quest",
-      "current": "cc2720ec84cf3d51cf5cda9b348d944636e967b8e82ae13eab564639f16251ca",
+      "current": "5f676e0e28f2e4b84feefe737d2ebfbca6d12e69dc9d237b3bc13f51d0452d50",
       "previous": [
         "d6ad472a3ca29a8f0ce288902152fa2c0bef809e4b60247817716d286cf9cc4d"
       ],

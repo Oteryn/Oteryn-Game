@@ -94,11 +94,12 @@ fn chest() -> TestResult<(Position, u8)> {
 }
 
 // Use the encounter owner's admission and damage-share checks on each fresh
-// Enraged Arbaziloth. The parent lever, combat phases and cooldown are outside
+// boss, here the Enraged Arbaziloth. The parent lever, combat phases and cooldown are outside
 // this outfit case. No kill counter or quest transition is supplied by the test.
-async fn victory(
+pub(super) async fn victory(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     a: &AdmittedSession,
+    creature: &str,
     command: u64,
 ) -> TestResult {
     let session = a.game_session_id;
@@ -112,7 +113,6 @@ async fn victory(
     let queue = owner.states.attack.lock().await.kills().clone();
     let observed = owner.owner_now();
     let now = observed.get() / 1000;
-    let creature = source_deaths::ARBAZILOTH_ENRAGED;
     let (taken, entry) = {
         let mut runtime = owner.runtime.lock().await;
         let participants =
@@ -290,7 +290,13 @@ async fn play(
     let required = wins.set.ok_or("win threshold")?;
     assert_eq!(stored(h, &wins.track).await?, None);
     for win in 1..=required {
-        victory(owner, a, 100 + u64::try_from(win)?).await?;
+        victory(
+            owner,
+            a,
+            source_deaths::ARBAZILOTH_ENRAGED,
+            100 + u64::try_from(win)?,
+        )
+        .await?;
         assert_eq!(stored(h, &wins.track).await?, Some(win));
         assert_eq!(
             stored(h, &door.track).await?,

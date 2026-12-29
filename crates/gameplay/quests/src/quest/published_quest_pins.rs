@@ -944,10 +944,9 @@ mod tests {
         hash(b"c3cb2301c79d853059618e316afca5d72baf7ead76090cd1fb0c1e25b4c70c61");
     const OUTFITS_BEFORE_SHAMAN_ADDONS: DefinitionHash =
         hash(b"a9f70bb9fb2d498c4b82ff905d5b51dc774eb99e51d4701d651971dc15fb5831");
-    // q115 Druid Griffinclaw (16fbd31e55) adds one world transition to the Dream Warden
-    // definition; measured with quest_definition_hashes on train 3 merged with origin/staging.
-    const OUTFITS_WITH_DRUID_GRIFFINCLAW: DefinitionHash =
-        hash(b"f0b4cbc2acec82d985f26f7ce7da2cca5bd2cb2f28d6417fafef368a7b3d175d");
+    // Outfits after the quest repair batch, measured with load_embedded_quest_state.
+    const OUTFITS_AFTER_QUEST_REPAIR: DefinitionHash =
+        hash(b"60d3e5715863b2cc4dd04a4d8c8c5615731035a8a6c3571ef52e6a9c566fc056");
     const NEW_FRONTIER_SOURCE_PIN: DefinitionHash =
         hash(b"e947f2485cdf2c3094ba301e71369a208d98b017d08aef8e727705a992b6f0be");
     // The Mortal Combat arena sequence follows the authored passage pin.
@@ -964,12 +963,11 @@ mod tests {
     // Measured on q115 train 2 merged with origin/staging 06e9e18eed.
     const NEW_FRONTIER_NATIVE_PIN: DefinitionHash =
         hash(b"bf0e2174f7fc88a14bc30274b1fb20fbffa3f0acad041dd400831a09e12cd775");
-    // q115 train 5 (on origin/staging 5e34835c38) adds the Mission 7 prison hidden note
-    // track and its secret door callbacks; measured from the authored and native loaders.
-    const NEW_FRONTIER_TRAIN5_PIN: DefinitionHash =
-        hash(b"f2d9f78c1c005d126a11179c497869ffbf23ed1a221e6f6b7870fd5241545391");
-    const NEW_FRONTIER_TRAIN5_NATIVE_PIN: DefinitionHash =
-        hash(b"a8b248cbef41645adada5e62910556debbd7fcacafa9a9e45e93367a73bacebb");
+    // New Frontier after the quest repair batch, measured from the authored and native loaders.
+    const NEW_FRONTIER_REPAIR_PIN: DefinitionHash =
+        hash(b"d9c20f7bce0911a5c6b30de3e31bc82835d0a4a440dafe527adefec0d4cea305");
+    const NEW_FRONTIER_REPAIR_NATIVE_PIN: DefinitionHash =
+        hash(b"adcad37fd53ec8864e585a2acdf52696afddc6279811a2265acdfc61a252f4c3");
     const BEWITCHED_BEFORE_INGREDIENTS: DefinitionHash =
         hash(b"74459527d0040318a2e0000f68e11ab4e6ca4a3acc0131eaac63fdb32ab2aebf");
     // origin/staging 5e34835c38 pins of the quests whose definitions q115 train 5 changes,
@@ -1577,6 +1575,9 @@ mod tests {
             ("chosen-source/hero_of_rathleton_quest/s3", 0),
             ("chosen-source/hero_of_rathleton_quest/s3/visited/entry", 0),
             ("hero_rathleton/access_door", 0),
+            ("hero_rathleton/access_teleport1", 0),
+            ("hero_rathleton/access_teleport2", 0),
+            ("hero_rathleton/access_teleport3", 0),
             ("questpc7/hero/constructs", -1),
             ("questpc7/hero/maxxen", -1),
             ("questpc7/hero/programme", -1),
@@ -1666,7 +1667,7 @@ mod tests {
         let native = native.catalogue();
         assert_eq!(
             native.definition_hash(quest),
-            Some(NEW_FRONTIER_TRAIN5_NATIVE_PIN)
+            Some(NEW_FRONTIER_REPAIR_NATIVE_PIN)
         );
         let (_, native_pin, _) = native_gameplay_predecessors()
             .next()
@@ -1684,7 +1685,7 @@ mod tests {
         let authored = authored.catalogue();
         assert_eq!(
             authored.definition_hash(quest),
-            Some(NEW_FRONTIER_TRAIN5_PIN)
+            Some(NEW_FRONTIER_REPAIR_PIN)
         );
         for pin in [
             NEW_FRONTIER_AUTHORED_PIN,
@@ -2028,7 +2029,7 @@ mod tests {
         let outfit = "oteryn:quest.outfit_and_addon_quests";
         assert_eq!(
             catalogue.definition_hash(outfit),
-            Some(OUTFITS_WITH_DRUID_GRIFFINCLAW)
+            Some(OUTFITS_AFTER_QUEST_REPAIR)
         );
         assert_eq!(
             npc_rules::legacy_defaults(catalogue, outfit, &OUTFITS_BEFORE_SHAMAN_ADDONS),

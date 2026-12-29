@@ -10,6 +10,7 @@ use super::{
     prepare_current_session,
     qengine_voucher_stories_fixtures::{mask, mint_at, quantity},
     quest_collect_owed_fixtures::track,
+    quest_full_fiend_slayer_outfits_quest::victory,
 };
 use crate::foundation::{ChannelContentPin, WorldId};
 use crate::gameplay_transport::connection::FreshAdmissionAuthority;
@@ -371,7 +372,9 @@ async fn scenario(h: &Harness, suffix: &str) -> TestResult {
         }
         if *name == "ward-catedral" {
             command += 1;
-            death(o, a, "oteryn:creature.faceless_bane", command).await?;
+            // Only the encounter's admitted victory settles the Bane, never a loose death.
+            victory(o, a, "oteryn:creature.faceless_bane", command).await?;
+            o.refresh_quest_session(a.game_session_id, false).await;
         }
         Box::pin(interact(o, a, c, name, &mut ordinal)).await?;
         if name.starts_with("slime-barrier") {
