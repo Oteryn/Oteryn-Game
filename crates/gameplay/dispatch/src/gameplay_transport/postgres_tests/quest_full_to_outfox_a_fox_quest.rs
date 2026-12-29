@@ -62,6 +62,16 @@ async fn exercise(h: &Harness) -> TestResult {
     let lowered = loader::load_embedded_quest_state("content-1").map_err(debug)?;
     let catalogue = lowered.catalogue();
 
+    let accept = oteryn_gameplay_quests::quest::reward_callbacks::load_for(catalogue)?
+        .into_iter()
+        .find(|r| r.key.ends_with("/tibia-tales/outfox-accept"))
+        .ok_or("acceptance")?;
+    let journal = &accept
+        .storage
+        .iter()
+        .find(|s| s.track.ends_with("/default_start"))
+        .ok_or("Tibia Tales start")?
+        .track;
     let callbacks = world_callbacks::load_for(catalogue)?;
     let chest = callbacks
         .iter()
@@ -186,12 +196,20 @@ async fn exercise(h: &Harness) -> TestResult {
         &mut admitted,
         &[3, 4, 6, 11, 15, 18],
     )?;
-    let [npc] =
-        install_with_offsets(&owner, &admitted, ["oteryn:npc.budrik"], Some([(-1, 0)])).await?;
+    let [npc] = install_with_offsets(&owner, &admitted, [&accept.npc], Some([(-1, 0)])).await?;
     assert_eq!(stage(h, track).await?, None);
-    assert_ne!(
+    let xp = || {
+        sqlx::query_scalar::<_, i64>(
+            "SELECT total_experience::bigint FROM game_character_progression_state",
+        )
+        .fetch_one(&h.pool)
+    };
+    let before = xp().await?;
+    assert_eq!(carried(h, 139).await?, 0);
+    assert_eq!(stage(h, journal).await?, None);
+    assert_eq!(
         use_at(&mut owner, &mut admitted, gate).await?.0,
-        UseDisposition::Committed
+        UseDisposition::Locked
     );
     assert_eq!(at(&owner, &admitted).await?, approach);
     assert_eq!(stage(h, line).await?, None);
@@ -201,7 +219,7 @@ async fn exercise(h: &Harness) -> TestResult {
     assert_eq!(stage(h, track).await?, None);
     let accepted = talk(&mut owner, &admitted, npc, 1003, "yes").await?;
     assert!(accepted.iter().any(|s| s.contains("southwest")));
-    for key in [track, line] {
+    for key in [track, line, journal.as_str()] {
         assert_eq!(stage(h, key).await?, Some(1));
     }
     let hint = talk_expecting(
@@ -248,5 +266,6 @@ async fn exercise(h: &Harness) -> TestResult {
         "{hunt:?}"
     );
     assert_eq!(carried(h, 875).await?, 1);
+    assert_eq!(xp().await?, before);
     Ok(())
 }
