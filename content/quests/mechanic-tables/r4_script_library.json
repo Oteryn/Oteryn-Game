@@ -176,11 +176,29 @@
         },
         {
           "check": {
-            "track": {
-              "track": "oteryn:quest-progress/quest/u11_80/the_secret_library/asuras/questline",
-              "minimum": 1,
-              "maximum": 7
-            }
+            "any": [
+              {
+                "inside": {
+                  "from": {
+                    "x": 32953,
+                    "y": 32677,
+                    "floor": -2
+                  },
+                  "to": {
+                    "x": 32958,
+                    "y": 32681,
+                    "floor": -2
+                  }
+                }
+              },
+              {
+                "track": {
+                  "track": "oteryn:quest-progress/quest/u11_80/the_secret_library/asuras/questline",
+                  "minimum": 1,
+                  "maximum": 7
+                }
+              }
+            ]
           },
           "message": "The door seems to be sealed against unwanted intruders.",
           "not": false
@@ -188,6 +206,8 @@
       ],
       "then": [],
       "sources": [
+        "content/quests/authored-bindings/engenc-asura-palace.json#orchid-exit",
+        "https://tibia.fandom.com/index.php?curid=75336&oldid=1138350",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_secret_library_quest/the_lament_asuras/actions_doors.lua:1-28",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:951-957",
         "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/quests/the_secret_library_quest/the_lament_asuras/actions_doors.lua:1-28",
