@@ -1348,6 +1348,7 @@ mod tests {
             handle: ItemHandle::MIN,
             item_definition_ref: NonZeroU32::MIN,
             count: NonZeroU32::MIN,
+            sub_type: 0,
         };
         let held = CharacterInventory {
             entries: vec![

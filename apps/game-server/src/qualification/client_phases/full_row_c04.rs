@@ -309,7 +309,7 @@ async fn paid_strike(
 
 /// Release the prepared Character for the next row. A combat lock names its remaining time, at
 /// most 60 s.
-async fn release_sorcerer(client: &mut DevClientSession) -> TestResult {
+async fn release_after_fight(client: &mut DevClientSession) -> TestResult {
     use oteryn_protocol_oteryn::logout::LogoutResult;
     let deadline = Instant::now() + Duration::from_secs(65);
     verdict::Harness::global().bounded_wait(deadline, "bounded-observation");
@@ -318,11 +318,11 @@ async fn release_sorcerer(client: &mut DevClientSession) -> TestResult {
             Some(LogoutResult::Accepted) => return Ok(()),
             Some(LogoutResult::InFight { retry_after_ms }) => u64::from(retry_after_ms),
             Some(LogoutResult::Busy) => 250,
-            None => return Err("secondary-group: LOGOUT refused after the strikes".into()),
+            None => return Err("LOGOUT refused after the fight".into()),
         };
         let retry = Instant::now() + Duration::from_millis(wait);
         if retry >= deadline {
-            return Err("secondary-group: LOGOUT refused for longer than a combat lock".into());
+            return Err("LOGOUT refused for longer than a combat lock".into());
         }
         serve_until(client, retry).await?;
     }
@@ -421,7 +421,7 @@ async fn secondary_group(
     }
     serve_until(&mut client, received + special).await?;
     let cast_again = paid_strike(&mut client, peer, peer_cost).await?;
-    release_sorcerer(&mut client).await?;
+    release_after_fight(&mut client).await?;
     Ok((refused, cast_again))
 }
 
@@ -980,7 +980,8 @@ async fn journey(
         return Err(format!("fresh admission CAST reply={post:?}").into());
     }
     row.pass(7, (&post, durable_mana));
-    Ok(())
+    // The cast started a fight. Without a LOGOUT the next row would wait for the grace to expire.
+    release_after_fight(&mut fresh).await
 }
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
