@@ -66,6 +66,16 @@ pub(super) struct Projection<'w, 's> {
         (&'static SlotHotkey, &'static mut Text),
         (Without<CooldownLine>, Without<SlotCaption>),
     >,
+    seconds: Query<
+        'w,
+        's,
+        (&'static SlotSeconds, &'static mut Text),
+        (
+            Without<CooldownLine>,
+            Without<SlotCaption>,
+            Without<SlotHotkey>,
+        ),
+    >,
     locks: Query<'w, 's, (&'static ChildOf, &'static mut art::ArtIcon)>,
     hints: Query<'w, 's, (&'static Hovered, &'static ActionControl, &'static mut Hint)>,
     scale: Option<Res<'w, ModuleScale>>,
@@ -295,25 +305,12 @@ pub(super) fn project(
             action,
             Some(crate::play::BarAction::Use { .. } | crate::play::BarAction::Equip { .. })
         );
-        let object_caption;
         let value = match artwork.get(&slot.0) {
             Some(SlotArtwork::Spell(_)) => {
                 spell_caption(value, action_prefs.labels, action.is_none())
             }
             visual if object || matches!(visual, Some(SlotArtwork::Item(_))) => {
-                let cooldown = value.lines().find(|line| {
-                    line.strip_suffix(" ms")
-                        .is_some_and(|ms| ms.parse::<u64>().is_ok())
-                });
-                if visual.is_some() {
-                    cooldown.unwrap_or("")
-                } else {
-                    object_caption = cooldown.map_or_else(
-                        || "Object".to_owned(),
-                        |cooldown| format!("Object\n{cooldown}"),
-                    );
-                    &object_caption
-                }
+                if visual.is_some() { "" } else { "Object" }
             }
             _ => value,
         };
@@ -328,6 +325,15 @@ pub(super) fn project(
         compact_caption(&mut compact, value, slot.0, action, chord, pl);
         if text.0 != compact {
             text.0.clone_from(&compact);
+        }
+    }
+    for (slot, mut text) in &mut ui.seconds {
+        let left = labels
+            .get(slot.0)
+            .and_then(|label| label.lines().find_map(cooldown_line))
+            .map_or_else(String::new, |ms| cooldown_seconds(ms, pl));
+        if text.0 != left {
+            text.0 = left;
         }
     }
     let bindings = ui.bindings.get_or_insert_with(|| {
@@ -435,7 +441,7 @@ pub(super) fn parameter_feedback(
 
 pub(super) fn slot_timers(
     owner: NonSend<HostOwner>,
-    mut overlays: Query<(&SlotCooldown, &mut Node)>,
+    mut overlays: Query<(&SlotCooldown, &mut Node, &mut BackgroundGradient)>,
 ) {
     let prefs = owner.settings.preferences.action_bar;
     let fills = owner
@@ -444,17 +450,18 @@ pub(super) fn slot_timers(
         .filter(|_| prefs.cooldowns && prefs.graphical_cooldown)
         .map(|play| play.link.slot_cooldown_fills())
         .unwrap_or_default();
-    for (slot, mut node) in &mut overlays {
+    for (slot, mut node, mut shade) in &mut overlays {
         let fill = fills.get(slot.0).copied().unwrap_or(0);
-        let height = percent(f32::from(fill) / 10.);
         let display = if fill == 0 {
             Display::None
         } else {
             Display::Flex
         };
-        if node.height != height || node.display != display {
-            node.height = height;
+        if node.display != display {
             node.display = display;
+        }
+        if fill > 0 {
+            shade.set_if_neq(super::cooldown::sweep(fill, action_style::PROGRESS));
         }
     }
 }
@@ -556,7 +563,6 @@ fn compact_caption(
     pl: bool,
 ) {
     use crate::play::BarAction;
-    use std::fmt::Write as _;
     out.clear();
     let value = chord
         .and_then(|key| value.strip_suffix(key))
@@ -593,47 +599,47 @@ fn compact_caption(
                 .or_else(|| line.strip_prefix("Insert: "))
                 .unwrap_or(line);
         }
-        if line.is_empty() {
+        if line.is_empty() || header.is_none() && cooldown_line(line).is_some() {
             continue;
         }
         if count > 0 {
             out.push('\n');
         }
-        if let Some(ms) = line.strip_suffix(" ms").and_then(|n| n.parse::<u64>().ok())
+        if matches!(action, Some(BarAction::Multi { .. })) && header.is_some() {
+            line = sequence_caption(line, pl);
+        } else if pl
             && header.is_none()
+            && (action.is_none()
+                || matches!(
+                    action,
+                    Some(BarAction::Use { .. } | BarAction::Equip { .. })
+                ))
         {
-            if ms < 10_000 {
-                let tenths = ms.div_ceil(100);
-                let _ = write!(
-                    out,
-                    "{}{}{}",
-                    tenths / 10,
-                    if pl { ',' } else { '.' },
-                    tenths % 10
-                );
-            } else {
-                let _ = write!(out, "{}s", ms.div_ceil(1000));
-            }
-        } else {
-            if matches!(action, Some(BarAction::Multi { .. })) && header.is_some() {
-                line = sequence_caption(line, pl);
-            } else if pl
-                && header.is_none()
-                && (action.is_none()
-                    || matches!(
-                        action,
-                        Some(BarAction::Use { .. } | BarAction::Equip { .. })
-                    ))
-            {
-                line = slot_state(line);
-            }
-            out.extend(line.chars().take(6));
+            line = slot_state(line);
         }
+        out.extend(line.chars().take(6));
         count += 1;
         if count == 2 {
             break;
         }
     }
+}
+
+/// The milliseconds of a label line that tells the time left.
+fn cooldown_line(line: &str) -> Option<u64> {
+    line.strip_suffix(" ms")?.parse().ok()
+}
+
+/// The time left as OTClient writes it: whole seconds, tenths below ten and hundredths below one.
+fn cooldown_seconds(ms: u64, pl: bool) -> String {
+    let seconds = ms as f64 / 1000.;
+    let text = match ms {
+        0 => return String::new(),
+        10_000.. => format!("{seconds:.0}s"),
+        1_000.. => format!("{seconds:.1}s"),
+        _ => format!("{seconds:.2}s"),
+    };
+    if pl { text.replace('.', ",") } else { text }
 }
 
 fn sequence_caption(state: &str, pl: bool) -> &str {
@@ -660,13 +666,25 @@ fn compact_slots_keep_keys_separate_from_actions_and_timers() {
         ("1: Heal\nCooldown ?", true, "Heal"),
         ("1: Cooldown ?\nReady", false, "Cooldo"),
         ("1: Heal\nReady\nSHIFT+K", false, "Heal"),
-        ("1: Heal\n250 ms", true, "Heal\n0,3"),
-        ("10001 ms", false, "11s"),
+        ("1: Heal\n250 ms", true, "Heal"),
+        ("10001 ms", false, ""),
         ("1: Empty\nReady", true, "Empty"),
     ] {
         compact_caption(&mut text, raw, 0, None, Some("SHIFT+K"), pl);
         assert_eq!(text, expected);
     }
+    for (line, pl, expected) in [
+        ("250 ms", true, "0,25s"),
+        ("1500 ms", false, "1.5s"),
+        ("10001 ms", false, "10s"),
+        ("0 ms", false, ""),
+    ] {
+        assert_eq!(
+            cooldown_line(line).map(|ms| cooldown_seconds(ms, pl)),
+            Some(expected.to_owned())
+        );
+    }
+    assert_eq!(cooldown_line("Ready"), None);
 }
 
 #[test]

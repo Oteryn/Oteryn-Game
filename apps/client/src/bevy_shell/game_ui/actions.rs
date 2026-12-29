@@ -104,6 +104,9 @@ struct SlotCaption(usize);
 struct SlotIcon(usize, Option<projection::SlotArtwork>);
 #[derive(Component)]
 struct SlotCooldown(usize);
+/// The time left in the middle of a slot.
+#[derive(Component)]
+struct SlotSeconds(usize);
 /// The shade over a slot whose spell or item cannot be used now.
 #[derive(Component)]
 struct SlotGrey(usize);
@@ -290,15 +293,34 @@ fn setup(mut commands: Commands, skins: Res<Skins>, regions: Res<super::GameRegi
                     Pickable::IGNORE,
                     Node {
                         position_type: PositionType::Absolute,
-                        bottom: px(0.),
                         width: percent(100.),
+                        height: percent(100.),
                         display: Display::None,
                         ..default()
                     },
-                    BackgroundColor({
-                        let [r, g, b, a] = action_style::PROGRESS;
-                        Color::srgba_u8(r, g, b, a)
-                    }),
+                    cooldown::sweep(0, action_style::PROGRESS),
+                ))
+                .id();
+            let seconds = commands
+                .spawn((
+                    Pickable::IGNORE,
+                    Node {
+                        position_type: PositionType::Absolute,
+                        width: percent(100.),
+                        height: percent(100.),
+                        align_items: AlignItems::Center,
+                        justify_content: JustifyContent::Center,
+                        ..default()
+                    },
+                    children![(
+                        SlotSeconds(slot),
+                        bevy::ui::widget::TextShadow {
+                            offset: Vec2::new(1., 1.),
+                            color: Color::BLACK,
+                        },
+                        source::text("", source::font(skins.font.clone(), true)),
+                        bar_font(11.),
+                    )],
                 ))
                 .id();
             // OTClient draws its dither pattern between the picture and the texts.
@@ -319,7 +341,7 @@ fn setup(mut commands: Commands, skins: Res<Skins>, regions: Res<super::GameRegi
                 .id();
             commands
                 .entity(entity)
-                .add_children(&[icon, grey, overlay, caption, hotkey]);
+                .add_children(&[icon, grey, overlay, seconds, caption, hotkey]);
             commands.entity(row).add_child(entity);
         }
         let next = arrows(&mut commands, &skins, bar, 1);
