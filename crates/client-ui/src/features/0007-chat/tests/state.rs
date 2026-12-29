@@ -838,14 +838,26 @@ mod channels {
     #[test]
     fn chat_npc_tab_keeps_the_last_conversation_lines() {
         let mut chat = ChatPanel::default();
-        chat.console.open_channel(ChannelTab::Npc);
+        let unknown = NpcSpeaker::default();
         chat.console
-            .sync_npc(&["Hello, traveller.".into(), "Buy?".into()]);
+            .sync_npc(&["Hello, traveller.".into(), "Buy?".into()], &unknown);
+        // The answer opens and selects the tab.
+        assert_eq!(chat.console.current, Some(ChannelTab::Npc));
         assert_eq!(panel_text(&chat), "Hello, traveller.\nBuy?\n");
-        chat.console.sync_npc(&[]);
+        chat.console.sync_npc(&[], &unknown);
         assert!(panel_text(&chat).contains("Buy?"));
-        chat.console.sync_npc(&["Farewell.".into()]);
-        assert_eq!(panel_text(&chat), "Farewell.\n");
+        chat.console.said_to_npc("Ann", "bye", 0);
+        chat.console.sync_npc(
+            &["Farewell.".into()],
+            &NpcSpeaker {
+                name: "Norma".into(),
+                ..NpcSpeaker::default()
+            },
+        );
+        assert_eq!(
+            panel_text(&chat),
+            "Hello, traveller.\nBuy?\nAnn: bye\nNorma: Farewell.\n"
+        );
     }
 
     #[test]

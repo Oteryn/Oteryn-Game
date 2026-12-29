@@ -97,7 +97,7 @@ fn perform(owner: &mut HostOwner, state: &mut State, action: Action, amount: &st
         return false;
     };
     if matches!(action.kind, Kind::Close) {
-        let visible = play.link.npc_shop_is_open() || play.link.npc_dialogue_is_visible();
+        let visible = play.link.npc_window_is_open();
         state.sales.clear();
         play.link.npc_dialogue_close();
         state.selection = None;
@@ -302,7 +302,7 @@ fn project(
     let current = owner
         .play
         .as_ref()
-        .filter(|play| play.link.npc_shop_is_open() || play.link.npc_dialogue_is_visible());
+        .filter(|play| play.link.npc_window_is_open());
     let Some(play) = current else {
         for panel in &panels {
             clear_focus(panel, &mut focus, &ancestry);
@@ -312,7 +312,7 @@ fn project(
         return;
     };
     let panel = play.link.npc_shop_panel();
-    if !panel.live.selected && !panel.selected && !play.link.npc_dialogue_is_visible() {
+    if !panel.live.selected && !panel.selected && !play.link.npc_window_is_open() {
         for panel in &panels {
             clear_focus(panel, &mut focus, &ancestry);
             commands.entity(panel).despawn();

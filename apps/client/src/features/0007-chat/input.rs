@@ -61,7 +61,8 @@ impl PlayLink {
             self.open_chat();
             return true;
         }
-        let off = lock(&self.mailbox).chat.console.mode == oteryn_client_ui::chat::ComposerMode::Off;
+        let off =
+            lock(&self.mailbox).chat.console.mode == oteryn_client_ui::chat::ComposerMode::Off;
         let keypad = oteryn_client_ui::chat::temporary_mode_key(events);
         if keypad || off && oteryn_client_ui::chat::enter_key(events) {
             if off {
@@ -114,6 +115,17 @@ fn enqueue_message(
             completion.finish(queued);
         }
         return queued;
+    }
+    // A line of a hotkey is said aloud, whatever tab is open.
+    if let Some(completion) = completion
+        && let Some(sent) =
+            super::super::feature_0003_npc_service::input::composer(mailbox, commands)
+    {
+        if sent {
+            super::super::feature_0233_player_typing::input::composer(mailbox, commands, false);
+        }
+        completion.finish(sent);
+        return sent;
     }
     if let Some(guest) = oteryn_client_ui::chat_guild_guest::request(&mut mailbox.chat) {
         let Some((guild, text)) = guest else {

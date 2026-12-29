@@ -5,7 +5,7 @@ use crate::bevy_shell::{
     game_ui::live_client_tests::Live,
 };
 use commands::Tab;
-use oteryn_client_ui::chat::{ChannelEntry, ChannelTab};
+use oteryn_client_ui::chat::ChannelTab;
 use oteryn_session::test_support::wire::{
     DomainSnapshot,
     chat::{
@@ -367,10 +367,6 @@ fn an_npc_answers_in_the_npc_colour() -> TestResult {
                 Live::play(app)
                     .is_some_and(|play| !play.link.chat_panel().console.npc_lines.is_empty())
             })?;
-            // The player closes the conversation window and reads the NPC tab.
-            let link = live.client.link()?;
-            link.npc_dialogue_close();
-            link.chat_open_entry(&ChannelEntry::Local(ChannelTab::Npc));
             drawn(&mut live, "Welcome, traveller.", PRIVATE_RECEIVED)?;
         }
         Ok(())

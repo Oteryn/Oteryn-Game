@@ -18,7 +18,7 @@ pub(in crate::bevy_shell::game_ui::chat) fn transcript_rows(
         notice: None,
         font_px,
     };
-    single.console.npc_lines.clear();
+    single.console.npc_log.clear();
     single.console.show_server_messages = false;
     single.console.display.time = false;
     let prefix = oteryn_client_ui::chat::panel_text(&single);
@@ -90,13 +90,17 @@ pub(in crate::bevy_shell::game_ui::chat) fn transcript_rows(
     let excess = (rows.len() - first).saturating_sub(usize::from(console.presentation.limit));
     rows.drain(first..first + excess);
     if console.current == Some(oteryn_client_ui::chat::ChannelTab::Npc) {
-        for line in &console.npc_lines {
-            let (mut text, spans) = oteryn_client_ui::chat::npc_line(line);
-            text.push('\n');
-            let mut row = plain(text);
+        for entry in &console.npc_log {
+            let time = console.display.timestamp(entry.received);
+            let (text, spans) = oteryn_client_ui::chat::npc_entry(console, entry);
+            let mut row = plain(format!("{time}{text}\n"));
             row.npc = Some(NpcKeywords {
-                source: line.clone(),
-                spans,
+                source: entry.text.clone(),
+                own: entry.own,
+                spans: spans
+                    .into_iter()
+                    .map(|range| range.start + time.len()..range.end + time.len())
+                    .collect(),
             });
             rows.push(row);
         }

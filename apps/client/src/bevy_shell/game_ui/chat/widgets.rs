@@ -877,6 +877,8 @@ pub(super) struct RenderedRow {
 #[derive(Clone, PartialEq)]
 struct NpcKeywords {
     source: String,
+    /// The player's own line.
+    own: bool,
     spans: Vec<std::ops::Range<usize>>,
 }
 

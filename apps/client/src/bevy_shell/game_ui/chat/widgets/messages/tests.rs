@@ -36,7 +36,8 @@ fn transcript_preserves_entry_boundaries_and_leaves_the_feedback_out() {
     };
     assert!(texts(&panel).iter().all(|text| !text.contains("feedback")));
     panel.console.current = Some(ChannelTab::Npc);
-    panel.console.npc_lines = vec!["first".into(), "second".into()];
+    panel.console.display.time = false;
+    panel.console.npc_log = vec![npc_entry("first", false), npc_entry("second", false)];
     assert_eq!(texts(&panel), ["first\n", "second\n"]);
     use oteryn_client_ui::chat::NoticeClass;
     panel
@@ -186,13 +187,25 @@ fn guild_line_colour_follows_speaker_rank() -> Result<(), Box<dyn std::error::Er
     })
 }
 
+fn npc_entry(text: &str, own: bool) -> oteryn_client_ui::chat::NpcEntry {
+    oteryn_client_ui::chat::NpcEntry {
+        speaker: String::new(),
+        text: text.into(),
+        own,
+        received: 0,
+        position: None,
+    }
+}
+
 #[test]
 fn plain_npc_rows_keep_the_npc_colour_without_keyword_spans() {
     let mut panel = ChatPanel::default();
     panel.console.current = Some(ChannelTab::Npc);
-    panel.console.npc_lines = vec!["hello".into()];
+    panel.console.npc_log = vec![npc_entry("hello", false), npc_entry("hi", true)];
     let rows = transcript_rows(&panel);
     assert_eq!(rows[0].ink(), Color::srgb_u8(95, 247, 247));
+    // The player's own words to the NPC, `privatePlayerToNpc`.
+    assert_eq!(rows[1].ink(), Color::srgb_u8(159, 157, 253));
     assert_eq!(
         speech_color(Some(&oteryn_session::ChatLine::Dropped)),
         Color::srgb_u8(250, 96, 96)

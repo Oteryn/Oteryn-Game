@@ -9,6 +9,7 @@ fn speech(name: &str, mode: ChatSpeechMode, text: &str, position: Position) -> S
     Speech {
         name: name.into(),
         mode,
+        npc: false,
         text: text.into(),
         position,
     }
@@ -113,9 +114,11 @@ fn header_and_colour_follow_the_mode() {
         ChatSpeechMode::Whisper,
         ChatSpeechMode::Yell,
     ] {
-        assert_eq!(colour(mode), [239, 239, 0]);
+        assert_eq!(colour(mode, false), [239, 239, 0]);
     }
-    assert_eq!(colour(ChatSpeechMode::MonsterSay), [254, 101, 0]);
+    assert_eq!(colour(ChatSpeechMode::MonsterSay, false), [254, 101, 0]);
+    // `privateNpcToPlayer` in OTClient's console.lua.
+    assert_eq!(colour(ChatSpeechMode::Say, true), [95, 247, 247]);
     let mut texts = Texts::default();
     texts.add(
         &speech("Rat", ChatSpeechMode::MonsterSay, "squeak", HERE),

@@ -338,12 +338,9 @@ fn npc_tab_styles_and_sends_only_live_keyword_spans() -> TestResult {
             .play
             .as_ref()
             .ok_or("play")?;
-        let link = &play.link;
-        link.chat_channel_dialog_open();
-        link.chat_channel_dialog_select(link.chat_dialog_entries().len() - 1);
-        assert!(link.chat_channel_dialog_confirm());
+        // The greeting opened and selected the tab.
         assert_eq!(
-            link.chat_panel().console.current,
+            play.link.chat_panel().console.current,
             Some(oteryn_client_ui::chat::ChannelTab::Npc)
         );
     }
@@ -364,8 +361,13 @@ fn npc_tab_styles_and_sends_only_live_keyword_spans() -> TestResult {
         world
             .get::<EditableText>(row)
             .ok_or("selectable row")?
-            .value(),
-        "Welcome to my shop! Are you looking for a trade?"
+            .value()
+            .to_string()
+            // The time comes first.
+            .split_once(' ')
+            .map(|(_, line)| line.to_owned())
+            .as_deref(),
+        Some("Welcome to my shop! Are you looking for a trade?")
     );
     let block = world.get::<ComputedTextBlock>(parent).ok_or("text block")?;
     let layout = world.get::<TextLayoutInfo>(parent).ok_or("text layout")?;
@@ -386,7 +388,7 @@ fn npc_tab_styles_and_sends_only_live_keyword_spans() -> TestResult {
                         if is_keyword {
                             section.entity == span
                         } else {
-                            label.is_some_and(|label| label.0 == "Welcome to my ")
+                            label.is_some_and(|label| label.0.ends_with("Welcome to my "))
                         }
                     })
             })
@@ -787,7 +789,7 @@ fn visible_server_notices_mark_the_hidden_server_log_unread() -> TestResult {
 }
 
 #[test]
-fn npc_reply_marks_the_hidden_npc_tab_unread() -> TestResult {
+fn npc_reply_selects_the_npc_tab() -> TestResult {
     use oteryn_client_ui::chat::ChannelTab;
     use oteryn_session::{AppliedDelta, EntityRef, SessionEvent, npc_service};
 
@@ -824,14 +826,15 @@ fn npc_reply_marks_the_hidden_npc_tab_unread() -> TestResult {
         .and_then(|tabs| tabs.last())
         .ok_or("NPC tab")?;
     assert!(rect(&app, tab)?.min.x >= rect(&app, strip)?.max.x);
+    // The same words again are no new line; new words select the tab.
     reply(2, vec![greeting.clone()]);
     app.update();
-    assert_eq!(arrow_colors(&mut app)?, [source::TEXT_COLOR; 2]);
+    assert_eq!(chat_link(&app)?.chat_panel().console.current, None);
     reply(3, vec![greeting, "Would you like to trade?".into()]);
     app.update();
     assert_eq!(
-        arrow_colors(&mut app)?,
-        [source::TEXT_COLOR, Color::srgb_u8(255, 70, 70)]
+        chat_link(&app)?.chat_panel().console.current,
+        Some(ChannelTab::Npc)
     );
     Ok(())
 }

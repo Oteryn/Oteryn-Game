@@ -253,8 +253,32 @@ pub fn npc_line(line: &str) -> (String, Vec<std::ops::Range<usize>>) {
     (text, keywords)
 }
 
+/// A line of the NPCs tab with its speaker, and the keyword ranges in it.
+pub fn npc_entry(
+    console: &super::Console,
+    entry: &super::NpcEntry,
+) -> (String, Vec<std::ops::Range<usize>>) {
+    let (body, keywords) = if entry.own {
+        (entry.text.clone(), Vec::new())
+    } else {
+        npc_line(&entry.text)
+    };
+    if entry.speaker.is_empty() {
+        return (body, keywords);
+    }
+    let name = console.metadata.name(console.display, &entry.speaker);
+    let start = name.len() + ": ".len();
+    (
+        format!("{name}: {body}"),
+        keywords
+            .into_iter()
+            .map(|range| range.start + start..range.end + start)
+            .collect(),
+    )
+}
+
 /// The Loot, Server Log and NPC tabs are client-local views over messages the client already
-/// received: loot results, server notices and the latest NPC conversation.
+/// received: loot results, server notices and the talk with NPCs.
 fn local_tab_text(panel: &ChatPanel, tab: &super::ChannelTab) -> String {
     use super::ChannelTab;
     let console = &panel.console;
@@ -265,10 +289,10 @@ fn local_tab_text(panel: &ChatPanel, tab: &super::ChannelTab) -> String {
             .map(|notice| notice.text)
             .collect(),
         _ => console
-            .npc_lines
+            .npc_log
             .iter()
-            .fold(String::new(), |mut text, line| {
-                let _ = writeln!(text, "{}", npc_line(line).0);
+            .fold(String::new(), |mut text, entry| {
+                let _ = writeln!(text, "{}", npc_entry(console, entry).0);
                 text
             }),
     }

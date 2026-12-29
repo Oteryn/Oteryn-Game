@@ -1,6 +1,7 @@
 //! Local speech as map text: the merge, expiry, wording, colour and placement rules of OTClient's
 //! StaticText, kept free of Bevy so the rules are unit-tested.
 use oteryn_client_runtime::chat::{ChatLine, ChatSpeechMode};
+use oteryn_client_ui::chat::{NpcEntry, npc_line};
 
 /// Text wraps at this width, in logical pixels.
 pub(super) const WRAP_WIDTH_PX: f32 = 275.0;
@@ -18,6 +19,8 @@ pub(super) type Position = (i32, i32, i16);
 pub(super) struct Speech {
     pub name: String,
     pub mode: ChatSpeechMode,
+    /// An NPC's words to this player (`NpcFrom`).
+    pub npc: bool,
     pub text: String,
     pub position: Position,
 }
@@ -37,8 +40,20 @@ impl Speech {
         Some(Self {
             name: speaker_name.clone(),
             mode: *mode,
+            npc: false,
             text: text.clone(),
             position: (position.x, position.y, position.floor),
+        })
+    }
+
+    /// What an NPC said to this player; the keywords read without their braces.
+    pub fn from_npc(entry: &NpcEntry) -> Option<Self> {
+        Some(Self {
+            name: entry.speaker.clone(),
+            mode: ChatSpeechMode::Say,
+            npc: true,
+            text: npc_line(&entry.text).0,
+            position: entry.position.filter(|_| !entry.own)?,
         })
     }
 }
@@ -69,7 +84,11 @@ pub(super) fn header(mode: ChatSpeechMode, name: &str) -> String {
     }
 }
 
-pub(super) const fn colour(mode: ChatSpeechMode) -> [u8; 3] {
+pub(super) const fn colour(mode: ChatSpeechMode, npc: bool) -> [u8; 3] {
+    if npc {
+        // `privateNpcToPlayer` in OTClient's console.lua.
+        return [95, 247, 247];
+    }
     match mode {
         ChatSpeechMode::MonsterSay => [254, 101, 0],
         ChatSpeechMode::Say | ChatSpeechMode::Whisper | ChatSpeechMode::Yell => [239, 239, 0],
@@ -97,6 +116,7 @@ struct Message {
 pub(super) struct StaticText {
     name: String,
     mode: ChatSpeechMode,
+    npc: bool,
     position: Position,
     messages: Vec<Message>,
 }
@@ -108,6 +128,10 @@ impl StaticText {
 
     pub const fn mode(&self) -> ChatSpeechMode {
         self.mode
+    }
+
+    pub const fn npc(&self) -> bool {
+        self.npc
     }
 
     #[cfg(test)]
@@ -138,7 +162,10 @@ pub(super) struct Texts(Vec<StaticText>);
 impl Texts {
     pub fn add(&mut self, speech: &Speech, now_ms: u64) {
         if let Some(text) = self.0.iter_mut().find(|t| {
-            t.position == speech.position && t.name == speech.name && t.mode == speech.mode
+            t.position == speech.position
+                && t.name == speech.name
+                && t.mode == speech.mode
+                && t.npc == speech.npc
         }) {
             text.push(&speech.text, now_ms);
             return;
@@ -146,6 +173,7 @@ impl Texts {
         let mut text = StaticText {
             name: speech.name.clone(),
             mode: speech.mode,
+            npc: speech.npc,
             position: speech.position,
             messages: Vec::new(),
         };
@@ -168,7 +196,8 @@ impl Texts {
     }
 
     pub fn retain_visible(&mut self, allows: impl Fn(&str) -> bool) {
-        self.0.retain(|text| allows(&text.name));
+        // The ignore list is for players (`onTalk` in OTClient's console.lua).
+        self.0.retain(|text| text.npc || allows(&text.name));
     }
 
     pub fn clear(&mut self) {

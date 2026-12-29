@@ -275,8 +275,13 @@ impl RenderedRow {
                 | NoticeClass::Loot => Color::WHITE,
             };
         }
-        if self.npc.is_some() {
-            PRIVATE_RECEIVED
+        if let Some(npc) = &self.npc {
+            // `privatePlayerToNpc` and `privateNpcToPlayer`.
+            if npc.own {
+                PRIVATE_SENT
+            } else {
+                PRIVATE_RECEIVED
+            }
         } else if self.recipient.is_some()
             && matches!(self.line, Some(oteryn_session::ChatLine::Private { .. }))
         {
@@ -812,6 +817,7 @@ fn message_action(
                     line: None,
                     recipient: None,
                     npc: None,
+                    notice: None,
                     font_px: control.message.row.font_px,
                 };
                 commands.entity(parent).despawn_children();

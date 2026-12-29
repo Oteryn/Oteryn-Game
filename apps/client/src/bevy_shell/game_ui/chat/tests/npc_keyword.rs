@@ -9,7 +9,6 @@ use bevy::{
     text::{ComputedTextBlock, TextLayoutInfo},
     ui::UiGlobalTransform,
 };
-use oteryn_client_ui::chat::{ChannelEntry, ChannelTab};
 use oteryn_session::{AppliedDelta, ChatRoomSet, EntityRef, SessionEvent, npc_service};
 
 /// The window pixel in the middle of the visible word.
@@ -59,10 +58,6 @@ fn clicked_keyword_is_said_to_the_npc_that_offered_it() -> TestResult {
                         lines: vec!["Welcome to my {shop}! Are you looking for a {trade}?".into()],
                     },
                 })]);
-            let link = client.link()?;
-            // The player closes the conversation window and reads the NPC tab.
-            link.npc_dialogue_close();
-            link.chat_open_entry(&ChannelEntry::Local(ChannelTab::Npc));
             let mut previous = None;
             client.wait("the answer laid out", |app| {
                 let place = word(app, "trade");

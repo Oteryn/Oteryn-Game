@@ -1,8 +1,10 @@
 use crate::combat_input::PlayCommand;
+use crate::play::feature_0007_chat::view::clock;
 use crate::play::{
     Outbox, Stepper,
     mailbox::{Mailbox, lock, logout::unsent::Fate},
 };
+use oteryn_client_ui::chat::NpcSpeaker;
 use oteryn_session::{SessionEvent, npc_service};
 impl Outbox {
     pub(in crate::play) fn dialogue_initialize<T: Stepper>(&self, session: &T) {
@@ -43,10 +45,29 @@ impl Outbox {
     }
 }
 impl Mailbox {
+    /// The name and the place of the NPC whose answer has arrived.
+    fn npc_speaker(&self, npc: Option<oteryn_session::EntityRef>) -> NpcSpeaker {
+        let entity = npc.and_then(|npc| {
+            self.entities_wire
+                .iter()
+                .find(|entity| entity.entity == npc)
+        });
+        NpcSpeaker {
+            name: entity
+                .and_then(|entity| entity.display_name.as_ref()?.as_str().ok())
+                .unwrap_or_default()
+                .to_owned(),
+            received: clock::local_seconds(),
+            position: entity
+                .map(|entity| (entity.position.x, entity.position.y, entity.position.floor)),
+        }
+    }
+
     pub(in crate::play) fn dialogue_events(&mut self, events: &[SessionEvent]) {
         for event in events {
             if let SessionEvent::NpcConversation(delta) = event {
                 let target = delta.value.open.map(|(npc, _)| npc);
+                let asked = self.npc_reply_expected.or(self.dialogue.target);
                 let fresh_reply = self
                     .npc_reply_expected
                     .take()
@@ -55,9 +76,10 @@ impl Mailbox {
                     && !self.dialogue.lines.is_empty()
                     && self.dialogue.target == target;
                 self.dialogue.apply(delta.value.clone());
+                let speaker = self.npc_speaker(target.or(asked));
                 let console = &mut self.chat.console;
                 if fresh_reply && !self.dialogue.lines.is_empty() {
-                    console.append_npc_reply(&self.dialogue.lines, continues);
+                    console.append_npc_reply(&self.dialogue.lines, continues, &speaker);
                 } else if continues && !self.dialogue.lines.is_empty() {
                     let mut history = console.npc_lines.clone();
                     // The wire can repeat lines at the start of a conversation snapshot.
@@ -70,9 +92,9 @@ impl Mailbox {
                     let limit =
                         usize::from(console.presentation.limit).max(self.dialogue.lines.len());
                     history.drain(..history.len().saturating_sub(limit));
-                    console.sync_npc(&history);
+                    console.sync_npc(&history, &speaker);
                 } else {
-                    console.sync_npc(&self.dialogue.lines);
+                    console.sync_npc(&self.dialogue.lines, &speaker);
                 }
             }
         }
@@ -83,6 +105,10 @@ impl Mailbox {
 impl Outbox {
     pub(crate) fn bevy_npc_dialogue_supported(&self) {
         lock(&self.0).dialogue.selected = true;
+    }
+    /// The NPCs and players near the character, as the server last sent them.
+    pub(crate) fn bevy_nearby(&self, entities: Vec<oteryn_session::WorldSpatialEntity>) {
+        lock(&self.0).entities_wire = entities;
     }
     pub(crate) fn bevy_npc_dialogue_result(&self, result: oteryn_session::NpcIntentDisposition) {
         lock(&self.0).dialogue.result(result);

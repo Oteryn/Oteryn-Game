@@ -32,7 +32,7 @@ impl Default for ConsolePreferences {
             public_rooms: [false; 8],
             conversations: Vec::new(),
             communication: CommunicationPreferences::default(),
-            local_channels: [true, true, false],
+            local_channels: [true, true, true],
             auto_private_tabs: false,
             join_leave: true,
             events: true,

@@ -1,6 +1,6 @@
 //! The existing NPC conversation owner shares the shop's one floating window.
 use super::*;
-use bevy::{input::keyboard::KeyboardInput, input_focus::FocusCause};
+use bevy::input::keyboard::KeyboardInput;
 use oteryn_client_ui::npc_dialogue::DialoguePanel;
 use oteryn_session::EntityRef;
 mod submission;
@@ -32,17 +32,13 @@ pub(super) struct Ui {
     lines: Vec<String>,
     feedback: String,
     pending: Option<submission::Pending>,
-    focus: Option<Entity>,
 }
 pub(super) fn install(app: &mut App) {
     app.add_message::<KeyboardInput>()
         .add_systems(Update, keyboard.before(super::project))
         .add_systems(
             PostUpdate,
-            (
-                submission::finish.after(bevy::text::EditableTextSystems),
-                autofocus,
-            ),
+            submission::finish.after(bevy::text::EditableTextSystems),
         );
 }
 fn set_text(editor: &mut EditableText, value: &str) {
@@ -248,7 +244,6 @@ pub(super) fn project(
             generation: Some(generation),
             target: dialogue.target,
             field: Some(widgets.message),
-            focus: (enabled && visible).then_some(widgets.message),
             ..default()
         };
         if let Ok(mut editor) = fields.get_mut(widgets.message) {
@@ -315,12 +310,5 @@ pub(super) fn project(
         && caption.0 != progress
     {
         caption.0 = progress.into();
-    }
-}
-fn autofocus(mut state: ResMut<State>, mut focus: ResMut<InputFocus>, guard: ModalGuard) {
-    if let Some(entity) = state.conversation.focus.take()
-        && guard.allows(entity)
-    {
-        focus.set(entity, FocusCause::Navigated);
     }
 }

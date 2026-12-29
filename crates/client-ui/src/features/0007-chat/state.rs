@@ -89,7 +89,6 @@ pub struct Console {
     pub(super) sequences_available: Option<bool>,
     /// Sender and whether Local Chat was unread if no conversation opens for this receipt.
     pub(super) pending_private_receipts: std::collections::VecDeque<(String, bool)>,
-    npc_serial: u64,
     pub display: super::ConsoleDisplay,
     pub metadata: super::Metadata,
     pub presentation: super::Presentation,
@@ -120,6 +119,10 @@ pub struct Console {
     draft_ended: bool,
     /// The latest NPC conversation, kept for the NPC tab after the conversation closed.
     pub npc_lines: Vec<String>,
+    /// The lines of the NPCs tab, the player's own among them.
+    pub npc_log: Vec<NpcEntry>,
+    /// How many of them this session has seen.
+    pub npc_entries: u64,
     pub dialog: super::ChannelDialog,
     /// Capability 656: the guild chats this session was invited to.
     pub guests: crate::chat_guild_guest::GuestChats,
@@ -146,7 +149,6 @@ impl Default for Console {
             unread_channels: Vec::new(),
             sequences_available: None,
             pending_private_receipts: Default::default(),
-            npc_serial: 0,
             display: Default::default(),
             metadata: Default::default(),
             presentation: Default::default(),
@@ -167,6 +169,8 @@ impl Default for Console {
             drafts: 0,
             draft_ended: false,
             npc_lines: Vec::new(),
+            npc_log: Vec::new(),
+            npc_entries: 0,
             dialog: Default::default(),
             guests: Default::default(),
             owners: Default::default(),
@@ -466,38 +470,6 @@ impl Console {
             self.open_channel(ChannelTab::Private(id));
         }
     }
-    /// Record lines from a fresh talk command, including lines identical to earlier replies.
-    pub fn append_npc_reply(&mut self, lines: &[String], continues: bool) {
-        if !continues {
-            self.npc_lines.clear();
-        }
-        self.npc_lines.extend_from_slice(lines);
-        let limit = usize::from(self.presentation.limit).max(lines.len());
-        self.npc_lines
-            .drain(..self.npc_lines.len().saturating_sub(limit));
-        self.npc_serial = self.npc_serial.saturating_add(lines.len() as u64);
-        if !lines.is_empty() {
-            self.mark_channel_unread(ChannelTab::Npc);
-        }
-    }
-
-    /// Keep the NPC tab's lines: an empty update after the conversation closed keeps the
-    /// last reply, a new conversation replaces it.
-    pub fn sync_npc(&mut self, lines: &[String]) {
-        if !lines.is_empty() {
-            let overlap = (0..=self.npc_lines.len().min(lines.len()))
-                .rev()
-                .find(|n| self.npc_lines[self.npc_lines.len() - n..] == lines[..*n])
-                .unwrap_or(0);
-            self.npc_serial = self
-                .npc_serial
-                .saturating_add((lines.len() - overlap) as u64);
-            self.npc_lines = lines.to_vec();
-            if lines.len() > overlap {
-                self.mark_channel_unread(ChannelTab::Npc);
-            }
-        }
-    }
     /// Select the next (or previous) tab, wrapping around.
     pub fn cycle(&mut self, forward: bool) {
         let count = self.tab_count();
@@ -701,3 +673,6 @@ impl CommunicationLists {
 
 #[path = "state/clear.rs"]
 mod clear;
+#[path = "state/npc_log.rs"]
+mod npc_log;
+pub use npc_log::{NpcEntry, NpcSpeaker};
