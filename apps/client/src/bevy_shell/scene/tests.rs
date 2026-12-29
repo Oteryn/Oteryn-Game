@@ -1,6 +1,8 @@
 use super::*;
 use oteryn_renderer::{SpriteBatch, TileCoord, TileView};
 
+#[path = "tests/batch19_options.rs"]
+mod batch19_options;
 #[path = "tests/palette.rs"]
 mod palette;
 #[path = "tests/roof.rs"]
