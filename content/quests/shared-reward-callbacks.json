@@ -6817,10 +6817,20 @@
       },
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Right. <hicks> Since you helped me to b-brew that potion and thus ensured the high quality of my work <hicks>, I'll give you my old assassin costume. It lacks the head part, but it's almost like new. Don't pretend to be me though, 'kay? <hicks>"
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/vescu.lua:56-189:sha256:af26eb8e9e31d41d3d00f08d03a971cf3136c4c2ffc83317af414e1dcb40262b"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/vescu.lua:56-189:sha256:af26eb8e9e31d41d3d00f08d03a971cf3136c4c2ffc83317af414e1dcb40262b",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/vescu.lua:55-195",
+        "https://tibia.fandom.com/wiki/Assassin_Outfits_Quest",
+        "https://tibia.fandom.com/wiki/Assassin_Outfits_Quest/Spoiler"
+      ],
+      "requires_premium": true,
+      "magic_effects": [
+        {
+          "effect": "CONST_ME_MAGIC_GREEN",
+          "target": "player"
+        }
       ]
     },
     {
@@ -6851,14 +6861,18 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "G-good. Go get them, I'll have a beer in the meantime."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/vescu.lua:56-189:sha256:af26eb8e9e31d41d3d00f08d03a971cf3136c4c2ffc83317af414e1dcb40262b"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/vescu.lua:56-189:sha256:af26eb8e9e31d41d3d00f08d03a971cf3136c4c2ffc83317af414e1dcb40262b",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/vescu.lua:55-195",
+        "https://tibia.fandom.com/wiki/Assassin_Outfits_Quest",
+        "https://tibia.fandom.com/wiki/Assassin_Outfits_Quest/Spoiler"
       ],
       "requires_actor_conditions": [
         "drunk"
-      ]
+      ],
+      "requires_premium": true
     },
     {
       "key": "oteryn:quest-reward/l7-assassin-blue",
@@ -6887,11 +6901,19 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Good. Get me 50 pieces of green cloth now."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/erayo.lua:57-114:sha256:dc6c54417c8bfdd32abcea9f068322f17d029c4d7722f1acfdeb6cd795a4c48f"
-      ]
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/erayo.lua:57-114:sha256:dc6c54417c8bfdd32abcea9f068322f17d029c4d7722f1acfdeb6cd795a4c48f",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/erayo.lua:55-120",
+        "https://tibia.fandom.com/wiki/Assassin_Outfits_Quest",
+        "https://tibia.fandom.com/wiki/Assassin_Outfits_Quest/Spoiler"
+      ],
+      "requires_premium": true,
+      "failure_reply": [
+        "You don't have the required items."
+      ],
+      "failure_topic": 0
     },
     {
       "key": "oteryn:quest-reward/l7-assassin-brown",
@@ -6920,11 +6942,19 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Good. Get me 50 pieces of yellow cloth now."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/erayo.lua:57-114:sha256:dc6c54417c8bfdd32abcea9f068322f17d029c4d7722f1acfdeb6cd795a4c48f"
-      ]
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/erayo.lua:57-114:sha256:dc6c54417c8bfdd32abcea9f068322f17d029c4d7722f1acfdeb6cd795a4c48f",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/erayo.lua:55-120",
+        "https://tibia.fandom.com/wiki/Assassin_Outfits_Quest",
+        "https://tibia.fandom.com/wiki/Assassin_Outfits_Quest/Spoiler"
+      ],
+      "requires_premium": true,
+      "failure_reply": [
+        "You don't have the required items."
+      ],
+      "failure_topic": 0
     },
     {
       "key": "oteryn:quest-reward/l7-assassin-demon",
@@ -6953,11 +6983,19 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "G-great. You're a reeeal k-killer like me, eh? I think I'll g-give you something fun when the potion is complete. But first, b-bring me warrior's sweat."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/vescu.lua:56-189:sha256:af26eb8e9e31d41d3d00f08d03a971cf3136c4c2ffc83317af414e1dcb40262b"
-      ]
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/vescu.lua:56-189:sha256:af26eb8e9e31d41d3d00f08d03a971cf3136c4c2ffc83317af414e1dcb40262b",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/vescu.lua:55-195",
+        "https://tibia.fandom.com/wiki/Assassin_Outfits_Quest",
+        "https://tibia.fandom.com/wiki/Assassin_Outfits_Quest/Spoiler"
+      ],
+      "requires_premium": true,
+      "failure_reply": [
+        "Next time you lie to me I'll k-kill you. <hicks> Don't think I can't aim well just because I'm d-drunk."
+      ],
+      "failure_topic": 0
     },
     {
       "key": "oteryn:quest-reward/l7-assassin-eyes",
@@ -6986,11 +7024,19 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Aw-awsome! <hicks> Squishy! Now, please bring me 10 red dragon scales."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/vescu.lua:56-189:sha256:af26eb8e9e31d41d3d00f08d03a971cf3136c4c2ffc83317af414e1dcb40262b"
-      ]
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/vescu.lua:56-189:sha256:af26eb8e9e31d41d3d00f08d03a971cf3136c4c2ffc83317af414e1dcb40262b",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/vescu.lua:55-195",
+        "https://tibia.fandom.com/wiki/Assassin_Outfits_Quest",
+        "https://tibia.fandom.com/wiki/Assassin_Outfits_Quest/Spoiler"
+      ],
+      "requires_premium": true,
+      "failure_reply": [
+        "Next time you lie to me I'll k-kill you. <hicks> Don't think I can't aim well just because I'm d-drunk."
+      ],
+      "failure_topic": 0
     },
     {
       "key": "oteryn:quest-reward/l7-assassin-fins",
@@ -7019,11 +7065,19 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Alrrrrrrright! Thanks for the f-fish. Get me the 20 ounces of vampire dust now. I'll have another b-beer."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/vescu.lua:56-189:sha256:af26eb8e9e31d41d3d00f08d03a971cf3136c4c2ffc83317af414e1dcb40262b"
-      ]
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/vescu.lua:56-189:sha256:af26eb8e9e31d41d3d00f08d03a971cf3136c4c2ffc83317af414e1dcb40262b",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/vescu.lua:55-195",
+        "https://tibia.fandom.com/wiki/Assassin_Outfits_Quest",
+        "https://tibia.fandom.com/wiki/Assassin_Outfits_Quest/Spoiler"
+      ],
+      "requires_premium": true,
+      "failure_reply": [
+        "Next time you lie to me I'll k-kill you. <hicks> Don't think I can't aim well just because I'm d-drunk."
+      ],
+      "failure_topic": 0
     },
     {
       "key": "oteryn:quest-reward/l7-assassin-first-start",
@@ -7053,10 +7107,13 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Good. Start with the blue cloth. I'll wait."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/erayo.lua:57-114:sha256:dc6c54417c8bfdd32abcea9f068322f17d029c4d7722f1acfdeb6cd795a4c48f"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/erayo.lua:57-114:sha256:dc6c54417c8bfdd32abcea9f068322f17d029c4d7722f1acfdeb6cd795a4c48f",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/erayo.lua:55-120",
+        "https://tibia.fandom.com/wiki/Assassin_Outfits_Quest",
+        "https://tibia.fandom.com/wiki/Assassin_Outfits_Quest/Spoiler"
       ],
       "requires": [
         {
@@ -7067,7 +7124,8 @@
       ],
       "requires_outfits": [
         "oteryn:outfit.assassin"
-      ]
+      ],
+      "requires_premium": true
     },
     {
       "key": "oteryn:quest-reward/l7-assassin-green",
@@ -7096,11 +7154,19 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Good. Get me 50 pieces of red cloth now."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/erayo.lua:57-114:sha256:dc6c54417c8bfdd32abcea9f068322f17d029c4d7722f1acfdeb6cd795a4c48f"
-      ]
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/erayo.lua:57-114:sha256:dc6c54417c8bfdd32abcea9f068322f17d029c4d7722f1acfdeb6cd795a4c48f",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/erayo.lua:55-120",
+        "https://tibia.fandom.com/wiki/Assassin_Outfits_Quest",
+        "https://tibia.fandom.com/wiki/Assassin_Outfits_Quest/Spoiler"
+      ],
+      "requires_premium": true,
+      "failure_reply": [
+        "You don't have the required items."
+      ],
+      "failure_topic": 0
     },
     {
       "key": "oteryn:quest-reward/l7-assassin-lizard",
@@ -7129,11 +7195,19 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "This potion will become p-pretty scaly. I'm not sure yet if I want to d-drink that. I think the 20 fish fins which come next won't really improve it. <hicks>"
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/vescu.lua:56-189:sha256:af26eb8e9e31d41d3d00f08d03a971cf3136c4c2ffc83317af414e1dcb40262b"
-      ]
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/vescu.lua:56-189:sha256:af26eb8e9e31d41d3d00f08d03a971cf3136c4c2ffc83317af414e1dcb40262b",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/vescu.lua:55-195",
+        "https://tibia.fandom.com/wiki/Assassin_Outfits_Quest",
+        "https://tibia.fandom.com/wiki/Assassin_Outfits_Quest/Spoiler"
+      ],
+      "requires_premium": true,
+      "failure_reply": [
+        "Next time you lie to me I'll k-kill you. <hicks> Don't think I can't aim well just because I'm d-drunk."
+      ],
+      "failure_topic": 0
     },
     {
       "key": "oteryn:quest-reward/l7-assassin-red",
@@ -7162,11 +7236,19 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Good. Get me 50 pieces of brown cloth now."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/erayo.lua:57-114:sha256:dc6c54417c8bfdd32abcea9f068322f17d029c4d7722f1acfdeb6cd795a4c48f"
-      ]
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/erayo.lua:57-114:sha256:dc6c54417c8bfdd32abcea9f068322f17d029c4d7722f1acfdeb6cd795a4c48f",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/erayo.lua:55-120",
+        "https://tibia.fandom.com/wiki/Assassin_Outfits_Quest",
+        "https://tibia.fandom.com/wiki/Assassin_Outfits_Quest/Spoiler"
+      ],
+      "requires_premium": true,
+      "failure_reply": [
+        "You don't have the required items."
+      ],
+      "failure_topic": 0
     },
     {
       "key": "oteryn:quest-reward/l7-assassin-scales",
@@ -7195,11 +7277,19 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "G-good work, ... wha-what's your name again? <hicks> Anyway... come back with 30 lizard scales."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/vescu.lua:56-189:sha256:af26eb8e9e31d41d3d00f08d03a971cf3136c4c2ffc83317af414e1dcb40262b"
-      ]
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/vescu.lua:56-189:sha256:af26eb8e9e31d41d3d00f08d03a971cf3136c4c2ffc83317af414e1dcb40262b",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/vescu.lua:55-195",
+        "https://tibia.fandom.com/wiki/Assassin_Outfits_Quest",
+        "https://tibia.fandom.com/wiki/Assassin_Outfits_Quest/Spoiler"
+      ],
+      "requires_premium": true,
+      "failure_reply": [
+        "Next time you lie to me I'll k-kill you. <hicks> Don't think I can't aim well just because I'm d-drunk."
+      ],
+      "failure_topic": 0
     },
     {
       "key": "oteryn:quest-reward/l7-assassin-second",
@@ -7242,14 +7332,28 @@
       },
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "I see you brought my stuff. Good. I'll keep my promise: Here's a katana in return.."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/atrad.lua:60-105:sha256:ffdc0e1b8d0d5455be4be4c6875b3f832dca3a488440ed08020bfa20bd7bde01"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/atrad.lua:60-105:sha256:ffdc0e1b8d0d5455be4be4c6875b3f832dca3a488440ed08020bfa20bd7bde01",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/atrad.lua:53-105",
+        "https://tibia.fandom.com/wiki/Assassin_Outfits_Quest",
+        "https://tibia.fandom.com/wiki/Assassin_Outfits_Quest/Spoiler"
       ],
       "requires_actor_conditions": [
         "fire"
       ],
+      "requires_addons": [
+        {
+          "outfit": "oteryn:outfit.assassin",
+          "addons": 1
+        }
+      ],
+      "requires_premium": true,
+      "failure_reply": [
+        "You don't have it..."
+      ],
+      "failure_topic": 0,
       "requires": [
         {
           "track": "oteryn:quest-progress/quest/u7_8/assassin_outfits/assassin_first_addon",
@@ -7286,14 +7390,25 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Good. Come back when you have BOTH. Should be clear where to get a behemoth claw from. There's a horned fox who wears a nose ring. Good luck."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/atrad.lua:60-105:sha256:ffdc0e1b8d0d5455be4be4c6875b3f832dca3a488440ed08020bfa20bd7bde01"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/atrad.lua:60-105:sha256:ffdc0e1b8d0d5455be4be4c6875b3f832dca3a488440ed08020bfa20bd7bde01",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/atrad.lua:53-105",
+        "https://tibia.fandom.com/wiki/Assassin_Outfits_Quest",
+        "https://tibia.fandom.com/wiki/Assassin_Outfits_Quest/Spoiler"
       ],
       "requires_actor_conditions": [
         "fire"
-      ]
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_8/assassin_outfits/assassin_first_addon",
+          "minimum": 8,
+          "maximum": 8
+        }
+      ],
+      "requires_premium": true
     },
     {
       "key": "oteryn:quest-reward/l7-assassin-sweat",
@@ -7322,11 +7437,19 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Yahaha! Here we g-go. I'll just take a small sip - <gulp>. Okay, this is disgusting, but it seems to work. I'll teach you something fun, remind me to tell you a secret sometime."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/vescu.lua:56-189:sha256:af26eb8e9e31d41d3d00f08d03a971cf3136c4c2ffc83317af414e1dcb40262b"
-      ]
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/vescu.lua:56-189:sha256:af26eb8e9e31d41d3d00f08d03a971cf3136c4c2ffc83317af414e1dcb40262b",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/vescu.lua:55-195",
+        "https://tibia.fandom.com/wiki/Assassin_Outfits_Quest",
+        "https://tibia.fandom.com/wiki/Assassin_Outfits_Quest/Spoiler"
+      ],
+      "requires_premium": true,
+      "failure_reply": [
+        "Next time you lie to me I'll k-kill you. <hicks> Don't think I can't aim well just because I'm d-drunk."
+      ],
+      "failure_topic": 0
     },
     {
       "key": "oteryn:quest-reward/l7-assassin-vampire",
@@ -7355,11 +7478,19 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Tha-thank you. Trolls are good for something a-after all. Bring me the 10 ounces of demon dust now. <hicks>"
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/vescu.lua:56-189:sha256:af26eb8e9e31d41d3d00f08d03a971cf3136c4c2ffc83317af414e1dcb40262b"
-      ]
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/vescu.lua:56-189:sha256:af26eb8e9e31d41d3d00f08d03a971cf3136c4c2ffc83317af414e1dcb40262b",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/vescu.lua:55-195",
+        "https://tibia.fandom.com/wiki/Assassin_Outfits_Quest",
+        "https://tibia.fandom.com/wiki/Assassin_Outfits_Quest/Spoiler"
+      ],
+      "requires_premium": true,
+      "failure_reply": [
+        "Next time you lie to me I'll k-kill you. <hicks> Don't think I can't aim well just because I'm d-drunk."
+      ],
+      "failure_topic": 0
     },
     {
       "key": "oteryn:quest-reward/l7-assassin-white",
@@ -7388,11 +7519,19 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Good. Get me 10 spools of yarn now."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/erayo.lua:57-114:sha256:dc6c54417c8bfdd32abcea9f068322f17d029c4d7722f1acfdeb6cd795a4c48f"
-      ]
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/erayo.lua:57-114:sha256:dc6c54417c8bfdd32abcea9f068322f17d029c4d7722f1acfdeb6cd795a4c48f",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/erayo.lua:55-120",
+        "https://tibia.fandom.com/wiki/Assassin_Outfits_Quest",
+        "https://tibia.fandom.com/wiki/Assassin_Outfits_Quest/Spoiler"
+      ],
+      "requires_premium": true,
+      "failure_reply": [
+        "You don't have the required items."
+      ],
+      "failure_topic": 0
     },
     {
       "key": "oteryn:quest-reward/l7-assassin-yarn",
@@ -7424,10 +7563,24 @@
       },
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Thanks. That's it, you're done. Good job, |PLAYERNAME|. I keep my promise. Here's my old assassin head piece."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/erayo.lua:57-114:sha256:dc6c54417c8bfdd32abcea9f068322f17d029c4d7722f1acfdeb6cd795a4c48f"
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/erayo.lua:57-114:sha256:dc6c54417c8bfdd32abcea9f068322f17d029c4d7722f1acfdeb6cd795a4c48f",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/erayo.lua:55-120",
+        "https://tibia.fandom.com/wiki/Assassin_Outfits_Quest",
+        "https://tibia.fandom.com/wiki/Assassin_Outfits_Quest/Spoiler"
+      ],
+      "requires_premium": true,
+      "failure_reply": [
+        "You don't have the required items."
+      ],
+      "failure_topic": 0,
+      "magic_effects": [
+        {
+          "effect": "CONST_ME_MAGIC_BLUE",
+          "target": "player"
+        }
       ],
       "requires": [
         {
@@ -7464,11 +7617,19 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Good. Get me 50 pieces of white cloth now."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/erayo.lua:57-114:sha256:dc6c54417c8bfdd32abcea9f068322f17d029c4d7722f1acfdeb6cd795a4c48f"
-      ]
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/erayo.lua:57-114:sha256:dc6c54417c8bfdd32abcea9f068322f17d029c4d7722f1acfdeb6cd795a4c48f",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/erayo.lua:55-120",
+        "https://tibia.fandom.com/wiki/Assassin_Outfits_Quest",
+        "https://tibia.fandom.com/wiki/Assassin_Outfits_Quest/Spoiler"
+      ],
+      "requires_premium": true,
+      "failure_reply": [
+        "You don't have the required items."
+      ],
+      "failure_topic": 0
     },
     {
       "key": "oteryn:quest-reward/l7-druid-body",
