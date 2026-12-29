@@ -96,6 +96,7 @@ fn scenario() -> TestResult {
     let StateCondition::ElapsedAtLeast { seconds } = op.from else {
         return Err("missing wait".into());
     };
+    assert_eq!(seconds, 7201);
     transitions.push(QuestTransition {
         key: AGE.into(),
         quest: reward.quest.clone(),
@@ -465,7 +466,19 @@ async fn play(
         }
     }
     assert_eq!(mask, 3);
-    assert_eq!(counts(h).await?.3, 2);
+    let grants: Vec<String> = sqlx::query_scalar(
+        "SELECT unlock_key FROM game_account_appearance_unlock_receipts ORDER BY unlock_key",
+    )
+    .fetch_all(&h.pool)
+    .await?;
+    assert_eq!(
+        grants,
+        [
+            "oteryn:outfit.knight/quest-grant/0",
+            "oteryn:outfit.knight/quest-grant/1",
+            "oteryn:outfit.knight/quest-grant/2",
+        ]
+    );
 
     owner.reload_quest_copy(admitted.game_session_id).await;
     super::qengine_voucher_stories_fixtures::mask(owner, admitted, "oteryn:outfit.knight", 3)
