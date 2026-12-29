@@ -158,7 +158,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         }) else {
             return Ok(None);
         };
-        let Ok(_permit) = self.host.spell_lane_permit().await else {
+        let Ok(permit) = self.host.spell_lane_permit().await else {
             return Ok(None);
         };
         self.root
@@ -168,6 +168,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 fence,
                 mission_tracking,
                 selection,
+                Some(permit),
             )
             .await
     }

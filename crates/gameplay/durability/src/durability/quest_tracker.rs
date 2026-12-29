@@ -31,6 +31,7 @@ impl DurabilityRoot {
         fence: CurrentCharacterItemFence,
         mission_tracking: bool,
         selection: Option<Vec<QuestTrackerEntry>>,
+        permit: Option<super::spell_owner_commit::SpellLanePermit>,
     ) -> Result<Option<Vec<QuestTrackerEntry>>, DurabilityError> {
         let recovery = authority
             .record_for(self)
@@ -103,7 +104,10 @@ impl DurabilityRoot {
                 })
                 .await
         };
-        let saved = match execute(false).await {
+        let result = execute(false).await;
+        // The state probe takes the same SQL fence without holding the spell lane.
+        drop(permit);
+        let saved = match result {
             Err(
                 error @ (DurabilityError::CommitOutcomeUnknown
                 | DurabilityError::RootPassDeadlineExceeded),
