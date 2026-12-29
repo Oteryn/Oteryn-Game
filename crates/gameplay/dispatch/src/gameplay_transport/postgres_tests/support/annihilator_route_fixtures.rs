@@ -1,6 +1,8 @@
 use super::fixture::{debug, id};
 #[path = "annihilator_route_fixtures/party_wire.rs"]
 mod party_wire;
+#[path = "annihilator_route_fixtures/refusals.rs"]
+mod refusals;
 use party_wire::lever_moves_party_over_wire;
 
 use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
@@ -665,6 +667,7 @@ fn run_route(route: Route, relog: bool) -> TestResult {
                 );
             }
             consumer.prove_for_test(purchase_fixture::current(id(83)).3);
+            refusals::check(&mut owner, &mut admitted, &lever).await?;
         }
         if route == Route::ClaimedStation {
             let result = super::plate_predicates_fixtures::claimed_station(
