@@ -331,6 +331,7 @@ pub trait ItemLoopContent: ItemWeightLookup {
         self.loop_facts(definition)
     }
     /// Whether the item on a tile keeps a creature from stepping there. Unknown counts as yes.
+    /// A wrapper has to forward this, or every drop goes to the store.
     fn blocks_step(&self, _definition: &TypedDefinitionRef) -> bool {
         true
     }

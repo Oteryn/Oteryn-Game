@@ -291,26 +291,32 @@ impl DurabilityRoot {
         session: crate::foundation::GameSessionId,
         house_origin: Option<crate::foundation::ChannelId>,
     ) -> Result<Option<(CurrentCharacterGameplayFence, Option<StoredPvpState>)>> {
-        let recovery = authority.record_for(self)
+        let recovery = authority
+            .record_for(self)
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
         let store = super::fresh_admission::FreshAdmissionStore::from_root(self.clone());
         let node = node.clone();
         let origin_channel = house_origin.map(|channel| *channel.as_bytes());
-        self.run_look_in_turn(recovery, move |tx| Box::pin(async move {
-            let fence = match current_gameplay_fence_in_transaction(&store, tx, session, true).await {
-                Ok(Some(fence)) => fence,
-                Ok(None) => {
-                    return Ok(Ok(None));
+        self.run_look_in_turn(recovery, move |tx| {
+            Box::pin(async move {
+                let fence =
+                    match current_gameplay_fence_in_transaction(&store, tx, session, true).await {
+                        Ok(Some(fence)) => fence,
+                        Ok(None) => {
+                            return Ok(Ok(None));
+                        }
+                        Err(CharacterAuthorityError::Unavailable(error)) => return Err(error),
+                        Err(_) => return Ok(Err(CharacterProgressionError::AuthorityRejected)),
+                    };
+                if let Err(error) = observe_pvp_read_fence(tx, &node, fence, origin_channel).await?
+                {
+                    return Ok(Err(error));
                 }
-                Err(CharacterAuthorityError::Unavailable(error)) => return Err(error),
-                Err(_) => return Ok(Err(CharacterProgressionError::AuthorityRejected)),
-            };
-            if let Err(error) = observe_pvp_read_fence(tx, &node, fence, origin_channel).await? {
-                return Ok(Err(error));
-            }
-            let stored = load_pvp_state(tx, fence.character_id).await?;
-            Ok(Ok(Some((fence, stored))))
-        })).await?
+                let stored = load_pvp_state(tx, fence.character_id).await?;
+                Ok(Ok(Some((fence, stored))))
+            })
+        })
+        .await?
     }
 
     async fn read_pvp_state_in_scope(
@@ -332,15 +338,16 @@ impl DurabilityRoot {
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
         let node = node.clone();
         self.run_look_in_turn(recovery, move |tx| {
-                Box::pin(async move {
-                    if let Err(error) = observe_pvp_read_fence(tx, &node, fence, origin_channel).await? {
-                        return Ok(Err(error));
-                    }
-                    let stored = load_pvp_state(tx, fence.character_id).await?;
-                    Ok(Ok(stored))
-                })
+            Box::pin(async move {
+                if let Err(error) = observe_pvp_read_fence(tx, &node, fence, origin_channel).await?
+                {
+                    return Ok(Err(error));
+                }
+                let stored = load_pvp_state(tx, fence.character_id).await?;
+                Ok(Ok(stored))
             })
-            .await?
+        })
+        .await?
     }
 }
 
@@ -501,10 +508,10 @@ impl DurabilityRoot {
                             &mut tx, permit, &record, &node, scope, generation,
                         )
                         .await
-                        .map_err(|_| super::DurabilityError::Unavailable)?;
+                        .map_err(|error| super::db::pass_refused(&error))?;
                     let cleaned = cleanup_pvp_rows_in_transaction(&mut tx, &authority)
                         .await
-                        .map_err(|_| super::DurabilityError::Unavailable)?;
+                        .map_err(|error| super::db::pass_refused(&error))?;
                     commit_semantic_transaction(tx, deadline).await?;
                     Ok(cleaned)
                 })

@@ -74,10 +74,11 @@ pub(super) async fn fresh_after_release(
     let request =
         source.activity_room_request(session, transport, &character_text, [197; 32], now)?;
     let store = FreshAdmissionStore::from_root(h.root.clone());
-    assert!(matches!(
-        store.commit(&request).await?,
-        FreshAdmissionDurableOutcomeV1::Committed(_)
-    ));
+    let outcome = store.commit(&request).await?;
+    assert!(
+        matches!(outcome, FreshAdmissionDurableOutcomeV1::Committed(_)),
+        "fresh admission outcome={outcome:?}"
+    );
     let current = store.current_session_at(session).await?.0;
     assert_eq!(current.current_transport(), Some(transport));
     assert_eq!(

@@ -191,7 +191,7 @@ pub(super) async fn commit<H: NpcHost>(
                 }
             }
             Err(GuildError::Unavailable(_)) => return held_bank_outcome(),
-            Ok(None) | Err(_) => return NpcTalkOutcome::only(NpcIntentDisposition::Rejected),
+            Ok(None) | Err(_) => return crate::gameplay_transport::npc_command::refused_talk(),
         }
     }
 }

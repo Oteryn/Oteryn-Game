@@ -19,7 +19,7 @@ async fn unlock(h: &Harness, family: u8) -> TestResult {
     let (quest, key) = if family == 26 {
         (
             "oteryn:quest.the_dream_courts_quest",
-            "oteryn:quest-progress/quest/u12_00/the_dream_courts/main/questline".to_owned(),
+            "oteryn:quest-progress/quest/u12_00/the_dream_courts/nightmare_reported".to_owned(),
         )
     } else {
         let boss = match family {
@@ -203,7 +203,8 @@ async fn basic_scroll_receipt(
     let target = index
         .definition_ref("Item", SWORD, "definition-r1")
         .ok_or("sword")?;
-    let (admitted, status, result) = exchange_item_use(owner, target, source, admitted, command).await?;
+    let (admitted, status, result) =
+        exchange_item_use(owner, target, source, admitted, command).await?;
     assert_eq!(status, CommandStatus::Accepted);
     assert_eq!(
         result,
@@ -238,7 +239,8 @@ async fn basic_scroll_receipt(
     let boots = index
         .definition_ref("Item", boots_key, "definition-r1")
         .ok_or("steel boots")?;
-    let (_, status, result) = exchange_item_use(owner, boots, scroll, admitted, command + 1).await?;
+    let (_, status, result) =
+        exchange_item_use(owner, boots, scroll, admitted, command + 1).await?;
     assert_eq!(status, CommandStatus::Accepted);
     assert_eq!(
         result,

@@ -11,6 +11,9 @@ use crate::foundation::{ChannelRuntimeV1, MovementLocalPosition};
 use crate::gameplay_transport::connection::{FirstEntryOutcome, FreshAdmissionAuthority};
 use crate::gameplay_transport::item_ref_admission::NativeItemWeights;
 use crate::gameplay_transport::map_door::WORLD_USE_WITH_COOLDOWN;
+use crate::gameplay_transport::spell_premium_coordinator::{
+    SpellPremiumCoordinator, purchase_fixture,
+};
 use crate::map::view::MapFacts;
 use oteryn_protocol_oteryn::CommandStatus;
 use oteryn_protocol_oteryn::world_object::{UseDisposition, WorldObjectTarget};
@@ -1272,7 +1275,8 @@ async fn panpipe_access(
         *admitted = next;
         if expected == UseDisposition::Committed {
             let (next, replay, _) =
-                super::item_craft_fixtures::exchange(owner, *admitted, command, &actual, None).await?;
+                super::item_craft_fixtures::exchange(owner, *admitted, command, &actual, None)
+                    .await?;
             *admitted = next;
             assert_eq!(replay, UseDisposition::Committed);
             assert_eq!(
@@ -1764,9 +1768,14 @@ fn scenario(
                     admitted = duplicate_pick(&owner, admitted, &payload).await?;
                     first_payload = Some(payload);
                 } else {
-                    let (next, result, _) =
-                        super::item_craft_fixtures::exchange(&owner, admitted, hit + 1, &payload, None)
-                            .await?;
+                    let (next, result, _) = super::item_craft_fixtures::exchange(
+                        &owner,
+                        admitted,
+                        hit + 1,
+                        &payload,
+                        None,
+                    )
+                    .await?;
                     assert_eq!(result, UseDisposition::Committed, "pick hit {hit}");
                     admitted = next;
                 }
@@ -1827,7 +1836,8 @@ fn scenario(
             )
             .await?;
             let (_, replay, _) =
-                super::item_craft_fixtures::exchange(&restarted, original, 1, &payload, None).await?;
+                super::item_craft_fixtures::exchange(&restarted, original, 1, &payload, None)
+                    .await?;
             assert_eq!(replay, UseDisposition::Committed);
             assert_eq!(world.facts().object_revision(key), 6);
             let quantity: i64 = sqlx::query_scalar("SELECT sum(quantity)::bigint FROM game_item_instances WHERE definition_production_key='oteryn:item.tibia.i3456' AND lifecycle=1")
@@ -1852,7 +1862,8 @@ fn scenario(
             changed_owner.movement_cells = (&cells).into();
             deps.initialize(&changed_owner).await;
             let (_, refusal, _) =
-                super::item_craft_fixtures::exchange(&changed_owner, original, 1, &changed, None).await?;
+                super::item_craft_fixtures::exchange(&changed_owner, original, 1, &changed, None)
+                    .await?;
             assert_eq!(
                 refusal,
                 UseDisposition::Rejected,
@@ -1990,7 +2001,8 @@ fn scenario(
                     );
                 }
                 assert_eq!(
-                    super::quest_callbacks_fixtures::wire_uses(&owner, admitted, &[1], &target).await?,
+                    super::quest_callbacks_fixtures::wire_uses(&owner, admitted, &[1], &target)
+                        .await?,
                     [expected],
                     "{} at level {level}",
                     gate.quest
@@ -2037,11 +2049,40 @@ fn scenario(
             drop(seal);
             return harness.cleanup().await;
         }
+        // The content marks these three rewards as Premium-only.
+        let premium_claim = [
+            "oteryn:reward-claim.kv.poisondaggers",
+            "oteryn:reward-claim.kv.shamantreasure",
+            "oteryn:reward-claim.quest.u7_2.parchment_room.bag",
+        ]
+        .contains(&chest.claim);
+        let (consumer, premium_clock, activation, _) = purchase_fixture::current(id(40));
+        if premium_claim {
+            harness
+                .root
+                .latch_premium_activation(
+                    &activation.activation_id,
+                    activation.switch_over_us,
+                    activation.switch_over_us + 60_000_000,
+                )
+                .await
+                .map_err(debug)?;
+        }
+        let premium = SpellPremiumCoordinator::new(
+            consumer,
+            Some(premium_clock),
+            Some(activation),
+            Some(harness.root.clone()),
+        );
         // A stale current-character fence must refuse before reserving the claim.
         {
             let mut owner = deps.owner(&harness, &authority);
             owner.active_generation = Some(generation);
             owner.movement_cells = (&cells).into();
+            if premium_claim {
+                owner.premium_coordinator = Some(&premium);
+                owner.admit_premium(id(40), admitted.game_session_id);
+            }
             owner.quest_catalogue = completion_catalogue(chest.claim)?;
             owner.admit_progression_session(&mut admitted).await;
             if owner.quest_catalogue.is_some() {
@@ -2067,6 +2108,10 @@ fn scenario(
             let mut owner = deps.owner(&harness, &authority);
             owner.active_generation = Some(generation);
             owner.movement_cells = (&cells).into();
+            if premium_claim {
+                owner.premium_coordinator = Some(&premium);
+                owner.admit_premium(id(40), admitted.game_session_id);
+            }
             owner.quest_catalogue = completion_catalogue(chest.claim)?;
             owner.admit_progression_session(&mut admitted).await;
             if owner.quest_catalogue.is_some() {
