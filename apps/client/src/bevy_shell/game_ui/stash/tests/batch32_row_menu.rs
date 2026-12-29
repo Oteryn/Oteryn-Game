@@ -271,7 +271,7 @@ fn the_left_release_after_the_row_menu_opened_still_withdraws() -> TestResult {
                     state
                         .amount
                         .as_ref()
-                        .is_some_and(|amount| amount.target == AmountTarget::Withdraw(2))
+                        .is_some_and(|amount| matches!(amount.target, AmountTarget::Withdraw(2)))
                 })?;
         }
         Ok(())

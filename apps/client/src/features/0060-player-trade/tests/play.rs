@@ -384,7 +384,10 @@ fn view_with_player(partner: EntityRef) -> Result<crate::play::PlayView, Error> 
 #[cfg(bevy_shell)]
 #[test]
 fn trade_with_offers_to_the_clicked_player_while_another_offer_arrives() -> Result<(), Error> {
-    use crate::{combat_input::PlayCommand, play::mailbox::{before_lock, lock}};
+    use crate::{
+        combat_input::PlayCommand,
+        play::mailbox::{before_lock, lock},
+    };
     use oteryn_client_ui::player_trade::{PlayerTradePanel, apply_projection};
     use std::sync::atomic::{AtomicU32, Ordering};
     let clicked = EntityRef {
@@ -430,7 +433,10 @@ fn trade_with_offers_to_the_clicked_player_while_another_offer_arrives() -> Resu
     before_lock(None);
 
     assert!(consumed);
-    assert!(moments.load(Ordering::Relaxed) > 0, "the click took no lock");
+    assert!(
+        moments.load(Ordering::Relaxed) > 0,
+        "the click took no lock"
+    );
     let Ok(PlayCommand::PlayerTrade(command)) = commands.try_recv() else {
         return Err("the click sent no offer".into());
     };
