@@ -2,7 +2,7 @@
 //! level 80, Premium and the two external quest items. NPC travel is shortened.
 use super::{
     AdmittedSession, ComposedFreshAdmission, Dependencies, TestResult,
-    classic_quests_fixtures::install,
+    classic_quests_fixtures::{install, talk},
     fixture::{Harness, debug, id},
     full_world_support::journey_quest_line,
     m39_bone_journey_fixtures::stage,
@@ -444,9 +444,27 @@ async fn play(
     let item = &hat.take[0].item;
     give(owner, admitted, item, here, &mut given).await?;
     let before = counts(h).await?;
+    // The duplicate offer is a successful conversation with a refusal line.
+    // It must not reopen topic 2 or consume another hat.
+    talk(owner, admitted, crone, 9900, "hi").await?;
+    let refusal = talk(owner, admitted, crone, 9901, "hat").await?;
+    assert!(
+        refusal
+            .iter()
+            .any(|line| line.contains("It seems you already have this addon")),
+        "{refusal:?}"
+    );
+    talk(owner, admitted, crone, 9902, "yes").await?;
+    assert_eq!(counts(h).await?, before);
+    assert_eq!(quantity(h, item).await?, 1);
+
+    // A new command targets the post-grant revision, not a stale object.
+    let mut replay = target;
+    replay.expected_revision += 1;
+    let next = admitted.continuity.next_command_id;
     assert_eq!(
-        wire_reward(owner, admitted, crone, hat, false).await?.0,
-        Rejected
+        use_target(owner, admitted, next, &replay).await?,
+        UseDisposition::Rejected
     );
     assert_eq!(counts(h).await?, before);
     assert_eq!(quantity(h, item).await?, 1);
