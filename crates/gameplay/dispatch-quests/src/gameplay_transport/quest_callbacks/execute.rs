@@ -1280,10 +1280,15 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 barricade,
             });
         }
-        if let Some(appearance) = callback
-            .item_on_target
-            .as_ref()
-            .and_then(|item| item.target_replacement)
+        let shared_until_save = callback
+            .effects
+            .startup_transform
+            .is_some_and(|rule| rule.server_save);
+        if !shared_until_save
+            && let Some(appearance) = callback
+                .item_on_target
+                .as_ref()
+                .and_then(|item| item.target_replacement)
         {
             let Some(replacement) = map.facts.quest_callback_replacement(key, appearance) else {
                 return refused();
@@ -1327,7 +1332,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             // Publish the removed target with the other passages and the portal.
             passages.push(key);
         }
-        if callback.effects.startup_transform.is_some() {
+        if callback.effects.startup_transform.is_some() && !shared_until_save {
             let Some(passable) = map.facts.timed_tile_replacement(after) else {
                 return refused();
             };
@@ -3695,7 +3700,8 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             // Scene changes and shared-world progress still publish their revision.
             let timira_personal_source = world_callbacks::timira_chest::room(callback).is_some()
                 || oteryn_gameplay_quests::quest::world_callbacks::timira_water::is_sparkle_callback(callback);
-            let personal_use_preserves_object = (skinning.is_some()
+            let personal_use_preserves_object = (shared_until_save
+                || skinning.is_some()
                 || callback.has_item_reward()
                 || callback.effects.transient_spawn.is_some()
                 || timira_personal_source

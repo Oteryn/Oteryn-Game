@@ -92,7 +92,21 @@ pub(super) async fn exercise(
     assert_eq!(map.facts.expire_movement_items(end - 1), 0);
     assert_eq!(map.facts.expire_movement_items(end), 1);
     assert!(!matches(map, callback, key));
-    cycle.tick(map, end, || Some(0));
+    let world = owner.world_id.as_bytes();
+    let epoch = (0..1024)
+        .find(|epoch| {
+            let roll =
+                oteryn_gameplay_world_change::daily::draw_for_epoch(world, *epoch, &callback.key);
+            rule.active_duration_us(roll).is_some()
+        })
+        .ok_or("a blooming save")?;
+    let mut cycle = Cycle::new(map, std::slice::from_ref(callback));
+    cycle.tick_epoch(map, world, epoch);
+    let revision = map.facts.object_revision(key);
+    cycle.tick_epoch(map, world, epoch);
+    cycle.tick(map, end, || Some(1));
+    assert_eq!(map.facts.object_revision(key), revision);
+    assert_eq!(map.facts.expire_movement_items(end + interval), 0);
     assert!(matches(map, callback, key));
 
     super::quest_world_callbacks_fixtures::input_item(
