@@ -137,6 +137,27 @@ fn m20_stateful_recipes_are_repeatable_paid_exchanges() -> Result<(), String> {
     assert_eq!(horn.take.len(), 2);
     assert!(horn.per_occurrence_mint);
     assert!(horn.is_paid_exchange());
+    // One-Eyed Joe destroys the Cursed Crystal and its target without minting an item.
+    let (destroy, stateful): (Vec<_>, Vec<_>) = stateful
+        .into_iter()
+        .partition(|c| c.key == "oteryn:quest-reward/cursed-crystal/destroy");
+    let [destroy] = destroy.as_slice() else {
+        return Err("expected one Cursed Crystal destruction".into());
+    };
+    assert_eq!(
+        destroy
+            .take
+            .iter()
+            .map(|item| (item.item.as_str(), item.count))
+            .collect::<Vec<_>>(),
+        [
+            ("oteryn:item.tibia.i21506", 1),
+            ("oteryn:item.tibia.i10420", 1)
+        ]
+    );
+    assert!(destroy.give.is_none());
+    assert!(!destroy.is_paid_exchange());
+    assert!(!stateful.is_empty());
     for callback in stateful {
         assert!(callback.is_paid_exchange());
         let mut legacy = callback;

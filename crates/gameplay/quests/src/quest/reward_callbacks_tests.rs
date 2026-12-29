@@ -1960,7 +1960,8 @@ mod tests {
             .chain(parse(OUTFIT_COMPLETIONS)?)
             .partition(|callback| callback.key.ends_with("-full-outfit"));
         assert_eq!(full_outfit.len(), 14);
-        assert_eq!(parse(OUTFIT_COMPLETIONS)?.len(), 18);
+        // Nobleman's first and second hat-first completion paths add two non-QB rows.
+        assert_eq!(parse(OUTFIT_COMPLETIONS)?.len(), 20);
         let (qb, legacy): (Vec<_>, Vec<_>) = shared.into_iter().partition(is_qb_outfit_extension);
         assert_eq!(qb.len(), 31);
         let callbacks = load()?;
@@ -2061,13 +2062,13 @@ mod tests {
         assert_eq!(added, BTreeSet::from(added_keys));
         // Q03 adds the Swamp Fever medicine donation to origin/staging 06e9e18eed's 226.
         // Dark Trails adds the Doubleday probe report.
-        assert_eq!(legacy.len(), 229);
+        assert_eq!(legacy.len(), 229 + 2);
         let original: Vec<_> = legacy
             .iter()
             .filter(|callback| !added_keys.contains(&callback.key.as_str()))
             .collect();
         // Dark Trails' Doubleday probe report is not one of the added keys.
-        assert_eq!(original.len(), 188);
+        assert_eq!(original.len(), 188 + 2);
         let programmes = parse(include_str!(
             "../../../../../content/quests/npc-callbacks/questpc7-programmes.json"
         ))?;
@@ -3022,7 +3023,9 @@ mod outfit_reward_predecessor_tests {
             // 114 retained rows, 31 QB rows, nine Hunter callbacks, 14
             // later full-outfit branches. Chondur's four commission callbacks and the
             // Dream Warden commission callback are held.
-            169
+            // The female Druid hat, replacement waterskin and Elane's full gloves
+            // join the catalogue. Only the first two survive the full-outfit filter.
+            169 + 3
         );
         document.callbacks.retain(|callback| {
             !later_outfit_reward(callback) && !callback.key.ends_with("-full-outfit")
@@ -3037,7 +3040,7 @@ mod outfit_reward_predecessor_tests {
             .iter()
             .filter(|callback| callback.quest == QUEST)
             .count();
-        assert_eq!(owned, 114);
+        assert_eq!(owned, 114 + 2);
         let participants = document
             .callbacks
             .iter()
