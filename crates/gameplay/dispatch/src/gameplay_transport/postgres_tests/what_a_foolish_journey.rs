@@ -362,14 +362,7 @@ async fn exercise(
     use_selected(owner, a, 3469, Some((FLOWER, 2)), UseDisposition::Committed).await?;
     verify!(1, 3469 => 0, 102 => 1);
     stock!(3469, 1);
-    use_selected(
-        owner,
-        a,
-        3469,
-        Some((FLOWER, 2)),
-        UseDisposition::RequirementNotMet,
-    )
-    .await?;
+    use_selected(owner, a, 3469, Some((FLOWER, 2)), UseDisposition::Rejected).await?;
     verify!(1, 3469 => 1, 102 => 1);
     move_to!(START);
     say!(bozo, "mission", "yes");
