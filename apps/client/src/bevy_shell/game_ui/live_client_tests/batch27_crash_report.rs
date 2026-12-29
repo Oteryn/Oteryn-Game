@@ -128,6 +128,7 @@ fn restarted() -> TestResult {
 }
 
 #[test]
+#[allow(clippy::panic)] // The child process crashes on purpose to leave a crash report.
 fn a_crash_report_is_sent_only_with_consent_and_kept_until_it_is_delivered() -> TestResult {
     match std::env::var(PART).as_deref() {
         Ok("crash") => {

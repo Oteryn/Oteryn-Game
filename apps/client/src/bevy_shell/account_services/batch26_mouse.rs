@@ -295,7 +295,10 @@ fn a_waiting_coin_order_is_paid_after_a_restart_without_a_second_order() -> Test
             .ok_or("checkout page")?
             .as_str()
             .to_owned();
-        assert_eq!(*desk.pages.lock().map_err(|_| "pages")?, [page.clone()]);
+        assert_eq!(
+            *desk.pages.lock().map_err(|_| "pages")?,
+            std::slice::from_ref(&page)
+        );
         desk.back()?;
         desk.answered()?;
         desk.close(worker)?;

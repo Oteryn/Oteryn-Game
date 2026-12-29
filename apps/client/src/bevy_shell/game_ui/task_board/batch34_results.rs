@@ -86,7 +86,10 @@ fn the_weekly_results_close_and_stay_closed_when_the_board_repeats_them() -> Tes
             let mut live = join(size, &[6, 72, 474], &[], "tasks")?
                 .answered(move |kind, _| (kind == COMMAND_TYPE_TASK_BOARD).then(|| reply.clone()));
             live.until("the weekly results", results)?;
-            assert_eq!(live.sent(COMMAND_TYPE_TASK_BOARD), [query.clone()]);
+            assert_eq!(
+                live.sent(COMMAND_TYPE_TASK_BOARD),
+                std::slice::from_ref(&query)
+            );
             assert!(
                 refresh(&mut live.client.app).is_none(),
                 "the results opened the board"
