@@ -295,7 +295,10 @@ def chest_transitions() -> set[str]:
 
 # Premium applies to individual sources. The other banana palm remains free.
 PREMIUM_CLAIMS = {
-    "kv.bananapremium", "kv.honeyflower", "kv.stealhring1", "kv.stealhring2",
+    "kv.bananapremium",
+    # Double Hero Quest (Tibia Fandom page 3834, revision 1090694): premium = yes.
+    "kv.doublehero1", "kv.doublehero2",
+    "kv.honeyflower", "kv.stealhring1", "kv.stealhring2",
     "kv.trollcave1", "kv.weddingring1", "kv.weddingring2",
 }
 
