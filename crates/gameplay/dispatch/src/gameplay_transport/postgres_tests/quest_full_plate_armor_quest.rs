@@ -261,6 +261,8 @@ fn scenario() -> TestResult {
         assert!(super::npc_paid_travel_fixtures::line(&denied).contains("premium account"));
         assert!(!denied.inventory_changed);
         assert_eq!(travel_state(&h).await?, (100, 0, 0));
+        // The refused quote and the Premium conversation use separate NPC talk windows.
+        owner.clock_origin -= std::time::Duration::from_secs(1);
         owner.premium_coordinator = Some(&premium);
         owner.admit_premium(id(40), session);
         assert!(owner.session_premium_gate(session).await.premium_current());
@@ -360,6 +362,7 @@ fn scenario() -> TestResult {
         drop(owner);
         // Retain the actor position but discard the ingress cache before a fresh USE.
         let mut reloaded = deps.owner(&h, &authority);
+        reloaded.clock_origin -= std::time::Duration::from_secs(2);
         reloaded.active_generation = Some(active);
         reloaded.movement_cells = (&cells).into();
         reloaded.premium_coordinator = Some(&premium);
@@ -395,6 +398,7 @@ fn scenario() -> TestResult {
             ],
         )
         .await?;
+        reloaded.clock_origin -= std::time::Duration::from_secs(1);
         use_object(
             &reloaded,
             &mut admitted,
@@ -414,6 +418,7 @@ fn scenario() -> TestResult {
             ],
         )
         .await?;
+        reloaded.clock_origin -= std::time::Duration::from_secs(1);
         use_object(
             &reloaded,
             &mut admitted,
