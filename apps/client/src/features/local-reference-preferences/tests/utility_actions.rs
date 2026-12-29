@@ -661,3 +661,27 @@ fn vip_hotkey_closes_toolbar_visible_sidebar() {
     assert!(!settings.preferences.panel_visible("vip"));
     assert!(!link.vip_is_open());
 }
+
+/// OTClient's "Toggle Fullscreen" (`client_options/options.lua`) flips the `fullscreen` option.
+/// Its Ctrl+Shift+F opens the Exaltation Forge here, so the action has no default key.
+#[test]
+fn the_fullscreen_action_flips_the_saved_option() -> Result<(), Box<dyn std::error::Error>> {
+    use crate::play::{PreferenceStore, UtilityAction::ToggleFullscreen};
+    let fixture = crate::play::screenshot::TestDir::new()?;
+    let path = fixture.join("fullscreen-action.json");
+    let (link, _, _) = play_channel();
+    let mut settings = SettingsState::new(Some(path.clone()));
+    for fullscreen in [true, false] {
+        assert!(settings.run_utility(&link, ToggleFullscreen));
+        assert_eq!(settings.preferences.graphics.fullscreen, fullscreen);
+        let saved = PreferenceStore::load(path.clone())?;
+        assert_eq!(saved.preferences().graphics.fullscreen, fullscreen);
+    }
+    assert!(!crate::play::default_custom_hotkeys().values().any(|action| {
+        *action
+            == CustomAction::Utility {
+                action: ToggleFullscreen,
+            }
+    }));
+    Ok(())
+}

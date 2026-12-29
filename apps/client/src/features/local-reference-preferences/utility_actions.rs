@@ -10,6 +10,7 @@ pub enum UtilityAction {
     ToggleFpsLagIndicator,
     ToggleDiagnosticsOverlay,
     ToggleSound,
+    ToggleFullscreen,
     NextHotkeyPreset,
     ClearOldestMessage,
     ShowIgnoreList,
@@ -31,11 +32,12 @@ pub enum UtilityAction {
 }
 
 impl UtilityAction {
-    pub const ALL: [Self; 22] = [
+    pub const ALL: [Self; 23] = [
         Self::ToggleCreatureHuds,
         Self::ToggleFpsLagIndicator,
         Self::ToggleDiagnosticsOverlay,
         Self::ToggleSound,
+        Self::ToggleFullscreen,
         Self::NextHotkeyPreset,
         Self::ClearOldestMessage,
         Self::ShowIgnoreList,
@@ -62,6 +64,7 @@ impl UtilityAction {
             Self::ToggleFpsLagIndicator => "Utility: show or hide the FPS and lag indicator",
             Self::ToggleDiagnosticsOverlay => "Utility: show or hide the diagnostics overlay",
             Self::ToggleSound => "Utility: turn sound on or off",
+            Self::ToggleFullscreen => "Utility: switch between fullscreen and a window",
             Self::NextHotkeyPreset => "Utility: next hotkey preset",
             Self::ClearOldestMessage => "Utility: clear the oldest chat message",
             Self::ShowIgnoreList => "Utility: show the ignore, whitelist and blacklist",
@@ -139,6 +142,9 @@ impl SettingsState {
                 preferences.diagnostics.overlay = !preferences.diagnostics.overlay;
             }
             UtilityAction::ToggleSound => preferences.audio.muted = !preferences.audio.muted,
+            UtilityAction::ToggleFullscreen => {
+                preferences.graphics.fullscreen = !preferences.graphics.fullscreen;
+            }
             UtilityAction::NextHotkeyPreset => {
                 if preferences.next_hotkey_preset().is_err() {
                     return false;
