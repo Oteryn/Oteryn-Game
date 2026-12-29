@@ -61,32 +61,27 @@ ROOMS = {
 }
 
 
-def dedoras_reports():
+def dedoras_starts():
     source = CRYSTAL + "npc/dedoras.lua:98-169"
+    # classic-quest-rewards.json owns the six reports and permission increments.
     leads = [
-        ("museum", "mo_ta", 7, "Ask Gareth about the expansion of the museum in Thais."),
-        ("desert", "darashia", 8, "Investigate the strange statue in the desert near Darashia."),
-        ("fishmen", "liquid_death", 7, "Speak with Spectulus in Edron about the fishmen in Tiquanda."),
-        ("order", "falcon_bastion", 2, "Find out why the Order of the Falcon vanished."),
-        ("asuri", "asuras", 6, "Search for the hidden portal in the palace of the Asuri."),
-        ("isle", "small_islands", 3, "Ask Captain Charles in Port Hope about the island where he ran aground."),
+        ("museum", "mo_ta", ['I have heard that it was recently planned to expand the Museum of Tibian Arts. In the course of these activities unexpected difficulties occurred.']),
+        ("desert", "darashia", ['There are rumors of a mysterious statue in the desert next to Darashia. Nobody really knows the meaning of it.']),
+        ("fishmen", "liquid_death", ['Sightings of strange fishmen in Tiquanda are stirring up the region. You should be careful when investigating this.', 'As far as I know a scholar in Edron already dealt with fish-like creatures before.']),
+        ("order", "falcon_bastion", ['Our world has seen many noble knights and orders throughout the centuries. Most of them vanished a long time ago but only few under such mysterious circumstances as the Order of the Falcon.', 'This noble alliance of honourable knights once resided in Edron to serve the king. Legend has it they vanished practically over night. Rumor has it their disappearance is connected to a forbidden book.']),
+        ("asuri", "asuras", ["There's a beautiful but very dangerous palace in the Tiquandan jungle. The young women who live there are actually demons and they are luring unsuspecting mortals in there.", 'A lucky survivor told me about a portal at the very top of the palace that may lead to another asuri hideout.']),
+        ("isle", "small_islands", ['Talk to Captain Charles in Port Hope. He told me that he once ran ashore on a small island where he discovered a small ruin. The architecture was like nothing he had seen before.']),
     ]
     rows = []
-    for keyword, mission, before, instruction in leads:
+    for keyword, mission, replies in leads:
         base = dict(quest=QUEST, npc="oteryn:npc.dedoras", keywords=[keyword],
                     topic=0, next_topic=0, take=[], give=None, outfit=None, achievement=None,
                     sources=[source, WIKI])
         track = TRACK + mission + "/questline"
         rows.append(dict(base, key=f"oteryn:quest-reward/secret-library/{keyword}-start",
-                         reply=[instruction],
+                         reply=replies,
                          storage=[dict(track=track, minimum=-1, maximum=0, set=1),
                                   dict(track=TRACK + "questlog", minimum=-1, maximum=1, set=1)]))
-        rows.append(dict(base, key=f"oteryn:quest-reward/secret-library/{keyword}-report",
-                         reply=["Thank you. This gives us another lead to the Library."],
-                         storage=[dict(track=track, minimum=before, maximum=before, set=before + 1)],
-                         state_ops=[dict(track=TRACK + "library_permission",
-                                         **{"from": dict(kind="between", minimum=-1, maximum=5)},
-                                         effect=dict(kind="add_at_least", value=1, minimum=1))]))
     return rows
 
 
@@ -213,7 +208,7 @@ def documents():
     )
     return {
         "native-reward-placement-aliases/r4_q115_secret_library.json": dict(schema=1, aliases=[scroll_alias]),
-        "npc-callbacks/q115-secret-library.json": dict(schema=1, callbacks=[*dedoras_reports(), postlude, legacy_postlude]),
+        "npc-callbacks/q115-secret-library.json": dict(schema=1, callbacks=[*dedoras_starts(), postlude, legacy_postlude]),
         "world-callbacks/q115-secret-library.json": dict(schema=1, callbacks=callbacks),
         "native-death-bindings/q115-secret-library.json": dict(
             schema=1, runtime_enabled=True, quest=QUEST, rules=rules, tracks=tracks,
