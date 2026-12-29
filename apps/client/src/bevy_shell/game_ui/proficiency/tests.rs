@@ -14,6 +14,8 @@ use oteryn_client_runtime::{
 };
 use oteryn_client_ui::weapon_proficiency::Intent;
 use oteryn_session::CommandStatus;
+#[path = "batch17_perk.rs"]
+mod batch17_perk;
 #[path = "options_forget_tests.rs"]
 mod options_forget;
 #[path = "rank_max_tests.rs"]
