@@ -247,6 +247,8 @@ fn project(
 }
 
 #[cfg(test)]
+mod batch21_wire;
+#[cfg(test)]
 mod leader_monster_tests;
 
 #[cfg(test)]

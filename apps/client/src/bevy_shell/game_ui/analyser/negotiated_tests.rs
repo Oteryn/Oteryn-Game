@@ -7,6 +7,9 @@ use oteryn_session::{
 use std::time::Duration;
 use tokio::io::DuplexStream;
 
+#[path = "batch21_graph.rs"]
+mod batch21_graph;
+
 fn link(app: &App) -> Result<&crate::play::PlayLink, Box<dyn std::error::Error>> {
     Ok(&app
         .world()
