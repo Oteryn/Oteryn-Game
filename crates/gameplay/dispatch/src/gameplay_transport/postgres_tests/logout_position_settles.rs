@@ -3,6 +3,7 @@ use super::kill_reward_e2e_fixtures::scenario_thread::run_async;
 use super::{Dependencies, TestResult, prepare_current_session};
 use crate::durability::fresh_admission::FreshAdmissionStore;
 use crate::foundation::GameSessionState;
+use crate::foundation::owner_timer::SemanticTimeMicros;
 use crate::gameplay_transport::connection::{GraceExpiryResult, LogoutReply};
 use crate::gameplay_transport::last_position::AdmissionPosition;
 use crate::gameplay_transport::logout::{DURABILITY_RETRY_BARRIER, RetryBarrier};
@@ -29,6 +30,74 @@ fn logout_completes_without_a_position_when_the_commit_never_settles() -> TestRe
 #[test]
 fn a_release_after_a_refused_save_keeps_the_stored_values() -> TestResult {
     logout_with_pending_commit(true, true)
+}
+
+/// The player died in play that was refused for good. That death can never be stored, so the
+/// release lets it go instead of trying it again for ever.
+#[test]
+fn a_release_after_a_refused_save_drops_a_death_of_that_play() -> TestResult {
+    run_async(async move |admin| {
+        let harness =
+            Harness::create_with_admission_seed(admin, "logout_dead", true, false).await?;
+        prepare_current_session(&harness).await?;
+        let seal = harness.recovery.seal_current().map_err(debug)?;
+        let authority = harness
+            .root
+            .open_character_authority(&seal)
+            .await
+            .map_err(debug)?;
+        let deps = Dependencies::new()?;
+        let owner = deps.owner(&harness, &authority);
+        let (actor, session) = (deps.actor, deps.admitted.game_session_id);
+        deps.initialize(&owner).await;
+        deps.bind_current_lease(&owner).await?;
+        deps.runtime
+            .lock()
+            .await
+            .initialize_first_entry_position(actor)
+            .map_err(debug)?;
+        let fence = character_gameplay_fence::current(&owner, session, false)
+            .await
+            .ok_or("gameplay fence")?;
+        assert!(owner.track_restored(session, actor, &AdmissionPosition::FirstLogin, fence));
+        let store = FreshAdmissionStore::from_root(harness.root.clone());
+        let (current, _) = store.current_session_at(session).await?;
+        let mut admitted = deps.admitted;
+        admitted.item_fence = item_fence_of(current);
+        owner.open_list(true).await.ok_or("the list")?;
+        let (_, binding) = owner.logout_preflight(admitted).await.map_err(debug)?;
+        let journal = owner.states.journal.get().ok_or("the open list")?;
+        journal.drop_play_for_test(session);
+        {
+            let mut runtime = owner.runtime.lock().await;
+            let mut states = owner.states.spell_states.lock().await;
+            let now = SemanticTimeMicros::from_micros(owner.owner_now().get());
+            states
+                .apply_creature_damage(&mut runtime, actor, session, 100_000, now)
+                .ok_or("damage")?;
+            assert!(states.player_death(&runtime, actor, session).is_some());
+        }
+        let released =
+            Box::pin(owner.release_terminal(admitted, TerminalRelease::Logout(binding.transport)))
+                .await;
+        assert_eq!(released, GraceExpiryResult::Released);
+        let (row, _) = store.current_session_at(session).await?;
+        assert_eq!(row.session_state(), GameSessionState::Terminal);
+        let stored: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM game_character_pending_respawns WHERE character_id = encode($1, 'hex')::uuid",
+        )
+        .bind(id(41).as_slice())
+        .fetch_one(&harness.pool)
+        .await?;
+        assert_eq!(
+            stored, 0,
+            "the death went with the play that was not stored"
+        );
+        drop(owner);
+        drop(authority);
+        drop(seal);
+        harness.cleanup().await
+    })
 }
 
 /// The player eats, and one commit of the actor is still pending when the session ends.

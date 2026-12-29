@@ -22,12 +22,14 @@ use oteryn_protocol_oteryn::world_spatial::{
     CAPABILITY_DIAGONAL_MOVEMENT_V1, StepDirection, StepDisposition,
 };
 
-/// The journey runs in two cases, because each STEP opens its own connection and the
+/// The journey runs in three cases, because each STEP opens its own connection and the
 /// whole walk does not fit one case.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Leg {
-    /// From the sealed entrance to the lever and back through the opened wall.
+    /// From the sealed entrance to the lever.
     Entrance,
+    /// From the lever back through the opened wall.
+    Return,
     /// From the lever through the opened wall up to the chest.
     Chest,
 }
@@ -35,6 +37,11 @@ enum Leg {
 #[test]
 fn triangle_tower_full_journey() -> TestResult {
     leg(Leg::Entrance)
+}
+
+#[test]
+fn triangle_tower_return_journey() -> TestResult {
+    leg(Leg::Return)
 }
 
 #[test]
@@ -269,7 +276,7 @@ async fn play(h: &Harness, leg: Leg) -> TestResult {
     if leg == Leg::Entrance {
         walk_to(&mut owner, &mut admitted, lever, 1).await?;
     } else {
-        // The other case walks here from the entrance.
+        // The first case walks here from the entrance.
         let beside = (lever.y - 1..=lever.y + 1)
             .flat_map(|y| (lever.x - 1..=lever.x + 1).map(move |x| (x, y)))
             .map(|(x, y)| TilePos {
@@ -285,10 +292,12 @@ async fn play(h: &Harness, leg: Leg) -> TestResult {
         use_object(&mut owner, &mut admitted, lever, 1).await?,
         UseDisposition::Committed
     );
-    if leg == Leg::Entrance {
-        walk_to(&mut owner, &mut admitted, outside, 0).await?;
-    } else {
-        arrive(&owner, &admitted, start).await?;
+    match leg {
+        Leg::Entrance => return Ok(()),
+        Leg::Return => {
+            walk_to(&mut owner, &mut admitted, outside, 0).await?;
+        }
+        Leg::Chest => arrive(&owner, &admitted, start).await?,
     }
     expect_step(
         &mut owner,
@@ -298,7 +307,7 @@ async fn play(h: &Harness, leg: Leg) -> TestResult {
     )
     .await?;
     assert_eq!(at(&owner, &admitted).await?, wall);
-    if leg == Leg::Entrance {
+    if leg == Leg::Return {
         return Ok(());
     }
     // walk_to verifies the authoritative landing of every STEP, including each stair.

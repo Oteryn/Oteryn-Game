@@ -24,6 +24,7 @@ struct WalkOwner {
     position: MovementPositionSnapshot,
     routes: Cell<usize>,
     steps: Cell<usize>,
+    cleared: Cell<usize>,
     case: WalkCase,
 }
 
@@ -69,6 +70,18 @@ impl FreshAdmissionAuthority for WalkOwner {
             expected: self.position,
             steps: [StepDirection::East].into(),
         }))
+    }
+
+    async fn attack_target(
+        &self,
+        _: ExactActorRef,
+        _: GameSessionId,
+        _: u64,
+        target: Option<EntityRef>,
+    ) -> AttackIntentDisposition {
+        assert!(target.is_none());
+        self.cleared.set(self.cleared.get() + 1);
+        AttackIntentDisposition::Ok
     }
 
     async fn item_walk_valid(
@@ -164,6 +177,7 @@ async fn scenario(case: WalkCase) -> TestResult {
         position,
         routes: Cell::new(0),
         steps: Cell::new(0),
+        cleared: Cell::new(0),
         case,
     };
     let mut admitted = AdmittedSession {
@@ -214,6 +228,8 @@ async fn scenario(case: WalkCase) -> TestResult {
     )
     .await
     .map_err(|_| "route")?;
+    // A click walk keeps the attack target; only a follow clears it.
+    assert_eq!(owner.cleared.get(), 0);
     if matches!(case, WalkCase::InvalidActor) {
         assert!(
             matches!(dispatch, Dispatch::Reply(CommandStatus::Rejected, bytes) if bytes == [8, 3])
