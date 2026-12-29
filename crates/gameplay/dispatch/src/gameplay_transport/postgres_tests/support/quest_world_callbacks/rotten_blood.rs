@@ -66,6 +66,53 @@ pub(in super::super) async fn exercise(
             "{key}: {result:?}"
         );
     }
+    if callback.trigger == oteryn_gameplay_quests::quest::world_callbacks::Trigger::StepIn {
+        use oteryn_protocol_oteryn::world_spatial::{StepDirection, encode_step_intent};
+        let actor = admitted.runtime_actor.ok_or("pool actor")?;
+        let origin = owner
+            .runtime
+            .lock()
+            .await
+            .read_actor_position(actor)
+            .map_err(debug)?
+            .position();
+        let step = encode_step_intent(StepDirection::East);
+        wire(owner, admitted, 1, 1, step.clone()).await?;
+        assert_eq!(
+            owner
+                .runtime
+                .lock()
+                .await
+                .read_actor_position(actor)
+                .map_err(debug)?
+                .position(),
+            origin
+        );
+        paid(owner, admitted, h, authority, trigger).await?;
+        owner
+            .refresh_quest_session(admitted.game_session_id, false)
+            .await;
+        advance(owner)?;
+        for _ in 0..2 {
+            wire(owner, admitted, 75, 1, step.clone()).await?;
+            assert_eq!(
+                owner
+                    .runtime
+                    .lock()
+                    .await
+                    .read_actor_position(actor)
+                    .map_err(debug)?
+                    .position(),
+                local(Position {
+                    x: 34070,
+                    y: 31975,
+                    floor: -14
+                })
+            );
+            assert_eq!(evidence(h).await?, (4, 0, 0));
+        }
+        return Ok(());
+    }
     if purchase {
         return paid(owner, admitted, h, authority, trigger).await;
     }

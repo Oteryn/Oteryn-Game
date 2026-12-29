@@ -363,3 +363,31 @@ fn srx3_bakragore_four_literal_flame_uses_consume_existing_essence_flags() -> Re
     }
     Ok(())
 }
+
+#[test]
+fn pool_step_checks_access_without_advancing_it() -> TestResult {
+    use crate::quest::{QuestRefusal, loader, world_callbacks};
+    let loaded = loader::load_embedded_quest_state("content-1").map_err(|e| format!("{e:?}"))?;
+    let catalogue = loaded.catalogue();
+    let callback = world_callbacks::load_for(catalogue)?
+        .into_iter()
+        .find(|c| c.key == "oteryn:quest-callback/rotten-blood-entrance")
+        .ok_or("pool STEP")?;
+    assert_eq!(callback.trigger, world_callbacks::Trigger::StepIn);
+    assert!(callback.requires_live_premium());
+    assert_eq!(callback.minimum_level, Some(REQUIRED_LEVEL));
+    let transition = catalogue.transition(&callback.key).ok_or("pool gate")?;
+    for stage in 0..=5 {
+        let tracks = std::collections::BTreeMap::from([(ACCESS_TRACK.to_owned(), stage)]);
+        for _ in 0..2 {
+            let result = catalogue.evaluate(transition, &tracks, 0);
+            if stage < 4 {
+                assert_eq!(result, Err(QuestRefusal::StageMismatch));
+            } else {
+                let effects = result.map_err(|e| format!("{e:?}"))?;
+                assert_eq!((effects[0].before, effects[0].after), (stage, stage));
+            }
+        }
+    }
+    Ok(())
+}

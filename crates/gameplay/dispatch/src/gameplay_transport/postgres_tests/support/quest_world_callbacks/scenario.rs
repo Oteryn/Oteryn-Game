@@ -907,6 +907,7 @@ fn scenario_case(
                 | "threatened-dreams-npc" | "threatened-dreams-npc-reconnect"
                 | "conditional-quest-greetings"
         );
+    let pool_entry = name == "rotten-blood-entrance";
     let rotten_purchase = name == "rotten-blood-access-purchase";
     let target_swap = name == "fish-napping-key-target-swap";
     let sewer = name.starts_with("devil-helmet-sewer");
@@ -2486,6 +2487,7 @@ fn scenario_case(
         let initial_level: Option<u32> = match name {
             // Kesar checks the live level as well as the durable Stag prerequisite.
             "catalogue-npc" => Some(250),
+            "rotten-blood-entrance" => callback.minimum_level,
             _ if custom.is_some_and(|case| case.level.is_some()) => custom.and_then(|case| case.level),
             // The quest admits level 100; the Firewalker Boots it ends with are worn from 130.
             beregar_railway::NAME => Some(130),
@@ -2890,6 +2892,7 @@ fn scenario_case(
             .map_err(debug)?;
         deps.runtime = tokio::sync::Mutex::new(runtime);
         let premium = if custom.is_some_and(|case| case.premium)
+            || pool_entry
             || beregar_journey
             || beregar_foundation
             || foolish_basket
@@ -3349,6 +3352,7 @@ fn scenario_case(
             );
         }
         if custom.is_some_and(|case| case.premium)
+            || pool_entry
             || thieves
             || barbarian
             || beregar_journey
@@ -5744,7 +5748,7 @@ fn scenario_case(
                 name,
             ))
             .await?;
-        } else if callback.key == oteryn_gameplay_quests::quest::rotten_blood::SACRIFICE {
+        } else if pool_entry || callback.key == oteryn_gameplay_quests::quest::rotten_blood::SACRIFICE {
             pin_scenario_future!(super::rotten_blood::exercise(
                 &mut owner,
                 &mut admitted,

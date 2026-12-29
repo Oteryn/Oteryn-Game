@@ -15644,6 +15644,48 @@
       ]
     },
     {
+      "key": "oteryn:quest-callback/rotten-blood-entrance",
+      "quest": "oteryn:quest/rotten-blood",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32953,
+          "y": 32398,
+          "floor": -9
+        },
+        "unique": null,
+        "action": null,
+        "appearance": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 34070,
+        "y": 31975,
+        "floor": -14
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/rotten-blood/access",
+          "minimum": 4,
+          "maximum": 5,
+          "set": 4,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": true,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/rotten_blood_quest/movements_blood_entrance.lua:1-44",
+        "https://tibia.fandom.com/wiki/Rotten_Blood_Quest"
+      ],
+      "minimum_level": 250,
+      "requires_premium": true
+    },
+    {
       "key": "oteryn:quest-callback/rotten-blood-exit",
       "quest": "oteryn:quest/rotten-blood",
       "trigger": "step_in",
