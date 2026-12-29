@@ -123,6 +123,25 @@ impl Client {
         find: impl Fn(&mut App) -> Option<Entity>,
     ) -> TestResult {
         self.reach(what, find)?;
+        self.right_button()
+    }
+
+    /// Clicks the control with the right button at three quarters of its height, for a list
+    /// whose rows reach its middle.
+    pub fn player_right_click_low(
+        &mut self,
+        what: &str,
+        find: impl Fn(&mut App) -> Option<Entity>,
+    ) -> TestResult {
+        let (entity, place) = self.shown(what, find)?;
+        let low = place.center() + Vec2::new(0., place.height() / 4.);
+        self.move_to(low.round())?;
+        self.on_top(what, entity)?;
+        self.right_button()
+    }
+
+    /// Presses and releases the right button where the pointer is.
+    fn right_button(&mut self) -> TestResult {
         for state in [ButtonState::Pressed, ButtonState::Released] {
             let world = self.app.world_mut();
             let window = world

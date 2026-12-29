@@ -1,7 +1,7 @@
 //! The mouse wheel over a scrolled list.
 use super::{Client, TestResult};
 use crate::bevy_shell::owner::HostOwner;
-use bevy::{prelude::*, ui_widgets::ScrollArea};
+use bevy::{prelude::*, ui::UiGlobalTransform, ui_widgets::ScrollArea};
 
 impl Client {
     /// One wheel notch over the middle of the node; a negative notch shows what is further down.
@@ -16,6 +16,16 @@ impl Client {
         self.wheel(notch)
     }
 
+    /// The nearest scrolled page that holds the control.
+    fn page_of(&self, control: Entity) -> Option<Entity> {
+        let world = self.app.world();
+        let mut current = control;
+        while world.get::<ScrollArea>(current).is_none() {
+            current = world.get::<ChildOf>(current)?.parent();
+        }
+        Some(current)
+    }
+
     /// Clicks the control after the wheel over its scrolled page has brought it into view.
     pub fn click_scrolled(
         &mut self,
@@ -27,21 +37,19 @@ impl Client {
             for _ in 0..3 {
                 self.app.update();
             }
-            if find(&mut self.app).is_some_and(|entity| self.place(entity).is_ok()) {
+            let Some(control) = find(&mut self.app) else {
+                continue;
+            };
+            if self.place(control).is_ok() {
                 break;
             }
-            self.wheel_over(
-                "the scrolled page",
-                |app| {
-                    let mut current = find(app)?;
-                    let world = app.world();
-                    while world.get::<ScrollArea>(current).is_none() {
-                        current = world.get::<ChildOf>(current)?.parent();
-                    }
-                    Some(current)
-                },
-                -1.,
-            )?;
+            let height = |entity| {
+                let at = self.app.world().get::<UiGlobalTransform>(entity)?;
+                Some(at.translation.y)
+            };
+            let page = self.page_of(control);
+            let above = page.and_then(height) > height(control);
+            self.wheel_over("the scrolled page", |_| page, if above { 1. } else { -1. })?;
         }
         self.click(what, find)
     }

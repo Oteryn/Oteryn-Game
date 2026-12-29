@@ -3,7 +3,7 @@ use super::*;
 use crate::{
     bevy_shell::{
         click_harness::{Client, SIZES, TestResult, scenario},
-        game_ui::inventory::view::WidgetButton,
+        game_ui::{hud::EquipmentWidget, inventory::view::WidgetButton},
     },
     combat_input::PlayCommand,
 };
@@ -101,8 +101,15 @@ fn a_minimised_inventory_takes_no_click_where_its_slots_were() -> TestResult {
                 );
             }
 
+            // The toolbar moves up under the smaller panel, so the click opened the store there.
+            // The panel's buttons wait for that window to close.
+            client.link()?.store_set_open(false);
             client.click("the maximise button", minimise)?;
-            look(&mut client)?;
+            look(&mut client).map_err(|error| {
+                let widget = *client.app.world().resource::<EquipmentWidget>();
+                let store = client.link().map(|link| link.store_panel().open);
+                format!("after maximising: {error}; {widget:?}, store open {store:?}")
+            })?;
         }
         Ok(())
     })

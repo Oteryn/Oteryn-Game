@@ -50,6 +50,11 @@ fn timestamps_and_levels_leave_the_lines_when_their_options_go_off() -> TestResu
             let options = ["console.timestamps", "console.levels"];
             live.client.change_options("Console", &options)?;
             says(&mut live, 1, "first words")?;
+            // The client asks in the frame that finds the new speaker.
+            live.client.wait("the question for the level", |app| {
+                Live::play(app)
+                    .is_some_and(|play| play.link.chat_panel().console.metadata.pending.is_some())
+            })?;
             let names = encode_names(&["Ally".into()]).ok_or("names")?;
             live.server.command(1, COMMAND, &names)?;
             let levels = encode_levels(&[Some(8)]).ok_or("levels")?;
@@ -63,7 +68,9 @@ fn timestamps_and_levels_leave_the_lines_when_their_options_go_off() -> TestResu
             });
             marked.map_err(|error| format!("{error}: {drawn:?}"))?;
 
-            live.client.change_options("Console", &options)?;
+            // The window opens again on its last page.
+            live.client.open_options(&options)?;
+            live.client.close_options()?;
             says(&mut live, 2, "second words")?;
             let mut drawn = None;
             live.client.wait("the second line", |app| {

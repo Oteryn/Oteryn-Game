@@ -716,6 +716,8 @@ fn save_as(
             source::font(skins.font.clone(), false),
             TextLayout::no_wrap(),
             TextCursorStyle::default(),
+            // A click focuses only a node with a tab index; on another it ends the typing.
+            bevy::input_focus::tab_navigation::TabIndex(0),
             BackgroundColor(Color::srgb_u8(28, 28, 28)),
             Node {
                 width: px(300.),

@@ -76,7 +76,22 @@ fn list_menu(live: &mut Live, entry: &str) -> TestResult {
     };
     let client = &mut live.client;
     reveal(client, "the list", free)?;
-    client.player_right_click("the list", free)?;
+    // The rows of the group and of two contacts cover the middle of the list.
+    client.player_right_click_low("the list", free)?;
+    let mut seen = None;
+    client
+        .wait("the open menu", |app| {
+            seen = named(app, "vip.list_menu")
+                .and_then(|menu| app.world().get::<Node>(menu))
+                .map(|node| node.display);
+            seen == Some(Display::Flex)
+        })
+        .map_err(|error| {
+            format!(
+                "{error}: {seen:?}, the menu of a contact {:?}",
+                named(&mut client.app, "vip.menu")
+            )
+        })?;
     reveal(client, "the menu", |app| named(app, "vip.list_menu"))?;
     client.click_scrolled(entry, |app| named(app, entry))
 }

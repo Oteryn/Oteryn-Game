@@ -10,9 +10,10 @@ const SORCERER: u16 = 1 << 3;
 /// The place of the druid in the client's list of vocations, where 0 is any.
 const DRUID_FILTER: u8 = 2;
 const MASS_HEALING: u32 = 82;
+/// In the order of a page, which has each spell after those with a lower id.
 const SPELLS: [(u32, &str, &str, u32, u16); 6] = [
     (1, "Light Healing", "exura", 8, DRUID | SORCERER),
-    (112, "Ice Strike", "exori frigo", 15, DRUID | SORCERER),
+    (13, "Energy Wave", "exevo vis hur", 38, SORCERER),
     (
         MASS_HEALING,
         "Mass Healing",
@@ -20,9 +21,9 @@ const SPELLS: [(u32, &str, &str, u32, u16); 6] = [
         36,
         DRUID,
     ),
-    (118, "Eternal Winter", "exevo gran mas frigo", 60, DRUID),
     (89, "Flame Strike", "exori flam", 14, SORCERER),
-    (13, "Energy Wave", "exevo vis hur", 38, SORCERER),
+    (112, "Ice Strike", "exori frigo", 15, DRUID | SORCERER),
+    (118, "Eternal Winter", "exevo gran mas frigo", 60, DRUID),
 ];
 
 /// Hears the next request for a page and answers with these spells.

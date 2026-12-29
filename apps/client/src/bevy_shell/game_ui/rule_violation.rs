@@ -506,6 +506,8 @@ fn editor(commands: &mut Commands, skins: &Skins, parent: Entity, index: usize, 
         .spawn((
             Field(index),
             TextInput,
+            // A click focuses only a node with a tab index.
+            bevy::input_focus::tab_navigation::TabIndex(0),
             text,
             TextCursorStyle::default(),
             source::font(skins.font.clone(), false),

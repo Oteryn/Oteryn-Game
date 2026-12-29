@@ -546,6 +546,8 @@ fn minimap_edge_clicks_never_queue_out_of_world_navigation() -> Result<(), Batch
     }
     assert!(play.minimap_click(58.0, 50.0));
     assert!(play.inputs.is_empty());
+    // A minimap click walks at most 250 tiles: the player stands near the other edge.
+    play.apply(&moved_to(65_400, 65_400, 7))?;
     {
         let mut map = crate::play::feature_local_minimap::state::lock(&play.minimap);
         map.x = 65_535;
