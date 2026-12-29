@@ -241,6 +241,7 @@ fn report_copy_uses_the_activated_window() -> TestResult {
 
 #[test]
 fn boss_cooldown_controls_filter_sort_and_open_the_selected_boss() -> TestResult {
+    use oteryn_client_runtime::boss_encounter as wire;
     let (mut app, outbox) = app()?;
     outbox.bevy_bosstiary_initialize();
     select(&mut app, Tool::Bosses)?;
@@ -248,25 +249,41 @@ fn boss_cooldown_controls_filter_sort_and_open_the_selected_boss() -> TestResult
         command_id: 1,
         server_sequence: 1,
         status: oteryn_session::CommandStatus::Accepted,
-        payload: vec![
-            8, 100, 18, 7, 10, 3, b'a', b':', b'a', 16, 125, 18, 7, 10, 3, b'b', b':', b'b', 16,
-            105, 40, 5,
-        ],
+        payload: wire::encode_cooldown_list(
+            100,
+            &[("a:a", 90_030_000), ("b:b", 3_630_000), ("c:c", 100)].map(|(key, at)| {
+                wire::BossCooldownEntry {
+                    boss_key: key.into(),
+                    available_at_unix_ms: at,
+                }
+            }),
+            false,
+        )
+        .map_err(|error| format!("{error:?}"))?,
     });
+    let names = |app: &mut App| -> Vec<String> {
+        bosses(app).into_iter().map(|(name, _)| name).collect()
+    };
     app.update();
     click_caption(&mut app, "Sort by name")?;
     app.update();
-    let text = report(&mut app)?;
-    assert!(text.find("A:").ok_or("a")? < text.find("B:").ok_or("b")?);
+    assert_eq!(names(&mut app), ["A", "B", "C"]);
+    let times = bosses(&mut app).into_iter().map(|(_, time)| time);
+    assert_eq!(times.collect::<Vec<_>>(), ["1d 01h 00min", "01h 00min", "No Cooldown"]);
     click_caption(&mut app, "Sort by cooldown")?;
     app.update();
-    let text = report(&mut app)?;
-    assert!(text.find("B:").ok_or("b")? < text.find("A:").ok_or("a")?);
-    tracker_item(&mut app, "B:B")?;
-    click_caption(&mut app, "Search bosses")?;
-    app.update();
-    assert!(!report(&mut app)?.contains("A:"));
-    click_caption(&mut app, "Bosstiary: B")?;
+    assert_eq!(names(&mut app), ["B", "A", "C"], "a boss without a cooldown stands last");
+    tracker_item(&mut app, "B:")?;
+    for _ in 0..2 {
+        app.update();
+    }
+    assert_eq!(names(&mut app), ["B"], "the list follows the typed text");
+    tracker_item(&mut app, "B")?;
+    for _ in 0..2 {
+        app.update();
+    }
+    assert_eq!(names(&mut app).len(), 3, "one letter filters nothing");
+    click_caption(&mut app, "B")?;
     let owner = app.world().non_send::<HostOwner>();
     assert!(owner.settings.preferences.panel_visible("bosstiary"));
     assert_eq!(

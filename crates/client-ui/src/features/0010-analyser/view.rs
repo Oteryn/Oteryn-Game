@@ -207,20 +207,27 @@ fn loot_text_at(panel: &Panel, seconds: u64, elapsed: u64, consolidated: bool) -
                 }
             },
         );
-        let _ = lwriteln!(
+        let _ = writeln!(
             text,
-            "Item {item}: {} | {}/h | {price} | {}\r",
+            "{}: {} | {}/h | {price}\r",
+            item_name(panel, *item),
             count,
-            per_hour(row.loot_window.total(seconds), rate_elapsed),
-            panel
-                .item_info
-                .get(item)
-                .map_or("", |info| info.name.as_str()),
-            item = item,
-            price = price
+            per_hour(row.loot_window.total(seconds), rate_elapsed)
         );
     }
     text
+}
+
+/// The item's name; its number only while the name is not resolved.
+pub(super) fn item_name(panel: &Panel, item: u32) -> String {
+    panel
+        .item_info
+        .get(&item)
+        .filter(|info| !info.name.is_empty())
+        .map_or_else(
+            || lfmt!("Item #{item}", item = item),
+            |info| info.name.clone(),
+        )
 }
 
 pub(super) fn supply_text(panel: &Panel, seconds: u64) -> String {
@@ -274,17 +281,12 @@ fn supply_text_at(panel: &Panel, seconds: u64, elapsed: u64, consolidated: bool)
                 )
             },
         );
-        let _ = lwriteln!(
+        let _ = writeln!(
             text,
-            "Item {item}: {} | {}/h | {price} | {}\r",
+            "{}: {} | {}/h | {price}\r",
+            item_name(panel, *item),
             row.count,
-            per_hour(row.count, elapsed),
-            panel
-                .item_info
-                .get(item)
-                .map_or("", |info| info.name.as_str()),
-            item = item,
-            price = price
+            per_hour(row.count, elapsed)
         );
     }
     text

@@ -70,7 +70,7 @@ fn loot_items_reprice_confirmed_counts_rates_and_history() -> Result<(), &'stati
     assert_eq!(panel.loot_values(60), vec![60, 0]);
     let text = super::view::loot_text(&panel, 60);
     assert!(text.contains("Loot value/h: 3600"));
-    assert!(text.contains("Item 100: 2 | 120/h | unit 25 | value 50"));
+    assert!(text.contains("Loot item: 2 | 120/h | unit 25 | value 50"));
     assert!(super::set_item_price(&mut panel, "100", "50"));
     assert_eq!(panel.loot_value(), 110);
     assert_eq!(panel.loot_values(60), vec![110, 0]);
@@ -155,7 +155,7 @@ fn supply_counts_costs_rates_and_charts_revalue_real_consumption() -> Result<(),
     assert_eq!(panel.supply_values(60), vec![21, 0]);
     let text = super::view::supply_text(&panel, 60);
     assert!(text.contains("Supply cost/h: 1260"));
-    assert!(text.contains("Item 6: 3 | 180/h | unit 7 | cost 21"));
+    assert!(text.contains("Supply: 3 | 180/h | unit 7 | cost 21"));
     assert!(super::set_item_price(&mut panel, "6", "11"));
     assert_eq!(panel.supply_cost(), 33);
     reset(&mut panel);

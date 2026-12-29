@@ -56,7 +56,22 @@ pub(super) fn finish_copy(mut copy: ResMut<CopyTask>, owner: NonSend<HostOwner>)
 }
 
 #[derive(Resource, Default)]
-pub(super) struct ExportTask(Option<(u64, bevy_tasks::Task<io::Result<()>>)>);
+pub(super) struct ExportTask(Option<(u64, bevy_tasks::Task<io::Result<std::path::PathBuf>>)>);
+
+/// A new file in the hunt report folder beside the player's settings; without such a folder
+/// the player has to name the file.
+pub(super) fn default_path(owner: &HostOwner, json: bool) -> std::path::PathBuf {
+    let seconds = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |time| time.as_secs());
+    let extension = if json { "json" } else { "txt" };
+    owner
+        .dock_layout_path()
+        .and_then(|path| Some(path.parent()?.join("hunt-reports")))
+        .map_or_else(Default::default, |folder| {
+            folder.join(format!("hunt-{seconds}.{extension}"))
+        })
+}
 impl ExportTask {
     pub(super) fn submit(
         &mut self,
@@ -75,7 +90,7 @@ impl ExportTask {
             generation,
             bevy_tasks::IoTaskPool::get().spawn(async move {
                 oteryn_client_ui::localization::with_language(language, || {
-                    save(&panel, &path, json, seconds, end)
+                    save(&panel, &path, json, seconds, end).map(|()| path)
                 })
             }),
         ));
@@ -92,10 +107,14 @@ pub(super) fn finish(mut job: ResMut<ExportTask>, owner: NonSend<HostOwner>) {
     if *generation == owner.generation()
         && let Some(play) = &owner.play
     {
-        play.link.analyser_feedback(if result.is_ok() {
-            labels::translate("Hunt report saved")
-        } else {
-            labels::translate("Choose a new writable file path")
+        play.link.analyser_feedback(match result {
+            Ok(path) => {
+                let saved = labels::translate("Hunt report saved");
+                play.link
+                    .analyser_notice(format!("{saved}: {}", path.display()));
+                saved
+            }
+            Err(_) => labels::translate("Choose a new writable file path"),
         });
     }
     job.0 = None;
@@ -142,6 +161,9 @@ fn save(panel: &Panel, path: &Path, json: bool, seconds: u64, end: SystemTime) -
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or(Path::new("."));
+    if directory.ends_with("hunt-reports") {
+        std::fs::create_dir_all(directory)?;
+    }
     let mut file = tempfile::NamedTempFile::new_in(directory)?;
     file.write_all(content.as_bytes())?;
     file.persist_noclobber(path)?;

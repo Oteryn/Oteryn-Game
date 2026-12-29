@@ -104,11 +104,32 @@ fn resolve_items(
         *previous = Some(progress);
     }
 }
+/// Targets, hidden sections and tracked items come back at the character's next login.
+fn remember(owner: NonSend<HostOwner>, mut last: Local<Option<(u64, serde_json::Value)>>) {
+    let Some(play) = &owner.play else {
+        *last = None;
+        return;
+    };
+    let Some(mut settings) = play.link.analyser_settings() else {
+        return;
+    };
+    let generation = owner.generation();
+    if last.as_ref().is_none_or(|(old, _)| *old != generation) {
+        if let Some(saved) = owner.recall("analyser") {
+            play.link.analyser_restore_settings(saved);
+            settings = play.link.analyser_settings().unwrap_or(settings);
+        }
+    } else if last.as_ref().is_some_and(|(_, old)| *old != settings) {
+        owner.remember("analyser", &settings);
+    } else {
+        return;
+    }
+    *last = Some((generation, settings));
+}
 #[derive(Component)]
 struct ConfigField(usize, Tool);
 #[derive(Clone, Copy)]
 enum ConfigKind {
-    BossSearch,
     BossOrder(bool),
     Copy,
     Save(bool),
@@ -210,7 +231,6 @@ fn finish_configuration(
             oteryn_client_ui::analyser::party::hunt_log(&panel, leader)
         };
         match kind {
-            ConfigKind::BossSearch => play.link.analyser_boss_search(&values[8]),
             ConfigKind::BossOrder(name) => play.link.analyser_boss_order(name),
             ConfigKind::Copy => {
                 let text = if tool == Tool::Hunting {
@@ -223,7 +243,11 @@ fn finish_configuration(
                 commands.trigger(CopyReport(text));
             }
             ConfigKind::Save(json) => {
-                let status = if export.submit(generation, panel, values[7].trim().into(), json) {
+                let path = match values[7].trim() {
+                    "" => output::default_path(&owner, json),
+                    path => path.into(),
+                };
+                let status = if export.submit(generation, panel, path, json) {
                     labels::translate("Saving hunt report")
                 } else {
                     labels::translate("A hunt report is being saved")
@@ -309,13 +333,13 @@ pub(super) fn install(app: &mut App) {
         .init_resource::<ConfigPending>()
         .add_systems(
             PostUpdate,
-            finish_configuration.after(bevy::text::EditableTextSystems),
+            (finish_configuration, boss_rows::search).after(bevy::text::EditableTextSystems),
         )
         .add_observer(configure)
         .add_message::<bevy::input::keyboard::KeyboardInput>()
         .add_systems(
             Update,
-            (keyboard, resolve_items, highs::sync, project).chain(),
+            (keyboard, resolve_items, remember, highs::sync, project).chain(),
         )
         .add_observer(activate)
         .add_observer(refresh);
@@ -515,16 +539,32 @@ fn project(
         };
         if let Some(root) = window.boss_rows {
             let bosses = play.link.boss_encounter_panel();
-            let rows = oteryn_client_ui::analyser::bosses::rows(&panel, &bosses)
-                .into_iter()
-                .map(|(key, _)| {
-                    let label = oteryn_client_ui::boss_encounter::boss_label(&bosses, key);
-                    (key.clone(), label.into_owned())
-                })
-                .collect::<Vec<_>>();
+            let (rows, deadlines): (Vec<_>, Vec<_>) =
+                oteryn_client_ui::analyser::bosses::rows(&panel, &bosses)
+                    .into_iter()
+                    .map(|(key, deadline)| {
+                        let label = oteryn_client_ui::boss_encounter::boss_label(&bosses, key);
+                        ((key.clone(), label.into_owned()), *deadline)
+                    })
+                    .unzip();
             if rows != window.boss_links {
-                boss_rows::replace(&mut commands, root, &skins, owner.generation(), &rows);
+                window.boss_times =
+                    boss_rows::replace(&mut commands, root, &skins, owner.generation(), &rows);
                 window.boss_links = rows;
+            }
+            for ((text, shown), deadline) in window.boss_times.iter_mut().zip(deadlines) {
+                let left = oteryn_client_ui::analyser::bosses::cooldown(&bosses, deadline);
+                if *shown != left {
+                    commands.entity(*text).try_insert(Text::new(&left));
+                    *shown = left;
+                }
+            }
+        }
+        if let Some(root) = window.tracked_rows {
+            let rows = oteryn_client_ui::analyser::tracking::tracked_rows(&panel);
+            if rows != window.tracked {
+                tracker::replace(&mut commands, root, &skins, owner.generation(), &rows);
+                window.tracked = rows;
             }
         }
         if window.needs_cooldowns && !play.link.boss_encounter_panel().pending {
