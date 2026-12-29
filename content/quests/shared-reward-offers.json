@@ -5340,7 +5340,8 @@
     {
       "npc": "oteryn:npc.gregor",
       "keywords": [
-        "behemoth fang"
+        "behemoth fang",
+        "behemoth fangs"
       ],
       "topic": 0,
       "next_topic": 3,
@@ -5365,7 +5366,7 @@
         }
       ],
       "reply": [
-        "Will you help me with this task?"
+        "Have you really managed to fulfil the task and brought me 100 perfect behemoth fangs?"
       ]
     },
     {
@@ -5390,7 +5391,7 @@
         }
       ],
       "reply": [
-        "Will you help me with this task?"
+        "Did you recover the helmet of Ramsay the Reckless?"
       ]
     },
     {
@@ -5415,13 +5416,14 @@
         }
       ],
       "reply": [
-        "Will you help me with this task?"
+        "Ah, have you brought the royal steel?"
       ]
     },
     {
       "npc": "oteryn:npc.gregor",
       "keywords": [
-        "sweat"
+        "sweat",
+        "warrior's sweat"
       ],
       "topic": 0,
       "next_topic": 5,
@@ -5440,7 +5442,7 @@
         }
       ],
       "reply": [
-        "Will you help me with this task?"
+        "Were you able to get hold of a flask with pure warrior's sweat?"
       ]
     },
     {
@@ -5465,7 +5467,11 @@
         }
       ],
       "reply": [
-        "Will you help me with this task?"
+        "You mean you would like to prove that you deserve to wear such a helmet?"
+      ],
+      "requires_premium": true,
+      "failure_reply": [
+        "Sorry, but our tasks are only for premium warriors."
       ]
     },
     {
@@ -5490,7 +5496,11 @@
         }
       ],
       "reply": [
-        "Will you help me with this task?"
+        "Well then, listen closely. First, you will have to prove that you are a fierce and restless warrior by bringing me 100 perfect behemoth fangs. ...",
+        "Secondly, please retrieve a helmet for us which has been lost a long time ago. The famous Ramsay the Reckless wore it when exploring an ape settlement. ...",
+        "Third, we need a new flask of warrior's sweat. We've run out of it recently, but we need a small amount for the show battles in our arena. ...",
+        "Lastly, I will have our smith refine your helmet if you bring me royal steel, an especially noble metal. ...",
+        "Did you understand everything I told you and are willing to handle this task?"
       ]
     },
     {
@@ -7473,41 +7483,35 @@
     {
       "npc": "oteryn:npc.morgan",
       "keywords": [
-        "forge"
+        "forge",
+        "forge weapon"
       ],
       "topic": 0,
       "next_topic": 1,
+      "storage": [],
       "reply": [
-        "What would you like me to forge?"
-      ],
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/quest/u7_8/knight_outfits/addon_sword",
-          "minimum": 1,
-          "maximum": 1,
-          "set": 1,
-          "preserve": true
-        }
+        "What would you like me to forge for you? A knight's sword or a warrior's sword?"
       ]
     },
     {
       "npc": "oteryn:npc.morgan",
       "keywords": [
-        "forge"
+        "knight's sword",
+        "knights sword"
       ],
-      "topic": 0,
-      "next_topic": 1,
+      "topic": 1,
+      "next_topic": 0,
       "storage": [
         {
-          "track": "oteryn:quest-progress/quest/u7_8/warrior_outfits/warrior_sword_addon",
-          "minimum": 1,
-          "maximum": 1,
-          "set": 1,
-          "preserve": true
+          "track": "oteryn:quest-progress/quest/u7_8/knight_outfits/addon_sword",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
         }
       ],
+      "transition": "oteryn:quest-reward/l7-knight-sword-start",
       "reply": [
-        "What would you like me to forge for you? A knight's sword or a warrior's sword?"
+        "Great! Simply bring me 100 Iron Ore and one Crude Iron and I will happily {forge} it for you."
       ]
     },
     {

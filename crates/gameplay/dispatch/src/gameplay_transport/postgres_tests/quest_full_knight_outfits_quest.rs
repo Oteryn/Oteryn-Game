@@ -1,10 +1,11 @@
-//! Premium character with prior Ape City access, bought materials and nearby NPCs.
+//! Premium character with prior Ape City access, bought materials and travel between sites.
 //! Earn the helmet on the pinned Banuta map. Age only Sam's clock after refusal.
 use super::{
     AdmittedSession, ComposedFreshAdmission, Dependencies, TestResult,
-    classic_quest_native_fixtures::{p, use_object},
-    classic_quests_fixtures::install,
+    classic_quest_native_fixtures::{use_object, walkable},
+    classic_quests_fixtures::install_positions,
     fixture::{Harness, debug, id, run},
+    l6_native_signs_fixtures::relocate,
     l6_paradox_native_fixtures::at,
     prepare_current_session,
     qengine_outfit_stories_fixtures::{
@@ -15,13 +16,11 @@ use super::{
     quest_world_callbacks_fixtures::local,
 };
 use crate::foundation::{ChannelContentPin, ChannelRuntimeV1};
-use crate::gameplay_transport::{
-    connection::{FirstEntryOutcome, FreshAdmissionAuthority},
-    spell_premium_coordinator::{SpellPremiumCoordinator, purchase_fixture},
-};
+use crate::gameplay_transport::connection::FirstEntryOutcome;
 use oteryn_gameplay_quests::quest::{
     QuestComparison, QuestEffect, QuestEffectKind, QuestTransition, loader,
     reward_callbacks::{self, RewardCallback, StateCondition},
+    world_callbacks::Position,
 };
 use oteryn_protocol_oteryn::{npc_service::NpcIntentDisposition, world_object::UseDisposition};
 use std::time::Instant;
@@ -54,8 +53,21 @@ fn scenario() -> TestResult {
         .ok_or("Ramsay chest")?;
     assert_eq!(chest.root, step(&callbacks, "helmet")?.take[0].item);
     assert_eq!(chest.quantity, 1);
-    let (x, y, floor) = chest.position;
-    let trigger = p(x, y + 2, floor);
+    let contacts = ["sword", "fangs", "helmet-work"].map(|suffix| -> TestResult<Position> {
+        let key = &step(&callbacks, suffix)?.npc;
+        let row = super::npc_placement_fixtures::published(key)?.ok_or("NPC placement")?;
+        let mut pos: Position = serde_json::from_value(row["cell"].clone())?;
+        pos.floor = -pos.floor;
+        Ok(pos)
+    });
+    let [morgan, gregor, sam] = contacts;
+    let positions = [morgan?, gregor?, sam?];
+    let mut sites = positions.map(|p| (p.x, p.y)).to_vec();
+    sites.push((chest.position.0, chest.position.1));
+    let trigger = Position {
+        x: positions[0].x - 1,
+        ..positions[0]
+    };
     let mut catalogue = loader::load_embedded_quest_state("content-1")
         .map_err(debug)?
         .catalogue()
@@ -116,7 +128,7 @@ fn scenario() -> TestResult {
             let generation = controller.active().ok_or("generation")?;
             let world = super::qc_pinned_world::world_near(
                 generation.native_gameplay().ok_or("native")?,
-                &[(x, y)],
+                &sites,
             )?;
             let cells = world
                 .movement_cells(activated.qualified_room().movement_cells())
@@ -168,21 +180,7 @@ fn scenario() -> TestResult {
                 .initialize_pinned_test_position(deps.actor, origin)
                 .map_err(debug)?;
             deps.runtime = tokio::sync::Mutex::new(runtime);
-            let (consumer, clock, activation, _) = purchase_fixture::current(id(40));
-            h.root
-                .latch_premium_activation(
-                    &activation.activation_id,
-                    activation.switch_over_us,
-                    activation.switch_over_us + 60_000_000,
-                )
-                .await
-                .map_err(debug)?;
-            let premium = SpellPremiumCoordinator::new(
-                consumer,
-                Some(clock),
-                Some(activation),
-                Some(h.root.clone()),
-            );
+            let premium = super::qengine_endgame_stories_fixtures::current_premium(&h).await?;
             let mut owner = deps.owner(&h, &authority);
             owner.active_generation = Some(generation);
             owner.movement_cells = (&cells).into();
@@ -239,7 +237,15 @@ fn scenario() -> TestResult {
             deps.initialize(&owner).await;
             owner.admit_quest_session(&admitted).await;
             select_outfit_capabilities(&owner, &mut admitted)?;
-            Box::pin(play(&mut owner, &mut admitted, &h, &callbacks, &chest)).await?;
+            Box::pin(play(
+                &mut owner,
+                &mut admitted,
+                &h,
+                &callbacks,
+                &chest,
+                positions,
+            ))
+            .await?;
         }
         h.cleanup().await
     })
@@ -266,15 +272,18 @@ async fn play(
     h: &Harness,
     callbacks: &[RewardCallback],
     chest: &CatalogueChest,
+    positions: [Position; 3],
 ) -> TestResult {
     let (x, y, floor) = chest.position;
-    let gate = p(x, y + 1, floor);
-    let outside = p(x, y + 2, floor);
+    let pos = Position { x, y, floor };
+    let gate = Position { y: y + 1, ..pos };
+    let outside = Position { y: y + 2, ..pos };
+    let actor = admitted.runtime_actor.ok_or("actor")?;
     commit_fixture(owner, admitted, APE, 8100).await?;
     owner
         .refresh_quest_session(admitted.game_session_id, false)
         .await;
-    let [morgan, gregor, sam] = install(
+    let [morgan, gregor, sam] = install_positions(
         owner,
         admitted,
         [
@@ -282,6 +291,7 @@ async fn play(
             &step(callbacks, "fangs")?.npc,
             &step(callbacks, "helmet-work")?.npc,
         ],
+        positions,
     )
     .await?;
     let mut bags = Vec::new();
@@ -315,7 +325,9 @@ async fn play(
         ),
     ] {
         let reward = step(callbacks, suffix)?;
+        eprintln!("Knight Outfits {suffix}");
         if suffix == "fangs" {
+            relocate(owner, actor, admitted.game_session_id, outside).await?;
             assert_eq!(
                 use_object(owner, admitted, gate, 1).await?,
                 UseDisposition::Locked
@@ -324,13 +336,14 @@ async fn play(
         }
         if suffix == "helmet" {
             owner.reload_quest_copy(admitted.game_session_id).await;
+            relocate(owner, actor, admitted.game_session_id, outside).await?;
             assert_eq!(quantity(h, &chest.root).await?, 0);
             assert_eq!(
                 use_object(owner, admitted, gate, 1).await?,
                 UseDisposition::Committed
             );
             assert_eq!(at(owner, admitted).await?, gate);
-            let pos = p(x, y, floor);
+
             assert_eq!(
                 use_object(owner, admitted, pos, 1).await?,
                 UseDisposition::Committed
@@ -350,6 +363,35 @@ async fn play(
                 supply(owner, admitted, h, item, &mut bags, &mut ordinal).await?;
             }
         }
+        let contact = positions[if npc == morgan {
+            0
+        } else if npc == gregor {
+            1
+        } else {
+            2
+        }];
+        let near = [
+            Position {
+                x: contact.x - 1,
+                ..contact
+            },
+            Position {
+                x: contact.x + 1,
+                ..contact
+            },
+            Position {
+                y: contact.y - 1,
+                ..contact
+            },
+            Position {
+                y: contact.y + 1,
+                ..contact
+            },
+        ]
+        .into_iter()
+        .find(|&p| walkable(owner, p))
+        .ok_or("NPC approach")?;
+        relocate(owner, actor, admitted.game_session_id, near).await?;
         for item in &reward.take {
             // supply includes a spare unit for multi-item recipes.
             assert_eq!(
@@ -399,7 +441,16 @@ async fn play(
                 "{suffix}"
             );
         }
+        if suffix == "helmet-work" {
+            let timer = &reward.state_ops[0].track;
+            let started: bool = sqlx::query_scalar(
+                "SELECT value > 0 AND value <= extract(epoch FROM now()) FROM game_character_quest_tracks WHERE track_key=$1",
+            ).bind(timer).fetch_one(&h.pool).await?;
+            assert!(started, "Sam stamped the wait");
+        }
         if let Some(grant) = &reward.outfit {
+            assert_eq!(grant.outfit, "oteryn:outfit.knight");
+            assert_eq!(grant.addons, if suffix == "sword" { 1 } else { 2 });
             mask |= grant.addons;
             assert!(
                 catalogues
@@ -411,10 +462,14 @@ async fn play(
         }
     }
     assert_eq!(mask, 3);
+    assert_eq!(counts(h).await?.3, 2);
+
     owner.reload_quest_copy(admitted.game_session_id).await;
+    super::qengine_voucher_stories_fixtures::mask(owner, admitted, "oteryn:outfit.knight", 3)
+        .await?;
     let after = counts(h).await?;
     let reward = step(callbacks, "helmet-reward-full-outfit")?;
-    let (_, catalogues, _) = wire_conversation(
+    let (replay, catalogues, _) = wire_conversation(
         owner,
         admitted,
         sam,
@@ -423,6 +478,7 @@ async fn play(
         vec!["hi", "adorned helmet"],
     )
     .await?;
+    assert_eq!(replay, NpcIntentDisposition::Rejected);
     assert!(catalogues.is_empty());
     assert_eq!(counts(h).await?, after, "no second addon");
     let achievements: Vec<String> =

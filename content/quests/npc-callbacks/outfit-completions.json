@@ -20,7 +20,8 @@
       "quest": "oteryn:quest.outfit_and_addon_quests",
       "npc": "oteryn:npc.morgan",
       "keywords": [
-        "knight's sword"
+        "knight's sword",
+        "knights sword"
       ],
       "topic": 1,
       "next_topic": 0,
@@ -49,11 +50,15 @@
       },
       "achievement": "oteryn:achievement/in_shining_armor",
       "reply": [
-        "Thank you for your help."
+        "Alright! As a matter of fact, I have one in store. Here you go!"
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/morgan.lua:sha256:fbef2b0d61842368915e506ff5d2e1e96f00a3f55bb3cad4ee97178824832610",
+        "https://tibia.fandom.com/wiki/Knight_Outfits_Quest/Spoiler",
         "https://tibia.fandom.com/index.php?curid=62856&oldid=753037"
+      ],
+      "failure_reply": [
+        "You do not have all the required items."
       ],
       "forbids_addons": [
         {
@@ -927,7 +932,8 @@
       "keywords": [
         "adorn",
         "outfit",
-        "addon"
+        "addon",
+        "adorned helmet"
       ],
       "topic": 0,
       "next_topic": 0,
@@ -959,11 +965,15 @@
       },
       "achievement": "oteryn:achievement/in_shining_armor",
       "reply": [
-        "Thank you for your help."
+        "Just in time, |PLAYERNAME|. Your helmet is finished, I hope you like it."
       ],
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/sam.lua:67-88:sha256:ed713aa63d597133355328a16e9c36d1b382c0e1d7e40dc199211f4fc4d14e6b",
+        "https://tibia.fandom.com/wiki/Knight_Outfits_Quest/Spoiler",
         "https://tibia.fandom.com/index.php?curid=62856&oldid=753037"
+      ],
+      "failure_reply": [
+        "Please have some patience, |PLAYERNAME|. Forging is hard work!"
       ],
       "state_ops": [
         {

@@ -1204,16 +1204,33 @@ def build():
         [storage(prefix + "u7_8/pirate_outfits/pirate_sabre_addon", 4, 5)],
         outfit=("pirate", 1),
     )
+    # The three NPC files in the pinned corpus are byte-identical to Crystal
+    # 201189f8. Fandom supplies the spoken aliases and order of the exchanges.
+    knight_spoiler = "https://tibia.fandom.com/wiki/Knight_Outfits_Quest/Spoiler"
+
+    def knight_lines(npc, *numbers):
+        lines = inputs[f"data-global/npc/{npc}.lua"].decode().splitlines()
+        return [lines[n - 1].split('"')[1] for n in numbers]
+
+    def knight_reply(npc, number, failure=None):
+        row = callbacks[-1]
+        row["reply"] = knight_lines(npc, number)
+        if failure:
+            row["failure_reply"] = knight_lines(npc, failure)
+
+    sword_words = ["knight's sword", "knights sword"]
     add(
         "knight-sword",
         "outfit_and_addon_quests",
         "morgan",
-        ["knight's sword"],
+        sword_words,
         [storage(prefix + "u7_8/knight_outfits/addon_sword", 1, 2)],
         take=[(5892, 1), (5880, 100)],
         outfit=("knight", 1),
         topic=1,
     )
+    knight_reply("morgan", 133, 135)
+    callbacks[-1]["sources"].append(knight_spoiler)
     add(
         "deepling-helmet",
         "outfit_and_addon_quests",
@@ -1281,16 +1298,6 @@ def build():
     )
     # Offers bind confirmation to this NPC and the common conversation topic.
     offers = [
-        {
-            "npc": "oteryn:npc.morgan",
-            "keywords": ["forge"],
-            "topic": 0,
-            "next_topic": 1,
-            "reply": ["What would you like me to forge?"],
-            "storage": [
-                storage(prefix + "u7_8/knight_outfits/addon_sword", 1, 1, preserve=True)
-            ],
-        },
         {
             "npc": offer["npc"],
             "keywords": offer["keywords"],
@@ -3294,8 +3301,22 @@ def build():
         "l7-knight-sword-start",
         general,
         "morgan",
-        ["knight's sword"],
+        sword_words,
         [storage(knight + "addon_sword", -1, 1, 0)],
+    )
+    knight_reply("morgan", 124)
+    # The shared forge question also works on the first visit. Topic 1
+    # starts the same request until the material exchange becomes eligible.
+    offers.append(
+        {
+            "npc": "oteryn:npc.morgan",
+            "keywords": sword_words,
+            "topic": 1,
+            "next_topic": 0,
+            "storage": callbacks[-1]["storage"],
+            "transition": callbacks[-1]["key"],
+            "reply": callbacks[-1]["reply"],
+        }
     )
     callbacks[-1]["forbids_addons"] = [{"outfit": "oteryn:outfit.knight", "addons": 1}]
     next(c for c in callbacks if c["key"] == "oteryn:quest-reward/knight-sword")[
@@ -3319,13 +3340,20 @@ def build():
             "effect": {"kind": "add", "value": 1},
         }
     ]
+    knight_reply("gregor", 142, 68)
     source_offer("gregor", ["task"], 0, 1, states)
+    offers[-1].update(
+        reply=knight_lines("gregor", 80),
+        requires_premium=True,
+        failure_reply=knight_lines("gregor", 75),
+    )
     source_offer("gregor", ["yes"], 1, 2, states)
-    for name, word, item, count, before, topic in [
-        ("fangs", "behemoth fang", 5893, 100, 1, 3),
-        ("helmet", "ramsay the reckless helmet", 5924, 1, 2, 4),
-        ("sweat", "sweat", 5885, 1, 3, 5),
-        ("steel", "royal steel", 5887, 1, 4, 6),
+    offers[-1]["reply"] = knight_lines("gregor", 126, 127, 128, 129, 130)
+    for name, words, item, count, before, topic, prompt, reply in [
+        ("fangs", ["behemoth fang", "behemoth fangs"], 5893, 100, 1, 3, 97, 158),
+        ("helmet", ["ramsay the reckless helmet"], 5924, 1, 2, 4, 104, 172),
+        ("sweat", ["sweat", "warrior's sweat"], 5885, 1, 3, 5, 111, 186),
+        ("steel", ["royal steel"], 5887, 1, 4, 6, 118, 200),
     ]:
         states = [
             storage(knight_helmet, before, before + 1),
@@ -3343,20 +3371,23 @@ def build():
             topic=topic,
             requires=[{"track": ape, "minimum": 16, "maximum": 18}],
         )
-        source_offer("gregor", [word], 0, topic, states)
+        knight_reply("gregor", reply, 151)
+        source_offer("gregor", words, 0, topic, states)
+        offers[-1]["reply"] = knight_lines("gregor", prompt)
     add(
         "l7-knight-helmet-work",
         general,
         "sam",
-        ["adorn", "outfit", "addon"],
+        ["adorn", "outfit", "addon", "adorned helmet"],
         [storage(knight_helmet, 5, 6), storage(knight_mission, -1, 6, 6)],
     )
+    knight_reply("sam", 73)
     callbacks[-1]["state_ops"] = [stamp(knight + "addon_helmet_timer")]
     add(
         "l7-knight-helmet-reward",
         general,
         "sam",
-        ["adorn", "outfit", "addon"],
+        ["adorn", "outfit", "addon", "adorned helmet"],
         [
             storage(knight_helmet, 6, 7),
             storage(knight_mission, -1, 0, 6),
@@ -3364,6 +3395,7 @@ def build():
         ],
         outfit=("knight", 2),
     )
+    knight_reply("sam", 82, 84)
     callbacks[-1]["state_ops"] = [elapsed(knight + "addon_helmet_timer", 7201)]
     druid = prefix + "u7_8/druid_outfits/"
     body = druid + "druid_body_addon"
@@ -3580,6 +3612,8 @@ def build():
             callback["sources"] = [
                 f"crystal:{PIN}:{path}:{lines}:sha256:{sha(inputs[path])}"
             ]
+            if callback["key"].startswith("oteryn:quest-reward/l7-knight-"):
+                callback["sources"].append(knight_spoiler)
     # L8: source looktypes are explicit sex-qualified grants, including cross-family rewards.
     for key, maximum, npc in [
         (prefix + "u7_8/hunter_outfits/hunter/addon_glove", 1, "legola"),
