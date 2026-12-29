@@ -32,6 +32,7 @@ mod batch27_cancel;
 mod batch27_launcher;
 mod batch30_list_buttons;
 mod batch30_training;
+mod batch30_window;
 mod batch31_premium;
 mod batch31_survey;
 mod stay_signed_in;
