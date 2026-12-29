@@ -96,7 +96,7 @@ async fn play(w: &mut Walk<'_, '_, '_, '_>) -> TestResult {
         let premium = w.owner.premium_coordinator.take();
         use_expect(w.owner, w.admitted, &target, UseDisposition::Rejected).await?;
         w.owner.premium_coordinator = premium;
-        claims(w.h, w.admitted, &keys[..index], 0).await?;
+        claims(w.h, w.admitted, &keys[..index], i64::try_from(index)?).await?;
         assert_eq!(rewards(w.h, w.admitted).await?, earned);
         assert_progress(w.owner, w.h, w.admitted, key, false, &[]).await?;
 
@@ -110,7 +110,7 @@ async fn play(w: &mut Walk<'_, '_, '_, '_>) -> TestResult {
         );
         use_expect(w.owner, w.admitted, &target, UseDisposition::NothingToUse).await?;
         assert_eq!(rewards(w.h, w.admitted).await?, earned);
-        claims(w.h, w.admitted, &keys[..=index], 0).await?;
+        claims(w.h, w.admitted, &keys[..=index], i64::try_from(index + 1)?).await?;
         assert_progress(w.owner, w.h, w.admitted, key, index + 1 == keys.len(), &[]).await?;
     }
     Ok(())
