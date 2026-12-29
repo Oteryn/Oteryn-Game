@@ -202,6 +202,18 @@ fn authored_candidates() -> Result<DailyCandidates, DurabilityError> {
             {
                 continue;
             }
+            // The day's recipes draw these changes; the row only has to state the same chance.
+            Some(key)
+                if entry["trigger"]["kind"] == "at_reset"
+                    && entry["trigger"]["chance_permille"]
+                        .as_u64()
+                        .is_some_and(|chance| {
+                            oteryn_gameplay_world_change::recipes::chance_permille(key)
+                                .is_some_and(|drawn| u64::from(drawn) == chance)
+                        }) =>
+            {
+                continue;
+            }
             Some("thawing") => 0,
             Some("their_masters_voice") => 1,
             Some("oriental_trader") => {
