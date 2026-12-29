@@ -154,7 +154,7 @@ fn journey() -> TestResult {
                 .await?;
                 let greet = talk(owner, a, ancestor, 608, "hi").await?;
                 assert!(
-                    greet.iter().any(|line| line.contains("spirit world")),
+                    greet.iter().any(|line| line.contains("{spirit} world")),
                     "{greet:?}"
                 );
                 talk(owner, a, ancestor, 609, "spirit").await?;

@@ -37,14 +37,6 @@
       "claim_sha256": "79dbc81f4a1eba116eb8de1a2cffb67d20a46cb3862d50ba12afbb20044e9840"
     },
     {
-      "wiki_title": "Lone Medusa Quest",
-      "claim_key": "oteryn:reward-claim.quest.u8_5.lone_medusa",
-      "test": "qready2_lone_medusa_quest_1",
-      "marker": "QREADY2_LONE_MEDUSA_QUEST_1",
-      "duration_seconds": 42.144,
-      "claim_sha256": "c8fa5e9810db7cc26cd4901c1742ee76addb642166a2774033ce1f361d77b1c9"
-    },
-    {
       "wiki_title": "Minotaur Leather Quest",
       "claim_key": "oteryn:reward-claim.kv.minotaurleatherquest",
       "test": "qready2_minotaur_leather_quest_1",

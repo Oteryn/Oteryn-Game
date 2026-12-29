@@ -125,36 +125,12 @@
       "claim_sha256": "f39ee4d9247c76cb12ab6b3a1fc461847a9e9eb167dee92c414ee55ebc35ba35"
     },
     {
-      "wiki_title": "Double Hero Quest",
-      "claim_key": "oteryn:reward-claim.kv.doublehero1",
-      "test": "qready1_double_hero_quest_exact_reward_once",
-      "marker": "qready1_double_hero_quest",
-      "duration_seconds": 88.644,
-      "claim_sha256": "ce52e01cb2b70edc666c6da22654fdd9978351804fd0c7afe103534988679e2a"
-    },
-    {
-      "wiki_title": "Double Hero Quest",
-      "claim_key": "oteryn:reward-claim.kv.doublehero2",
-      "test": "qready1_double_hero_quest_exact_reward_once",
-      "marker": "qready1_double_hero_quest",
-      "duration_seconds": 88.644,
-      "claim_sha256": "805b95ce8413519f90c0c2a881641891cc06689a47ed32b8a817c6c9f050c055"
-    },
-    {
       "wiki_title": "Doublet Quest",
       "claim_key": "oteryn:reward-claim.kv.doublet",
       "test": "qready1_doublet_quest_exact_reward_once",
       "marker": "qready1_doublet_quest",
       "duration_seconds": 44.498,
       "claim_sha256": "9097d873d75ffa0217b1f22e4df4e228b2706d1d3b4e4c57c334247a528c4c61"
-    },
-    {
-      "wiki_title": "Elephant Tusk Quest",
-      "claim_key": "oteryn:reward-claim.quest.u7_5.elephant_tusk",
-      "test": "qready1_elephant_tusk_quest_exact_reward_once",
-      "marker": "qready1_elephant_tusk_quest",
-      "duration_seconds": 35.274,
-      "claim_sha256": "ab02a81ddac65ccf7a909aa794d37ef9886aaad0b29415f071fc6d871b275a4a"
     },
     {
       "wiki_title": "Explorer Brooch Quest",

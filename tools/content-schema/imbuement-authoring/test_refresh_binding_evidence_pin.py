@@ -1,7 +1,7 @@
 import copy
 import unittest
 
-from refresh_binding_evidence_pin import verify_reference_only
+from refresh_binding_evidence_pin import accept_named_items, verify_reference_only
 
 
 class BindingPinRefresh(unittest.TestCase):
@@ -36,3 +36,24 @@ class BindingPinRefresh(unittest.TestCase):
         changed['items'][0]['allowed_types'] = ['axe']
         with self.assertRaises(ValueError):
             verify_reference_only(old, changed)
+
+    def test_wiki_proved_item_may_only_gain_its_own_client_name(self):
+        old = {'items': [{'name': 'moonsilver sceptre', 'slots': 2,
+                          'binding_status': 'CLIENT_AND_REVISIONED_WIKI_CANONICAL_EXISTS',
+                          'identity_evidence': {'canonical_name': None}}]}
+        fresh = copy.deepcopy(old)
+        fresh['items'][0]['binding_status'] = 'CLIENT_AND_CANONICAL_NAME'
+        fresh['items'][0]['identity_evidence']['canonical_name'] = 'Moonsilver Sceptre'
+        for field, value in ((None, None), ('name', 'other'), ('slots', 3)):
+            before, after = copy.deepcopy(old), copy.deepcopy(fresh)
+            if field == 'name':
+                after['items'][0]['identity_evidence']['canonical_name'] = value
+            elif field:
+                after['items'][0][field] = value
+            accept_named_items(before, after)
+            with self.subTest(field=field):
+                if field is None:
+                    verify_reference_only(before, after)
+                else:
+                    with self.assertRaises(ValueError):
+                        verify_reference_only(before, after)
