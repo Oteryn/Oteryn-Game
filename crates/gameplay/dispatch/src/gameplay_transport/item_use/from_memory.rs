@@ -285,7 +285,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if let Err(disposition) = started {
             return refused(disposition);
         }
-        let mut entry = QueuedItem::new(planned.id, &fence, planned.touches, planned.write);
+        let mut entry =
+            QueuedItem::new(planned.id, &fence, planned.touches, planned.write).with_values();
         if planned.worn {
             entry = entry.changing_equipment();
         }
