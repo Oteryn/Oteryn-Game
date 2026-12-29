@@ -7,7 +7,10 @@ use crate::content::{NativeEntryStart, NpcDataCatalogue, npc_catalogue_preproduc
 use crate::foundation::{
     ChannelContentPin, MovementFacing, NpcPlacement, NpcPlacementTable, NpcPlacements,
 };
-use crate::gameplay_transport::connection::{FirstEntryOutcome, FreshAdmissionAuthority};
+use crate::gameplay_transport::ComposedFreshAdmission;
+use crate::gameplay_transport::connection::{
+    AdmittedSession, FirstEntryOutcome, FreshAdmissionAuthority,
+};
 use crate::gameplay_transport::npc_talk::NpcTalkBook;
 use crate::map::overlay::TilePos;
 use crate::map::view::MapFacts;
@@ -88,6 +91,20 @@ fn scenario() -> TestResult {
         "../../../../../../content/services/travel/ghostship.json"
     ))?;
     let arrival: (i32, i32, i16) = serde_json::from_value(route["destination"].clone())?;
+    let transitions: Value = serde_json::from_str(include_str!(
+        "../../../../../../content/world/transitions/teleports-00500-00885.json"
+    ))?;
+    let portal = transitions["records"]
+        .as_array()
+        .ok_or("teleports")?
+        .iter()
+        .map(|r| &r["declaration"])
+        .find(|r| r["identity"]["key"] == "oteryn:transition.teleport.x33328_y32184_z5")
+        .ok_or("Ghostship exit")?;
+    let to = &portal["to"];
+    let exit: Position =
+        serde_json::from_value(serde_json::json!([to["x"], to["y"], to["floor"]]))?;
+    assert_eq!(exit, (33290, 32480, 6));
     run(async |admin| {
         reset();
         let h = Harness::create_with_admission_seed(admin, NAME, true, false).await?;
@@ -107,7 +124,7 @@ fn scenario() -> TestResult {
             TilePos { floor: z, ..dock },
             TilePos {
                 x,
-                y: 32481,
+                y: u16::try_from(exit.1)?,
                 floor: -5,
             },
             dock,
@@ -118,7 +135,7 @@ fn scenario() -> TestResult {
         let start = NativeEntryStart {
             x: dock.x.into(),
             y: dock.y.into(),
-            floor: u8::try_from(nz)?.into(),
+            floor: i16::from(nz),
         };
         let room = base
             .bundle_view(
@@ -281,56 +298,26 @@ fn scenario() -> TestResult {
             .ok_or("movement and use capabilities")?;
         // Cross the rope bridge and approach the aft hatch over bare deck tiles.
         // Below deck, go around the bloodstains and use the coffin from the east.
-        for (direction, count, destination) in [
-            (South, 9, (33324, 32182, 6)),
-            (West, 3, (33321, 32182, 6)),
-            (South, 2, (33321, 32184, 6)),
-            (West, 1, (33320, 32184, 6)),
-            (West, 1, (33319, 32184, 7)),
-            (South, 1, (33319, 32185, 7)),
-            (East, 2, (33321, 32185, 7)),
-            (North, 1, (33321, 32184, 7)),
-            (East, 7, (33328, 32184, 7)),
-            (North, 2, (33328, 32182, 7)),
-        ] {
-            for _ in 0..count {
-                let from = position(&deps).await?;
-                let command = admitted.continuity.next_command_id;
-                let reply = wire(
-                    &owner,
-                    &mut admitted,
-                    command,
-                    1,
-                    encode_step_intent(direction),
-                )
-                .await?;
-                assert_eq!(
-                    decode_step_result(&reply).map_err(debug)?,
-                    StepDisposition::Moved,
-                    "Ghostship command {command}: {direction:?} from {from:?} toward {destination:?}"
-                );
-            }
-            assert_eq!(position(&deps).await?, destination);
-        }
-
-        let map = owner.bundle_map().ok_or("Ghostship map")?;
-        let key = oteryn_world_bundle::bundle::placement_key(z, x, y, 1)
-            .ok_or("Plate Armor coffin placement")?;
-        let mut placement = map.overlay.base().digest().to_vec();
-        placement.extend_from_slice(&key.to_be_bytes());
-        let target = WorldObjectTarget {
-            placement,
-            expected_revision: map.facts.object_revision(key),
-        };
-        let command = admitted.continuity.next_command_id;
-        let payload =
-            oteryn_protocol_oteryn::world_object::encode_use_intent(&target).map_err(debug)?;
-        let result = wire(&owner, &mut admitted, command, 2, payload).await?;
-        assert_eq!(
-            oteryn_protocol_oteryn::world_object::decode_use_result(&result).map_err(debug)?,
-            UseDisposition::Committed
-        );
-
+        walk(
+            &owner,
+            &deps,
+            &mut admitted,
+            &[
+                (South, 9, (33324, 32182, 6)),
+                (West, 3, (33321, 32182, 6)),
+                (South, 2, (33321, 32184, 6)),
+                (West, 1, (33320, 32184, 6)),
+                (West, 1, (33319, 32184, 7)),
+                (South, 1, (33319, 32185, 7)),
+                (East, 2, (33321, 32185, 7)),
+                (North, 1, (33321, 32184, 7)),
+                (East, 7, (33328, 32184, 7)),
+                (North, 2, (33328, 32182, 7)),
+            ],
+        )
+        .await?;
+        let coffin = (x, y, -z);
+        use_object(&owner, &mut admitted, coffin, UseDisposition::Committed).await?;
         let expected = vec![("oteryn:item.tibia.i3357".to_string(), 1_i64)];
         assert_eq!(rewards(&h, &chest.claim).await?, expected);
         drop(owner);
@@ -348,13 +335,63 @@ fn scenario() -> TestResult {
             position(&deps).await?,
             (i32::from(x) + 1, i32::from(y), -i16::from(z))
         );
-        let payload =
-            oteryn_protocol_oteryn::world_object::encode_use_intent(&target).map_err(debug)?;
-        let reply = wire(&reloaded, &mut admitted, 1, 2, payload).await?;
-        assert_eq!(
-            oteryn_protocol_oteryn::world_object::decode_use_result(&reply).map_err(debug)?,
-            UseDisposition::NothingToUse
-        );
+
+        use_object(
+            &reloaded,
+            &mut admitted,
+            coffin,
+            UseDisposition::NothingToUse,
+        )
+        .await?;
+        assert_eq!(rewards(&h, &chest.claim).await?, expected);
+
+        // Retrace the lower deck, climb the two ladders and enter the forcefield.
+        walk(
+            &reloaded,
+            &deps,
+            &mut admitted,
+            &[
+                (South, 2, (33328, 32184, 7)),
+                (West, 7, (33321, 32184, 7)),
+                (South, 1, (33321, 32185, 7)),
+                (West, 2, (33319, 32185, 7)),
+            ],
+        )
+        .await?;
+        use_object(
+            &reloaded,
+            &mut admitted,
+            (33319, 32184, 7),
+            UseDisposition::Committed,
+        )
+        .await?;
+        assert_eq!(position(&deps).await?, (33319, 32185, 6));
+        walk(
+            &reloaded,
+            &deps,
+            &mut admitted,
+            &[
+                (East, 2, (33321, 32185, 6)),
+                (North, 4, (33321, 32181, 6)),
+                (East, 7, (33328, 32181, 6)),
+            ],
+        )
+        .await?;
+        use_object(
+            &reloaded,
+            &mut admitted,
+            (33328, 32181, 6),
+            UseDisposition::Committed,
+        )
+        .await?;
+        assert_eq!(position(&deps).await?, (33328, 32182, 5));
+        walk(
+            &reloaded,
+            &deps,
+            &mut admitted,
+            &[(South, 1, (33328, 32183, 5)), (South, 1, exit)],
+        )
+        .await?;
         assert_eq!(rewards(&h, &chest.claim).await?, expected);
         drop(reloaded);
         drop(authority);
@@ -421,4 +458,56 @@ async fn travel_state(h: &Harness) -> TestResult<(i64, i64, i64)> {
     )
     .fetch_one(&h.pool)
     .await?)
+}
+
+type Position = (i32, i32, i16);
+
+async fn walk(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    deps: &Dependencies,
+    admitted: &mut AdmittedSession,
+    legs: &[(StepDirection, u8, Position)],
+) -> TestResult {
+    for &(direction, count, destination) in legs {
+        for _ in 0..count {
+            let from = position(deps).await?;
+            let command = admitted.continuity.next_command_id;
+            let reply = wire(owner, admitted, command, 1, encode_step_intent(direction)).await?;
+            assert_eq!(
+                decode_step_result(&reply).map_err(debug)?,
+                StepDisposition::Moved,
+                "Ghostship command {command}: {direction:?} from {from:?} toward {destination:?}"
+            );
+        }
+        assert_eq!(position(deps).await?, destination);
+    }
+
+    Ok(())
+}
+
+async fn use_object(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    (x, y, floor): (u16, u16, i8),
+    expected: UseDisposition,
+) -> TestResult {
+    let map = owner.bundle_map().ok_or("Ghostship map")?;
+    let key =
+        oteryn_world_bundle::bundle::placement_key(-floor, x, y, 1).ok_or("world placement")?;
+    let mut placement = map.overlay.base().digest().to_vec();
+    placement.extend_from_slice(&key.to_be_bytes());
+    let target = WorldObjectTarget {
+        placement,
+        expected_revision: map.facts.object_revision(key),
+    };
+    let command = admitted.continuity.next_command_id;
+    let payload =
+        oteryn_protocol_oteryn::world_object::encode_use_intent(&target).map_err(debug)?;
+    let result = wire(owner, admitted, command, 2, payload).await?;
+    assert_eq!(
+        oteryn_protocol_oteryn::world_object::decode_use_result(&result).map_err(debug)?,
+        expected
+    );
+
+    Ok(())
 }
