@@ -274,6 +274,7 @@ async fn play(h: &Harness) -> TestResult {
         [instructions]
     );
     assert!(!read().await?.states().contains_key(QUEST));
+    let mind = || achievement_count(h, "oteryn:achievement/mind_the_step");
     let mut inventory = carried(h).await?;
     assert_eq!(orbs.len(), 3);
     for c in &orbs {
@@ -281,12 +282,14 @@ async fn play(h: &Harness) -> TestResult {
         assert_eq!(carried(h).await?, inventory);
         assert!(!read().await?.states().contains_key(QUEST));
     }
+    assert_eq!(mind().await?, 0);
     owner.premium_coordinator = Some(&premium);
     owner.admit_premium(id(40), admitted.game_session_id);
     for (i, c) in orbs.iter().enumerate() {
         let tool = c.item_on_target.as_ref().ok_or("tool")?;
         assert_eq!(inventory.get(&tool.item), Some(&1));
         use_source(&mut owner, &mut admitted, c, UseDisposition::Committed).await?;
+        assert_eq!(mind().await?, 1);
         if i < 2 {
             inventory.remove(&tool.item);
         }
@@ -307,6 +310,7 @@ async fn play(h: &Harness) -> TestResult {
         UseDisposition::Rejected,
     )
     .await?;
+    assert_eq!(mind().await?, 1);
     talk(&mut owner, &admitted, actor, 103, "hi").await?;
     assert_eq!(
         talk(&mut owner, &admitted, actor, 104, topic).await?,
@@ -364,6 +368,15 @@ async fn play(h: &Harness) -> TestResult {
         Some(line)
     );
     Ok(())
+}
+async fn achievement_count(h: &Harness, key: &str) -> TestResult<i64> {
+    Ok(sqlx::query_scalar(
+        "SELECT count(*) FROM game_account_achievements WHERE account_id=encode($1,'hex')::uuid AND achievement_key=$2",
+    )
+    .bind(id(40).as_slice())
+    .bind(key)
+    .fetch_one(&h.pool)
+    .await?)
 }
 async fn use_source(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
