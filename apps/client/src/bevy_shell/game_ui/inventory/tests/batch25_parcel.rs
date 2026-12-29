@@ -196,3 +196,31 @@ fn the_second_parcel_goes_to_the_name_and_town_on_its_label() -> TestResult {
         Ok(())
     })
 }
+
+/// The text of a typed item is not read after the answer: the notice of that read would
+/// replace "Mail posted".
+#[test]
+fn a_typed_item_keeps_the_answer_to_its_posting_on_the_window() -> TestResult {
+    scenario(|| {
+        let mut live = join(SIZES[0])?;
+        live.client.wait("the mail of the session", |app| {
+            Live::play(app).is_some_and(|play| play.link.mail_panel().selected)
+        })?;
+        live.client.press_chord("Ctrl+Alt+M")?;
+        for (caption, handle) in [(ITEM, SECOND_PARCEL), (MAILBOX_FIELD, MAILBOX)] {
+            live.client
+                .option_type(caption, |app| field(app, caption), &handle.to_string())?;
+        }
+        let post = MailIntent::Post {
+            item_handle: SECOND_PARCEL,
+            mailbox_handle: MAILBOX,
+        };
+        exchange(&mut live, "Post", &post, 1)?;
+        live.client.option_reads("Mail posted")?;
+        assert!(
+            live.request(COMMAND_TYPE_ITEM_INSCRIPTION_READ).is_err(),
+            "the posted item is read, which replaces the answer"
+        );
+        Ok(())
+    })
+}

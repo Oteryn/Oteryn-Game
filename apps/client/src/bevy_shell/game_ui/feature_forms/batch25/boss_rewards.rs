@@ -160,6 +160,12 @@ fn the_second_reward_is_taken_and_a_full_backpack_keeps_the_list() -> TestResult
             let mut played = browsed(size, 1)?;
             take_the_second(&mut played)?;
             reads(&mut played.client, "Moved 1. 0 remaining.")?;
+            // The others stay on the list without another Browse, and the server agrees.
+            reads(&mut played.client, &listed(&[1, 3]))?;
+            assert!(
+                played.unread(COMMAND_TYPE_BOSS_REWARD_BROWSE).is_empty(),
+                "the list was read again"
+            );
             browse(&mut played, &[1, 3])?;
             fill(&mut played.client, 1, "3")?;
             press(&mut played.client, "Take item")?;
