@@ -413,14 +413,11 @@ fn wheel_turned(wheel: Option<Res<Messages<MouseWheel>>>) -> bool {
     wheel.is_some_and(|wheel| !wheel.is_empty())
 }
 
+type ScrolledLog = Or<(With<HistoryScroll>, With<MirrorPane>)>;
+
 /// A log that follows its last line has a position past its end. The wheel moves it from
 /// that position, so it returns to the end first.
-fn settle_scroll(
-    mut logs: Query<
-        (&ComputedNode, &mut ScrollPosition),
-        Or<(With<HistoryScroll>, With<MirrorPane>)>,
-    >,
-) {
+fn settle_scroll(mut logs: Query<(&ComputedNode, &mut ScrollPosition), ScrolledLog>) {
     for (node, mut position) in &mut logs {
         let end = end(node);
         if position.y > end {
