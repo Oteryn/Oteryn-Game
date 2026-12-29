@@ -149,6 +149,8 @@ async fn play(
                 .fetch_one(&h.pool)
                 .await?;
         assert_eq!(value, stage);
+        let displays: Vec<String> = sqlx::query_scalar("SELECT game_house_quest_furniture_target(item_instance_id) FROM game_reward_claim_inbox_mint_lines WHERE definition_production_key='oteryn:item.tibia.i23398'").fetch_all(&h.pool).await?;
+        assert_eq!(displays, ["oteryn:item.tibia.i31510"]);
         let completed: bool = sqlx::query_scalar(
             "SELECT completed_character_revision IS NOT NULL
              FROM game_character_quest_states WHERE quest_key=$1",
