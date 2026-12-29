@@ -1,4 +1,4 @@
-//! Six Rubies Quest/Spoiler. Prepare level 50, a rope and a bought Destroy Field
+//! Six Rubies Quest/Spoiler. Prepare a level 50 druid (magic 3), a rope and a bought Destroy Field
 //! rune at the Ancient Temple. The two dragons are hazards, not kill counters.
 use super::TestResult;
 use super::classic_quest_native_fixtures::{p, walk_to};
@@ -6,15 +6,17 @@ use super::fixture::debug;
 use super::mintwallin_cyclops_quest_journey_fixtures::{Journey, Route, cell, run_journey};
 use super::quest_catalogue_chests_fixtures::cases_including;
 use crate::gameplay_transport::capabilities::SelectedCapabilities;
+use crate::gameplay_transport::connection::FreshAdmissionAuthority;
 use crate::map::overlay::TilePos;
 use oteryn_protocol_oteryn::{
     actor_spell::SpellTargetPosition,
     world_object::{
-        CAPABILITY_RUNE_USE_V1, UseDisposition, UseIntent, UseTarget, encode_item_use_intent,
+        CAPABILITY_FIELD_RUNES_V1, CAPABILITY_RUNE_USE_V1, UseDisposition, UseIntent, UseTarget,
+        encode_item_use_intent,
     },
     world_spatial::{
         CAPABILITY_DIAGONAL_MOVEMENT_V1,
-        StepDirection::{North, South},
+        StepDirection::{East, North, South},
     },
 };
 use std::{sync::LazyLock, time::Instant};
@@ -76,6 +78,7 @@ fn ancient_temple_to_ruby_hole() -> TestResult {
 }
 
 async fn play(j: &mut Journey<'_, '_, '_>) -> TestResult {
+    prepare_caster(j).await?;
     j.admitted.continuity.selected_capabilities = SelectedCapabilities::select(
         j.owner.offered_capabilities(),
         &[
@@ -86,10 +89,18 @@ async fn play(j: &mut Journey<'_, '_, '_>) -> TestResult {
             16,
             18,
             CAPABILITY_RUNE_USE_V1,
+            30,
+            CAPABILITY_FIELD_RUNES_V1,
             CAPABILITY_DIAGONAL_MOVEMENT_V1,
         ],
     )
     .ok_or("journey capabilities")?;
+    assert!(
+        j.admitted
+            .continuity
+            .selected_capabilities
+            .contains(CAPABILITY_FIELD_RUNES_V1)
+    );
     // Crystal 201189f8 data-global/startup/tables/chest.lua:1798-1804.
     let mut cases = cases_including(|key| key == CLAIM)?
         .into_iter()
@@ -119,9 +130,16 @@ async fn play(j: &mut Journey<'_, '_, '_>) -> TestResult {
     walk_to(&mut j.owner, &mut j.admitted, p(32361, 32264, 11), 0).await?;
     j.walk(&[South]).await?;
     j.assert_at(cell(32361, 32265, -12)).await?;
-    j.use_at(hole, 0, UseDisposition::TooFar).await?;
+    // A wire USE auto-walks. Check the owner's reach requirement before approaching.
+    let target = j.target(hole, 0)?;
+    super::annihilator_route_fixtures::refuse_distant_use(&mut j.owner, &j.admitted, &target)
+        .await?;
     j.checkpoint(false).await?;
-    walk_to(&mut j.owner, &mut j.admitted, p(x - 1, y, -floor), 0).await?;
+    // Walk between the fire fields from the rope spot to the east side.
+    j.walk(&[
+        East, East, North, East, East, East, North, East, North, East, East, East,
+    ])
+    .await?;
     j.assert_at(cell(x - 1, y, floor)).await?;
     let tile = j.world.base().tile(x, y, floor).ok_or("hole tile")?;
     assert_eq!(tile.appearance(0), Some(chest.appearance));
@@ -167,5 +185,85 @@ async fn destroy_field(j: &mut Journey<'_, '_, '_>, hole: TilePos) -> TestResult
     .await?;
     j.admitted = admitted;
     assert_eq!(result, UseDisposition::TargetIllegal);
+    Ok(())
+}
+
+// Crystal destroy_field_rune.lua requires level 17 and magic level 3.
+// Load the prepared character before the first step, including movement vitals.
+async fn prepare_caster(j: &mut Journey<'_, '_, '_>) -> TestResult {
+    use super::death_ml_loss_composed_fixtures::current_fence;
+    use super::fixture::id;
+    use crate::durability::character_build::{
+        BuildCause, BuildChangeRequest, BuildOccurrence, DurableBuildState, convert_vocation,
+    };
+    use crate::gameplay_transport::spell_character_facts::{
+        CastFactsLoad, load_character_cast_facts,
+    };
+    let owner = &j.owner;
+    let formula = owner
+        .active_generation
+        .and_then(|g| g.native_gameplay())
+        .and_then(|n| n.training_formula())
+        .ok_or("training formula")?;
+    let session = j.admitted.game_session_id;
+    let initial = DurableBuildState::default();
+    let druid = convert_vocation(formula, &initial, "druid").map_err(debug)?;
+    let trained =
+        DurableBuildState::new(druid.vocation(), (3, 0), druid.skills()).map_err(debug)?;
+    for (seed, cause, before, after) in [
+        (90, BuildCause::VocationChoice, initial, druid.clone()),
+        (91, BuildCause::Training, druid, trained),
+    ] {
+        owner
+            .root
+            .commit_character_build(
+                owner.character,
+                owner.holder,
+                current_fence(owner, session).await?,
+                BuildChangeRequest {
+                    occurrence: BuildOccurrence::from_bytes(id(seed)).map_err(debug)?,
+                    cause,
+                    before,
+                    after,
+                    pruned_stance: None,
+                },
+                formula,
+            )
+            .await
+            .map_err(debug)?;
+    }
+    let actor = j.admitted.runtime_actor.ok_or("caster")?;
+    let character = j.admitted.item_fence.ok_or("caster fence")?.character_id;
+    let CastFactsLoad::Ready { facts, .. } =
+        load_character_cast_facts(owner.root, owner.character, character).await
+    else {
+        return Err("druid cast facts".into());
+    };
+    assert_eq!((facts.level, facts.magic_level), (50, 3));
+    let build = owner
+        .root
+        .read_character_build_state(owner.character, character)
+        .await
+        .map_err(debug)?;
+    let mut state = crate::spell::cast::PlayerSpellState::new(facts, 0, 0).ok_or("druid state")?;
+    state.make_playable(owner.owner_now()).map_err(debug)?;
+    state.load_owned_build(&build).map_err(debug)?;
+    state
+        .enable_owned_training(&build, formula)
+        .map_err(debug)?;
+    let runtime = owner.runtime.lock().await;
+    assert!(
+        owner
+            .states
+            .spell_states
+            .lock()
+            .await
+            .replace_owned_player_state_test_fixture(
+                &runtime,
+                actor,
+                j.admitted.game_session_id,
+                state
+            )
+    );
     Ok(())
 }
