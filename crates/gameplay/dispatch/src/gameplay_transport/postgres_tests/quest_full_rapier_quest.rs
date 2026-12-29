@@ -14,13 +14,9 @@ use oteryn_protocol_oteryn::world_spatial::{
 use std::time::Instant;
 
 const NAME: &str = "rapier_quest";
-// Source regions z07 and z08, x125-y125. The grate near the Fandom marker
-// sits over ladder 1948. The western opening 369 has another ladder below it.
-const GRATE: Position = Position {
-    x: 32097,
-    y: 32205,
-    floor: -7,
-};
+// region-z08-x125-y125.b3 has opening 369 over ladder 1948 on z09.
+// Follow the document's surface walk. The grate by the Fandom marker
+// drops onto a separate island behind the Torch Quest bridge.
 const WEST: Position = Position {
     x: 32086,
     y: 32197,
@@ -90,13 +86,10 @@ async fn play(w: &mut Walk<'_, '_, '_, '_>) -> TestResult {
     assert!(!completed(w, &doc.quest).await?);
     assert_eq!(w.track(track).await?, None);
 
-    walk_to(w.owner, w.admitted, GRATE, 1).await?;
-    assert_eq!(w.shows(tile(GRATE.x, GRATE.y, GRATE.floor), 1), Some(435));
-    assert_eq!(
-        use_object(w.owner, w.admitted, GRATE, 1).await?,
-        UseDisposition::Committed
-    );
-    assert!(w.is_at(tile(GRATE.x, GRATE.y, WEST.floor)).await?);
+    // Resolve the first descent on the source map and stop beside the western
+    // opening before crossing floors again. walk_to asserts every STEP landing.
+    walk_to(w.owner, w.admitted, WEST, 1).await?;
+    assert_eq!(w.track(track).await?, None);
     assert_eq!(w.shows(tile(WEST.x, WEST.y, WEST.floor), 0), Some(369));
     let landing = Position {
         floor: chest.floor,
@@ -104,6 +97,10 @@ async fn play(w: &mut Walk<'_, '_, '_, '_>) -> TestResult {
     };
     walk_to(w.owner, w.admitted, landing, 0).await?;
     assert!(w.is_at(tile(landing.x, landing.y, landing.floor)).await?);
+    assert_eq!(
+        w.shows(tile(landing.x, landing.y, landing.floor), 1),
+        Some(1948)
+    );
     walk_to(w.owner, w.admitted, chest, 1).await?;
     assert_eq!(inventory(w).await?, before);
     assert!(!completed(w, &doc.quest).await?);
