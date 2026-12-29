@@ -439,7 +439,6 @@ pub(super) fn project(
     actions: Query<(Entity, &HudAction, Has<InteractionDisabled>)>,
     mut health: Query<(&HealthFill, &mut Node, &mut BackgroundColor)>,
     mut feedback: Query<&mut Text, With<Feedback>>,
-    mut frames: Query<(&TargetFrame, &mut BorderColor)>,
     mut filter_buttons: Query<
         (
             &bevy::picking::hover::Hovered,
@@ -447,7 +446,7 @@ pub(super) fn project(
             Has<bevy::ui::Checked>,
             &mut BorderColor,
         ),
-        (With<FilterButton>, Without<TargetFrame>),
+        With<FilterButton>,
     >,
     children: Query<&Children>,
     header: Query<(Entity, &BattleHeader, Option<&HudAction>)>,
@@ -480,7 +479,6 @@ pub(super) fn project(
     let panel = play.link.battle_panel();
     let (player_status, _) = play.link.player_status_panel();
     let actor = play.link.actor_live_state();
-    let follow = actor.follow_target();
     let live_status = (player_status, actor.selected);
     let pvp = play.link.pvp_expert_panel();
     let active = play.link.active_battle_list();
@@ -492,8 +490,8 @@ pub(super) fn project(
     let modal = owner.modal_active() || play.view.gameplay_input_blocked(&play.link);
     let lists = owner.settings.preferences.battle_lists.clone();
     let blocked = panel.shutdown || modal;
-    let combat_busy = panel.pending || pvp.pending || panel.combat.is_none();
-    let stop_disabled = blocked || panel.pending || panel.combat.is_none();
+    let combat_busy = pvp.pending || panel.combat.is_none();
+    let stop_disabled = blocked || panel.combat.is_none();
     let armed = play.link.use_with_armed();
     let row_disabled = |entity| {
         let stopping = panel
@@ -507,7 +505,7 @@ pub(super) fn project(
             Command::Stop => stop_disabled,
             Command::Fight(_) | Command::Chase(_) => blocked || combat_busy,
             Command::Secure(_) | Command::Expert(_) => {
-                blocked || combat_busy || !pvp.selected || pvp.confirmed.is_none()
+                blocked || combat_busy || panel.pending || !pvp.selected || pvp.confirmed.is_none()
             }
             _ => continue,
         };
@@ -533,21 +531,6 @@ pub(super) fn project(
             if color.0 != next {
                 color.0 = next;
             }
-        }
-    }
-    for (frame, mut border) in &mut frames {
-        let selected = panel
-            .combat
-            .is_some_and(|combat| combat.target == Some(frame.0));
-        let next = BorderColor::all(if selected {
-            Color::srgb_u8(220, 40, 40)
-        } else if follow == Some(frame.0) {
-            Color::srgb_u8(30, 188, 68)
-        } else {
-            Color::NONE
-        });
-        if *border != next {
-            *border = next;
         }
     }
     for (hover, pressed, checked, mut edge) in &mut filter_buttons {

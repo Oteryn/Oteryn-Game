@@ -165,8 +165,7 @@ impl Mailbox {
                 }
             }
             PlayCommand::Battle(_) => {
-                self.battle.pending = false;
-                self.battle.pending_command = None;
+                self.battle.forget_requests();
                 let expert = &mut self.properties.pvp_expert;
                 if !expert.pending && expert.feedback == tr!("Waiting for the server") {
                     expert.feedback.clear();
@@ -222,11 +221,13 @@ impl Mailbox {
             PlayCommand::ChatGuildGuest { completion, .. } => {
                 self.settle_chat_line(completion.as_ref(), text);
             }
+            PlayCommand::Combat(command) => self.battle.answered(command, false),
+            PlayCommand::StopAttacking(_) => {
+                self.battle
+                    .answered(crate::combat_input::CombatCommand::Stop, false);
+            }
             // No panel waits for an answer to these.
-            PlayCommand::Combat(_)
-            | PlayCommand::BarCast(..)
-            | PlayCommand::StopAttacking(_)
-            | PlayCommand::ChatClearOldest => {}
+            PlayCommand::BarCast(..) | PlayCommand::ChatClearOldest => {}
             // The registry settles its own entries, and the logout settles itself.
             PlayCommand::RegisteredExchange { .. } | PlayCommand::Logout => {}
             #[cfg(all(test, bevy_shell))]

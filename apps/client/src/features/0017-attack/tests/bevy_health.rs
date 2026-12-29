@@ -186,7 +186,8 @@ fn battle_rows_show_skull_and_emblem_and_hover_marks_the_actor()
         app.world_mut()
             .query::<&Text>()
             .iter(app.world())
-            .any(|t| t.0.contains("White skull") && t.0.contains("Enemy"))
+            .all(|t| !t.0.contains("skull") && !t.0.contains("Enemy")),
+        "the marks are pictures and no words"
     );
     let entry = app
         .world_mut()

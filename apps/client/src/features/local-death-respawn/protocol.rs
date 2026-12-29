@@ -196,8 +196,7 @@ impl Mailbox {
     }
 
     pub(in crate::play) fn cancel_world_gameplay_requests(&mut self) {
-        self.battle.pending = false;
-        self.battle.pending_command = None;
+        self.battle.forget_requests();
         self.reset_live_status();
         if !self.owns_exchange_slot(ExchangeSlot::ItemMove) {
             self.item_movement.pending = false;

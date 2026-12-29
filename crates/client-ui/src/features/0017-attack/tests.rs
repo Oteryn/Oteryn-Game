@@ -110,7 +110,7 @@ fn alt_b_toggles_without_claiming_inventory_or_repeats() -> Result<(), Box<dyn s
 }
 
 #[test]
-fn mode_input_waits_for_the_previous_server_answer() {
+fn quick_clicks_are_all_sent_and_shown_at_once() {
     let mut panel = BattlePanel {
         combat: Some(ActorCombatState {
             target: None,
@@ -119,8 +119,34 @@ fn mode_input_waits_for_the_previous_server_answer() {
         }),
         ..Default::default()
     };
-    assert!(request(&mut panel, Action::Fight(FightMode::Offensive)).is_some());
-    assert_eq!(request(&mut panel, Action::Chase(ChaseMode::Chase)), None);
+    let offensive = FightModes {
+        fight_mode: FightMode::Offensive,
+        ..FightModes::DEFAULT
+    };
+    let both = FightModes {
+        chase: ChaseMode::Chase,
+        ..offensive
+    };
+    let shown = |panel: &BattlePanel| panel.shown().map(|state| state.modes);
+    assert_eq!(
+        request(&mut panel, Action::Fight(FightMode::Offensive)),
+        Some(CombatCommand::Modes(offensive))
+    );
+    assert_eq!(
+        request(&mut panel, Action::Chase(ChaseMode::Chase)),
+        Some(CombatCommand::Modes(both))
+    );
+    assert_eq!(shown(&panel), Some(both));
+    // The first is taken, the second refused.
+    panel.answered(CombatCommand::Modes(offensive), true);
+    panel.take_state(Some(ActorCombatState {
+        target: None,
+        modes: offensive,
+        in_fight: false,
+    }));
+    assert_eq!(shown(&panel), Some(both));
+    panel.answered(CombatCommand::Modes(both), false);
+    assert_eq!(shown(&panel), Some(offensive));
 }
 
 #[test]

@@ -52,8 +52,7 @@ impl Mailbox {
             self.bar_actions.item_cooldowns.clear();
             self.bar_actions.item_cooldown_rejected.clear();
         }
-        self.battle.pending = false;
-        self.battle.pending_command = None;
+        self.battle.forget_requests();
         self.reset_live_status();
         if !owned.contains(&ExchangeSlot::Spellbook) {
             self.spellbook_details.pending = None;

@@ -125,8 +125,7 @@ fn framed(app: &mut App, target: EntityRef) -> Result<bool, Box<dyn std::error::
         .query_filtered::<(&ChildOf, &BorderColor), With<battle::TargetFrame>>()
         .iter(app.world())
         .find_map(|(parent, border)| {
-            (parent.parent() == row)
-                .then(|| *border == BorderColor::all(Color::srgb_u8(220, 40, 40)))
+            (parent.parent() == row).then(|| *border == BorderColor::all(Color::srgb_u8(255, 0, 0)))
         })
         .ok_or_else(|| "target frame".into())
 }

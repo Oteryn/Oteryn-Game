@@ -42,7 +42,7 @@ impl crate::play::PlayView {
             })?;
         let attacking = lock(&link.mailbox)
             .battle
-            .combat
+            .shown()
             .is_some_and(|state| state.target == Some(target));
         Some((target, attacking))
     }
@@ -68,7 +68,7 @@ impl crate::play::PlayView {
             position,
             mailbox
                 .battle
-                .combat
+                .shown()
                 .is_some_and(|combat| combat.target == Some(target)),
         ))
     }
@@ -109,7 +109,7 @@ impl PlayLink {
         }) || mailbox.world_input_blocked()
             || mailbox
                 .battle
-                .combat
+                .shown()
                 .is_some_and(|state| state.target == Some(target))
                 != attacking
         {
@@ -121,7 +121,15 @@ impl PlayLink {
             PlayCommand::Combat(CombatCommand::Attack(target))
         };
         oteryn_client_ui::target_move::cancel(&mut mailbox.target_walk);
-        self.commands.send(command).is_ok()
+        let sent = self.commands.send(command).is_ok();
+        if sent {
+            mailbox.battle.sending(if attacking {
+                CombatCommand::Stop
+            } else {
+                CombatCommand::Attack(target)
+            });
+        }
+        sent
     }
 
     pub fn battle_request(&self, action: Action) {
@@ -135,8 +143,7 @@ impl PlayLink {
         if let Some(command) = battle::request(&mut mailbox.battle, action) {
             mailbox.cancel_walk_for_combat(command);
             if self.commands.send(PlayCommand::Battle(command)).is_err() {
-                mailbox.battle.pending = false;
-                mailbox.battle.pending_command = None;
+                mailbox.battle.forget_requests();
             }
         }
     }

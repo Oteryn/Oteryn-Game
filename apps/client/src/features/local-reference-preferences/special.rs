@@ -53,7 +53,7 @@ impl SpecialAction {
         if mailbox.properties.pvp_expert.pending {
             return false;
         }
-        let Some(combat) = mailbox.battle.combat else {
+        let Some(combat) = mailbox.battle.shown() else {
             return false;
         };
         let action = if self == Self::ToggleChase {
@@ -97,8 +97,7 @@ impl SpecialAction {
         };
         mailbox.cancel_walk_for_combat(command);
         if commands.send(PlayCommand::Battle(command)).is_err() {
-            mailbox.battle.pending = false;
-            mailbox.battle.pending_command = None;
+            mailbox.battle.forget_requests();
             return false;
         }
         true
