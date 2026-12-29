@@ -1,5 +1,8 @@
 use super::*;
-use bevy::{prelude::*, ui_widgets::Activate};
+use bevy::{
+    prelude::*,
+    ui_widgets::{Activate, ValueChange},
+};
 use oteryn_client_runtime::raw_feature::FeatureCommand;
 use oteryn_session::GatedCommandResult;
 use tokio::sync::mpsc::UnboundedReceiver;
@@ -59,11 +62,15 @@ impl Case {
     }
 
     fn before_init(&self, app: &mut App, control: Entity, deferred: bool) -> Result<(), Error> {
+        self.before_init_with(app, |app| press(app, control, deferred))
+    }
+
+    fn before_init_with(&self, app: &mut App, act: impl FnOnce(&mut App)) -> Result<(), Error> {
         let mut destination = super::cyclopedia_lifecycle::destination(2);
         assert!(self.outbox.scope_publish(&mut destination));
         self.link.scope_presented(destination.scope.session);
         assert!(self.outbox.scope_needs_initialize());
-        press(app, control, deferred);
+        act(app);
         self.idle("paging before destination init");
         crate::play::session_initialize::initialize_scope(&destination, &self.outbox)?;
         self.idle("source paging replayed on destination");
@@ -84,6 +91,22 @@ fn press(app: &mut App, entity: Entity, deferred: bool) {
     if deferred {
         app.world_mut().run_schedule(PostUpdate);
     }
+}
+
+/// Chooses an entry of a combo box or a list, as a click on it does.
+fn choose(app: &mut App, name: &str, value: usize) -> Result<(), Error> {
+    let source = app
+        .world_mut()
+        .query::<(Entity, &Name)>()
+        .iter(app.world())
+        .find_map(|(entity, found)| (found.as_str() == name).then_some(entity))
+        .ok_or_else(|| format!("missing {name}"))?;
+    app.world_mut().trigger(ValueChange {
+        source,
+        value,
+        is_final: true,
+    });
+    Ok(())
 }
 
 fn response(accepted: bool, payload: Vec<u8>) -> GatedCommandResult {
@@ -598,36 +621,66 @@ fn cyclo4_store_refused_next_leaves_previous_pointing_to_page_one() -> Result<()
     Ok(())
 }
 
+/// The next page of a town follows by itself, once, whatever else the catalogue says.
 #[test]
 fn sweep_house_catalogue_paging_preserves_drafts() -> Result<(), Error> {
     use oteryn_session::property_services::house;
+    const TOWN: &str = "cyclopedia.houses.town";
+    /// Thais, after "Own Houses" and fifteen other towns.
+    const THAIS: usize = 16;
+    let cursor = |request: &FeatureCommand| -> Result<Option<String>, Error> {
+        assert_eq!(request.kind, house::COMMAND_TYPE_HOUSE_QUERY);
+        Ok(house::decode_house_query(&request.payload)
+            .map_err(dbg_error)?
+            .cursor)
+    };
     for accepted in [false, true] {
         let case = Case::new();
         case.link.bevy_house_browser_fixture();
         let mut app = case.app("houses")?;
-        let next = control(&mut app, "Next")?;
+        let own = case.feature()?;
+        assert_eq!(own.kind, oteryn_client_runtime::house::house_sale::COMMAND);
+        case.outbox
+            .properties_result(&own, &response(false, Vec::new()));
+        // The refusal of the own houses is no reason to ask for them again.
+        app.update();
+        case.idle("refused own houses");
+        choose(&mut app, TOWN, THAIS)?;
+        app.update();
+        let first = case.feature()?;
+        assert_eq!(cursor(&first)?, None);
+        let page = house::encode_house_page(
+            &[house::HouseSummary {
+                details: None,
+                house: "oteryn:house.test".into(),
+                kind: house::HouseKind::PrivateHouse,
+                state: 3,
+                rent: 1_000,
+                revision: 1,
+                acl_revision: 1,
+                owned: false,
+                move_out_ms: None,
+                price: 0,
+                ends_ms: None,
+                own_maximum: None,
+            }],
+            Some("oteryn:house.test"),
+            false,
+        )
+        .map_err(dbg_error)?;
+        case.outbox.properties_result(&first, &response(true, page));
         lock(&case.link.mailbox).properties.house.model.feedback =
             "Entrance metadata updated".into();
-        press(&mut app, next, true);
-        let request = case.feature();
-        if let Ok(request) = &request {
-            assert_eq!(
-                house::decode_house_query(&request.payload)
-                    .map_err(dbg_error)?
-                    .cursor
-                    .as_deref(),
-                Some("oteryn:house.test")
-            );
-            press(&mut app, next, true);
-            case.idle("in-flight house catalogue paging");
-            case.outbox
-                .properties_result(request, &response(accepted, vec![8, 1]));
-        }
-        case.before_init(&mut app, next, true)?;
-        assert!(
-            request.is_ok(),
-            "house metadata swallowed Next: {request:?}"
-        );
+        app.update();
+        let next = case.feature()?;
+        assert_eq!(cursor(&next)?.as_deref(), Some("oteryn:house.test"));
+        app.update();
+        case.idle("in-flight house catalogue paging");
+        case.outbox
+            .properties_result(&next, &response(accepted, vec![8, 1]));
+        case.before_init_with(&mut app, |app| {
+            let _ = choose(app, TOWN, THAIS);
+        })?;
     }
     Ok(())
 }
@@ -643,7 +696,8 @@ fn sweep_house_ownership_controls_do_not_skip_unprojected_pages() -> Result<(), 
         .ownership
         .model
         .admitted(&[wire::CAPABILITY]);
-    case.link.house_ownership_open();
+    // The tab opens with the player's own houses.
+    let mut app = case.app("houses")?;
     let initial = case.feature()?;
     let reply = |key: &str| {
         wire::encode_reply(&wire::HouseSaleReply {
@@ -669,15 +723,16 @@ fn sweep_house_ownership_controls_do_not_skip_unprojected_pages() -> Result<(), 
         &initial,
         &response(true, reply("oteryn:content.house.first")?),
     );
-    let mut app = case.app("houses")?;
-    let next = control(&mut app, "Next owned")?;
-    press(&mut app, next, true);
+    app.update();
+    // The line below the only house turns the page.
+    let turn = |app: &mut App| choose(app, "cyclopedia.houses.list", 1);
+    turn(&mut app)?;
     let request = case.feature()?;
-    press(&mut app, next, true);
+    turn(&mut app)?;
     case.idle("in-flight ownership paging");
     case.outbox
         .properties_result(&request, &response(false, vec![]));
-    press(&mut app, next, true);
+    turn(&mut app)?;
     case.idle("ownership refusal invalidated the old cursor");
     case.link.house_ownership_open();
     let reset = case.feature()?;
@@ -686,107 +741,102 @@ fn sweep_house_ownership_controls_do_not_skip_unprojected_pages() -> Result<(), 
         &response(true, reply("oteryn:content.house.first")?),
     );
     app.update();
-    let next = control(&mut app, "Next owned")?;
     lock(&case.link.mailbox)
         .properties
         .house
         .ownership
         .model
         .feedback = "Ownership notice updated".into();
-    press(&mut app, next, true);
-    let request = case.feature();
-    if let Ok(request) = &request {
-        case.outbox.properties_result(
-            request,
-            &response(true, reply("oteryn:content.house.second")?),
-        );
-        press(&mut app, next, true);
-        case.idle("ownership Next after the accepted reply before projection");
-    }
-    case.before_init(&mut app, next, true)?;
-    assert!(
-        request.is_ok(),
-        "ownership notice swallowed Next: {request:?}"
+    turn(&mut app)?;
+    let request = case.feature()?;
+    case.outbox.properties_result(
+        &request,
+        &response(true, reply("oteryn:content.house.second")?),
     );
-    Ok(())
+    turn(&mut app)?;
+    case.idle("ownership Next after the accepted reply before projection");
+    case.before_init_with(&mut app, |app| {
+        let _ = turn(app);
+    })
 }
 
+/// The next page of the area list follows by itself, once.
 #[test]
 fn sweep_atlas_geometry_paging_ignores_unrelated_reply_fields() -> Result<(), Error> {
-    atlas_paging("Next page", true)
+    atlas_paging(true)
 }
+/// So does the next page of the atlas of all areas.
 #[test]
 fn sweep_cyclopedia_map_region_paging_ignores_unrelated_reply_fields() -> Result<(), Error> {
-    atlas_paging("Next atlas page", false)
+    atlas_paging(false)
 }
-fn atlas_paging(caption: &str, geometry_list: bool) -> Result<(), Error> {
+fn atlas_paging(geometry_list: bool) -> Result<(), Error> {
     use oteryn_client_runtime::cyclopedia_map::{geometry, region_atlas};
-    {
-        for accepted in [false, true] {
-            let case = Case::new();
-            case.outbox.bevy_cyclopedia_map_selected();
-            {
-                let mut mailbox = lock(&case.link.mailbox);
-                let panel = &mut mailbox.properties.cyclopedia_map;
-                panel.geometry.open = true;
+    for accepted in [false, true] {
+        let case = Case::new();
+        case.outbox.bevy_cyclopedia_map_selected();
+        {
+            let mut mailbox = lock(&case.link.mailbox);
+            let panel = &mut mailbox.properties.cyclopedia_map;
+            panel.geometry.open = true;
+            if geometry_list {
                 panel.geometry.next_areas = Some(1);
-                panel.region_atlas = Some(region_atlas::Page {
-                    next: Some(1),
-                    areas: vec![],
-                    runs: vec![],
-                });
+                panel.geometry.areas = vec![geometry::Area {
+                    id: 1,
+                    parent: 0,
+                    name: "Harbour".into(),
+                }];
             }
-            let mut app = case.app("atlas")?;
-            let next = control(&mut app, caption)?;
-            lock(&case.link.mailbox)
-                .properties
-                .cyclopedia_map
-                .speed_bonus = Some(10);
-            press(&mut app, next, false);
-            let marker = case.outbox.scope_command(&case.receiver);
-            let request = marker
-                .ok()
-                .and_then(|marker| case.outbox.fixture_feature_command(marker));
-            if let Some(request) = &request {
-                press(&mut app, next, false);
-                case.idle("in-flight atlas paging");
-                let payload = if geometry_list {
-                    assert_eq!(
-                        geometry::decode_request(&request.payload)
-                            .map_err(dbg_error)?
-                            .after,
-                        1
-                    );
-                    geometry::encode_reply(&geometry::Reply::Areas(geometry::AreaPage {
-                        parent: 0,
-                        after: 1,
-                        next: None,
-                        areas: vec![],
-                    }))
-                    .map_err(dbg_error)?
-                } else {
-                    assert_eq!(
-                        request.payload,
-                        oteryn_client_runtime::cyclopedia_map::request(5, 1)
-                            .map_err(dbg_error)?
-                            .1
-                    );
-                    region_atlas::encode(&region_atlas::Page {
-                        next: None,
-                        areas: vec![],
-                        runs: vec![],
-                    })
-                    .map_err(dbg_error)?
-                };
-                case.outbox
-                    .bevy_cyclopedia_map_reply(request, &response(accepted, payload));
-            }
-            case.before_init(&mut app, next, false)?;
-            assert!(
-                request.is_some(),
-                "unrelated speed update swallowed {caption}: {request:?}"
-            );
+            panel.region_atlas = Some(region_atlas::Page {
+                next: Some(1),
+                areas: vec![],
+                runs: vec![],
+            });
         }
+        let mut app = case.app("atlas")?;
+        if !geometry_list {
+            let areas = control(&mut app, "Show every area")?;
+            app.world_mut().trigger(ValueChange {
+                source: areas,
+                value: true,
+                is_final: true,
+            });
+            app.update();
+        }
+        let request = case.feature()?;
+        lock(&case.link.mailbox)
+            .properties
+            .cyclopedia_map
+            .speed_bonus = Some(10);
+        app.update();
+        case.idle("in-flight atlas paging");
+        let payload = if geometry_list {
+            let asked = geometry::decode_request(&request.payload).map_err(dbg_error)?;
+            assert_eq!(asked.after, 1);
+            geometry::encode_reply(&geometry::Reply::Areas(geometry::AreaPage {
+                parent: 0,
+                after: 1,
+                next: None,
+                areas: vec![],
+            }))
+            .map_err(dbg_error)?
+        } else {
+            assert_eq!(
+                request.payload,
+                oteryn_client_runtime::cyclopedia_map::request(5, 1)
+                    .map_err(dbg_error)?
+                    .1
+            );
+            region_atlas::encode(&region_atlas::Page {
+                next: None,
+                areas: vec![],
+                runs: vec![],
+            })
+            .map_err(dbg_error)?
+        };
+        case.outbox
+            .bevy_cyclopedia_map_reply(&request, &response(accepted, payload));
+        case.before_init_with(&mut app, |app| app.update())?;
     }
     Ok(())
 }

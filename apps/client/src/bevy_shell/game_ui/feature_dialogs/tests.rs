@@ -239,15 +239,8 @@ fn crystal_forced_dialogs_preserve_exact_content_and_terminal_control() -> Resul
     Ok(())
 }
 
-mod batch13_house_lists;
-mod batch19_house_map;
 mod batch23_compendium;
-mod batch25_house_ownership;
 mod batch27_bed;
-mod batch28_house_ranks;
-mod batch32_house_order;
-mod batch7_house_bid;
-mod house_access;
 mod text_input;
 mod text_window;
 

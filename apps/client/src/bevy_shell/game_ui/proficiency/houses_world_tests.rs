@@ -18,26 +18,30 @@ impl crate::play::PlayLink {
                 .resource_mut::<HouseWindow>()
                 .navigate(true, generation);
             app.update();
-            let admitted_world = &self.house_panel().fields[0];
-            let mut editor = app
-                .world_mut()
-                .query::<&mut bevy::text::EditableText>()
-                .iter_mut(app.world_mut())
-                .find(|editor| editor.value() == admitted_world.as_str())
-                .ok_or("Houses World editor")?;
-            editor.editor_mut().set_text(world);
-            let button = app
-                .world_mut()
-                .query::<(&Text, &ChildOf)>()
-                .iter(app.world())
-                .find_map(|(text, parent)| (text.0 == action).then_some(parent.parent()))
-                .ok_or("Houses action button")?;
-            app.world_mut().trigger(Activate { entity: button });
+            // Another World in the Houses fields, however it came there.
+            self.house_world(world);
+            if action == "Query" {
+                let town = app
+                    .world_mut()
+                    .query::<(Entity, &Name)>()
+                    .iter(app.world())
+                    .find_map(|(entity, name)| {
+                        (name.as_str() == "cyclopedia.houses.town").then_some(entity)
+                    })
+                    .ok_or("Houses town")?;
+                // Thais, after "Own Houses" and fifteen other towns.
+                app.world_mut().trigger(bevy::ui_widgets::ValueChange {
+                    source: town,
+                    value: 16_usize,
+                    is_final: true,
+                });
+            }
+            // The entrance map shows the chosen house by itself.
             app.update();
             assert_eq!(
                 self.house_panel().fields[0],
                 world,
-                "{action} persisted the edit"
+                "{action} kept the World"
             );
             if show_notice {
                 let pending = self.weapon_proficiency_recovery_notice_pending();

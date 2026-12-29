@@ -164,6 +164,13 @@ fn check_matched_outcome_after_reset(
                                 &link.house_panel().fields[1],
                                 None,
                             )?;
+                            // The tab opens with the player's own houses.
+                            assert!(matches!(
+                                outbox.fixture_feature_command(commands.try_recv()?),
+                                Some(command)
+                                    if command.kind
+                                        == oteryn_client_runtime::house::house_sale::COMMAND
+                            ));
                             assert!(matches!(
                                 outbox.fixture_feature_command(commands.try_recv()?),
                                 Some(command) if command == expected_query

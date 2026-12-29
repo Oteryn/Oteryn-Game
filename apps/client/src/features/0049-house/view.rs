@@ -51,13 +51,6 @@ impl PlayLink {
 
 #[cfg(all(test, bevy_shell))]
 impl PlayLink {
-    pub(crate) fn bevy_house_ownership_result(
-        &self,
-        command: &oteryn_client_runtime::raw_feature::FeatureCommand,
-        result: &oteryn_client_runtime::raw_feature::GatedCommandResult,
-    ) {
-        lock(&self.mailbox).properties.house.apply(command, result);
-    }
     pub(crate) fn bevy_house_list_fixture(&self) {
         let mut mailbox = lock(&self.mailbox);
         let panel = &mut mailbox.properties.house;
@@ -91,15 +84,6 @@ impl PlayLink {
             row.state = state;
             row.size = size;
         }
-    }
-    /// The map fixture in a session that also negotiated the auction order.
-    pub(crate) fn bevy_house_auction_fixture(&self) {
-        self.bevy_house_map_fixture();
-        lock(&self.mailbox)
-            .properties
-            .house
-            .model
-            .auction_order_selected = true;
     }
     /// The list fixture with three entrances: two on floor 7, one a floor below.
     pub(crate) fn bevy_house_map_fixture(&self) {

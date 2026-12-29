@@ -1,71 +1,187 @@
-//! House catalogue, auctions, access lists and reviewed ownership transfers.
-#[path = "houses_entrance_map.rs"]
-mod entrance;
-#[path = "houses_labels.rs"]
-mod labels;
-use super::*;
-use crate::bevy_shell::controls::WindowRequest;
-use labels::{label_for, polish};
+//! The Houses tab of the Cyclopedia (`tab/house/house.otui`): the town, state and order above,
+//! the entrance map with the details of the chosen house on the left and the list on the right.
+//! A form for a bid, a move-out, a transfer or the access lists takes the place of the list.
+#[path = "houses/captions.rs"]
+mod captions;
+#[path = "houses/drive.rs"]
+mod drive;
+#[path = "houses/forms.rs"]
+mod forms;
+#[path = "houses/rows.rs"]
+mod rows;
+#[path = "houses/show.rs"]
+mod show;
+#[path = "houses/widgets.rs"]
+mod widgets;
 
+use crate::{
+    bevy_shell::{
+        controls::WindowRequest,
+        game_ui::{cyclopedia_frame::comma, modal::ModalGuard, parts::Answer},
+        owner::HostOwner,
+        ui::Skins,
+    },
+    play::feature_0049_house::state::Panel,
+};
 use bevy::{
     input::keyboard::KeyboardInput,
-    input_focus::tab_navigation::TabIndex,
-    text::TextCursorStyle,
-    ui_widgets::{ScrollArea, TextInput},
+    input_focus::InputFocus,
+    prelude::*,
+    text::EditableText,
+    ui_widgets::{Activate, ValueChange},
 };
-use entrance::entrance_map;
-use oteryn_client_ui::house::Panel;
+use oteryn_client_runtime::raw_feature::FeatureCommand;
+use oteryn_client_ui::{
+    house::{
+        MapHouse, format_ownership_date, map_houses, parse_ownership_date, sale::Confirmation,
+    },
+    localization::{Language, current},
+};
 use oteryn_client_ui_bevy as source;
+use rows::{Act, Card, Date, Filter, House, Line, Terms};
+use widgets::View;
 
-#[derive(Component)]
-pub(super) struct Field(pub usize);
-#[derive(Component)]
-struct Control {
-    generation: u64,
-    root: Entity,
-    selection: Option<usize>,
+/// What the open form holds.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct Draft {
+    bid: String,
+    price: String,
+    owner: String,
+    date: Date,
+    /// The guest list, the subowner list or the list of a door.
+    list: usize,
+    /// "x y floor" of the door the player stands at.
+    door: String,
 }
+
+/// The command whose answer the tab waits for.
+#[derive(Clone, Debug)]
+enum Sent {
+    Town,
+    Bid(FeatureCommand, String),
+    /// The house of an accepted bid, whose auction the session reads again.
+    Refresh(String),
+    Sale(Act),
+    List(FeatureCommand),
+    Save(FeatureCommand),
+}
+
+/// What Yes does.
+#[derive(Clone, Debug)]
+enum Asked {
+    Bid(u64),
+    Sale(Act, Confirmation),
+    Players,
+}
+
 #[derive(Resource, Default)]
 pub(in crate::bevy_shell::game_ui) struct HouseWindow {
     generation: Option<u64>,
     open: bool,
-    root: Option<Entity>,
-    redraw: bool,
-    language: Option<oteryn_client_ui::localization::Language>,
-    model: Option<Panel>,
-    activity_revision: u64,
-    fields: [String; 8],
-    request: Option<usize>,
-    ownership: Option<crate::play::feature_0049_house::state::ownership::Ownership>,
-    review: Option<oteryn_client_ui::house::sale::Confirmation>,
-    feedback: String,
-    map: bool,
-    guildhalls: Option<bool>,
-    rented: Option<bool>,
-    order: Option<oteryn_client_ui::house::HouseOrder>,
-    reordered: bool,
+    view: Option<View>,
+    language: Option<Language>,
+    /// The client's answers and refusals in this frame.
+    panel: Panel,
+    activity: Option<u64>,
+    filter: Filter,
+    lines: Vec<Line>,
+    /// The lines are to be built again, and the list to be drawn again.
+    stale: bool,
+    repaint: bool,
+    chosen: Option<String>,
+    map: Vec<MapHouse>,
+    /// The town and the player's own houses are still to be asked for.
+    query: bool,
+    own: bool,
+    form: Option<Act>,
+    draft: Draft,
+    /// Counts the forms, so that a new one is drawn.
+    drawing: u32,
+    /// The access list of the form is still to be read, and has been read.
+    read_list: bool,
+    list_loaded: bool,
+    /// A pressed button of the form waits these frames for the typed text.
+    act: Option<(Act, u8)>,
+    asked: Option<Asked>,
+    question: Option<Entity>,
+    sent: Option<Sent>,
+    notice: String,
+    shown: show::Shown,
 }
 impl HouseWindow {
     pub(in crate::bevy_shell::game_ui) fn is_open(&self, generation: u64) -> bool {
         self.open && self.generation == Some(generation)
     }
+    /// Opens or closes the tab; it always opens with the player's own houses.
     pub(in crate::bevy_shell::game_ui) fn navigate(&mut self, open: bool, generation: u64) {
-        self.open = open;
-        self.generation = Some(generation);
-        self.request = None;
-        self.review = None;
-        self.map = false;
+        *self = Self {
+            generation: Some(generation),
+            open,
+            view: self.view,
+            language: self.language,
+            question: self.question,
+            shown: std::mem::take(&mut self.shown),
+            stale: true,
+            repaint: true,
+            ..Self::default()
+        };
+    }
+    fn house(&self) -> Option<&House> {
+        let chosen = self.chosen.as_ref()?;
+        self.lines.iter().find_map(|line| match line {
+            Line::House(house) if house.id == *chosen => Some(house.as_ref()),
+            _ => None,
+        })
+    }
+    /// The time of the server's last list; its dates are compared with this one.
+    fn now(&self) -> i64 {
+        self.panel
+            .ownership
+            .model
+            .data()
+            .map_or_else(clock, |data| data.now_unix_ms)
+    }
+    fn open_form(&mut self, act: Act, door: String) {
+        let limit = self.house().and_then(|house| house.limit).unwrap_or(0);
+        self.draft = Draft {
+            bid: limit.to_string(),
+            price: "0".into(),
+            date: Date::tomorrow(self.now()),
+            door,
+            ..Draft::default()
+        };
+        self.form = Some(act);
+        self.drawing = self.drawing.wrapping_add(1);
+        self.read_list = act == Act::Lists;
+        self.list_loaded = false;
+        self.act = None;
+        self.asked = None;
+        self.notice.clear();
+    }
+    fn close_form(&mut self) {
+        self.form = None;
+        self.act = None;
+        self.asked = None;
+        self.read_list = false;
+        self.list_loaded = false;
     }
 }
 
-/// Closes the entrance map without closing the house window.
-const CLOSE_MAP: usize = 31;
+fn clock() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()
+        .and_then(|duration| i64::try_from(duration.as_millis()).ok())
+        .unwrap_or(0)
+}
 
 pub(in crate::bevy_shell::game_ui) fn install(app: &mut App) {
-    app.init_resource::<HouseWindow>()
-        .add_systems(Update, (keyboard, project).chain())
-        .add_systems(PostUpdate, finish.after(bevy::text::EditableTextSystems));
+    app.init_resource::<HouseWindow>().add_systems(
+        Update,
+        (keyboard, window, drive::drive, forms::submit, show::show).chain(),
+    );
 }
+
 fn keyboard(
     mut events: MessageReader<KeyboardInput>,
     focus: Res<InputFocus>,
@@ -84,15 +200,13 @@ fn keyboard(
         })
         .count()
         > 0;
+    let generation = owner.generation();
     let asked = owner.take_window_request(WindowRequest::Close("houses"));
-    if asked || close && state.root.is_some_and(|root| guard.allows(root)) {
+    if asked || close && state.view.is_some_and(|view| guard.allows(view.overlay)) {
         if let Some(play) = &owner.play {
             play.link.cancel_house_ownership_open_read();
         }
-        state.open = false;
-        state.request = None;
-        state.review = None;
-        state.map = false;
+        state.navigate(false, generation);
     }
     let requested = owner.take_house_request();
     if requested
@@ -105,430 +219,264 @@ fn keyboard(
             .as_ref()
             .is_some_and(|play| !play.view.gameplay_input_blocked(&play.link))
     {
-        state.generation = Some(owner.generation());
-        state.open = true;
+        state.navigate(true, generation);
     }
-}
-fn project(
-    mut commands: Commands,
-    owner: NonSend<HostOwner>,
-    skin: Res<Skins>,
-    mut state: ResMut<HouseWindow>,
-    mut focus: ResMut<InputFocus>,
-    fields: Query<(Entity, &Field, &EditableText)>,
-) {
-    if state.generation != Some(owner.generation()) || owner.play.is_none() {
-        state.open = false;
-        state.review = None;
-        state.map = false;
-    }
-    let ownership = owner
-        .play
-        .as_ref()
-        .map(|play| play.link.house_ownership_panel());
-    let mut projected = owner.play.as_ref().filter(|_| state.open).map(|play| {
-        play.link.house_browse_all(false);
-        play.link.house_panel()
-    });
-    let row = fields
-        .iter()
-        .find(|(_, field, _)| field.0 == 2)
-        .map(|(_, _, text)| text.value().to_string());
-    // A finished read restores its own row, so the typed one no longer counts.
-    let reading = state.model.as_ref().is_some_and(|old| old.pending_acl_read);
-    let dropped = !reading
-        && projected
-            .as_ref()
-            .zip(row.as_ref())
-            .is_some_and(|(panel, row)| {
-                state.activity_revision == panel.activity_revision && panel.list_misplaced(row)
-            });
-    if dropped && let Some(play) = &owner.play {
-        play.link.house_drop_list();
-        projected = Some(play.link.house_panel());
-    }
-    if let Some(panel) = &projected
-        && !dropped
-        && !state.redraw
-        && state.language == Some(oteryn_client_ui::localization::current())
-        && state.activity_revision == panel.activity_revision
-        && state.model.as_ref() == Some(&panel.model)
-        && state.fields == panel.fields
-        && state
-            .ownership
-            .as_ref()
-            .map(|p| (&p.model, p.current_cursor(), p.page_cursor(-1)))
-            == ownership
-                .as_ref()
-                .map(|p| (&p.model, p.current_cursor(), p.page_cursor(-1)))
-    {
-        return;
-    }
-    let same_house = projected.as_ref().is_some_and(|panel| {
-        state.activity_revision == panel.activity_revision
-            && state.model.as_ref().is_some_and(|old| {
-                let new = &panel.model;
-                old.world == new.world
-                    && old.town == new.town
-                    && old.index == new.index
-                    && old.page.rows.get(old.index).map(|row| &row.house)
-                        == new.page.rows.get(new.index).map(|row| &row.house)
-            })
-    });
-    let acl_read_finished = reading
-        && projected
-            .as_ref()
-            .is_some_and(|panel| !panel.model.pending_acl_read);
-    let acl_loaded = acl_read_finished
-        && projected
-            .as_ref()
-            .is_some_and(|panel| panel.model.acl_snapshot.is_some());
-    // Only a door list binds the shared door/date editor to the reply.
-    let door_loaded = acl_loaded
-        && state
-            .model
-            .as_ref()
-            .and_then(|model| model.pending.as_ref())
-            .and_then(|command| {
-                oteryn_session::property_services::house::decode_house_query(&command.payload).ok()
-            })
-            .and_then(|query| query.acl)
-            .is_some_and(|read| {
-                matches!(
-                    read.selector,
-                    oteryn_client_runtime::house::HouseAclSelector::Door { .. }
-                )
-            });
-    // The typed row stands for the house it named when the player read the list.
-    let replaced = !acl_read_finished
-        && projected.as_ref().is_some_and(|panel| {
-            state.activity_revision == panel.activity_revision
-                && state
-                    .model
-                    .as_ref()
-                    .zip(row.as_ref())
-                    .is_some_and(|(old, row)| old.house_at(row) != panel.model.house_at(row))
-        });
-    let unselect = std::mem::take(&mut state.reordered) || replaced;
-    if unselect
-        && projected.is_some()
-        && let Some(play) = &owner.play
-    {
-        play.link.house_unselect();
-        projected = Some(play.link.house_panel());
-    }
-    let retain = |index: usize| {
-        projected.as_ref().is_some_and(|panel| {
-            state.activity_revision == panel.activity_revision
-                && (same_house || !matches!(index, 2 | 4 | 6 | 7))
-                // Even a refusal restores the requested row before any snapshot is loaded,
-                // and a confirmation typed while it was loading confirms nothing.
-                && !(acl_read_finished && matches!(index, 2 | 6))
-                && !(unselect && index == 2)
-                && !((unselect || dropped) && matches!(index, 4 | 6 | 7))
-                && !(acl_loaded && matches!(index, 4 | 6))
-                && !(door_loaded && index == 5)
-                && panel.fields[index] == state.fields[index]
-        })
-    };
-    let mut retained = [None; 8];
-    for (entity, field, _) in &fields {
-        if retain(field.0) {
-            retained[field.0] = Some(entity);
-            commands.entity(entity).remove::<ChildOf>();
-        }
-    }
-    state.redraw = false;
-    state.language = Some(oteryn_client_ui::localization::current());
-    if let Some(root) = state.root.take() {
-        if focus
-            .get()
-            .is_some_and(|entity| fields.contains(entity) && !retained.contains(&Some(entity)))
-        {
-            focus.clear();
-        }
-        commands.entity(root).despawn();
-    }
-    state.model = None;
-    state.request = None;
-    let Some(panel) = projected else {
-        state.feedback.clear();
-        return;
-    };
-    if state.activity_revision != panel.activity_revision {
-        state.feedback.clear();
-        state.review = None;
-        state.map = false;
-    }
-    let mut message = labels::catalogue(&panel.model, state.guildhalls, state.rented, state.order);
-    if let Some(model) = ownership.as_ref().map(|panel| &panel.model) {
-        message.push_str(if polish() {
-            "\nMoje domy i otrzymane oferty\n"
-        } else {
-            "\nOwnership / incoming transfers:\n"
-        });
-        if let Some(data) = model.data() {
-            for (index, row) in data.rows.iter().enumerate() {
-                message.push_str(&format!("{}. {}\n", index + 1, row.name));
-            }
-        }
-        message.push_str(&labels::ownership(model));
-    }
-    if let Some(review) = &state.review {
-        message.push('\n');
-        message.push_str(review.text());
-    }
-    message.push('\n');
-    message.push_str(&state.feedback);
-    state.activity_revision = panel.activity_revision;
-    state.ownership = ownership;
-    let root = build(
-        &mut commands,
-        &skin,
-        owner.generation(),
-        &panel.fields,
-        retained,
-        &panel.model,
-        &message,
-    );
-    let houses =
-        oteryn_client_ui::house::filtered_map_houses(&panel.model, state.guildhalls, state.rented);
-    state.map &= !houses.is_empty();
-    if state.map {
-        entrance_map(&mut commands, &skin, owner.generation(), root, &houses);
-    }
-    state.root = Some(root);
-    state.fields = panel.fields;
-    state.model = Some(panel.model);
-}
-fn activate(
-    event: On<Activate>,
-    controls: Query<&Control>,
-    guard: ModalGuard,
-    owner: NonSend<HostOwner>,
-    mut state: ResMut<HouseWindow>,
-) {
-    let Ok(control) = controls.get(event.entity) else {
-        return;
-    };
-    if !guard.allows(event.entity)
-        || control.generation != owner.generation()
-        || state.root != Some(control.root)
-        || owner.modal_active()
-    {
-        return;
-    }
-    if control.selection == Some(CLOSE_MAP) {
-        state.map = false;
-        state.redraw = true;
-    } else if let Some(selection) = control.selection {
-        state.request = Some(selection);
-    } else {
-        if let Some(play) = &owner.play {
-            play.link.cancel_house_ownership_open_read();
-        }
-        state.open = false;
-        state.review = None;
-        state.map = false;
-    }
-}
-fn finish(
-    guard: ModalGuard,
-    owner: NonSend<HostOwner>,
-    mut state: ResMut<HouseWindow>,
-    fields: Query<(&Field, &EditableText)>,
-) {
-    let Some(selection) = state.request else {
-        return;
-    };
-    if fields.iter().any(|(_, text)| {
-        text.pending_paste.is_some()
-            || text
-                .pending_edits
-                .iter()
-                .any(bevy::text::TextEdit::is_destructive)
-    }) {
-        return;
-    }
-    state.request = None;
-    if !state.open
-        || state.generation != Some(owner.generation())
-        || owner.modal_active()
-        || state.root.is_none_or(|root| !guard.allows(root))
-    {
-        return;
-    }
-    let state = state.as_mut();
-    let (Some(play), Some(model)) = (&owner.play, &state.model) else {
-        return;
-    };
-    if play.view.gameplay_input_blocked(&play.link)
-        || play.link.house_panel().activity_revision != state.activity_revision
-    {
-        return;
-    }
-    let mut values = state.fields.clone();
-    for (field, text) in &fields {
-        values[field.0] = text.value().to_string();
-    }
-    if selection == 10 {
-        state.map = !play
-            .link
-            .house_map(state.activity_revision, model, values)
-            .is_empty();
-        state.review = None;
-        state.redraw = true;
-        return;
-    }
-    if (32..=39).contains(&selection) {
-        play.link.house_browse_all(true);
-        match selection {
-            32 => state.guildhalls = Some(true),
-            33 => state.guildhalls = Some(false),
-            34 => state.guildhalls = None,
-            35 => state.rented = Some(true),
-            36 => state.rented = Some(false),
-            37 => state.rented = None,
-            38 => state.order = Some(oteryn_client_ui::house::HouseOrder::Name),
-            _ => state.order = Some(oteryn_client_ui::house::HouseOrder::Area),
-        }
-        state.reordered = matches!(selection, 38 | 39);
-        state.redraw = true;
-        return;
-    }
-    if selection == 1 {
-        state.redraw |= state.review.take().is_some();
-        play.link
-            .house_catalogue_next(state.activity_revision, model, &values[0], &values[1]);
-        return;
-    }
-    if matches!(selection, 29 | 30) {
-        if let Some(displayed) = &state.ownership
-            && play.link.house_ownership_page_bound(
-                state.activity_revision,
-                displayed,
-                if selection == 29 { 1 } else { -1 },
-            )
-        {
-            state.review = None;
-            state.redraw = true;
-        }
-        return;
-    }
-    if selection >= 20 {
-        if state.ownership.as_ref().map(|panel| &panel.model)
-            != Some(&play.link.house_ownership_panel().model)
-        {
-            state.review = None;
-            return;
-        }
-        match selection {
-            20 => {
-                state.review = None;
-                if play.link.house_ownership_panel().model.available() {
-                    state.feedback.clear();
-                    play.link.house_ownership_open();
-                } else {
-                    state.feedback =
-                        label_for("House ownership is unavailable in this session").into();
-                }
-            }
-            21..=26 => {
-                state.review = None;
-                let result = values[2]
-                    .trim()
-                    .parse::<usize>()
-                    .ok()
-                    .and_then(|row| row.checked_sub(1))
-                    .ok_or(label_for("Select an ownership row").to_owned())
-                    .and_then(|row| play.link.house_ownership_select(row).map_err(str::to_owned))
-                    .and_then(|()| {
-                        play.link.house_ownership_review(
-                            (selection - 20) as u8,
-                            [values[4].clone(), values[5].clone(), values[3].clone()],
-                        )
-                    });
-                match result {
-                    Ok(review) => {
-                        state.review = Some(review);
-                        state.feedback.clear();
-                    }
-                    Err(error) => state.feedback = error,
-                }
-            }
-            27 | 28 => {
-                if let Some(review) = state.review.take() {
-                    play.link.house_ownership_confirm(review, selection == 27);
-                }
-                state.feedback.clear();
-            }
-            _ => {}
-        }
-        state.redraw = true;
-    } else {
-        if matches!(selection, 2..=13 | 16 | 17 | 19)
-            && (state.guildhalls.is_some() || state.rented.is_some())
-            && !values[2]
-                .trim()
-                .parse::<usize>()
-                .ok()
-                .and_then(|n| n.checked_sub(1))
-                .and_then(|n| model.page.rows.get(n))
-                .is_some_and(|row| {
-                    oteryn_client_ui::house::matches_filters(row, state.guildhalls, state.rented)
-                })
-        {
-            state.feedback = label_for("Select a house shown by the current filters").into();
-            state.redraw = true;
-            return;
-        }
-        if submit(
-            &play.link,
-            state.activity_revision,
-            model,
-            &state.fields,
-            values,
-            selection,
-        ) {
-            if matches!(selection, 15 | 18) {
-                state.order = None;
-            }
-            if matches!(selection, 0 | 15 | 18)
-                && (state.order.is_some() || state.guildhalls.is_some() || state.rented.is_some())
-            {
-                play.link.house_browse_all(true);
-            }
-            state.model = None;
-        }
-        state.review = None;
-    }
-}
-pub(super) fn submit(
-    link: &crate::play::PlayLink,
-    revision: u64,
-    expected: &Panel,
-    expected_fields: &[String; 8],
-    fields: [String; 8],
-    selection: usize,
-) -> bool {
-    link.house_submit(revision, expected, expected_fields, fields, selection)
 }
 
-#[path = "houses_widgets.rs"]
-mod widgets;
-pub(super) use widgets::build;
-fn label(commands: &mut Commands, skin: &Skins, parent: Entity, text: &str) {
-    let entity = commands
-        .spawn(source::text(text, source::font(skin.font.clone(), false)))
-        .try_insert((
-            TextLayout::linebreak(bevy::text::LineBreak::WordOrCharacter),
-            Node {
-                width: percent(100.),
-                min_width: px(0.),
-                flex_shrink: 0.,
-                ..default()
-            },
-        ))
-        .id();
-    commands.entity(parent).add_child(entity);
+/// Opens and closes the window with the state. A new language builds it again.
+fn window(
+    mut commands: Commands,
+    owner: NonSend<HostOwner>,
+    skins: Res<Skins>,
+    mut state: ResMut<HouseWindow>,
+    mut focus: ResMut<InputFocus>,
+    parents: Query<&ChildOf>,
+) {
+    let generation = owner.generation();
+    if state.open && (state.generation != Some(generation) || owner.play.is_none()) {
+        state.navigate(false, generation);
+    }
+    if let Some(view) = state.view
+        && !(state.open && state.language == Some(current()))
+    {
+        if focus.get().is_some_and(|focused| {
+            parents
+                .iter_ancestors(focused)
+                .any(|root| root == view.overlay)
+        }) {
+            focus.clear();
+        }
+        commands.entity(view.overlay).try_despawn();
+        state.view = None;
+        state.act = None;
+        state.asked = None;
+    }
+    if state.open && state.view.is_none() {
+        state.language = Some(current());
+        state.shown = show::Shown::default();
+        state.repaint = true;
+        state.view = Some(widgets::build(
+            &mut commands,
+            &skins,
+            generation,
+            state.filter,
+        ));
+    }
 }
+
+/// Whether a control of the tab may act now.
+fn ready(owner: &HostOwner, state: &HouseWindow, guard: &ModalGuard, entity: Entity) -> bool {
+    state.open
+        && state.view.is_some()
+        && state.generation == Some(owner.generation())
+        && owner.play.is_some()
+        && !owner.modal_active()
+        && guard.allows(entity)
+}
+
+fn pressed(
+    event: On<Activate>,
+    acts: Query<&Act>,
+    owner: NonSend<HostOwner>,
+    mut state: ResMut<HouseWindow>,
+    guard: ModalGuard,
+) {
+    if !ready(&owner, &state, &guard, event.entity) {
+        return;
+    }
+    let (Ok(act), Some(play)) = (acts.get(event.entity), &owner.play) else {
+        return;
+    };
+    match *act {
+        Act::Back => {
+            state.close_form();
+            state.notice.clear();
+        }
+        Act::KeepHouse | Act::Submit | Act::RemovePlayers => state.act = Some((*act, 1)),
+        act => {
+            let at = play.view.own_position();
+            state.open_form(act, format!("{} {} {}", at.x, at.y, at.floor));
+        }
+    }
+}
+
+/// The three combo boxes above the list.
+#[derive(Clone, Copy, Component, Debug, PartialEq, Eq)]
+enum Above {
+    Town,
+    State,
+    Sort,
+}
+
+fn filtered(
+    event: On<ValueChange<usize>>,
+    boxes: Query<&Above>,
+    owner: NonSend<HostOwner>,
+    mut state: ResMut<HouseWindow>,
+    guard: ModalGuard,
+) {
+    if !ready(&owner, &state, &guard, event.source) {
+        return;
+    }
+    match boxes.get(event.source) {
+        Ok(Above::Town) => {
+            // `Cyclopedia.selectTown` asks the server each time.
+            state.filter.town = event.value;
+            state.query = event.value != 0;
+            state.own = event.value == 0;
+            state.close_form();
+            state.notice.clear();
+        }
+        Ok(Above::State) => state.filter.state = event.value,
+        Ok(Above::Sort) => state.filter.sort = event.value,
+        Err(_) => return,
+    }
+    state.stale = true;
+}
+
+/// Radio buttons: a click on the chosen one leaves it chosen.
+#[derive(Clone, Copy, Component, Debug, PartialEq, Eq)]
+struct Kind {
+    guildhalls: bool,
+}
+
+fn kind_chosen(
+    event: On<ValueChange<bool>>,
+    kinds: Query<&Kind>,
+    owner: NonSend<HostOwner>,
+    mut state: ResMut<HouseWindow>,
+    guard: ModalGuard,
+) {
+    if ready(&owner, &state, &guard, event.source)
+        && let Ok(kind) = kinds.get(event.source)
+    {
+        state.filter.guildhalls = kind.guildhalls;
+        state.stale = true;
+    }
+}
+
+fn row_chosen(
+    event: On<ValueChange<usize>>,
+    owner: NonSend<HostOwner>,
+    mut state: ResMut<HouseWindow>,
+    guard: ModalGuard,
+) {
+    if !ready(&owner, &state, &guard, event.source) {
+        return;
+    }
+    let line = state.lines.get(event.value).cloned();
+    match (line, &owner.play) {
+        (Some(Line::House(house)), _) => state.chosen = Some(house.id),
+        (Some(Line::Page(direction)), Some(play)) => {
+            if let Some(activity) = state.activity {
+                play.link
+                    .house_ownership_page_bound(activity, &state.panel.ownership, direction);
+            }
+            // The line is no house: the list goes back to the chosen one.
+            state.repaint = true;
+        }
+        _ => {}
+    }
+}
+
+/// The Yes or No of the question before a command.
+fn answered(event: On<Answer>, owner: NonSend<HostOwner>, mut state: ResMut<HouseWindow>) {
+    state.question = None;
+    let (Some(asked), Some(play)) = (state.asked.take(), &owner.play) else {
+        return;
+    };
+    let link = &play.link;
+    if let Asked::Sale(act, review) = asked {
+        link.house_ownership_confirm(review, event.yes);
+        if event.yes {
+            let model = link.house_ownership_panel().model;
+            if model.pending() {
+                state.sent = Some(Sent::Sale(act));
+            } else {
+                state.notice = model.feedback;
+            }
+        }
+        return;
+    }
+    if !event.yes || play.view.gameplay_input_blocked(link) {
+        return;
+    }
+    match asked {
+        Asked::Bid(limit) => {
+            let house = state.chosen.clone().unwrap_or_default();
+            state.change(link, 2, |fields| fields[3] = limit.to_string());
+            if let Some(command) = link.house_panel().model.pending
+                && state.notice.is_empty()
+            {
+                state.sent = Some(Sent::Bid(command, house));
+            }
+        }
+        Asked::Players => {
+            let guild = state.panel.model.guild_acl_selected;
+            let door = state.draft.door.clone();
+            let selection = match state.draft.list {
+                0 => 3,
+                1 => 4,
+                _ if guild => 19,
+                _ => 5,
+            };
+            state.change(link, selection, |fields| {
+                fields[4].clear();
+                fields[5] = door;
+            });
+            state.saving(link);
+        }
+        Asked::Sale(..) => {}
+    }
+}
+
+impl HouseWindow {
+    /// Sends a change of the chosen house, or says why it was not sent.
+    fn change(
+        &mut self,
+        link: &crate::play::PlayLink,
+        selection: usize,
+        fill: impl FnOnce(&mut [String; 8]),
+    ) {
+        self.notice.clear();
+        let panel = link.house_panel();
+        if panel.model.pending.is_some() {
+            self.notice = captions::caption("Waiting for the server").into();
+            return;
+        }
+        if self.chosen.is_none() || panel.model.house_at(&panel.fields[2]) != self.chosen.as_deref()
+        {
+            self.notice = captions::caption("The server refused the action").into();
+            return;
+        }
+        let mut fields = panel.fields.clone();
+        fill(&mut fields);
+        // The player has confirmed; the session wants the word.
+        fields[6] = "CONFIRM".into();
+        let taken = link.house_submit(
+            panel.activity_revision,
+            &panel.model,
+            &panel.fields,
+            fields,
+            selection,
+        );
+        let model = link.house_panel().model;
+        if !taken {
+            self.notice = captions::caption("The server refused the action").into();
+        } else if model.pending.is_none() {
+            self.notice = model.feedback;
+        }
+    }
+    /// Waits for the answer to a changed access list.
+    fn saving(&mut self, link: &crate::play::PlayLink) {
+        if self.notice.is_empty()
+            && let Some(command) = link.house_panel().model.pending
+        {
+            self.sent = Some(Sent::Save(command));
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "houses/tests.rs"]
+mod tests;
