@@ -9,6 +9,7 @@ use bevy::prelude::*;
 mod account_friends;
 mod batch32_animus;
 mod batch32_podium;
+mod batch32_public_channels;
 mod boss_rewards;
 mod every_form;
 mod guild;
