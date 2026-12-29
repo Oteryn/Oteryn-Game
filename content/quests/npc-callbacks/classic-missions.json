@@ -276,10 +276,11 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Search the hideout near the southwest coast. Bring my mining helmet back when you find it."
+        "I knew you had the guts for that task! We presume the hideout of the Horned Fox somewhere in the southwest near the coast. Good luck!"
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/budrik.lua:105-113"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/budrik.lua:60-66,99-106",
+        "https://tibia.fandom.com/wiki/To_Outfox_a_Fox_Quest/Spoiler#Transcripts"
       ]
     }
   ]
