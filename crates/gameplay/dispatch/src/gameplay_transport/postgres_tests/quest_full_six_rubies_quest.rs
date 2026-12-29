@@ -21,6 +21,7 @@ use oteryn_protocol_oteryn::{
 };
 use std::{sync::LazyLock, time::Instant};
 
+const START: TilePos = cell(32356, 32171, -7);
 const CLAIM: &str = "oteryn:reward-claim.kv.sixrubies";
 const RUNE: &str = "oteryn:item.tibia.i3148";
 const RUBY: &str = "oteryn:item.tibia.i3030";
@@ -60,7 +61,7 @@ fn ancient_temple_to_ruby_hole() -> TestResult {
                     claim: CLAIM,
                     reward: (RUBY, 6),
                     bounds: [cell(32346, 32170, -12), cell(32371, 32265, -7)],
-                    start: cell(32356, 32171, -7),
+                    start: START,
                     ground_loot: &[],
                     level: Some(50),
                     tools: &[("oteryn:item.tibia.i3003", 1), (RUNE, 3)],
@@ -157,11 +158,35 @@ async fn play(j: &mut Journey<'_, '_, '_>) -> TestResult {
 }
 
 async fn destroy_field(j: &mut Journey<'_, '_, '_>, hole: TilePos) -> TestResult {
-    let rune = j
+    // The chest harness normally has no combat room and only the v1 spells.
+    // Use the same activation frame, source cells and start as its channel pin.
+    let native = j
         .owner
         .active_generation
         .and_then(|g| g.native_gameplay())
-        .and_then(|n| n.item_index())
+        .ok_or("active gameplay")?;
+    j.owner.spells = native.spell_book();
+    assert!(j.owner.spells.rune(3148).is_some());
+    let (_, pin) = super::death_ml_loss_composed_fixtures::production_generation_with_pin(
+        j.admitted.world_id,
+        "content-1",
+    )?;
+    let room = pin
+        .qualified_room()
+        .bundle_view(
+            j.owner.movement_cells().clone(),
+            pin.frame_binding().digest(),
+            j.world.map_revision_digest(),
+            crate::content::NativeEntryStart {
+                x: START.x.into(),
+                y: START.y.into(),
+                floor: -i16::from(START.floor),
+            },
+        )
+        .ok_or("temple combat room")?;
+    j.owner.rooms = crate::gameplay_transport::SeamRooms::owned(std::sync::Arc::new(room), false);
+    let rune = native
+        .item_index()
         .and_then(|i| i.definition_ref("Item", RUNE, "definition-r1"))
         .ok_or("Destroy Field")?;
     let payload = encode_item_use_intent(&UseIntent {
