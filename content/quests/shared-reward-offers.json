@@ -3533,6 +3533,18 @@
     {
       "npc": "oteryn:npc.erayo",
       "keywords": [
+        "no"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "Maybe another time."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.erayo",
+      "keywords": [
         "yes"
       ],
       "topic": 1,
@@ -3556,6 +3568,30 @@
         "I wonder why anyone would want to shroud a castle, but as long as the guy pays, no problem, I'll do the sneaking part. Need a lot of cloth though. ...",
         "Gonna make it colourful. Bring me 50 pieces of blue cloth, 50 pieces of green cloth, 50 pieces of red cloth, 50 pieces of brown cloth, 50 pieces of yellow cloth and 50 pieces of white cloth. ...",
         "Besides, gonna need 10 spools of yarn. Understood?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.erayo",
+      "keywords": [
+        "no"
+      ],
+      "topic": 2,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "Maybe another time."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.erayo",
+      "keywords": [
+        "no"
+      ],
+      "topic": 3,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "Maybe another time."
       ]
     },
     {
@@ -10869,6 +10905,18 @@
     {
       "npc": "oteryn:npc.vescu",
       "keywords": [
+        "no"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "Then not <hicks>."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.vescu",
+      "keywords": [
         "potion"
       ],
       "topic": 1,
@@ -10889,6 +10937,18 @@
       ],
       "reply": [
         "It's so hard to know the exact time when to stop drinking. <hicks> C-could you help me to brew such a potion?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.vescu",
+      "keywords": [
+        "no"
+      ],
+      "topic": 2,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "Then not <hicks>."
       ]
     },
     {
@@ -10918,6 +10978,30 @@
         "Then 30 lizard scales... 20 fish fins - ew, this sounds disgusting, I wonder if this is really a potion or rather a cleaning agent. ...",
         "Add 20 ounces of vampire dust, 10 ounces of demon dust and mix well with one flask of warrior's sweat. <hicks> ...",
         "Okayyy, this is a lot... we'll take this step by step. <hicks> Will you help me gathering 30 bonelord eyes?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.vescu",
+      "keywords": [
+        "no"
+      ],
+      "topic": 3,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "Then not <hicks>."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.vescu",
+      "keywords": [
+        "no"
+      ],
+      "topic": 4,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "H-hurry up! <hicks> I have to start working soon."
       ]
     },
     {

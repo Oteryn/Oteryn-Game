@@ -1,4 +1,17 @@
 {
+  "declines": {
+    "erayo": {
+      "1": "Maybe another time.",
+      "2": "Maybe another time.",
+      "3": "Maybe another time."
+    },
+    "vescu": {
+      "1": "Then not <hicks>.",
+      "2": "Then not <hicks>.",
+      "3": "Then not <hicks>.",
+      "4": "H-hurry up! <hicks> I have to start working soon."
+    }
+  },
   "greetings": {
     "atrad": "Hehe. That's a good show, |PLAYERNAME|. With all the pyrotechnical effects, you got my {attention} - for a minute at least.",
     "vescu": "Hey t-there, you look like someone who enjoys a good {booze}."
@@ -13,6 +26,11 @@
     "vescu": [
       "Next time you lie to me I'll k-kill you. <hicks> Don't think I can't aim well just because I'm d-drunk."
     ]
+  },
+  "npc_sources": {
+    "atrad": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/atrad.lua:53-105",
+    "erayo": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/erayo.lua:55-120",
+    "vescu": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/vescu.lua:55-195"
   },
   "offers": {
     "atrad": {

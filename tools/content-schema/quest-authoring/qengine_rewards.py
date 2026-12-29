@@ -3575,6 +3575,8 @@ def build():
         outfit=("assassin", 2),
     )
     callbacks[-1]["requires_actor_conditions"] = ["fire"]
+    # A saved task may predate the headpiece gate on second-start.
+    callbacks[-1]["requires_addons"] = [{"outfit": "oteryn:outfit.assassin", "addons": 1}]
     # Offers have a closed schema. Keep their citations in the dialogue input.
     for offer in offers[offer_start:]:
         npc = offer["npc"].split(".")[-1]
@@ -3583,6 +3585,10 @@ def build():
         offer["reply"] = prompt["reply"]
         if npc == "atrad":
             offer["requires"] = [requirement(first, 8)]
+    for npc, replies in dialogue["declines"].items():
+        for topic, reply in replies.items():
+            source_offer(npc, ["no"], int(topic), 0, [])
+            offers[-1]["reply"] = [reply]
     for callback in callbacks[callback_start:]:
         npc = callback["npc"].split(".")[-1]
         name = callback["key"].removeprefix("oteryn:quest-reward/l7-assassin-")
@@ -3613,6 +3619,8 @@ def build():
                 f"crystal:{PIN}:{path}:{lines}:sha256:{sha(inputs[path])}"
             ]
     for callback in callbacks[callback_start:]:
+        npc = callback["npc"].split(".")[-1]
+        callback["sources"].append(dialogue["npc_sources"][npc])
         callback["sources"].extend(dialogue["sources"])
     # L8: source looktypes are explicit sex-qualified grants, including cross-family rewards.
     for key, maximum, npc in [
