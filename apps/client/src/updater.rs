@@ -214,6 +214,8 @@ pub fn requested(
 }
 
 #[cfg(test)]
+mod changed_file_tests;
+#[cfg(test)]
 mod install_tests;
 
 #[cfg(test)]
