@@ -53,9 +53,9 @@ pub(crate) struct Stack {
     pub(crate) admissions: Arc<AtomicUsize>,
     #[cfg(bevy_shell)]
     pub(crate) world_probes: Arc<AtomicUsize>,
-    pub(super) root_path: PathBuf,
+    pub(crate) root_path: PathBuf,
     _fixture: tempfile::TempDir,
-    pub(super) game_port: u16,
+    pub(crate) game_port: u16,
     pub(crate) node: Arc<channel_node::Node>,
 }
 
