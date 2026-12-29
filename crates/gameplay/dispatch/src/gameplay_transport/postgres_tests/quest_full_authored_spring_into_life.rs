@@ -173,6 +173,22 @@ mod journey {
         deps.initialize(&owner).await;
         owner.admit_quest_session(&admitted).await;
         hatch::exercise(&mut owner, &mut admitted, h, &entry, trigger, false).await?;
+        // The world-object wire starts with no inventory capabilities. Reopen
+        // the same session with the event-container wire and its current fence.
+        admitted.continuity.selected_capabilities =
+            crate::gameplay_transport::capabilities::SelectedCapabilities::select(
+                owner.offered_capabilities(),
+                &[4, 6, 11, 15, 18],
+            )
+            .ok_or("item use capabilities")?;
+        admitted.item_fence = Some(
+            owner
+                .current_quest_fence(admitted.game_session_id)
+                .await
+                .map_err(|()| "post-claim fence")?
+                .ok_or("post-claim fence")?
+                .item_fence(),
+        );
         let nest = &event.hatch.reward_item;
         let source: Vec<u8> = sqlx::query_scalar(
             "SELECT uuid_send(item_instance_id) FROM game_item_instances
