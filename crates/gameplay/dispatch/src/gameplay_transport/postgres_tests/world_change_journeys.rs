@@ -1048,6 +1048,20 @@ async fn ordered(
     );
     state.ok_or_else(|| "missing ordered use projection".into())
 }
+async fn entry_credits(h: &Harness, p: &AdmittedSession) -> TestResult<i64> {
+    let fence = p.item_fence.ok_or("fence")?;
+    Ok(sqlx::query_scalar(
+        "SELECT credits FROM game_world_change_entry_credits
+         WHERE character_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid AND change_key=$3",
+    )
+    .bind(fence.character_id.as_bytes().as_slice())
+    .bind(p.world_id.as_bytes().as_slice())
+    .bind(mummy::KEY)
+    .fetch_optional(&h.pool)
+    .await?
+    .unwrap_or_default())
+}
+
 async fn jars(
     h: &Harness,
     o: &mut ComposedFreshAdmission<'_, '_, '_>,
@@ -1111,10 +1125,12 @@ async fn jars(
         UseDisposition::RequirementNotMet
     );
     assert_eq!(ordered(o, p, o.reset_epoch).await?, Default::default());
+    assert_eq!(entry_credits(h, p).await?, 0);
     for (i, jar) in binding.jars.iter().enumerate() {
         assert_eq!(jar_use(o, p, *jar).await?, UseDisposition::Committed);
         let state = ordered(o, p, o.reset_epoch).await?;
         assert_eq!(usize::from(state.completed), i + 1);
+        assert_eq!(entry_credits(h, p).await?, i64::from(state.completed));
         assert_eq!(state.opened_ms.is_some(), i + 1 == binding.jars.len());
     }
     let open = ordered(o, p, o.reset_epoch).await?;
@@ -1123,6 +1139,7 @@ async fn jars(
         UseDisposition::RequirementNotMet
     );
     assert_eq!(ordered(o, p, o.reset_epoch).await?, open);
+    assert_eq!(entry_credits(h, p).await?, i64::from(open.completed));
     // variant-rules.json:12-13 awards Fearless after 50 successful uses.
     let fearless = "oteryn:achievement/fearless";
     let progress: i64 = sqlx::query_scalar(
@@ -1174,6 +1191,7 @@ async fn jars(
     super::world_journey_day::publish(h, p.world_id, next).await?;
     let fresh = ordered(o, p, next).await?;
     assert_eq!(fresh, Default::default());
+    assert_eq!(entry_credits(h, p).await?, i64::from(open.completed));
     project(fresh, opened + mummy::BARRIER_MS + 1, true, false)?;
     Ok(())
 }

@@ -11,5 +11,6 @@
   "steps": 5,
   "chance_denominator": 10,
   "failed_cooldown_ms": 1800000,
-  "guard_count": 4
+  "guard_count": 4,
+  "entry_credits": 1
 }

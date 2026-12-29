@@ -16,6 +16,7 @@ crate::content_constants! {
     chance_denominator: u64,
     failed_cooldown_ms: u64,
     guard_count: u8,
+    entry_credits: u8,
 }
 
 use std::sync::OnceLock;
@@ -33,6 +34,7 @@ pub const WALL_MS: u64 = FACTS.wall_ms;
 pub const BARRIER_MS: u64 = FACTS.barrier_ms;
 pub const BOSS: &str = FACTS.boss;
 pub const GUARD: &str = FACTS.guard;
+pub const ENTRY_CREDITS: u8 = FACTS.entry_credits;
 pub const RULES: Rules = Rules {
     steps: FACTS.steps,
     chance_denominator: FACTS.chance_denominator,

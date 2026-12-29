@@ -1,4 +1,6 @@
 //! World-wide ordered Use with Channel-bound command receipts.
+mod entry;
+
 use super::*;
 use crate::durability::character_progression::assert_item_only_fence;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
@@ -13,6 +15,7 @@ use sqlx::types::Json;
 struct Event {
     key: &'static str,
     rules: Rules,
+    entry_credits: u8,
     achievement: Option<(&'static str, u32)>,
 }
 
@@ -20,6 +23,7 @@ fn mummy_event() -> Event {
     Event {
         key: mummy::KEY,
         rules: mummy::RULES,
+        entry_credits: mummy::ENTRY_CREDITS,
         achievement: Some((WORLD_CHANGES.fearless, WORLD_CHANGES.jars)),
     }
 }
@@ -169,6 +173,7 @@ impl Scope {
             .map_err(|_| DurabilityError::InvalidStoredState)?;
         if outcome == Outcome::Advanced {
             self.write(tx, state).await?;
+            self.grant_entry(tx, character).await?;
             if let Some((achievement, goal)) = self.event.achievement {
                 let mut occurrence = [0; 24];
                 occurrence[..16].copy_from_slice(session.as_bytes());
