@@ -46,16 +46,19 @@ def build():
             for point in row["declaration"]["points"]:
                 cell = point["cell"]
                 points.add((cell["x"], cell["y"], cell["floor"], point["creature"]))
+    # The scheduler uses the first matching site even when its phase is inactive.
+    reserved = set()
     sites = []
     for boss, (x, y, floor) in portals.items():
         if creature(boss) not in native:
             continue
         nearest = min(
-            (point for point in points if point[2] == floor),
+            (point for point in points if point[2] == floor and point[:3] not in reserved),
             key=lambda point: (abs(point[0] - x) + abs(point[1] - y), point),
             default=None,
         )
         if nearest:
+            reserved.add(nearest[:3])
             sites.append(
                 {"boss": creature(boss), "home": nearest[:3], "base": nearest[3]}
             )
@@ -81,9 +84,8 @@ def build():
             "reward_last_day": 30,
             "recent_damage_ms": 60000,
             "regeneration_percent": 50,
-            "participant_bosses": list(
-                map(creature, [*incarnations, "bloom_of_doom", "devovorga"])
-            ),
+            # EN r1204791 Individual Rewards excludes Bloom-only contributions.
+            "participant_bosses": list(map(creature, [*incarnations, "devovorga"])),
             "phases": [
                 phase(incarnations, 300000, 8 * 3600000, True),
                 phase(["bloom_of_doom"]),
