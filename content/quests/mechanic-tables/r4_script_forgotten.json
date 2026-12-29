@@ -417,7 +417,7 @@
           "do": [
             {
               "message": {
-                "text": "In the light of the ghostsilver lantern you discover an otherwise invisible door. As you have the fitting key you can pass."
+                "text": "In the light of the ghostsilver lantern you discover an otherwise invisible door. As you have the fitting key you can pass it."
               }
             }
           ]
@@ -461,6 +461,7 @@
         }
       ],
       "sources": [
+        "https://tibia.fandom.com/wiki/Forgotten_Knowledge_Quest/Spoiler#Circle_of_the_Black_Sphinx_-_Death_Portal",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_lantern.lua:16-28",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:src/utils/utils_definitions.hpp:93"
       ]

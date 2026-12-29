@@ -1,35 +1,27 @@
 //! Fandom Forgotten Knowledge Quest/Spoiler through Lloyd. Premium, purchased
 //! supplies, travel between rooms and the replica spawns are prepared.
-use super::fixture::{Harness, debug};
-use crate::gameplay_transport::connection::FreshAdmissionAuthority;
-
-use super::{AdmittedSession, ComposedFreshAdmission, TestResult};
-use crate::foundation::{CommandId, CommandRef, ExactActorRef, OwnerDamageCommand};
+use super::{
+    AdmittedSession, ComposedFreshAdmission, TestResult,
+    classic_quests_fixtures::{install, talk},
+    fixture::{Harness, debug, id},
+    quest_world_callbacks_fixtures as world,
+    questpc7_ferumbras_fixtures::{guardian, step, use_at, value, walk},
+};
+use crate::content::channel_content_pin::ChannelContentPin;
+use crate::foundation::{
+    ChannelRuntimeV1, CommandId, CommandRef, ExactActorRef, OwnerDamageCommand,
+};
 use crate::gameplay_transport::{
+    SeamRooms,
+    connection::FreshAdmissionAuthority,
     encounter_phases,
     kill_reward::{DrainOutcome, KillSink, record_creature_kill},
 };
-use oteryn_gameplay_quests::quest::{death_objectives, world_callbacks::EncounterPhase};
-
-use oteryn_gameplay_quests::quest::world_callbacks::Position;
-
-use super::questpc7_ferumbras_fixtures::{guardian, step, use_at, value, walk};
-
-use oteryn_gameplay_quests::quest::world_callbacks::Callback;
-
-use oteryn_protocol_oteryn::world_object::UseDisposition;
-
-use oteryn_protocol_oteryn::world_spatial::StepDirection;
-
-use super::{
-    classic_quests_fixtures::{install, talk},
-    fixture::id,
-    quest_world_callbacks_fixtures as world,
+use oteryn_gameplay_quests::quest::{
+    death_objectives, source_deaths,
+    world_callbacks::{Callback, EncounterPhase, Offering, Position},
 };
-use crate::content::channel_content_pin::ChannelContentPin;
-use crate::foundation::ChannelRuntimeV1;
-use crate::gameplay_transport::SeamRooms;
-use oteryn_gameplay_quests::quest::{source_deaths, world_callbacks::Offering};
+use oteryn_protocol_oteryn::{world_object::UseDisposition, world_spatial::StepDirection};
 use std::{sync::Arc, time::Instant};
 
 fn entrance() -> TestResult<Callback> {
@@ -258,7 +250,7 @@ fn callback<'a>(rows: &'a [Callback], name: &str) -> TestResult<&'a Callback> {
 }
 
 async fn carried(h: &Harness, item: &str) -> TestResult<i64> {
-    Ok(sqlx::query_scalar("SELECT coalesce(sum(i.quantity),0)::bigint FROM game_item_instances i JOIN game_item_container_entries e USING(item_instance_id) WHERE e.character_id=encode($1,'hex')::uuid AND i.lifecycle=1 AND i.definition_production_key=$2").bind(super::fixture::id(41).as_slice()).bind(item).fetch_one(&h.pool).await?)
+    Ok(sqlx::query_scalar("SELECT coalesce(sum(i.quantity),0)::bigint FROM game_item_instances i JOIN game_item_container_entries e USING(item_instance_id) WHERE e.character_id=encode($1,'hex')::uuid AND i.lifecycle=1 AND i.definition_production_key=$2").bind(id(41).as_slice()).bind(item).fetch_one(&h.pool).await?)
 }
 
 async fn at(
@@ -274,7 +266,7 @@ async fn at(
             .read_actor_position(a.runtime_actor.ok_or("actor")?)
             .map_err(debug)?
             .position(),
-        super::quest_world_callbacks_fixtures::local(p),
+        world::local(p),
         "exact native destination"
     );
     Ok(())
@@ -321,7 +313,7 @@ async fn position_fixture(
         actor,
         a.game_session_id,
         expected,
-        super::quest_world_callbacks_fixtures::local(position),
+        world::local(position),
         &closed,
     )
     .map_err(debug)?;
@@ -416,11 +408,12 @@ async fn energy(
     a: &mut AdmittedSession,
     rows: &[Callback],
 ) -> TestResult {
+    let portal = callback(rows, "replica-portal")?;
     let gate = death_objectives::shared()
         .map_err(debug)?
-        .first()
+        .iter()
+        .find(|gate| gate.entry == portal.key)
         .ok_or("shared death plan")?;
-    let portal = callback(rows, "replica-portal")?;
     let entry = portal.selector.position.ok_or("portal position")?;
     let approach = Position {
         y: entry.y + 1,
@@ -430,7 +423,7 @@ async fn energy(
     step(owner, a, StepDirection::North).await?;
     at(owner, a, approach).await?;
     let mut sequence = 5000;
-    let mut activated = [false; 2];
+
     for (side, name) in ["replica-diamond", "replica-golden"]
         .into_iter()
         .enumerate()
@@ -439,7 +432,12 @@ async fn energy(
         let at = switch.selector.position.ok_or("mechanism")?;
         position_fixture(owner, a, Position { y: at.y + 1, ..at }).await?;
         assert_eq!(click(owner, a, switch).await?, UseDisposition::Committed);
-        activated[side] = true;
+        let credit = source_deaths::rules()?
+            .iter()
+            .filter(|r| r.creature == gate.creatures[side])
+            .flat_map(|r| &r.effects)
+            .find(|effect| effect.add == Some(1))
+            .ok_or("replica credit")?;
         for _ in 0..gate.required {
             sequence += 1;
             let target = {
@@ -450,13 +448,17 @@ async fn energy(
                         u16::try_from(sequence)?,
                         pin,
                         &gate.creatures[side],
-                        super::quest_world_callbacks_fixtures::local(approach),
+                        world::local(approach),
                     )
                     .map_err(debug)?
                     .actor
             };
             source_damage(owner, a, target, &gate.creatures[side], sequence, true).await?;
         }
+        assert_eq!(
+            value(owner, a, &credit.track).await?,
+            i64::from(gate.required)
+        );
         let map = owner.bundle_map().ok_or("map")?;
         use crate::map::view::{EntrySource, MapFacts};
         let portal_id = map
@@ -475,9 +477,10 @@ async fn energy(
             });
         assert_eq!(
             portal_id.and_then(|id| map.facts.action_at(id)),
-            activated.iter().all(|v| *v).then_some(gate.action)
+            (side + 1 == gate.creatures.len()).then_some(gate.action)
         );
     }
+    owner.refresh_quest_session(a.game_session_id, false).await;
     position_fixture(owner, a, approach).await?;
     passage(owner, a, portal).await?;
 
@@ -549,5 +552,17 @@ async fn energy(
     source_damage(owner, a, boss, &phase.boss, sequence, true).await?;
 
     assert_eq!(value(owner, a, track).await?, 1);
+    let knowledge: serde_json::Value = serde_json::from_str(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../content/quests/imbuement-unlocks.json"
+    )))?;
+    let reward = knowledge["rules"]
+        .as_array()
+        .ok_or("unlock rules")?
+        .iter()
+        .find(|r| r["track"] == track.as_str())
+        .ok_or("Lloyd imbuements")?;
+    // Cloud Fabric, Electrify, Swiftness and Punch share this permanent proof.
+    assert_eq!(reward["families"], serde_json::json!([5, 10, 17, 24]));
     Ok(())
 }
