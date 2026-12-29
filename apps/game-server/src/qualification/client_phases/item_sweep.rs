@@ -718,6 +718,22 @@ impl Sweep<'_> {
         ) else {
             return Ok(());
         };
+        if item.charges != 0 && item.slot.is_some() {
+            let inspected = step(async {
+                use oteryn_protocol_oteryn::timed_item::{TimedAction, TimedDisposition};
+                let fresh =
+                    full_row_i05::timed_command(client, TimedAction::Inspect, entry.handle, 0)
+                        .await?;
+                full_row_a17::require(
+                    fresh.disposition == TimedDisposition::Ok
+                        && !fresh.retired
+                        && fresh.charges.map(u64::from) == Some(item.charges),
+                    ("fresh charges", item.charges, fresh),
+                )
+            })
+            .await?;
+            self.tally.row(item.id, "charges", inspected);
+        }
         let looked = step(look(client, item, entry.handle)).await?;
         self.tally.row(item.id, "look", looked);
         if item.capacity != 0 {
