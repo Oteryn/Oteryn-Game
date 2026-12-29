@@ -942,6 +942,36 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         }
     }
 
+    pub(super) async fn settle_active_scripts(
+        &self,
+        callback: &str,
+        turn: &Turn,
+        result: UseDisposition,
+    ) {
+        use crate::durability::quest_state::QuestCause;
+        // A retained callback may already have committed. Its recovery settles the original turn.
+        if result != UseDisposition::Committed
+            && turn.command().is_some_and(|command| {
+                self.states
+                    .quest_callbacks
+                    .records
+                    .lock()
+                    .map_or(true, |records| {
+                        records.get(&command.game_session_id()).is_some_and(|pending| {
+                            pending.callback == callback
+                                && matches!(
+                                    pending.cause,
+                                    QuestCause::Use(source) | QuestCause::Step(source) if source == command
+                                )
+                        })
+                    })
+            })
+        {
+            return;
+        }
+        Box::pin(self.settle_scripts(callback, turn, result)).await;
+    }
+
     /// Called with the result of the row that [`Self::scripts_admit`] let go on.
     pub async fn settle_scripts(&self, callback: &str, turn: &Turn, result: UseDisposition) {
         let scripts = quest_scripts::of_callback(callback);

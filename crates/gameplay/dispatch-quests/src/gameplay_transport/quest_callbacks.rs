@@ -3382,7 +3382,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             self.settle_gate(callback, player, at).await;
         }
         if let Some(turn) = &script_turn {
-            Box::pin(self.settle_scripts(&callback.key, turn, result)).await;
+            Box::pin(self.settle_active_scripts(&callback.key, turn, result)).await;
         }
         Some(UseOutcome {
             disposition: result,
@@ -4091,7 +4091,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             .await
             .map(|(result, (pvp, position, message))| (result, pvp, position, message));
         if let Ok((result, ..)) = &outcome {
-            Box::pin(self.settle_scripts(&callback.key, &script_turn, *result)).await;
+            Box::pin(self.settle_active_scripts(&callback.key, &script_turn, *result)).await;
         }
         match outcome {
             // A script of the row may have taken the player on.
