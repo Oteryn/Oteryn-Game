@@ -2,7 +2,7 @@
 use super::classic_quests_fixtures::{install_with_offsets, talk, talk_expecting};
 use super::fixture::{Harness, debug, id, run};
 use super::l6_paradox_native_fixtures::at;
-use super::l6_world_pickups_fixtures::{NativeCrop, native_scene_with_appearances};
+use super::l6_world_pickups_fixtures::{NativeCrop, native_scene};
 use super::m39_bone_journey_fixtures::{carried, stage, use_at};
 use super::quest_world_callbacks_fixtures::local;
 use super::{Dependencies, TestResult};
@@ -63,24 +63,35 @@ async fn exercise(h: &Harness) -> TestResult {
     let catalogue = lowered.catalogue();
 
     let callbacks = world_callbacks::load_for(catalogue)?;
-    let door = callbacks
-        .iter()
-        .find(|c| c.key.ends_with("/outfox-door"))
-        .ok_or("tower door")?;
     let chest = callbacks
         .iter()
         .find(|c| c.key == world_callbacks::OUTFOX_CACHE)
         .ok_or("helmet chest")?;
-    let gate = door.selector.position.ok_or("door position")?;
+    let doors: serde_json::Value = serde_json::from_str(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../tools/content-schema/world-authoring/samples/quest-door-bindings.json"
+    )))?;
+    let door = doors["bindings"]
+        .as_array()
+        .ok_or("door bindings")?
+        .iter()
+        .find(|row| {
+            row["track"]
+                .as_str()
+                .is_some_and(|t| t.ends_with("/to_outfox_afox_quest/questline"))
+        })
+        .ok_or("tower door")?;
+    let (x, y, z): (u16, u16, i8) = serde_json::from_value(door["position"].clone())?;
+    let gate = Position { x, y, floor: -z };
     let target = chest.selector.position.ok_or("chest position")?;
-    let line = &door.storage[0].track;
+    let line = door["track"].as_str().ok_or("questline")?;
     let claim = &chest.storage[0].track;
-    let track = &chest.storage[1].track;
+    let track = chest.storage[1].track.as_str();
     let approach = Position {
         y: gate.y - 1,
         ..gate
     };
-    let world = native_scene_with_appearances(
+    let world = native_scene(
         native,
         vec![NativeCrop {
             bytes: include_bytes!(concat!(
@@ -93,7 +104,6 @@ async fn exercise(h: &Harness) -> TestResult {
             expected: vec![],
         }],
         &[],
-        &[door.effects.transform.ok_or("open door")?],
     )?;
     let cells = world
         .movement_cells(activated.qualified_room().movement_cells())

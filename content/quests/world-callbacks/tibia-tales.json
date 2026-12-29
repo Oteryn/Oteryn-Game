@@ -690,51 +690,6 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/tibia-tales/outfox-door",
-      "quest": "oteryn:quest.tibia_tales",
-      "trigger": "use",
-      "selector": {
-        "position": {
-          "x": 32467,
-          "y": 31969,
-          "floor": -5
-        },
-        "ordinal": 1,
-        "action": 41492,
-        "appearance": 6260
-      },
-      "lever": null,
-      "reversible": false,
-      "passages": [],
-      "teleport": {
-        "x": 32467,
-        "y": 31969,
-        "floor": -5
-      },
-      "effects": {
-        "transform": 6261
-      },
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/quest/u8_1/to_outfox_afox_quest/questline",
-          "minimum": 1,
-          "maximum": 2,
-          "set": 1,
-          "read_only": true
-        }
-      ],
-      "offerings": [],
-      "return_on_failure": false,
-      "failure_message": "The door seems to be sealed against unwanted intruders.",
-      "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/door_quest.lua:48-52",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/scripts/actions/doors/quest_door.lua:12-25",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/libs/tables/doors.lua:213",
-        "content/world/placements/region-z05-x126-y124.b3"
-      ],
-      "requires_world_admission": true
-    },
-    {
       "key": "oteryn:quest-callback/tibia-tales/outfox-helmet",
       "quest": "oteryn:quest.tibia_tales",
       "trigger": "use",
