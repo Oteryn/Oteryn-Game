@@ -338,6 +338,13 @@ fn druid_griffinclaw_startup_transform_binds_the_selected_tool_and_track() -> Re
     assert!(validate_callbacks(std::slice::from_ref(callback)).is_ok());
 
     let mut invalid = callback.clone();
+    assert!(rule.server_save);
+    invalid.effects.startup_transform = Some(StartupTransform {
+        active_intervals: [1, 2],
+        ..rule
+    });
+    assert!(validate_callbacks(&[invalid]).is_err());
+    let mut invalid = callback.clone();
     invalid.effects.startup_transform = Some(StartupTransform { one_in: 0, ..rule });
     assert!(validate_callbacks(&[invalid]).is_err());
     let mut invalid = callback.clone();
