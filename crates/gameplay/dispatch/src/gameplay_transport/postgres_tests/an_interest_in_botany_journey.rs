@@ -1004,6 +1004,7 @@ async fn terminal_rewards(h: &Harness) -> TestResult {
             ("oteryn:item.tibia.i11700".into(), 1),
             ("oteryn:item.tibia.i2854".into(), 1),
             ("oteryn:item.tibia.i3031".into(), 1000),
+            ("oteryn:item.tibia.i3264".into(), 1),
             ("oteryn:item.tibia.i5467".into(), 1),
             ("oteryn:item.tibia.i5908".into(), 1),
         ]
