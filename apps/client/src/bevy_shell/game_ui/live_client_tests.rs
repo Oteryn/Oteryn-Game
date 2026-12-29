@@ -1,4 +1,5 @@
 //! Test-only: the whole client on a real session, with the test as the server.
+pub(in crate::bevy_shell) mod batch17_script;
 use super::hud::wire_tests;
 use crate::{
     bevy_shell::{
