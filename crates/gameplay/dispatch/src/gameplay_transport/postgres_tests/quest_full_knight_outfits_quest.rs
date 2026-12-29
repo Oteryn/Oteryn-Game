@@ -119,6 +119,7 @@ fn scenario() -> TestResult {
         let h = Harness::create_quest_reward(admin, "knight_outfits", true).await?;
         {
             prepare_current_session(&h).await?;
+            super::fresh_session_fixtures::publish_open_world_policy(&h).await?;
             let seal = h.recovery.seal_current().map_err(debug)?;
             let authority = h
                 .root
