@@ -74,6 +74,12 @@ pub(in crate::bevy_shell::game_ui) async fn admit(
             );
         }
     }
+    // Each look of the appearance domain has its own reference.
+    if caps.contains(&wire::appearance::CAPABILITY_APPEARANCE_V1)
+        && let spatial::EntityDetail::Actor { appearance_ref, .. } = &mut entities[1].detail
+    {
+        *appearance_ref = 2;
+    }
     let spatial = spatial::encode_world_spatial_entities_snapshot_with_fields(
         &spatial::WorldSpatialEntitiesSnapshot {
             content_generation: CONTENT,

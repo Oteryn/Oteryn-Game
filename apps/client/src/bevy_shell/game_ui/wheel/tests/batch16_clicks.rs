@@ -1,4 +1,6 @@
 //! The Wheel of Destiny opened over a real session: points added, removed, saved and reset.
+mod batch33_inspect;
+
 use super::super::{Control, Kind};
 use crate::bevy_shell::{
     click_harness::{SIZES, TestResult, scenario},

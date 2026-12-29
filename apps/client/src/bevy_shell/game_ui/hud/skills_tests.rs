@@ -2,6 +2,8 @@ use super::*;
 
 #[path = "skills_tests/batch14_wire.rs"]
 mod batch14_wire;
+#[path = "skills_tests/batch33_menu.rs"]
+mod batch33_menu;
 #[path = "skills_tests/batch34_loyalty.rs"]
 mod batch34_loyalty;
 

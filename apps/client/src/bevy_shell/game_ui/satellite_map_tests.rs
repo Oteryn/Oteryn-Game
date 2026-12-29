@@ -1,4 +1,8 @@
 use super::*;
+
+#[path = "satellite_map/batch33_buttons.rs"]
+mod batch33_buttons;
+
 #[test]
 fn satellite_centres_on_player() {
     let state = State::at((100, 200, 7));

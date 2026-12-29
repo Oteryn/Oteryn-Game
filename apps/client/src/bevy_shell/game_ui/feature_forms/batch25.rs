@@ -7,6 +7,7 @@ use crate::bevy_shell::{
 use bevy::prelude::*;
 
 mod account_friends;
+mod achievements;
 mod batch29_cast;
 mod batch29_hireling;
 mod batch29_hotkeys;
@@ -26,6 +27,7 @@ mod guild_bank;
 mod guild_war;
 mod guildhall;
 mod move_out;
+mod titles;
 
 /// A UUIDv7 of this byte.
 const fn id(marker: u8) -> [u8; 16] {
