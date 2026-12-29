@@ -538,6 +538,8 @@ fn build(
             .id();
         commands.entity(content).add_child(label);
         let mut editable = EditableText::new(layout.fields.get(index).map_or("", String::as_str));
+        // A letter has several lines; the other forms take one value per field.
+        editable.allow_newlines = layout.title == "Writing and mail" && index == 2;
         editable.max_characters = Some(8192);
         editable.visible_lines = Some(1.);
         let field = commands
