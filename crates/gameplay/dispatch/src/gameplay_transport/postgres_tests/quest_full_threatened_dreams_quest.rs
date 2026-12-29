@@ -864,7 +864,7 @@ async fn earn_and_claim_treasure(
     authority: &crate::durability::character_authority::ReconciledCharacterAuthority<'_, '_>,
     [tooth_fairy, tree, stone]: [EntityRef; 3],
 ) -> TestResult {
-    use super::quest_world_callbacks_fixtures::native_journal_description;
+    use super::quest_world_callbacks_fixtures::native_journal_description_and_resume;
     use super::rust_lottery_fixtures::exchange;
     use fairy_treasure::{
         COMPLETE_MAP, MAP_PARTS, MOSAIC, RAKE, STONE_TRACK, deliver_tooth_fairy_presents,
@@ -955,9 +955,9 @@ async fn earn_and_claim_treasure(
     ] {
         assert_eq!(quantity(h, item).await?, count);
     }
-    let journal = native_journal_description(
+    let journal = native_journal_description_and_resume(
         owner,
-        *admitted,
+        admitted,
         "Threatened Dreams Quest",
         "Beset Stones",
         true,
