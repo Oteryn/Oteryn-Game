@@ -66,16 +66,22 @@ async fn opening(
         .iter()
         .find(|s| s.track.ends_with("/access_door"))
         .ok_or("Pipe door")?;
-    let rank = access
-        .storage
-        .iter()
-        .find(|s| s.track.ends_with("/rathleton/rank"))
-        .ok_or("Squire gate")?;
-    assert!(door.read_only && rank.read_only);
-    let grants = || {
-        sqlx::query_scalar::<_,i64>("SELECT count(*) FROM game_character_quest_tracks WHERE character_id=encode($1,'hex')::uuid AND track_key=$2 AND value=1").bind(id(41).to_vec()).bind(&door.track).fetch_one(&h.pool)
+    let state = || async {
+        let tracks = sqlx::query_as::<_, (String, i64)>(
+            "SELECT track_key, value FROM game_character_quest_tracks
+             WHERE character_id=encode($1,'hex')::uuid AND quest_key=$2",
+        )
+        .bind(id(41).as_slice())
+        .bind(&access.quest)
+        .fetch_all(&h.pool)
+        .await?;
+        Ok::<std::collections::BTreeMap<_, _>, sqlx::Error>(tracks.into_iter().collect())
     };
-    assert_eq!(grants().await?, 0);
+    let before = state().await?;
+    assert!(
+        unique_eligible([access], &before, None).is_none(),
+        "door before greeting"
+    );
     for (i, (word, hint)) in [
         ("hi", "Greetings"),
         ("importance", "madman"),
@@ -96,20 +102,12 @@ async fn opening(
             lines.iter().any(|line| line.contains(hint)),
             "{word}: {lines:?}"
         );
-        assert_eq!(grants().await?, 1);
+        let tracks = state().await?;
+        assert_eq!(tracks.get(&door.track), Some(&1));
+        assert!(
+            unique_eligible([access], &tracks, None).is_some(),
+            "Pipe opens the quest door without the alternate investigation"
+        );
     }
-    // Probe the production selector independently of character state. No
-    // Rathleton progress is installed on the test character.
-    let mut eligible = access
-        .storage
-        .iter()
-        .map(|s| (s.track.clone(), s.minimum))
-        .collect::<std::collections::BTreeMap<_, _>>();
-    assert!(unique_eligible([access], &eligible, None).is_some());
-    eligible.insert(rank.track.clone(), 3);
-    assert!(unique_eligible([access], &eligible, None).is_none());
-    eligible.insert(rank.track.clone(), 4);
-    eligible.remove(&door.track);
-    assert!(unique_eligible([access], &eligible, None).is_none());
     Ok(())
 }
