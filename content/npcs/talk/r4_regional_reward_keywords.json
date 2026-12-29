@@ -1,0 +1,30 @@
+{
+  "schema": 1,
+  "npcs": [
+    {
+      "npc": "oteryn:npc.barnabas_dee",
+      "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/barnabas_dee.lua:317-344:sha256:bd1c28a5c34f121a36236902e4d7d3e5c985bfd14f2595b57ab0bd92040253ae",
+      "reward_keywords": [
+        {"trigger": "spells", "reply": "I can teach you {attack} spells, {healing} spells, {support} spells and spells for {runes}. What kind of spell do you wish to learn? I can also tell you which spells are available at your {level}."},
+        {"trigger": "attack", "reply": "My attack spells are: {Apprentice's Strike}, {Buzz}, {Creature Illusion}, {Curse}, {Death Strike}, {Electrify}, {Energy Beam}, {Energy Strike}, {Energy Wave}, {Fire Wave}, {Flame Strike}, {Great Energy Beam}, {Great Fire Wave}, {Ice Strike}, {Ignite}, {Invisible}, {Lightning}, {Scorch}, {Strong Energy Strike}, {Strong Flame Strike} and {Terra Strike}."},
+        {"trigger": "healing", "reply": "My healing spells are: {Cure Poison}, {Intense Healing}, {Light Healing}, {Magic Patch}, {Restoration} and {Ultimate Healing}."},
+        {"trigger": "support", "reply": "My support spells are: {Animate Dead}, {Cancel Magic Shield}, {Find Fiend}, {Find Person}, {Great Light}, {Haste}, {Levitate}, {Light}, {Magic Rope}, {Magic Shield}, {Strong Haste}, {Summon Creature}, Summon {Sorcerer Familiar} and {Ultimate Light}."},
+        {"trigger": "runes", "reply": "My rune spells are: {Destroy Field} Rune, {Disintegrate} Rune, {Energy Bomb} Rune, {Energy Field} Rune, {Energy Wall} Rune, {Explosion} Rune, {Fire Bomb} Rune, {Fire Field} Rune, {Fire Wall} Rune, {Fireball} Rune, {Great Fireball} Rune, {Heavy Magic Missile} Rune, {Light Magic Missile} Rune, {Poison Field} Rune, {Poison Wall} Rune, {Soulfire} Rune, {Stalagmite} Rune, {Sudden Death} Rune and {Thunderstorm} Rune."}
+      ]
+    },
+    {
+      "npc": "oteryn:npc.julius",
+      "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:530-537:sha256:a3184eb9261079bc3fc08b97a5437fc34bf57b7df84b95dba39432316e775ea4",
+      "reward_keywords": [
+        {"trigger": "distracted", "reply": "I come from a family of {vampire} hunters, but to be honest, I'm more into the theoretic part and strategic planning."},
+        {"trigger": "job", "reply": "I come from a family of {vampire} hunters, but to be honest, I'm more into the theoretic part and strategic planning."},
+        {"trigger": "yalahar", "reply": "A better name would be Gomorrah, if you ask me."},
+        {"trigger": "name", "reply": "My name is Julius."},
+        {"trigger": "storkus", "reply": "Storkus? Oh yes, I know him. A long time ago we used to hunt together... sometimes."},
+        {"trigger": "time", "reply": "It's about time you showed the vampires that they should never bother the citizens again."},
+        {"trigger": "news", "reply": "Another vampire raid last night. But then again, that's nothing new."},
+        {"trigger": "thank", "reply": "Well, I should be the one to thank you I guess."}
+      ]
+    }
+  ]
+}

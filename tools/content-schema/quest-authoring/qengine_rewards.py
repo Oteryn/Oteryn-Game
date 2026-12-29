@@ -3806,11 +3806,17 @@ def build():
     callbacks[-1]["creation_sex"] = "female"
     targets(("mage", 2, "female"), ("summoner", 2, "female"))
     q115_dream_warden.npc_rows(declarations, callbacks, add, storage)
+    regional = json.loads((ROOT / "content/npcs/regional-dialogue.json").read_bytes())
+    # The existing outfit event takes precedence over ordinary talk.
+    outfit, = (
+        row for row in regional["contacts"]["oteryn:npc.eruaran"]["keywords"]
+        if row["triggers"] == ["outfit"]
+    )
     for npc, words, reply in [
         (
             "eruaran",
             ["outfit"],
-            "Ask about the base outfit, the dream warden mask, or the dream warden claw.",
+            outfit["reply"][0],
         ),
         (
             "morax",
@@ -6069,6 +6075,11 @@ def build():
         for shop in ape_and_rook["shops"]
     )
     quest_shops.append(lost_brother_shop())
+    quest_shops.extend(
+        json.loads(
+            (ROOT / "tools/content-schema/quest-authoring/postman-shops.json").read_bytes()
+        )["shops"]
+    )
     quest_shops.append(
         json.loads(
             (ROOT / "tools/content-schema/quest-authoring/cael-shop.json").read_bytes()
