@@ -84,9 +84,7 @@ fn gift_of_life_assignment_owner_and_numeric_selector() -> Result {
     install(&link, &outbox)?;
     let gift: BarAction = serde_json::from_str(GIFT)?;
     let edit = lock(&link.mailbox).bar_actions.edit;
-    assert!(
-        !link.assign_bar_action(oteryn_client_runtime::spell::ACTION_BAR_SLOTS, gift.clone())
-    );
+    assert!(!link.assign_bar_action(oteryn_client_runtime::spell::ACTION_BAR_SLOTS, gift.clone()));
     assert!(!link.assign_bar_action(
         0,
         BarAction::Multi {
@@ -125,9 +123,7 @@ fn gift_of_life_assignment_owner_and_numeric_selector() -> Result {
 
 #[test]
 fn gift_of_life_slot_inputs_consume_archived_spell_fallback() -> Result {
-    use oteryn_input_actions::{
-        ButtonState, KeyCode, Modifier, Modifiers, NormalizedInputEvent,
-    };
+    use oteryn_input_actions::{ButtonState, KeyCode, Modifier, Modifiers, NormalizedInputEvent};
     for entry in [
         "direct",
         "gesture",
@@ -157,9 +153,9 @@ fn gift_of_life_slot_inputs_consume_archived_spell_fallback() -> Result {
                         repeat: false,
                     }]));
                 }
-                "custom action" => assert!(
-                    link.custom_hotkey_action(&view, &CustomAction::ActionBar { slot: 1 })
-                ),
+                "custom action" => {
+                    assert!(link.custom_hotkey_action(&view, &CustomAction::ActionBar { slot: 1 }))
+                }
                 _ => crate::play::feature_local_spell_action_bar::input::submit(
                     &mut lock(&link.mailbox),
                     &link.commands,
@@ -199,11 +195,9 @@ fn gift_of_life_read_admission_preserves_pending_and_rolls_back_failed_send() ->
     let mut id = [1; 16];
     id[6] = 0x70;
     id[8] = 0x80;
-    let foreign = oteryn_client_ui::wheel_allocation::inspect_character(
-        &mut lock(&link.mailbox).wheel,
-        id,
-    )
-    .ok_or("inspect request")?;
+    let foreign =
+        oteryn_client_ui::wheel_allocation::inspect_character(&mut lock(&link.mailbox).wheel, id)
+            .ok_or("inspect request")?;
     link.cast_spell_slot(NonZeroU32::MIN);
     assert!(commands.try_recv().is_err());
     assert_eq!(link.wheel_panel().pending.as_ref(), Some(&foreign));
@@ -321,11 +315,7 @@ fn gift_of_life_wheel_button_and_due_poll_share_projection() -> Result {
     link.use_shared_frontend();
     lock(&link.mailbox).wheel.open = true;
     let reply = response(STATUS, CommandStatus::Accepted, payload(2, 0));
-    assert!(link.wheel_control_bound(
-        &link.wheel_panel(),
-        crate::play::WheelControl::GiftStatus,
-        false
-    ));
+    assert!(link.wheel_control_bound(&link.wheel_panel(), crate::play::WheelControl::GiftStatus));
     read(&mut commands)?;
     outbox.wheel_result(&reply);
     assert!(link.spell_slot_tooltips()[0].contains("Unknown"));
@@ -333,11 +323,7 @@ fn gift_of_life_wheel_button_and_due_poll_share_projection() -> Result {
     read(&mut commands)?;
     outbox.wheel_result(&reply);
     assert!(link.spell_slot_tooltips()[0].contains("Stage 2 · Ready"));
-    assert!(link.wheel_control_bound(
-        &link.wheel_panel(),
-        crate::play::WheelControl::GiftStatus,
-        false
-    ));
+    assert!(link.wheel_control_bound(&link.wheel_panel(), crate::play::WheelControl::GiftStatus));
     read(&mut commands)?;
     outbox.wheel_result(&response(STATUS, CommandStatus::Accepted, payload(3, 0)));
     assert!(link.spell_slot_tooltips()[0].contains("Stage 3 · Ready"));
@@ -413,9 +399,7 @@ fn gift_of_life_chat_namespace_and_session_end_fence_status() -> Result {
 
 #[test]
 fn gift_of_life_tracking_routes_the_imported_chord_and_keeps_selection_exclusive() -> Result {
-    use oteryn_input_actions::{
-        ButtonState, KeyCode, Modifier, Modifiers, NormalizedInputEvent,
-    };
+    use oteryn_input_actions::{ButtonState, KeyCode, Modifier, Modifiers, NormalizedInputEvent};
     let (link, mut commands, outbox) = play_channel();
     let view = PlayView::new(oteryn_renderer::TileCoord::new(100, 100), 7, &[])?;
     let choice = link
@@ -490,9 +474,7 @@ fn gift_of_life_scope_handoff_drains_the_source_read_and_blocks_instance_input()
     use oteryn_session::activity_scope::{
         ActivityScope, ActivityScopeSnapshot, encode_activity_scope,
     };
-    use oteryn_session::{
-        LogoutResult, SessionError, SessionEvent, StepDirection, StepOutcome,
-    };
+    use oteryn_session::{LogoutResult, SessionError, SessionEvent, StepDirection, StepOutcome};
 
     struct Destination(ActivityScopeSnapshot);
 

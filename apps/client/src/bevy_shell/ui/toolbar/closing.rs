@@ -185,7 +185,7 @@ fn close_panel(link: &PlayLink, id: &str) -> bool {
         }
         "wheel" => (link.wheel_panel().open, |link| {
             use crate::play::WheelControl;
-            link.wheel_control_bound(&link.wheel_panel(), WheelControl::Close, false);
+            link.wheel_control_bound(&link.wheel_panel(), WheelControl::Close);
         }),
         _ => return false,
     };

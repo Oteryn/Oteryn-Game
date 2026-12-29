@@ -151,9 +151,10 @@ pub use feature_0031_tutorial_notices::protocol::run_session;
 pub use feature_0092_zones_nologout::state::ServerMessageInbox;
 pub use feature_0115_mail::view::form::{FeatureForm, FormView};
 #[cfg(bevy_shell)]
-pub(crate) use feature_0148_wheel_allocation::input::gem_presentation::Action as GemControl;
-#[cfg(bevy_shell)]
-pub use feature_0148_wheel_allocation::input::shared::WheelControl;
+pub use feature_0148_wheel_allocation::input::{
+    player::NewPreset as NewWheelPreset,
+    shared::{Change as WheelChange, WheelControl},
+};
 pub use feature_0450_server_modal::protocol::ServerModalPanel;
 pub use mailbox::{Outbox, PlayEvent, PlayLink, Pushed, play_channel};
 pub use session_loop::{Stepper, SubmissionStamp};

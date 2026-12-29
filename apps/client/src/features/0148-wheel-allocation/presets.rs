@@ -88,15 +88,19 @@ fn submit_panel(
             }
             5 => {
                 let code = panel.preset_fields[1].trim().to_owned();
-                if ["K0", "S0", "M0", "D0", "P0", "K1", "S1", "M1", "D1", "P1"]
-                    .iter()
-                    .any(|p| code.starts_with(p))
-                {
-                    tibia_codes::import(panel, &code)?;
-                } else {
-                    panel.import_build(&code)?;
-                }
+                import(panel, &code)?;
                 panel.diagram.reset_requested = false;
+            }
+            // A new preset with the code of the second field; 9 replaces the preset's code.
+            8 | 9 => {
+                let [name, code] = panel.preset_fields.clone();
+                let book = update_book(path, |book| {
+                    if action == 8 && book.0.contains_key(name.trim()) {
+                        return Err("A preset with that name already exists");
+                    }
+                    book.insert(&name, &code)
+                })?;
+                panel.preset_book = book;
             }
             7 => panel.preset_fields[1] = tibia_codes::export(panel)?,
             6 => {
@@ -124,6 +128,29 @@ fn submit_panel(
         tr!("Preset updated. Loaded points are proposals; Save Wheel submits them.").into()
     });
     success
+}
+fn import(
+    panel: &mut oteryn_client_ui::wheel_allocation::WheelPanel,
+    code: &str,
+) -> Result<(), &'static str> {
+    if ["K0", "S0", "M0", "D0", "P0", "K1", "S1", "M1", "D1", "P1"]
+        .iter()
+        .any(|p| code.starts_with(p))
+    {
+        tibia_codes::import(panel, code)
+    } else {
+        panel.import_build(code)
+    }
+}
+/// The points of a build code or URL as this client writes them, without touching the draft.
+#[cfg(bevy_shell)]
+pub(in crate::play) fn points_code(
+    panel: &oteryn_client_ui::wheel_allocation::WheelPanel,
+    code: &str,
+) -> Result<String, &'static str> {
+    let mut copy = panel.clone();
+    import(&mut copy, code.trim())?;
+    Ok(copy.build_code())
 }
 fn update_book(
     path: &Path,
@@ -176,7 +203,7 @@ fn submit_shared(
     path: std::path::PathBuf,
     background: bool,
 ) {
-    if !matches!(action, 0 | 2 | 6) {
+    if !matches!(action, 0 | 2 | 6 | 8 | 9) {
         submit_at(&mut mailbox, action, &selected, &path);
         return;
     }

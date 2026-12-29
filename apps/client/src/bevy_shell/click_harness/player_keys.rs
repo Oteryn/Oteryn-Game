@@ -212,6 +212,12 @@ impl Client {
         self.button(ButtonState::Released)
     }
 
+    /// Clicks a physical pixel of the window with the right button.
+    pub fn player_right_click_at(&mut self, point: Vec2) -> TestResult {
+        self.move_to(point.round())?;
+        self.right_button_click()
+    }
+
     /// Clicks the centre of a world tile with the left button.
     pub fn player_tile_click(&mut self, x: i32, y: i32) -> TestResult {
         let point = {
