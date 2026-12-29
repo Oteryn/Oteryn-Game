@@ -298,7 +298,7 @@
       "next_topic": 1,
       "storage": [],
       "reply": [
-        "I have a letter for Chantalle. A postman must be above bribes."
+        "It is a letter from Venore for Chantalle. The trust placed in a postman is worth more than gold, you know?"
       ],
       "requires": [
         {
@@ -484,10 +484,10 @@
     {
       "npc": "oteryn:npc.percybald",
       "keywords": [
-        "test"
+        "yes"
       ],
-      "topic": 0,
-      "next_topic": 43,
+      "topic": 41,
+      "next_topic": 42,
       "storage": [
         {
           "track": "oteryn:quest-progress/quest/u8_2/the_thieves_guild_quest/mission04",
@@ -498,9 +498,8 @@
         }
       ],
       "reply": [
-        "I'll tell you a line from the script. Answer with the next line. Ready?"
-      ],
-      "any_topic": true
+        "Where should you wait when you are out of sight of the audience?"
+      ]
     },
     {
       "npc": "oteryn:npc.nurik",
