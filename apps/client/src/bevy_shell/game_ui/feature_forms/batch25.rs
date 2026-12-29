@@ -18,6 +18,7 @@ mod guild_founding;
 mod guild_war;
 mod guildhall;
 mod move_out;
+mod welcome_back;
 
 /// A UUIDv7 of this byte.
 const fn id(marker: u8) -> [u8; 16] {
