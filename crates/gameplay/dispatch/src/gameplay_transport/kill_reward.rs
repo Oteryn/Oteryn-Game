@@ -103,6 +103,10 @@ use oteryn_gameplay_dispatch_monsters::gameplay_transport::kill_reward::freeze_e
 pub(super) use oteryn_gameplay_dispatch_monsters::gameplay_transport::kill_reward::{
     BEFORE_ORDINARY_KILL_LANE, FORGE_LOOT_CHECKOUT, SOULPIT_ANIMUS_CHECKOUT, world_change_credits,
 };
+#[cfg(test)]
+tokio::task_local! {
+    pub(super) static VINTAGE_LOOT_BUSY: ();
+}
 pub use oteryn_gameplay_dispatch_monsters::gameplay_transport::kill_reward::{
     CorpseBind, KillRelease, KillSettle, bind_settled_corpse,
 };
@@ -1423,13 +1427,26 @@ impl DurableKillSettle<'_, '_, '_, '_> {
                         .cloned()
                 });
                 use crate::durability::world_event::vintage;
-                if row.corpse_item.is_some()
-                    && vintage::berry_drop_creature(&entry.creature)
-                    && admission
-                        .root
-                        .vintage_berry_season(admission.world_id, admission.reset_epoch)
-                        .await
-                        .unwrap_or(false)
+                let eligible_for_berries =
+                    row.corpse_item.is_some() && vintage::berry_drop_creature(&entry.creature);
+                let berry_season = if eligible_for_berries {
+                    let season = async {
+                        #[cfg(test)]
+                        if VINTAGE_LOOT_BUSY.try_with(|()| ()).is_ok() {
+                            return Err(DurabilityError::HolderBusy(
+                                crate::durability::HolderBusy::for_test(),
+                            ));
+                        }
+                        admission
+                            .root
+                            .vintage_berry_season(admission.world_id, admission.reset_epoch)
+                            .await
+                    };
+                    season.await?
+                } else {
+                    false
+                };
+                if berry_season
                     && let Some(item) = admission
                         .reward_table()
                         .admitted_source_item(REWARDS.berry_item)
