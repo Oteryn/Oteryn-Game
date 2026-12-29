@@ -842,7 +842,7 @@ async fn scenario(
         ),
     ] {
         let (actor, session) = players[index];
-        let result = crate::gameplay_transport::connection::FreshAdmissionAuthority::chat_intent(
+        let toggle = crate::gameplay_transport::connection::FreshAdmissionAuthority::chat_intent(
             &owner,
             actor,
             session,
@@ -851,8 +851,30 @@ async fn scenario(
                 mode: oteryn_protocol_oteryn::chat::ChatSpeechMode::Say,
                 text: text.into(),
             },
-        )
-        .await;
+        );
+        let result = if command_id == 4 && matches!(case, Case::Shared) {
+            let reference = crate::foundation::CommandRef::new(
+                session,
+                crate::foundation::CommandId::new(command_id).map_err(debug)?,
+            );
+            let (result, lost) = crate::durability::with_store_commit_ack_loss(
+                crate::durability::observe_store_command_commit(reference, |_| {}, toggle),
+            )
+            .await;
+            assert!(
+                lost,
+                "the shared-XP command committed before losing its reply"
+            );
+            let runtime = owner.runtime.lock().await;
+            let party = runtime
+                .cached_world_party(actor, session)
+                .map_err(debug)?
+                .ok_or("shared-XP party projection")?;
+            assert!(party.shared_xp_enabled);
+            result
+        } else {
+            toggle.await
+        };
         assert_eq!(result.disposition, expected);
         let enabled: bool = sqlx::query_scalar("SELECT shared_xp_enabled FROM game_parties")
             .fetch_one(&h.pool)

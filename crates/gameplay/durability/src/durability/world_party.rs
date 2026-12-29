@@ -629,18 +629,39 @@ async fn party_aggression_conflict(
     .await?)
 }
 
-async fn apply_world_party_command_inner(
+fn command_intent(
+    world: [u8; 16],
+    authority: &SpellItemAuthority,
+    action: &PartyAction,
+) -> Result<Vec<u8>> {
+    let command = authority.command();
+    serde_json::to_vec(&json!({
+        "schema": "WORLD_PARTY_COMMAND/v1",
+        "world": world,
+        "character": authority.character_id_bytes(),
+        "session": command.game_session_id().as_bytes(),
+        "command": command.command_id().get(),
+        "action": action,
+    }))
+    .map_err(|_| reject("party intent"))
+}
+
+pub async fn read_world_party_command_receipt_in_transaction(
     tx: &mut Transaction<'_, Postgres>,
     authority: &SpellItemAuthority,
-    action: PartyAction,
-    visible: Option<&QualifiedPartyVisibleTarget<'_>>,
-    eligibility: Option<&dyn PartyLogoutEligibility>,
-) -> Result<PreparedWorldPartyReceipt> {
-    let (world, channel) = owner(tx, authority).await?;
-    let character = authority.character_id_bytes();
-    let command = authority.command();
-    let intent=serde_json::to_vec(&json!({"schema":"WORLD_PARTY_COMMAND/v1","world":world,"character":character,"session":command.game_session_id().as_bytes(),"command":command.command_id().get(),"action":action})).map_err(|_|reject("party intent"))?;
-    let binding = Sha256::digest(&intent).to_vec();
+    action: &PartyAction,
+) -> Result<Option<PreparedWorldPartyReceipt>> {
+    let (world, _) = owner(tx, authority).await?;
+    let intent = command_intent(world, authority, action)?;
+    command_receipt(tx, authority.command(), &intent, &Sha256::digest(&intent)).await
+}
+
+async fn command_receipt(
+    tx: &mut Transaction<'_, Postgres>,
+    command: crate::foundation::CommandRef,
+    intent: &[u8],
+    binding: &[u8],
+) -> Result<Option<PreparedWorldPartyReceipt>> {
     let old=sqlx::query("SELECT receipt_id::text,intent,binding,result FROM game_world_party_receipts WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric")
   .bind(command.game_session_id().as_bytes().as_slice()).bind(command.command_id().get().to_string()).fetch_optional(&mut **tx).await?;
     if let Some(row) = old {
@@ -653,7 +674,26 @@ async fn apply_world_party_command_inner(
             &row.try_get::<Value, _>("result")?,
             true,
             uuid(row.try_get("receipt_id")?)?,
-        );
+        )
+        .map(Some);
+    }
+    Ok(None)
+}
+
+async fn apply_world_party_command_inner(
+    tx: &mut Transaction<'_, Postgres>,
+    authority: &SpellItemAuthority,
+    action: PartyAction,
+    visible: Option<&QualifiedPartyVisibleTarget<'_>>,
+    eligibility: Option<&dyn PartyLogoutEligibility>,
+) -> Result<PreparedWorldPartyReceipt> {
+    let (world, channel) = owner(tx, authority).await?;
+    let character = authority.character_id_bytes();
+    let command = authority.command();
+    let intent = command_intent(world, authority, &action)?;
+    let binding = Sha256::digest(&intent).to_vec();
+    if let Some(receipt) = command_receipt(tx, command, &intent, &binding).await? {
+        return Ok(receipt);
     }
     let leave_clear = if matches!(action, PartyAction::Leave) {
         let proof = eligibility.ok_or(reject("current logout-block owner unavailable"))?;
