@@ -466,7 +466,7 @@ fn convert(id: u32, object: AppearanceMsg) -> Option<Appearance> {
         unwrapable: flags.unwrap.unwrap_or(false),
         inscribed: flags.write.is_some()
             || flags.write_once.is_some()
-            || flags.lenshelp.and_then(|help| help.id) == Some(LENSHELP_READABLE),
+            || flags.lenshelp.as_ref().and_then(|help| help.id) == Some(LENSHELP_READABLE),
         timed: [
             flags.wearout,
             flags.clockexpire,
