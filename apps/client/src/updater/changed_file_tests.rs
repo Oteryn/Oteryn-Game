@@ -14,8 +14,8 @@ fn package(path: &Path, client: &[u8]) -> Result<(), Box<dyn Error>> {
         zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
     for (name, bytes) in [
         (CLIENT, client),
-        (ASSET, b"same theme"),
-        (NOTICE, b"same notice"),
+        (ASSET, b"same theme".as_slice()),
+        (NOTICE, b"same notice".as_slice()),
     ] {
         zip.start_file(name, options)?;
         zip.write_all(bytes)?;
