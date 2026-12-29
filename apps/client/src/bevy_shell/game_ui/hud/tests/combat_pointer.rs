@@ -113,7 +113,7 @@ fn quick_clicks_on_two_rows_are_both_sent_and_mark_the_last_target() -> TestResu
     let red = Color::srgb_u8(255, 0, 0);
     let lit = Color::srgb_u8(255, 136, 136);
     let grey = Color::srgb_u8(136, 136, 136);
-    scenario(|| {
+    scenario(move || {
         for size in SIZES {
             let first = row(7);
             let mut second = row(8);

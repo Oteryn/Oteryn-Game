@@ -171,12 +171,9 @@ fn feed(mut owner: NonSendMut<HostOwner>, time: Res<Time>, mut queue: ResMut<Que
             queue.learned_spells = None;
         }
         let preferences = &owner.settings.preferences.screenshots;
-        if notices.len() > existing_notices
+        let screenshot = notices.len() > existing_notices
             && preferences.on_achievement
-            && !preferences.automatic_disabled
-        {
-            owner.settings.request_screenshot();
-        }
+            && !preferences.automatic_disabled;
         // The options for a level and a skill take their screenshot.
         let skills = play.link.skill_progress_panel();
         notices.extend(
@@ -187,6 +184,9 @@ fn feed(mut owner: NonSendMut<HostOwner>, time: Res<Time>, mut queue: ResMut<Que
                     .map(|snapshot| snapshot.skills.map(|skill| skill.level)),
             ),
         );
+        if screenshot {
+            owner.settings.request_screenshot();
+        }
         if !banners_enabled {
             queue.pending.clear();
             queue.current = None;
