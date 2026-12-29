@@ -91,6 +91,7 @@ pub(super) fn project(
             focus.clear();
         }
         state.choice = None;
+        state.chord = None;
         state.generation = Some(generation);
         for parent in &navigation {
             commands.entity(parent).despawn_children();

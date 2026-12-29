@@ -52,9 +52,13 @@ fn a_hunt_report_without_a_path_goes_to_the_report_folder() -> TestResult {
         app.update();
         std::thread::yield_now();
     }
-    let file = std::fs::read_dir(folder.path().join("hunt-reports"))?
-        .next()
-        .ok_or("report")??;
+    let file = std::fs::read_dir(folder.path())?
+        .filter_map(Result::ok)
+        .find(|file| {
+            let name = file.file_name();
+            name.to_string_lossy().starts_with("Hunting_Session_")
+        })
+        .ok_or("report")?;
     assert!(std::fs::read_to_string(file.path())?.contains("Experience: 100 raw / 150 gained"));
     Ok(())
 }

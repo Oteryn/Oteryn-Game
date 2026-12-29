@@ -12,7 +12,7 @@ use tokio::sync::mpsc::UnboundedSender;
 #[path = "skills_stats.rs"]
 mod skills_stats;
 #[cfg(bevy_shell)]
-pub(crate) use skills_stats::GROUPS;
+pub(crate) use skills_stats::{CombatLine, GROUPS};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -49,7 +49,7 @@ pub(super) struct MailboxState {
     skills_speed: Option<u16>,
     level: Option<u32>,
     vocation: Option<u8>,
-    combat: [Option<String>; 3],
+    combat: [Option<Vec<skills_stats::CombatLine>>; 3],
     combat_pending: [bool; 3],
 }
 #[derive(Debug)]

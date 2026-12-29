@@ -117,19 +117,41 @@ impl PlayView {
         {
             return false;
         }
-        // The topmost corpse, also with a creature standing on it.
-        let Some(entity) = self.entities.iter().rev().find(|row| {
-            row.position.x == tile.x
-                && row.position.y == tile.y
-                && row.position.floor == self.floor
-                && row.kind == oteryn_session::EntityKind::Corpse
-        }) else {
+        let Some(corpse) = self.corpse_on(tile) else {
             // Classic controls also pick up a thing with the click that loots; the smart left
             // click does so when nothing else can be done with it.
             #[cfg(bevy_shell)]
             if classic && matches!(mode, SHIFT_CLICK_LOOT | LEFT_CLICK_LOOT) {
                 return self.loot_item(link, tile, mode == LEFT_CLICK_LOOT);
             }
+            return false;
+        };
+        self.loot_corpse(link, corpse);
+        true
+    }
+
+    /// The topmost corpse, also with a creature standing on it.
+    #[cfg(any(test, bevy_shell))]
+    pub(crate) fn corpse_on(
+        &self,
+        tile: oteryn_renderer::TileCoord,
+    ) -> Option<oteryn_session::EntityRef> {
+        self.entities
+            .iter()
+            .rev()
+            .find(|row| {
+                row.position.x == tile.x
+                    && row.position.y == tile.y
+                    && row.position.floor == self.floor
+                    && row.kind == oteryn_session::EntityKind::Corpse
+            })
+            .map(|row| row.entity)
+    }
+
+    /// Asks the server to quick loot a corpse in view; a refusal is the server's.
+    #[cfg(any(test, bevy_shell))]
+    pub(crate) fn loot_corpse(&self, link: &PlayLink, corpse: oteryn_session::EntityRef) -> bool {
+        let Some(entity) = self.entities.iter().find(|row| row.entity == corpse) else {
             return false;
         };
         use oteryn_client_ui::quick_loot::Action;
@@ -152,8 +174,7 @@ impl PlayView {
             ) => Action::Item(*handle),
             _ => Action::Corpse(entity.entity.identity),
         };
-        link.quick_loot_action(action);
-        true
+        link.quick_loot_action(action)
     }
     #[cfg(bevy_shell)]
     pub(crate) fn secondary_click_reserved_for_loot(&self) -> bool {

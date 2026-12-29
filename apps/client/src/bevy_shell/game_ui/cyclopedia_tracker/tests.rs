@@ -123,37 +123,61 @@ fn change(action: TrackerAction, key: &str) -> Result<Vec<u8>, Box<dyn std::erro
 }
 fn click(app: &mut App, boss: bool, action: &Action) -> TestResult {
     // Follow the player's path. ModalGuard intentionally blocks hidden controls.
-    if matches!(
-        action,
-        Action::Track
-            | Action::Refresh
-            | Action::Sort(_)
-            | Action::Reverse
-            | Action::HideCompleted(_)
-    ) {
-        let menu = app.world().resource::<State>().shown[usize::from(boss)]
-            .as_ref()
-            .ok_or("tracker closed")?
-            .menu;
-        if app.world().get::<Node>(menu).ok_or("menu missing")?.display == Display::None {
-            activate_control(app, boss, &Action::Menu)?;
+    match action {
+        Action::Refresh
+        | Action::Sort(_)
+        | Action::Direction(_)
+        | Action::HideCompleted(_)
+        | Action::KeyEditor => activate_control(app, boss, &Action::Menu)?,
+        Action::Track if editor(app, boss)? == Display::None => {
+            click(app, boss, &Action::KeyEditor)?;
         }
-        assert_eq!(
-            app.world().get::<Node>(menu).ok_or("menu missing")?.display,
-            Display::Flex
-        );
+        _ => {}
     }
     activate_control(app, boss, action)
 }
-fn activate_control(app: &mut App, boss: bool, action: &Action) -> TestResult {
-    let entity = app
-        .world_mut()
+/// Whether the creature key editor shows.
+fn editor(app: &App, boss: bool) -> Result<Display, Box<dyn std::error::Error>> {
+    let editor = app.world().resource::<State>().shown[usize::from(boss)]
+        .as_ref()
+        .ok_or("tracker closed")?
+        .editor;
+    Ok(app
+        .world()
+        .get::<Node>(editor)
+        .ok_or("editor missing")?
+        .display)
+}
+/// Whether the entry of the menu is checked.
+fn checked(app: &mut App, boss: bool, action: &Action) -> Result<bool, Box<dyn std::error::Error>> {
+    activate_control(app, boss, &Action::Menu)?;
+    let entry = control_entity(app, boss, action).ok_or("entry absent")?;
+    let checked = app.world().get::<bevy::ui::Checked>(entry).is_some();
+    close_menu(app, boss)?;
+    Ok(checked)
+}
+/// Closes the menu with the direction in use, which changes nothing.
+fn close_menu(app: &mut App, boss: bool) -> TestResult {
+    let owner = app.world().non_send::<HostOwner>();
+    let panel = owner
+        .play
+        .as_ref()
+        .ok_or("play")?
+        .link
+        .cyclopedia_tracker_panel();
+    let direction = Action::Direction(panel.reversed[usize::from(boss)]);
+    activate_control(app, boss, &direction)
+}
+fn control_entity(app: &mut App, boss: bool, action: &Action) -> Option<Entity> {
+    app.world_mut()
         .query::<(Entity, &Control)>()
         .iter(app.world())
         .find_map(|(entity, control)| {
             (control.boss == boss && control.action == *action).then_some(entity)
         })
-        .ok_or("control absent")?;
+}
+fn activate_control(app: &mut App, boss: bool, action: &Action) -> TestResult {
+    let entity = control_entity(app, boss, action).ok_or("control absent")?;
     app.world_mut().trigger(Activate { entity });
     // `finish` acts in PostUpdate; the window shows the result on the next frame.
     app.update();
@@ -237,7 +261,7 @@ fn tracker_windows_open_from_toolbar_track_stop_and_follow_domain_pushes() -> Te
     )?;
     assert!(shows(&mut app, "rat: 3/250 kills"), "{:?}", texts(&mut app));
 
-    click(&mut app, false, &Action::Menu)?;
+    click(&mut app, false, &Action::KeyEditor)?;
     let field = app
         .world_mut()
         .query::<(Entity, &KeyField)>()
@@ -351,20 +375,12 @@ fn window_texts(app: &mut App, boss: bool) -> Vec<String> {
     }
     out
 }
-fn control_disabled(
-    app: &mut App,
-    boss: bool,
-    action: &Action,
-) -> Result<bool, Box<dyn std::error::Error>> {
-    let entity = app
-        .world_mut()
-        .query::<(Entity, &Control)>()
-        .iter(app.world())
-        .find_map(|(entity, control)| {
-            (control.boss == boss && control.action == *action).then_some(entity)
-        })
-        .ok_or("control absent")?;
-    Ok(app.world().get::<InteractionDisabled>(entity).is_some())
+/// Whether the menu of the window disables Refresh, whose entry then carries no control.
+fn refresh_disabled(app: &mut App, boss: bool) -> Result<bool, Box<dyn std::error::Error>> {
+    activate_control(app, boss, &Action::Menu)?;
+    let disabled = control_entity(app, boss, &Action::Refresh).is_none();
+    close_menu(app, boss)?;
+    Ok(disabled)
 }
 fn refused(app: &mut App, outbox: &Outbox) {
     outbox.bevy_cyclopedia_tracker_result(&GatedCommandResult {
@@ -386,7 +402,7 @@ fn bestiary_tracker_key_editor_keeps_focus_and_text_across_domain_pushes() -> Te
         &outbox,
         &tracker(false, &[("oteryn:creature.rat", 3)]),
     )?;
-    click(&mut app, false, &Action::Menu)?;
+    click(&mut app, false, &Action::KeyEditor)?;
     let field = app
         .world_mut()
         .query::<(Entity, &KeyField)>()
@@ -455,8 +471,8 @@ fn opening_both_trackers_before_a_reply_reads_both_and_keeps_their_state_apart()
     // A Bosstiary request in flight leaves the Bestiary window usable.
     click(&mut app, true, &Action::Refresh)?;
     assert_eq!(command(&mut commands)?.kind, 384);
-    assert!(control_disabled(&mut app, true, &Action::Refresh)?);
-    assert!(!control_disabled(&mut app, false, &Action::Refresh)?);
+    assert!(refresh_disabled(&mut app, true)?);
+    assert!(!refresh_disabled(&mut app, false)?);
     // A Bestiary refresh waits for it and then goes out.
     click(&mut app, false, &Action::Refresh)?;
     assert!(commands.try_recv().is_err());
@@ -502,9 +518,16 @@ fn tracker_sort_and_hide_completed_controls_reorder_and_filter_rows() -> TestRes
         "wolf: 250/250 kills (complete)",
     );
     assert_eq!(rows(&mut app), [bear, rat, wolf]);
-    click(&mut app, false, &Action::Sort(TrackerSort::Kills))?;
+    click(&mut app, false, &Action::Sort(TrackerSort::Completion))?;
+    assert_eq!(rows(&mut app), [rat, bear, wolf]);
+    let completion = Action::Sort(TrackerSort::Completion);
+    assert!(checked(&mut app, false, &completion)?);
+    click(&mut app, false, &Action::Direction(true))?;
     assert_eq!(rows(&mut app), [wolf, bear, rat]);
-    assert!(shows(&mut app, "Sort: kills"));
+    // The direction in use stays when it is chosen again.
+    click(&mut app, false, &Action::Direction(true))?;
+    assert_eq!(rows(&mut app), [wolf, bear, rat]);
+    click(&mut app, false, &Action::Direction(false))?;
     // Kills left to the next stage: wolf none, rat 1 (to 5), bear 5 (to 25).
     click(&mut app, false, &Action::Sort(TrackerSort::Remaining))?;
     assert_eq!(rows(&mut app), [wolf, rat, bear]);
@@ -512,7 +535,7 @@ fn tracker_sort_and_hide_completed_controls_reorder_and_filter_rows() -> TestRes
     assert_eq!(rows(&mut app), [bear, rat, wolf]);
     click(&mut app, false, &Action::HideCompleted(true))?;
     assert_eq!(rows(&mut app), [bear, rat]);
-    assert!(shows(&mut app, "Show completed"));
+    assert!(checked(&mut app, false, &Action::HideCompleted(false))?);
     click(&mut app, false, &Action::HideCompleted(false))?;
     assert_eq!(rows(&mut app), [bear, rat, wolf]);
     assert!(commands.try_recv().is_err(), "sorting is local");
@@ -595,7 +618,7 @@ fn acquired_bestiary_field_accepts_typed_creature_key_and_tracks_it() -> TestRes
     toolbar(&mut app, "bestiary_tracker")?;
     assert_eq!(command(&mut commands)?.kind, 383);
     reply(&mut app, &outbox, &tracker(false, &[]))?;
-    click(&mut app, false, &Action::Menu)?;
+    click(&mut app, false, &Action::KeyEditor)?;
     let world = app.world_mut();
     let field = world
         .query_filtered::<Entity, With<KeyField>>()
@@ -644,7 +667,7 @@ fn percentage_control_orders_by_fraction_and_reverses() -> TestResult {
             .collect::<Vec<_>>()
     };
     assert_eq!(rows(&mut app), ["bear: 20/250 kills", "rat: 10/10 kills"]);
-    click(&mut app, false, &Action::Reverse)?;
+    click(&mut app, false, &Action::Direction(true))?;
     assert_eq!(rows(&mut app), ["rat: 10/10 kills", "bear: 20/250 kills"]);
     Ok(())
 }
@@ -813,27 +836,90 @@ fn tracker_options_start_closed_and_toggle_without_network_requests() -> TestRes
     toolbar(&mut app, "bestiary_tracker")?;
     assert_eq!(command(&mut commands)?.kind, 383);
     reply(&mut app, &outbox, &tracker(false, &[]))?;
-    assert!(!control_disabled(&mut app, false, &Action::Refresh)?);
-    let menu = app.world().resource::<State>().shown[0]
-        .as_ref()
-        .ok_or("tracker")?
-        .menu;
-    assert_eq!(
-        app.world().get::<Node>(menu).ok_or("menu")?.display,
-        Display::None
-    );
-    activate_control(&mut app, false, &Action::Refresh)?;
-    assert!(
-        commands.try_recv().is_err(),
-        "hidden refresh submitted a request"
-    );
+    assert!(control_entity(&mut app, false, &Action::Refresh).is_none());
+    assert!(!refresh_disabled(&mut app, false)?);
+    assert_eq!(editor(&app, false)?, Display::None);
     for expected in [Display::Flex, Display::None] {
-        click(&mut app, false, &Action::Menu)?;
-        assert_eq!(
-            app.world().get::<Node>(menu).ok_or("menu")?.display,
-            expected
-        );
+        click(&mut app, false, &Action::KeyEditor)?;
+        assert_eq!(editor(&app, false)?, expected);
         assert!(commands.try_recv().is_err());
     }
     Ok(())
+}
+
+fn row(name: &'static str) -> impl Fn(&mut App) -> Option<Entity> {
+    move |app| {
+        let world = app.world_mut();
+        world
+            .query::<(Entity, &menu::Tracked)>()
+            .iter(world)
+            .find_map(|(entity, row)| {
+                matches!(&row.0.action, Action::Stop(key) if key.ends_with(name)).then_some(entity)
+            })
+    }
+}
+
+/// `onTrackerClick` and `createTrackerContextMenu` of `modules/game_cyclopedia`.
+#[test]
+fn a_right_click_stops_tracking_and_the_menu_button_orders_the_rows() -> TestResult {
+    use crate::bevy_shell::click_harness::{Client, SIZES, scenario};
+    scenario(|| {
+        let mut client = Client::new(SIZES[1], |owner, outbox| {
+            outbox.bevy_cyclopedia_tracker_initialize();
+            super::toggle(owner, false);
+            Ok(())
+        })?;
+        let sent = |client: &mut Client| {
+            client.command("a tracker request", |command| match command {
+                PlayCommand::Feature(command) if command.kind == 383 => Some(command.payload),
+                _ => None,
+            })
+        };
+        assert!(sent(&mut client)?.is_empty(), "the window reads the list");
+        client
+            .outbox
+            .bevy_cyclopedia_tracker_result(&GatedCommandResult {
+                command_id: 1,
+                server_sequence: 1,
+                status: CommandStatus::Accepted,
+                payload: encode_snapshot(&tracker(
+                    false,
+                    &[("oteryn:creature.bear", 20), ("oteryn:creature.rat", 100)],
+                ))
+                .ok_or("snapshot")?,
+            });
+        client.scroll_sidebar_to("the tracker", row("rat"))?;
+        client.click("the menu button", |app| {
+            control_entity(app, false, &Action::Menu)
+        })?;
+        assert_eq!(
+            client.menu_rows(),
+            [
+                "sort by name [x]",
+                "sort by completion percentage",
+                "sort by remaining kills",
+                "-",
+                "sort by ascending [x]",
+                "sort by descending",
+                "-",
+                "Hide completed",
+                "Refresh",
+                "Creature key",
+            ]
+        );
+        client.choose("sort by descending")?;
+        client.wait("the rows in the other order", |app| {
+            let text = window_texts(app, false);
+            let place = |name: &str| text.iter().position(|text| text.starts_with(name));
+            place("rat") < place("bear")
+        })?;
+        client.player_right_click("the rat", row("rat"))?;
+        assert_eq!(client.menu_rows(), ["stop Tracking rat"]);
+        client.choose("stop Tracking rat")?;
+        assert_eq!(
+            sent(&mut client)?,
+            change(TrackerAction::Remove, "oteryn:creature.rat")?
+        );
+        Ok(())
+    })
 }

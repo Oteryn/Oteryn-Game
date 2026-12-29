@@ -614,10 +614,17 @@ fn loot_rows(
         text(commands, skin, body, &loot.feedback);
     }
     for (index, drop) in panel.catalogue.drops.iter().enumerate() {
-        text(commands, skin, body, &drop.label);
         let Some(definition) = drop.definition else {
+            text(commands, skin, body, &drop.label);
             continue;
         };
+        loot_menu::line(
+            commands,
+            skin,
+            body,
+            (control.generation, definition),
+            &drop.label,
+        );
         let row = commands
             .spawn(Node {
                 flex_wrap: FlexWrap::Wrap,

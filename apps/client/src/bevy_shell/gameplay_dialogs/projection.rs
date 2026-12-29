@@ -73,7 +73,7 @@ pub(super) fn project(
         let (rotate, wrap) = owner.furniture(menu.as_deref());
         let mut entries = context_items(&request.content, rotate, wrap);
         request.extras.apply(&mut entries);
-        if request.extras.npc_name.is_some() {
+        if request.extras.npc_row {
             entries.retain(|(_, c)| {
                 matches!(
                     c,
@@ -85,27 +85,26 @@ pub(super) fn project(
                 Choice::Follow | Choice::StopFollow => 1,
                 _ => 2,
             });
-            entries.push((super::popup::Item::entry("Copy Name"), Choice::CopyName));
+            if request.extras.name.is_some() {
+                entries.push((super::popup::Item::entry("Copy Name"), Choice::CopyName));
+            }
         }
-        let entries = if request.rotation.is_some() {
-            let mut entries = entries;
+        if request.rotation.is_some() {
+            // One Rotate: the generic command serves what the house window would.
+            entries.retain(|(_, choice)| !matches!(choice, Choice::Rotate));
             let index = entries
                 .iter()
-                .position(|(_, choice)| {
-                    matches!(choice, Choice::Rotate | Choice::Wrap | Choice::Browse)
-                })
+                .position(|(_, choice)| matches!(choice, Choice::Wrap | Choice::Browse))
                 .unwrap_or(entries.len());
-            if let Some((item, Choice::Rotate)) = entries.get_mut(index) {
-                *item = super::popup::Item::entry("Rotate house furniture");
-            }
             entries.insert(
                 index,
                 (super::popup::Item::entry("Rotate"), Choice::RotateItem),
             );
-            entries
-        } else {
-            entries
-        };
+        }
+        request.items.apply(&mut entries);
+        for (item, _) in &mut entries {
+            item.hint_for(owner.settings.preferences.controls.scheme);
+        }
         let items: Vec<_> = entries.iter().map(|(item, _)| item.context_row()).collect();
         let look = super::popup::Look {
             font: skin.font.clone(),
@@ -234,9 +233,9 @@ pub(super) fn project(
     focus.set(confirm.unwrap_or(cancel), FocusCause::Navigated);
 }
 
-/// A click outside the popup closes it without choosing.
+/// A press outside the popup closes it without choosing.
 fn dismiss(
-    event: On<bevy::picking::events::PointerClick>,
+    event: On<bevy::picking::events::PointerPress>,
     replies: Query<&Reply>,
     mut owner: NonSendMut<HostOwner>,
     modal: super::super::game_ui::modal::ModalGuard,
@@ -256,13 +255,13 @@ const USE: &str = "Ctrl";
 const ATTACK: &str = "Alt";
 
 /// The popup rows of a context menu in Tibia Global order, each with the choice it makes.
-/// Items and ground: Look, Use, Use with, Open, then Rotate, Wrap/Unwrap, Browse Field and
+/// Items and ground: Look, Use, Use with, Open, then Rotate, Wrap, Browse Field and
 /// Trade with. Creatures and players: Attack, Follow, Look, Message to, Add to VIP list, Ignore,
 /// Invite to Party, then Inspect, Report and Copy Name.
 pub(super) fn context_items(
     content: &Content,
     rotate: bool,
-    wrap: bool,
+    wrap: Option<&'static str>,
 ) -> Vec<(super::popup::Item, Choice)> {
     use super::popup::Item;
     use oteryn_client_runtime::world_interaction::Action;
@@ -322,7 +321,7 @@ pub(super) fn context_items(
         first.push((Item::entry("Use rune ..."), choice));
     }
     if let Some(choice) = find(Action::Open) {
-        first.push((Item::entry("Open"), choice));
+        first.push((Item::shortcut("Open", USE), choice));
     }
     // Remaining owner entries (a bed's sleep choices) keep their own captions, after Open.
     for (index, action, label) in &entries {
@@ -339,8 +338,8 @@ pub(super) fn context_items(
     if rotate {
         world.push((Item::entry("Rotate"), Choice::Rotate));
     }
-    if wrap {
-        world.push((Item::entry("Wrap/Unwrap"), Choice::Wrap));
+    if let Some(caption) = wrap {
+        world.push((Item::entry(caption), Choice::Wrap));
     }
     if browse.is_some() {
         world.push((Item::entry("Browse Field"), Choice::Browse));

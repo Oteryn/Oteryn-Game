@@ -1,5 +1,5 @@
-//! The Battle List widget (BattleList.qml): a row of 20x20 filter buttons, a menu with the saved lists and
-//! the list editor (which holds the sort order), and 20 px creature rows on a 25 px pitch. Live rows retain both the admitted session and target generation.
+//! The Battle List widget (BattleList.qml): a row of 20x20 filter buttons, a menu with the sort orders and
+//! the list editor, and 20 px creature rows on a 25 px pitch. Live rows retain both the admitted session and target generation.
 #[path = "battle/filter_icon.rs"]
 mod filter_icon;
 #[path = "battle/glyphs.rs"]
@@ -9,6 +9,8 @@ pub(in crate::bevy_shell::game_ui) use glyphs::Glyphs;
 pub(super) mod live_status;
 #[path = "battle/marks.rs"]
 pub(super) mod marks;
+#[path = "battle/menu.rs"]
+pub(super) mod menu;
 #[path = "battle/portrait.rs"]
 pub(super) mod portrait;
 #[path = "battle/row_widget.rs"]
@@ -37,11 +39,6 @@ fn battle_label(source: &'static str) -> &'static str {
         "Hide monks" => "Ukryj mnichów",
         "Hide monsters" => "Ukryj potwory",
         "Battle list menu" => "Menu listy walki",
-        "Show filters" => "Pokaż filtry",
-        "Hide filters" => "Ukryj filtry",
-        "Next target" => "Następny cel",
-        "Previous target" => "Poprzedni cel",
-        "Edit Lists…" => "Edytuj listy…",
         _ => localization::tr(source),
     }
 }
@@ -56,7 +53,6 @@ pub(super) struct Snapshot {
     live_status: (bool, bool),
     active: usize,
     lists: Vec<BattleListPreferences>,
-    menu: bool,
     entries: Vec<(RowKey, Entity)>,
 }
 /// Everything a row bakes in at spawn. An unchanged row is kept across rebuilds, so a click
@@ -70,9 +66,6 @@ struct RowKey {
     name: String,
     live_status: (bool, bool),
 }
-/// Whether the battle list menu is open.
-#[derive(Resource, Default)]
-pub(super) struct Menu(pub bool);
 /// Quick filters in the battle header. The list editor holds the full filter set.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Filter {
@@ -435,7 +428,6 @@ pub(super) fn project(
         Option<Res<super::super::art::LocalIcons>>,
         Option<Res<Assets<Image>>>,
     ),
-    menu: Res<Menu>,
     mut shown: Local<Snapshot>,
     actions: Query<(Entity, &HudAction, Has<InteractionDisabled>)>,
     mut health: Query<(&HealthFill, &mut Node, &mut BackgroundColor)>,
@@ -587,7 +579,6 @@ pub(super) fn project(
         && same_rows
         && shown.active == active
         && shown.lists == lists
-        && shown.menu == menu.0
     {
         return;
     }
@@ -706,7 +697,7 @@ pub(super) fn project(
                 Some((spec.abbreviation, spec.label)),
             )
         });
-    let menu_slot = (Command::BattleMenu, "battle-sort", menu.0, None);
+    let menu_slot = (Command::BattleMenu, "battle-sort", false, None);
     for (position, (command, key, on, caption)) in buttons.chain([menu_slot]).enumerate() {
         if docked && matches!(command, Command::BattleMenu) {
             continue;
@@ -768,53 +759,6 @@ pub(super) fn project(
             .entity(if second { second_row } else { first_row })
             .add_child(slot);
     }
-    if menu.0 {
-        let entries = commands
-            .spawn((
-                Name::new("Battle list menu"),
-                source::frame(skins.frame.clone(), [4.; 4]),
-                Node {
-                    width: percent(100.),
-                    flex_shrink: 0.,
-                    flex_direction: FlexDirection::Column,
-                    padding: UiRect::all(px(3.)),
-                    row_gap: px(1.),
-                    ..default()
-                },
-            ))
-            .id();
-        order.push(entries);
-        let mut items: Vec<(Command, String)> = lists
-            .iter()
-            .enumerate()
-            .map(|(index, list)| {
-                let mark = if index == active { "• " } else { "" };
-                (Command::BattleList(index), format!("{mark}{}", list.name))
-            })
-            .collect();
-        let toggle = if current.is_some_and(|list| list.filters_collapsed) {
-            "Show filters"
-        } else {
-            "Hide filters"
-        };
-        items.push((Command::BattleToggleFilters, battle_label(toggle).into()));
-        items.push((
-            Command::BattleCycle(false),
-            battle_label("Next target").into(),
-        ));
-        items.push((
-            Command::BattleCycle(true),
-            battle_label("Previous target").into(),
-        ));
-        items.push((
-            Command::BattleListEditor,
-            battle_label("Edit Lists…").to_owned(),
-        ));
-        for (command, caption) in items {
-            let entry = button(&mut commands, &skins, generation, command, &caption, 156.);
-            commands.entity(entries).add_child(entry);
-        }
-    }
     for (index, (group, keys)) in groups.iter().zip(keys).enumerate() {
         if groups.len() > 1 {
             let header = button(
@@ -868,7 +812,6 @@ pub(super) fn project(
     shown.rows = rows;
     shown.active = active;
     shown.lists = lists;
-    shown.menu = menu.0;
 }
 
 pub(super) fn pvp_controls(

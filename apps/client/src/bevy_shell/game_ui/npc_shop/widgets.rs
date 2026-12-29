@@ -18,9 +18,6 @@ pub(super) struct Widgets {
     pub shop_controls: Entity,
     pub conversation: conversation::Widgets,
 }
-#[derive(Component)]
-pub(super) struct OptionCaption(pub Kind);
-
 pub(super) fn build(
     commands: &mut Commands,
     skin: &Skins,
@@ -116,51 +113,16 @@ pub(super) fn build(
         })
         .id();
     commands.entity(details).add_child(shop_controls);
-    for (kind, caption) in [
-        (Kind::IgnoreCapacity, "Ignore capacity"),
-        (Kind::OnlyOwned, "Only owned"),
-    ]
-    .into_iter()
-    .chain(
-        options_selected
-            .then_some([
-                (Kind::BuyInBackpacks, "Buy in backpacks"),
-                (Kind::IncludeEquipped, "Include equipped in Sell All"),
-            ])
-            .into_iter()
-            .flatten(),
-    ) {
-        let button = action(
-            commands,
-            skin,
-            shop_controls,
-            generation,
-            kind,
-            caption,
-            180.,
-        );
-        commands.entity(button).with_children(|parent| {
-            parent.spawn((
-                OptionCaption(kind),
-                source::text("", source::font(skin.font.clone(), false)),
-            ));
-        });
-    }
-    for (kind, caption) in [
-        (Kind::SortName, "Sort by name"),
-        (Kind::SortPrice, "Sort by price"),
-        (Kind::SortWeight, "Sort by weight"),
-    ] {
-        action(
-            commands,
-            skin,
-            shop_controls,
-            generation,
-            kind,
-            caption,
-            180.,
-        );
-    }
+    let options = action(
+        commands,
+        skin,
+        shop_controls,
+        generation,
+        Kind::Options,
+        crate::bevy_shell::gameplay_dialogs::popup::context_caption("Options", "Opcje"),
+        130.,
+    );
+    commands.entity(options).observe(menu::options);
     if !options_selected {
         label(
             commands,
@@ -325,6 +287,7 @@ pub(super) fn rows(
                 }),
             ))
             .observe(activate)
+            .observe(menu::offer)
             .id();
         commands.entity(parent).add_child(button);
         let icon = commands

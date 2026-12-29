@@ -7,6 +7,20 @@ use oteryn_client_ui_bevy as source;
 mod cursor;
 pub(in crate::bevy_shell) mod projection;
 
+/// The tooltip of a window part, shown beside the pointer after the player's delay. An empty
+/// text shows nothing. The part also needs `Hovered`.
+#[derive(Component, Default, PartialEq, Eq)]
+pub(in crate::bevy_shell) struct Hint(pub(in crate::bevy_shell) String);
+
+impl Hint {
+    /// Writes the text only when it differs, so an unchanged part stays unchanged.
+    pub(in crate::bevy_shell) fn show(hint: &mut Mut<Self>, text: impl AsRef<str>) {
+        if hint.0 != text.as_ref() {
+            hint.0 = text.as_ref().to_owned();
+        }
+    }
+}
+
 #[derive(Component)]
 struct HintRoot;
 #[derive(Component)]
@@ -51,6 +65,22 @@ impl Default for HintState {
         }
     }
 }
+/// The tooltip that the player reads.
+#[cfg(test)]
+pub(in crate::bevy_shell) fn shown_text(app: &mut App) -> Option<String> {
+    let world = app.world_mut();
+    let shown = world
+        .query_filtered::<&Node, With<HintRoot>>()
+        .iter(world)
+        .any(|node| node.display == Display::Flex);
+    let text = world
+        .query_filtered::<&Text, With<HintText>>()
+        .iter(world)
+        .next()
+        .map(|text| text.0.clone());
+    text.filter(|text| shown && !text.is_empty())
+}
+
 pub(super) fn install(app: &mut App) {
     app.init_resource::<HintState>()
         .add_systems(Startup, cursor::setup)

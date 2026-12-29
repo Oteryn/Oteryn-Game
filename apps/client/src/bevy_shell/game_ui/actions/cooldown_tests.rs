@@ -57,12 +57,13 @@ fn render_events(
     Ok(())
 }
 
-fn fill_widths(app: &mut App) -> Vec<Val> {
+/// The share of each icon that is still dark, in percent.
+fn dark_shares(app: &mut App) -> Vec<f32> {
     app.world_mut()
-        .query::<(&Name, &Node)>()
+        .query::<(&Name, &BackgroundGradient)>()
         .iter(app.world())
         .filter(|(name, _)| name.as_str() == "Cooldown remaining")
-        .map(|(_, node)| node.width)
+        .filter_map(|(_, shade)| cooldown::swept(shade))
         .collect()
 }
 
@@ -105,26 +106,29 @@ fn native_cooldown_strip_keeps_groups_expires_spells_and_clears_on_disconnect() 
     // The old text projection has no icons or graphical timer fills.
     let entity = named(&mut app, "Cooldown group 2").ok_or("missing persistent group icon")?;
     assert!(named(&mut app, "Cooldown spell 71").is_some());
-    let fills = fill_widths(&mut app);
-    assert_eq!(fills.len(), 2);
-    assert!(
-        fills
-            .iter()
-            .all(|width| matches!(width, Val::Percent(value) if *value > 0. && *value <= 100.))
-    );
+    let shares = dark_shares(&mut app);
+    assert_eq!(shares.len(), 2);
+    assert!(shares.iter().all(|share| *share > 0. && *share <= 100.));
     assert!(has_image_rect(&mut app, Rect::new(20., 20., 40., 40.)));
     // Confirmed replacements advance the clock without sleeps or local cast prediction.
     replace(&mut app, &outbox, 2, 50100, vec![group()])?;
     assert_eq!(named(&mut app, "Cooldown group 2"), Some(entity));
     assert!(
-        fill_widths(&mut app)
+        dark_shares(&mut app)
             .iter()
-            .any(|width| matches!(width, Val::Percent(value) if *value > 0. && *value <= 50.))
+            .any(|share| *share > 0. && *share <= 50.)
     );
     replace(&mut app, &outbox, 3, 100200, vec![])?;
     assert_eq!(named(&mut app, "Cooldown group 2"), Some(entity));
     assert!(named(&mut app, "Cooldown spell 71").is_none());
-    assert_eq!(fill_widths(&mut app), [percent(0.)]);
+    assert!(matches!(dark_shares(&mut app).as_slice(), [share] if share.abs() < 0.01));
+    // A group at rest is at half strength.
+    assert!(
+        app.world_mut()
+            .query::<(&ImageNode, &ChildOf)>()
+            .iter(app.world())
+            .any(|(image, parent)| parent.parent() == entity && image.color.alpha() == 0.5)
+    );
     assert!(has_image_rect(&mut app, Rect::new(20., 0., 40., 20.)));
     {
         let mut owner = app.world_mut().non_send_mut::<HostOwner>();
@@ -261,11 +265,25 @@ fn slot_timer_formats_follow_independent_settings() -> TestResult {
                 != Display::None,
             graphical
         );
+        // The seconds stand in the middle of the slot.
+        assert_eq!(
+            app.world_mut()
+                .query::<(&SlotSeconds, &Text)>()
+                .iter(app.world())
+                .any(|(slot, text)| slot.0 == 0 && text.0 == "50s"),
+            numbers
+        );
         let overlay = named(&mut app, "Action slot 1 cooldown").ok_or("slot timer")?;
         let node = app.world().get::<Node>(overlay).ok_or("overlay node")?;
         assert_eq!(node.display != Display::None, graphical);
         if graphical {
-            assert!(matches!(node.height, Val::Percent(p) if p > 0. && p <= 100.));
+            assert_eq!(node.height, percent(100.));
+            let share = app
+                .world()
+                .get::<BackgroundGradient>(overlay)
+                .and_then(cooldown::swept)
+                .ok_or("the sweep")?;
+            assert!(share > 0. && share <= 100.);
         }
     }
     Ok(())
@@ -440,9 +458,7 @@ async fn cooldown_strip_from_wire() -> Result<(), Box<dyn std::error::Error + Se
     render_events(&mut app, &outbox, events).map_err(|error| error.to_string())?;
     let icon =
         named(&mut app, "Cooldown group 2").ok_or("sparse update did not create group icon")?;
-    assert!(
-        matches!(fill_widths(&mut app).as_slice(), [Val::Percent(width)] if (98. ..=100.).contains(width))
-    );
+    assert!(matches!(dark_shares(&mut app).as_slice(), [share] if (98. ..=100.).contains(share)));
 
     let server_started_ms = 1_000_000;
     let absolute = payload(
@@ -456,9 +472,9 @@ async fn cooldown_strip_from_wire() -> Result<(), Box<dyn std::error::Error + Se
     let events = session.wait_for_events(deadline).await?;
     render_events(&mut app, &outbox, events).map_err(|error| error.to_string())?;
     assert_eq!(named(&mut app, "Cooldown group 2"), Some(icon));
-    let fills = fill_widths(&mut app);
+    let fills = dark_shares(&mut app);
     assert!(
-        matches!(fills.as_slice(), [Val::Percent(width)] if (48. ..=50.).contains(width)),
+        matches!(fills.as_slice(), [share] if (47.9..=50.1).contains(share)),
         "expected half of the original cooldown, got {fills:?}",
     );
     Ok(())

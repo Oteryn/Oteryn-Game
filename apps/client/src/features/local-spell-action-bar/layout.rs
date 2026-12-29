@@ -3,7 +3,10 @@
 use super::assignments::BarActions;
 #[cfg(bevy_shell)]
 use crate::play::feature_0287_actor_spell_catalog::view::ArchiveBindings;
-use crate::play::{PlayLink, SettingsState, mailbox::{Mailbox, lock}};
+use crate::play::{
+    PlayLink, SettingsState,
+    mailbox::{Mailbox, lock},
+};
 use serde::{Deserialize, Serialize};
 
 pub const ROW_SLOTS: usize = 50;
@@ -56,7 +59,7 @@ impl Default for BarLayout {
             .map(|dock| RowLayout {
                 dock,
                 enabled: false,
-                locked: true,
+                locked: false,
                 offset: 0,
                 count: default_count(),
             }),
@@ -121,7 +124,10 @@ pub enum BarGesture {
 fn visible_layout(mailbox: &Mailbox) -> BarLayout {
     let mut layout = mailbox.bar_actions.layout.clone();
     for (index, row) in layout.rows.iter_mut().enumerate() {
-        row.enabled = mailbox.local_preferences.action_bar.row_enabled(index, row.enabled);
+        row.enabled = mailbox
+            .local_preferences
+            .action_bar
+            .row_enabled(index, row.enabled);
     }
     layout
 }
@@ -155,11 +161,18 @@ impl PlayLink {
             let allowed = {
                 let mailbox = lock(&self.mailbox);
                 let index = slot / ROW_SLOTS;
-                mailbox.bar_actions.layout.rows.get(index).is_some_and(|row| {
-                    mailbox.local_preferences.action_bar.row_enabled(index, row.enabled)
-                        && row.locked
-                        && slot % ROW_SLOTS < usize::from(row.count)
-                })
+                mailbox
+                    .bar_actions
+                    .layout
+                    .rows
+                    .get(index)
+                    .is_some_and(|row| {
+                        mailbox
+                            .local_preferences
+                            .action_bar
+                            .row_enabled(index, row.enabled)
+                            && slot % ROW_SLOTS < usize::from(row.count)
+                    })
             };
             if !allowed {
                 return false;
@@ -259,11 +272,16 @@ impl PlayLink {
             BarGesture::Swap { from, to } => {
                 if [from, to].iter().any(|slot| {
                     let index = slot / ROW_SLOTS;
-                    mailbox.bar_actions.layout.rows.get(index).is_none_or(|row| {
-                        !preferences.row_enabled(index, row.enabled)
-                            || row.locked
-                            || slot % ROW_SLOTS >= usize::from(row.count)
-                    })
+                    mailbox
+                        .bar_actions
+                        .layout
+                        .rows
+                        .get(index)
+                        .is_none_or(|row| {
+                            !preferences.row_enabled(index, row.enabled)
+                                || row.locked
+                                || slot % ROW_SLOTS >= usize::from(row.count)
+                        })
                 }) {
                     return false;
                 }

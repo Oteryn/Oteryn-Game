@@ -1,0 +1,248 @@
+//! The menu of a container's Sort button (`showContainersContextMenu` of `game_containers`).
+use super::super::install::{ToolUi, sort_container};
+use super::*;
+use crate::bevy_shell::{
+    game_ui::hud_panes::context_menu,
+    gameplay_dialogs::popup::{Item, context_caption},
+};
+use bevy::ui::{InteractionDisabled, UiGlobalTransform};
+use oteryn_client_runtime::container_sort::SortKey;
+use oteryn_session::{ItemHandle, container_tree::ContainerView};
+
+/// The Sort button of a container window.
+#[derive(Component)]
+pub(super) struct Launch {
+    pub generation: u64,
+    pub view: u8,
+    pub handle: ItemHandle,
+}
+#[derive(Clone, Copy)]
+enum Kind {
+    Sort(SortKey, bool),
+    ContainersFirst,
+    Nested,
+    Manual,
+    MoveContents,
+    MoveNested,
+}
+#[derive(Component)]
+pub(super) struct Entry {
+    generation: u64,
+    view: u8,
+    handle: ItemHandle,
+    kind: Kind,
+}
+
+fn playing(owner: &HostOwner, generation: u64) -> Option<&super::super::super::owner::ActivePlay> {
+    if generation != owner.generation() || owner.modal_active() {
+        return None;
+    }
+    owner
+        .play
+        .as_ref()
+        .filter(|play| !play.view.gameplay_input_blocked(&play.link))
+}
+fn container(
+    play: &super::super::super::owner::ActivePlay,
+    id: (u8, ItemHandle),
+) -> Option<ContainerView> {
+    play.link
+        .container_panel()
+        .views?
+        .views
+        .into_iter()
+        .find(|view| (view.view_id, view.container_handle) == id && view.browse.is_none())
+}
+
+pub(super) fn open(
+    event: On<Activate>,
+    guard: ModalGuard,
+    owner: NonSend<HostOwner>,
+    ui: Res<InventoryUi>,
+    buttons: Query<(
+        &Launch,
+        Has<InteractionDisabled>,
+        &ComputedNode,
+        &UiGlobalTransform,
+    )>,
+    (skins, scale, mut seeded): (Res<Skins>, Option<Res<UiScale>>, Local<Option<u64>>),
+    mut commands: Commands,
+) {
+    let Ok((launch, false, node, place)) = buttons.get(event.entity) else {
+        return;
+    };
+    let Some(play) = playing(&owner, launch.generation).filter(|_| guard.allows(event.entity))
+    else {
+        return;
+    };
+    let Some(view) = container(play, (launch.view, launch.handle)) else {
+        return;
+    };
+    // The check starts from the saved option and keeps the player's choice for the session.
+    if *seeded != Some(launch.generation) {
+        *seeded = Some(launch.generation);
+        play.link
+            .seed_container_sort_recursive(owner.settings.preferences.gameplay.sort_recursive);
+    }
+    let mode = play.link.container_manual_sort_mode();
+    let nested = play.link.container_sort_panel().fields[3] == "1";
+    let (first, move_nested) = ui
+        .windows
+        .get(&launch.view)
+        .map_or((false, true), |window| {
+            (window.containers_first, window.move_nested)
+        });
+    let entry = |kind| Entry {
+        generation: launch.generation,
+        view: launch.view,
+        handle: launch.handle,
+        kind,
+    };
+    let sorting = |kind| (!mode.active()).then(|| entry(kind));
+    let mut rows = Vec::new();
+    for (key, [up, down]) in [
+        (
+            SortKey::Name,
+            [
+                ("Sort Ascending by Name", "Sortuj rosnąco według nazwy"),
+                ("Sort Descending by Name", "Sortuj malejąco według nazwy"),
+            ],
+        ),
+        (
+            SortKey::Weight,
+            [
+                ("Sort Ascending by Weight", "Sortuj rosnąco według wagi"),
+                ("Sort Descending by Weight", "Sortuj malejąco według wagi"),
+            ],
+        ),
+        (
+            SortKey::Expiry,
+            [
+                ("Sort Ascending by Expiry", "Sortuj rosnąco według czasu"),
+                ("Sort Descending by Expiry", "Sortuj malejąco według czasu"),
+            ],
+        ),
+        (
+            SortKey::StackSize,
+            [
+                (
+                    "Sort Ascending by Stack Size",
+                    "Sortuj rosnąco według ilości",
+                ),
+                (
+                    "Sort Descending by Stack Size",
+                    "Sortuj malejąco według ilości",
+                ),
+            ],
+        ),
+    ] {
+        for ((en, pl), descending) in [(up, false), (down, true)] {
+            rows.push((
+                Item::entry(context_caption(en, pl)),
+                sorting(Kind::Sort(key, descending)),
+            ));
+        }
+    }
+    rows.push((Item::Separator, None));
+    rows.push((
+        Item::check(
+            context_caption("Sort Containers First", "Najpierw pojemniki"),
+            first,
+        ),
+        sorting(Kind::ContainersFirst),
+    ));
+    rows.push((
+        Item::check(
+            context_caption("Sort Nested Containers", "Sortuj zagnieżdżone pojemniki"),
+            nested,
+        ),
+        sorting(Kind::Nested),
+    ));
+    if mode.selected {
+        rows.push((
+            Item::check(
+                context_caption("Use Manual Sort Mode", "Ręczne układanie"),
+                mode.active(),
+            ),
+            Some(entry(Kind::Manual)),
+        ));
+    }
+    rows.push((Item::Separator, None));
+    rows.push((
+        Item::entry(context_caption(
+            "Move Contents to 'Obtain' Containers",
+            "Przenieś zawartość do pojemników na łupy",
+        )),
+        (!view.entries.is_empty()).then(|| entry(Kind::MoveContents)),
+    ));
+    rows.push((
+        Item::check(
+            context_caption("Move Nested Containers", "Przenoś zagnieżdżone pojemniki"),
+            move_nested,
+        ),
+        Some(entry(Kind::MoveNested)),
+    ));
+    let scale = scale.as_deref();
+    let at = context_menu::below(node, place, scale);
+    let opened = context_menu::open(&mut commands, &skins, (at, scale), rows);
+    for entity in opened.entries {
+        commands.entity(entity).observe(choose);
+    }
+}
+
+fn choose(
+    event: On<Activate>,
+    guard: ModalGuard,
+    entries: Query<&Entry>,
+    owner: NonSend<HostOwner>,
+    mut ui: ResMut<InventoryUi>,
+    tool: Option<ResMut<ToolUi>>,
+    mut picker: ResMut<bulk::Picker>,
+) {
+    let Ok(entry) = entries.get(event.entity) else {
+        return;
+    };
+    let Some(play) = playing(&owner, entry.generation).filter(|_| guard.allows(event.entity))
+    else {
+        return;
+    };
+    let id = (entry.view, entry.handle);
+    let Some(view) = container(play, id) else {
+        return;
+    };
+    let mode = play.link.container_manual_sort_mode();
+    match entry.kind {
+        Kind::Sort(key, descending) => {
+            let panel = play.link.container_sort_panel();
+            if mode.active() || !panel.selected || panel.pending {
+                return;
+            }
+            let recursive = panel.fields[3] == "1";
+            if recursive && owner.settings.preferences.gameplay.warn_recursive_sort {
+                if let Some(mut tool) = tool {
+                    tool.confirm_sort(play, entry.generation, id, (key, descending));
+                }
+                return;
+            }
+            sort_container(play, entry.view, (key, descending), recursive);
+        }
+        Kind::Nested if !mode.active() => {
+            let on = play.link.container_sort_panel().fields[3] == "1";
+            play.link.container_sort_edit(3, u8::from(!on).to_string());
+        }
+        // The same per-session mode as the ToggleManualSortMode hotkey (Shift+S).
+        Kind::Manual if mode.selected => {
+            play.link.toggle_container_manual_sort();
+        }
+        Kind::ContainersFirst if !mode.active() => {
+            let window = ui.window(&view);
+            window.containers_first = !window.containers_first;
+        }
+        Kind::MoveNested => {
+            let window = ui.window(&view);
+            window.move_nested = !window.move_nested;
+        }
+        Kind::MoveContents => bulk::begin(&owner, &ui, &mut picker, entry.generation, &view),
+        Kind::Nested | Kind::Manual | Kind::ContainersFirst => {}
+    }
+}

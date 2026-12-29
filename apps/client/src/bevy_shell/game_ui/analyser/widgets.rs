@@ -331,8 +331,6 @@ pub(super) struct Widgets {
     pub boss_links: Vec<(String, String)>,
     /// The text behind each boss and what it shows.
     pub boss_times: Vec<(Entity, String)>,
-    pub tracked_rows: Option<Entity>,
-    pub tracked: Vec<(u32, String, u64)>,
     pub needs_cooldowns: bool,
     pub tracker_filter: Option<Entity>,
 }
@@ -529,6 +527,9 @@ pub(super) fn build(
         })
         .id();
     commands.entity(scroll).add_child(summary_root);
+    if tool == Tool::LootTracker {
+        drop_rows::spawn(commands, scroll, generation);
+    }
     let report = commands
         .spawn((
             Report,
@@ -563,7 +564,6 @@ pub(super) fn build(
         })
     };
     let boss_rows = list(tool == Tool::Bosses);
-    let tracked_rows = list(tool == Tool::LootTracker);
     commands.entity(scroll).add_child(report);
     commands.entity(panel).add_child(scroll);
     let tracker_filter =
@@ -712,12 +712,6 @@ pub(super) fn build(
         if tool == Tool::Loot && capabilities.npc_prices {
             controls.push((ConfigKind::NpcPrices, "NPC mean buy prices"));
         }
-        if tool == Tool::Bosses {
-            controls.extend([
-                (ConfigKind::BossOrder(true), "Sort by name"),
-                (ConfigKind::BossOrder(false), "Sort by cooldown"),
-            ]);
-        }
         if tool == Tool::Kills {
             controls.extend([
                 (ConfigKind::KillGoal(true), "Set kill goal"),
@@ -843,8 +837,6 @@ pub(super) fn build(
         boss_links: Vec::new(),
         boss_times: Vec::new(),
         boss_rows,
-        tracked_rows,
-        tracked: Vec::new(),
         needs_cooldowns: tool == Tool::Bosses,
         tracker_filter,
     }

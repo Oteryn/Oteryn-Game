@@ -18,6 +18,14 @@ pub(super) fn entry(handle: u64, count: u32) -> Result<ItemEntry, Box<dyn std::e
         sub_type: 0,
     })
 }
+/// The time on the items is shown from the start and asks the server by itself; a test of it turns
+/// the option it needs on.
+pub(super) fn quiet(mut app: App) -> App {
+    let mut owner = app.world_mut().non_send_mut::<HostOwner>();
+    owner.settings.preferences.expiry_inventory = false;
+    owner.settings.preferences.expiry_containers = false;
+    app
+}
 pub(super) fn host(link: PlayLink) -> Result<HostOwner, Box<dyn std::error::Error>> {
     let mut owner = HostOwner::new(None)?;
     let mut view = crate::play::PlayView::new(oteryn_renderer::TileCoord::new(100, 100), 7, &[])?;
@@ -455,9 +463,10 @@ fn modal_fence_context_menu_blocks_background_and_keeps_its_own_open_command() -
                 &skins,
                 slot,
                 Vec2::ZERO,
-                (false, false, false),
-                None,
-                (false, Default::default()),
+                extras::ItemExtras {
+                    kind: extras::MenuKind::Container,
+                    ..Default::default()
+                },
             )
         })
         .map_err(|error| format!("context menu fixture: {error:?}"))?;
@@ -523,10 +532,14 @@ mod batch29_store_inbox;
 mod batch31_manual_sort;
 #[path = "tests/batch32_letters.rs"]
 mod batch32_letters;
+#[path = "tests/container_sort_menu.rs"]
+mod container_sort_menu;
 #[path = "tests/extras.rs"]
 mod extras;
 #[path = "tests/item_commands.rs"]
 mod item_commands;
+#[path = "tests/item_menu.rs"]
+mod item_menu;
 #[path = "tests/pointer_bags.rs"]
 mod pointer_bags;
 #[path = "tests/pointer_moves.rs"]

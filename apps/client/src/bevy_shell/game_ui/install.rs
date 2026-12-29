@@ -5,10 +5,10 @@ use super::{
     actions, analyser, bestiary, bosstiary, bug_report, chat, coin_market, cyclopedia,
     cyclopedia_items, cyclopedia_map, cyclopedia_tracker, depot, feature_dialogs, feature_forms,
     forge, highscores, hotkeys, hud, hud_panes, imbuement_tracker, imbuing, inventory,
-    item_details, journal, layout, market, minimap, modal, npc_shop, options, outfit, party, prey,
-    proficiency, project, projection, quick_loot, reward_wall, rule_violation, satellite_map,
-    stash, store, store_inbox, task_board, task_tracker, team_finder, trade, tutorial,
-    unjustified_points, wheel,
+    item_details, journal, layout, map_zoom, market, minimap, modal, npc_shop, options, outfit,
+    party, prey, proficiency, project, projection, quick_loot, reward_wall, rule_violation,
+    satellite_map, stash, store, store_inbox, task_board, task_tracker, team_finder, trade,
+    tutorial, unjustified_points, wheel,
 };
 use bevy::prelude::*;
 use tools::project_tools;
@@ -60,7 +60,6 @@ pub(in crate::bevy_shell) fn install(app: &mut App) {
     hotkeys::install(app);
     hud::install(app);
     hud_panes::install(app);
-    super::regions::install_guide(app);
     imbuement_tracker::install(app);
     imbuing::install(app);
     inventory::install(app);
@@ -68,6 +67,7 @@ pub(in crate::bevy_shell) fn install(app: &mut App) {
     journal::install(app);
     super::spell_dock::install(app);
     layout::install(app);
+    map_zoom::install(app);
     market::install(app);
     minimap::install(app);
     modal::install(app);
@@ -175,12 +175,61 @@ use super::modal::ModalGuard;
 use bevy::{ui::InteractionDisabled, ui_widgets::Activate};
 use oteryn_client_ui_bevy as source;
 #[derive(Resource, Default)]
-struct ToolUi {
+pub(super) struct ToolUi {
     request: Option<ContainerToolRequest>,
     revision: u64,
     root: Option<Entity>,
     seen: Option<ToolSnapshot>,
     pending_sort: Option<(ToolAction, ToolSnapshot)>,
+}
+impl ToolUi {
+    /// Asks in the sort window before a sort from the container's menu reaches nested containers.
+    pub(super) fn confirm_sort(
+        &mut self,
+        play: &super::super::owner::ActivePlay,
+        generation: u64,
+        container: (u8, oteryn_session::ItemHandle),
+        (key, descending): (oteryn_client_runtime::container_sort::SortKey, bool),
+    ) {
+        let action = ToolAction::Sort {
+            view: container.0,
+            handle: container.1,
+            key,
+            descending,
+            confirmed: true,
+        };
+        self.request = Some(ContainerToolRequest {
+            generation,
+            tool: ContainerTool::Sort,
+            position: None,
+            view: Some(container),
+        });
+        self.pending_sort =
+            ToolSnapshot::read(&play.link, ContainerTool::Sort).map(|seen| (action, seen));
+        self.seen = None;
+    }
+}
+/// Sends the sort of one open container.
+pub(super) fn sort_container(
+    play: &super::super::owner::ActivePlay,
+    view: u8,
+    (key, descending): (oteryn_client_runtime::container_sort::SortKey, bool),
+    recursive: bool,
+) {
+    let request = oteryn_client_runtime::container_sort::Request {
+        view,
+        key,
+        descending,
+        recursive,
+    };
+    let Some(bytes) = request.encode() else {
+        return;
+    };
+    for (index, value) in bytes.into_iter().enumerate() {
+        play.link.container_sort_edit(index, value.to_string());
+    }
+    play.link
+        .container_sort_request(oteryn_client_ui::container_sort::Intent::Sort);
 }
 #[derive(Clone, Copy)]
 enum ToolAction {
@@ -387,20 +436,11 @@ fn tool_activate(
                 state.seen = None;
                 return;
             }
-            let request = oteryn_client_runtime::container_sort::Request {
-                view,
-                key,
-                descending,
-                recursive,
-            };
-            let Some(bytes) = request.encode() else {
-                return;
-            };
-            for (index, value) in bytes.into_iter().enumerate() {
-                play.link.container_sort_edit(index, value.to_string());
+            sort_container(play, view, (key, descending), recursive);
+            // The question came from the container's menu, not from the sort window.
+            if confirmed && request.view.is_some() {
+                state.request = None;
             }
-            play.link
-                .container_sort_request(oteryn_client_ui::container_sort::Intent::Sort);
         }
         (ToolAction::NestedSort { checked }, ToolSnapshot::Sort(_, _, mode)) if !mode.active() => {
             play.link

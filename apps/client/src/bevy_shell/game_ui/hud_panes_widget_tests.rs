@@ -212,7 +212,16 @@ fn sidebar_arrows_add_a_sidebar_and_removing_it_returns_its_widgets() -> TestRes
                 add: true,
             }
     })?;
+    let dead = |app: &App, arrow: Entity| {
+        app.world()
+            .get::<bevy::ui::InteractionDisabled>(arrow)
+            .is_some()
+    };
+    app.update();
+    assert!(!dead(&app, add_left));
     activate(&mut app, add_left);
+    app.update();
+    assert!(dead(&app, add_left), "a second left sidebar is offered");
     assert_eq!(
         app.world().get::<Node>(sidebar.left).ok_or("left")?.display,
         Display::Flex
@@ -233,7 +242,10 @@ fn sidebar_arrows_add_a_sidebar_and_removing_it_returns_its_widgets() -> TestRes
                 add: false,
             }
     })?;
+    assert!(!dead(&app, remove_left));
     activate(&mut app, remove_left);
+    app.update();
+    assert!(dead(&app, remove_left), "no left sidebar is left to remove");
     assert_eq!(
         app.world().get::<Node>(sidebar.left).ok_or("left")?.display,
         Display::None
@@ -303,7 +315,7 @@ fn the_bottom_edge_resizes_the_content_within_bounds() -> TestResult {
         button: PointerButton::Primary,
         hit: hit.clone(),
     });
-    for (distance, height) in [(25., 100.), (-1000., MIN_CONTENT), (1000., 600.)] {
+    for (distance, height) in [(25., 100.), (-1000., 80.), (1000., 600.)] {
         app.world_mut().trigger(PointerDrag {
             entity: handle,
             pointer: pointer.clone(),

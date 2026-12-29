@@ -18,6 +18,7 @@ mod batch13_scale;
 mod batch26_default_keys;
 mod batch26_every_button;
 mod batch33_manage;
+mod batch36_right_click;
 mod beside_windows;
 
 /// The fixed column's buttons, always beside the configurable grid.

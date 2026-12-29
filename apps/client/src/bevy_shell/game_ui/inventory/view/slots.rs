@@ -453,13 +453,13 @@ pub(super) fn container(
         let sort = commands
             .spawn((
                 source::button(skins.buttons.clone(), 24.),
-                super::super::ContainerToolLaunch {
+                super::super::sort_menu::Launch {
                     generation: snapshot.generation,
                     view: view.view_id,
                     handle: view.container_handle,
                 },
             ))
-            .observe(super::super::launch_container_tool)
+            .observe(super::super::sort_menu::open)
             .id();
         if !snapshot.sort_available {
             commands

@@ -1,11 +1,12 @@
 //! Nonmodal Bestiary and Bosstiary tracker windows in the analysers column. The session owns
 //! both trackers; command replies (383/384) and the domain-98 pushes refresh them.
+mod menu;
 #[cfg(test)]
 mod tests;
 use super::{
     super::{
         owner::{HostOwner, Phase},
-        ui::Skins,
+        ui::{Skins, window_layout::ContentMenu},
     },
     GameRegions,
     modal::ModalGuard,
@@ -35,8 +36,11 @@ enum Action {
     Open(String),
     Refresh,
     Sort(TrackerSort),
-    Reverse,
+    /// Descending or not.
+    Direction(bool),
     HideCompleted(bool),
+    /// Shows or hides the creature key editor.
+    KeyEditor,
     Close,
 }
 #[derive(Component, Clone)]
@@ -64,7 +68,15 @@ struct Shown {
     root: Entity,
     rows: Entity,
     footer: Entity,
-    menu: Entity,
+    /// The creature key editor with its button, hidden until the menu asks for it.
+    editor: Entity,
+    editing: bool,
+}
+struct Request {
+    boss: bool,
+    action: Action,
+    /// A choice in the popup menu, which fences the window until the frame ends.
+    from_menu: bool,
 }
 #[derive(Resource, Default)]
 struct State {
@@ -72,7 +84,7 @@ struct State {
     /// The Bestiary window, then the Bosstiary window.
     shown: [Option<Shown>; 2],
     /// A pressed button, sent once the creature key editor settled this frame.
-    request: Option<(bool, Action)>,
+    request: Option<Request>,
     /// The session whose saved open tracker windows were reopened.
     restored: Option<u64>,
 }
@@ -341,7 +353,7 @@ fn build(commands: &mut Commands, skins: &Skins, boss: bool, view: View, generat
             },
         ))
         .id();
-    let menu = commands
+    let editor = commands
         .spawn((
             ChildOf(root),
             Node {
@@ -358,7 +370,7 @@ fn build(commands: &mut Commands, skins: &Skins, boss: bool, view: View, generat
         text(
             commands,
             skins,
-            menu,
+            editor,
             loc("Creature key", "Identyfikator stworzenia"),
         );
         let mut editable = EditableText::new("");
@@ -383,7 +395,7 @@ fn build(commands: &mut Commands, skins: &Skins, boss: bool, view: View, generat
                 },
             ))
             .id();
-        commands.entity(menu).add_child(field);
+        commands.entity(editor).add_child(field);
     }
     let footer = commands
         .spawn(Node {
@@ -393,13 +405,14 @@ fn build(commands: &mut Commands, skins: &Skins, boss: bool, view: View, generat
             ..default()
         })
         .id();
-    commands.entity(menu).add_child(footer);
+    commands.entity(editor).add_child(footer);
     Shown {
         view,
         root,
         rows,
         footer,
-        menu,
+        editor,
+        editing: false,
     }
 }
 /// The tracked rows, the status line and the footer buttons of one window.
@@ -430,14 +443,19 @@ fn fill(
     }
     for (key, label) in &view.rows {
         let row = commands
-            .spawn(Node {
-                width: percent(100.),
-                flex_shrink: 0.,
-                column_gap: px(2.),
-                align_items: AlignItems::Center,
-                justify_content: JustifyContent::SpaceBetween,
-                ..default()
-            })
+            .spawn((
+                menu::Tracked(control(Action::Stop(key.clone()))),
+                ContentMenu,
+                Node {
+                    width: percent(100.),
+                    flex_shrink: 0.,
+                    column_gap: px(2.),
+                    align_items: AlignItems::Center,
+                    justify_content: JustifyContent::SpaceBetween,
+                    ..default()
+                },
+            ))
+            .observe(menu::of_row)
             .id();
         commands.entity(window.rows).add_child(row);
         text(commands, skins, row, label);
@@ -476,56 +494,14 @@ fn fill(
             ),
         );
     }
-    let next_sort = match view.sort {
-        TrackerSort::Name => TrackerSort::Kills,
-        TrackerSort::Kills => TrackerSort::Remaining,
-        TrackerSort::Remaining | TrackerSort::Completion => TrackerSort::Name,
-    };
-    let sort_label = match view.sort {
-        TrackerSort::Completion => loc("Sort: completion", "Sortuj: postęp"),
-        TrackerSort::Name => loc("Sort: name", "Sortuj: nazwa"),
-        TrackerSort::Kills => loc("Sort: kills", "Sortuj: zabicia"),
-        TrackerSort::Remaining => loc("Sort: remaining", "Sortuj: pozostało"),
-    };
-    let mut actions = Vec::new();
     if !boss {
-        actions.push((Action::Track, loc("Track", "Śledź"), view.busy || view.full));
-    }
-    actions.extend([
-        (Action::Refresh, loc("Refresh", "Odśwież"), view.busy),
-        (Action::Sort(next_sort), sort_label, false),
-        (
-            Action::HideCompleted(!view.hide_completed),
-            if view.hide_completed {
-                loc("Show completed", "Pokaż ukończone")
-            } else {
-                loc("Hide completed", "Ukryj ukończone")
-            },
-            false,
-        ),
-        (
-            Action::Sort(TrackerSort::Completion),
-            loc("Sort by completion", "Według postępu"),
-            false,
-        ),
-        (
-            Action::Reverse,
-            if view.reversed {
-                loc("Restore sort direction", "Przywróć kolejność")
-            } else {
-                loc("Reverse sort direction", "Odwróć kolejność")
-            },
-            false,
-        ),
-    ]);
-    for (action, label, disabled) in actions {
         button(
             commands,
             skins,
             window.footer,
-            control(action),
-            label,
-            disabled,
+            control(Action::Track),
+            loc("Track", "Śledź"),
+            view.busy || view.full,
         );
     }
 }
@@ -562,10 +538,15 @@ fn button(
         Action::Open(_) => px(49.),
         _ => percent(100.),
     };
+    let opens_menu = control.action == Action::Menu;
     let button = commands
         .spawn((source::button(skins.buttons.clone(), 100.), control))
-        .observe(activate)
         .id();
+    if opens_menu {
+        commands.entity(button).observe(menu::of_window);
+    } else {
+        commands.entity(button).observe(activate);
+    }
     commands.entity(button).try_insert(Node {
         width,
         min_height: px(18.),
@@ -607,7 +588,11 @@ fn activate(
     {
         return;
     }
-    state.request = Some((control.boss, control.action.clone()));
+    state.request = Some(Request {
+        boss: control.boss,
+        action: control.action.clone(),
+        from_menu: false,
+    });
 }
 fn finish(
     mut commands: Commands,
@@ -629,7 +614,12 @@ fn finish(
     {
         return;
     }
-    let Some((boss, action)) = state.request.take() else {
+    let Some(Request {
+        boss,
+        action,
+        from_menu,
+    }) = state.request.take()
+    else {
         return;
     };
     let Some(root) = state.shown[usize::from(boss)]
@@ -641,24 +631,23 @@ fn finish(
     if state.generation != Some(owner.generation())
         || owner.phase != Phase::Playing
         || owner.modal_active()
-        || !guard.allows(root)
+        || !(from_menu || guard.allows(root))
     {
         return;
     }
-    if action == Action::Menu {
-        if let Some(window) = state.shown[usize::from(boss)].as_ref() {
-            let menu = window.menu;
+    if action == Action::KeyEditor {
+        if let Some(window) = state.shown[usize::from(boss)].as_mut() {
+            window.editing = !window.editing;
+            let display = if window.editing {
+                Display::Flex
+            } else {
+                Display::None
+            };
             clear_focus(&mut focus, &editors, boss);
             commands
-                .entity(menu)
+                .entity(window.editor)
                 .entry::<Node>()
-                .and_modify(|mut node| {
-                    node.display = if node.display == Display::None {
-                        Display::Flex
-                    } else {
-                        Display::None
-                    };
-                });
+                .and_modify(move |mut node| node.display = display);
         }
         return;
     }
@@ -674,7 +663,7 @@ fn finish(
     }
     let panel = || play.link.cyclopedia_tracker_panel();
     match action {
-        Action::Close | Action::Menu => {}
+        Action::Close | Action::Menu | Action::KeyEditor => {}
         Action::Open(key) => {
             if !boss
                 || !view(&panel(), true).rows.iter().any(|(id, _)| id == &key)
@@ -688,7 +677,11 @@ fn finish(
                 owner.settings.apply(preferences);
             }
         }
-        Action::Reverse => play.link.cyclopedia_tracker_reverse(boss),
+        Action::Direction(descending) => {
+            if panel().reversed[usize::from(boss)] != descending {
+                play.link.cyclopedia_tracker_reverse(boss);
+            }
+        }
         Action::Sort(sort) => {
             let hide = if boss {
                 panel().boss_hide_completed

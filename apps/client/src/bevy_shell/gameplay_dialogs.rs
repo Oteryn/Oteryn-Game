@@ -8,7 +8,7 @@ use bevy::{
     prelude::*,
     ui_widgets::Activate,
 };
-use oteryn_client_ui::world_interaction::menu::{Menu, Target};
+use oteryn_client_ui::world_interaction::menu::{Action, Menu, Target};
 use oteryn_client_ui_bevy as source;
 use oteryn_renderer::TileCoord;
 
@@ -26,12 +26,11 @@ struct Request {
         oteryn_session::world_context::world_object::UseTarget,
     )>,
     extras: StateEntries,
+    items: item_rows::ItemRows,
 }
 struct AttackChoice {
-    position: oteryn_session::ActorPosition,
     target: oteryn_session::EntityRef,
     attacking: bool,
-    from_row: bool,
 }
 
 enum Content {
@@ -42,12 +41,12 @@ enum Content {
     Context {
         menu: Option<Box<Menu>>,
         party: Option<Box<party::Target>>,
-        inspection: Option<(TileCoord, oteryn_session::EntityRef)>,
+        inspection: Option<oteryn_session::EntityRef>,
         report: Option<Box<rule_violation::Target>>,
-        trade: Option<(TileCoord, oteryn_session::EntityRef)>,
+        trade: Option<oteryn_session::EntityRef>,
         browse: Option<(TileCoord, i16)>,
         marker: Option<Box<viewport_marker::Target>>,
-        npc: Option<(TileCoord, oteryn_session::EntityRef)>,
+        npc: Option<oteryn_session::EntityRef>,
         /// The name of the clicked player other than the own character.
         player: Option<String>,
         /// The clicked opponent and the attack state displayed when the menu opened.
@@ -81,6 +80,7 @@ enum Choice {
     Message,
     Vip,
     Ignore,
+    Unignore,
     CopyName,
     StopFollow,
     JoinParty,
@@ -89,9 +89,16 @@ enum Choice {
     InviteChat,
     ExcludeChat,
     Customise,
+    Prey,
     Mount,
     LeaveParty,
     SharedExperience,
+    InspectItem,
+    Cyclopedia,
+    Proficiency,
+    LootCorpse,
+    ManageLoot,
+    LootList,
 }
 impl Dialogs {
     pub fn active(&self) -> bool {
@@ -106,20 +113,13 @@ impl Dialogs {
     pub fn clear(&mut self) {
         self.pending = None;
     }
-    /// The player name of the pending context menu `id`.
-    fn context_player_name(&self, id: u64) -> Option<String> {
+    /// The name of the creature that the pending context menu `id` is about.
+    fn context_name(&self, id: u64) -> Option<String> {
         let request = self.pending.as_ref().filter(|request| request.id == id)?;
-        if let Some(name) = &request.extras.npc_name {
-            return Some(name.clone());
-        }
-        match request {
-            Request {
-                content:
-                    Content::Context {
-                        player: Some(name), ..
-                    },
-                ..
-            } => Some(name.clone()),
+        match &request.content {
+            Content::Context { player, .. } => {
+                player.clone().or_else(|| request.extras.name.clone())
+            }
             _ => None,
         }
     }
@@ -135,6 +135,7 @@ impl Dialogs {
             content,
             rotation: None,
             extras: StateEntries::default(),
+            items: item_rows::ItemRows::default(),
         });
     }
 }
@@ -173,18 +174,35 @@ impl HostOwner {
         self.choose_dialog(id, Choice::Cancel);
         true
     }
-    /// Gate the house furniture actions offered for the clicked object or item.
-    fn furniture(&self, menu: Option<&Menu>) -> (bool, bool) {
-        let Some(play) = self.play.as_ref().filter(|_| {
-            menu.is_some_and(|menu| matches!(menu.target, Target::Item(_) | Target::Object(_)))
-        }) else {
-            return (false, false);
+    /// The house furniture entries of the item that a use acts on: Rotate, and the caption of
+    /// Wrap. The appearance decides, as in the reference; an item without appearance data, or a
+    /// session without item handles, gets the window that lists the house.
+    fn furniture(&self, menu: Option<&Menu>) -> (bool, Option<&'static str>) {
+        let menu = menu.map(use_menu);
+        let Some((play, menu)) = self
+            .play
+            .as_ref()
+            .zip(menu.filter(|menu| matches!(menu.target, Target::Item(_) | Target::Object(_))))
+        else {
+            return (false, None);
         };
+        let flags = menu.tile.and_then(|tile| play.view.ground_item_flags(tile));
         let rotation = play.link.house_rotation_panel();
         let wrap = play.link.house_furniture_panel();
+        let caption = match flags {
+            Some(flags) if wrap.handles_selected => match (&menu.target, flags) {
+                (Target::Item(_), flags) if flags.wrap => Some("Wrap"),
+                (Target::Item(_), flags) if flags.unwrap => Some("Unwrap"),
+                _ => None,
+            },
+            Some(flags) if flags.wrap => Some("Wrap"),
+            Some(flags) if flags.unwrap => Some("Unwrap"),
+            Some(_) => None,
+            None => Some("Wrap/Unwrap"),
+        };
         (
-            rotation.selected && !rotation.pending,
-            wrap.selected && !wrap.pending,
+            rotation.selected && !rotation.pending && flags.is_none_or(|flags| flags.rotate),
+            caption.filter(|_| wrap.selected && !wrap.pending),
         )
     }
     fn choose_dialog(&mut self, id: u64, choice: Choice) -> bool {
@@ -219,14 +237,14 @@ impl HostOwner {
             ) => target.open_editor(self),
             (
                 Content::Context {
-                    inspection: Some((tile, entity)),
+                    inspection: Some(entity),
                     ..
                 },
                 Choice::Inspect,
-            ) => item_details::inspect_player(self, tile, entity),
+            ) => item_details::inspect_player(self, entity),
             (
                 Content::Context {
-                    trade: Some((tile, target)),
+                    trade: Some(target),
                     ..
                 },
                 Choice::Trade,
@@ -236,7 +254,7 @@ impl HostOwner {
                 }
                 self.play.as_ref().is_some_and(|play| {
                     !play.view.gameplay_input_blocked(&play.link)
-                        && play.view.player_trade_context_target(tile) == Some(target)
+                        && play.view.party_context_entity(target).is_some()
                         && play.link.player_trade_choose_partner(target)
                 })
             }
@@ -268,11 +286,10 @@ impl HostOwner {
             }
             (
                 Content::Context {
-                    npc: Some((tile, entity)),
-                    ..
+                    npc: Some(entity), ..
                 },
                 Choice::Talk | Choice::NpcTrade,
-            ) => npc::talk(self, tile, entity, matches!(choice, Choice::NpcTrade)),
+            ) => npc::talk(self, entity, matches!(choice, Choice::NpcTrade)),
             (_, Choice::Cancel | Choice::CopyName) => true,
             (
                 Content::Context {
@@ -281,19 +298,16 @@ impl HostOwner {
                 },
                 Choice::Attack,
             ) => self.play.as_ref().is_some_and(|play| {
-                let AttackChoice {
-                    position,
-                    target,
-                    attacking,
-                    from_row,
-                } = *attack;
-                let tile = TileCoord::new(position.x, position.y);
-                if play.view.gameplay_input_blocked(&play.link)
-                    || (!from_row
-                        && play.view.world_context_target(tile) != Some(Target::Creature(target)))
-                    || play.view.row_attack_target(target, &play.link)
-                        != Some((position, attacking))
-                {
+                // The creature is attacked where it stands now, as the reference's menu does.
+                let AttackChoice { target, attacking } = *attack;
+                if play.view.gameplay_input_blocked(&play.link) {
+                    return false;
+                }
+                let Some((position, now)) = play.view.row_attack_target(target, &play.link) else {
+                    play.link.world_context_refused(tr!("Target changed"));
+                    return false;
+                };
+                if now != attacking {
                     return false;
                 }
                 #[cfg(test)]
@@ -319,7 +333,7 @@ impl HostOwner {
                 Content::Context {
                     player: Some(name), ..
                 },
-                Choice::Message | Choice::Vip | Choice::Ignore,
+                Choice::Message | Choice::Vip | Choice::Ignore | Choice::Unignore,
             ) => self.play.as_ref().is_some_and(|play| {
                 if play.view.gameplay_input_blocked(&play.link) {
                     return false;
@@ -335,7 +349,7 @@ impl HostOwner {
                         play.link.chat_communication(
                             Some(oteryn_client_ui::chat::CommunicationList::Ignore),
                             &name,
-                            true,
+                            matches!(choice, Choice::Ignore),
                         );
                         true
                     }
@@ -362,13 +376,20 @@ impl HostOwner {
             }),
             (
                 Content::Context {
-                    menu: Some(menu), ..
+                    menu: Some(mut menu),
+                    ..
                 },
                 Choice::Context(index),
             ) => self.play.as_ref().is_some_and(|play| {
-                menu.entries.get(index).is_some_and(|(_, action)| {
-                    play.view.world_context_choose(&play.link, &menu, *action)
-                })
+                let Some((_, action)) = menu.entries.get(index).copied() else {
+                    return false;
+                };
+                // The creature is looked at wherever it walked while the menu was open.
+                if matches!(menu.target, Target::Creature(_)) && action == Action::Look {
+                    menu.tile = None;
+                    menu.binding = None;
+                }
+                play.view.world_context_choose(&play.link, &menu, action)
             }),
             (
                 Content::Context {
@@ -419,12 +440,12 @@ impl HostOwner {
                     }
                     match choice {
                         Choice::Rotate if rotate => {
-                            let Some(menu) = menu else {
+                            let Some(menu) = menu.as_deref().map(use_menu) else {
                                 return false;
                             };
                             if !menu.tile.is_some_and(|tile| {
                                 play.view
-                                    .world_context(tile, &play.link)
+                                    .world_context_for(tile, &play.link, true)
                                     .is_some_and(|current| {
                                         current.target == menu.target
                                             && current.binding == menu.binding
@@ -443,9 +464,15 @@ impl HostOwner {
                                 _ => play.link.house_rotation_open(),
                             }
                         }
-                        Choice::Wrap if wrap => {
-                            play.link
-                                .open_house_furniture(menu.as_ref().map(|menu| &menu.target));
+                        Choice::Wrap if wrap.is_some() => {
+                            let target = menu.as_deref().map(|menu| &use_menu(menu).target);
+                            if let Some(Target::Item(handle)) = target
+                                && matches!(wrap, Some("Wrap" | "Unwrap"))
+                                && play.link.house_furniture_panel().handles_selected
+                            {
+                                return play.link.wrap_item(*handle);
+                            }
+                            play.link.open_house_furniture(target);
                         }
                         _ => return false,
                     }
@@ -461,13 +488,27 @@ impl HostOwner {
                 | Choice::InviteChat
                 | Choice::ExcludeChat
                 | Choice::Customise
+                | Choice::Prey
                 | Choice::Mount
                 | Choice::LeaveParty
                 | Choice::SharedExperience,
             ) => request.extras.choose(self, choice),
+            (
+                Content::Context { .. },
+                Choice::InspectItem
+                | Choice::Cyclopedia
+                | Choice::Proficiency
+                | Choice::LootCorpse
+                | Choice::ManageLoot
+                | Choice::LootList,
+            ) => request.items.choose(self, choice),
             _ => false,
         }
     }
+}
+/// The part of a menu whose item a use acts on: the item below a creature, or the menu itself.
+fn use_menu(menu: &Menu) -> &Menu {
+    menu.item.as_deref().unwrap_or(menu)
 }
 #[derive(Component)]
 struct Overlay;
@@ -540,7 +581,9 @@ fn refresh_house_auction(owner: NonSend<HostOwner>) {
 const DIALOG_LAYER: i32 = 160;
 
 pub(super) fn install(app: &mut App) {
-    app.add_systems(Startup, setup)
+    app.add_message::<bevy::window::WindowResized>()
+        .add_systems(Startup, setup)
+        .add_systems(PostUpdate, close_context_on_resize)
         .add_systems(Update, (escape.after(super::input::route), project).chain())
         .add_systems(
             PostUpdate,
@@ -587,6 +630,22 @@ fn setup(
         BackgroundColor(Color::srgba(0., 0., 0., 0.45)),
     ));
 }
+/// OTClient closes an open popup menu when the window is resized.
+fn close_context_on_resize(
+    mut resized: MessageReader<bevy::window::WindowResized>,
+    mut owner: NonSendMut<HostOwner>,
+) {
+    if resized.read().count() > 0
+        && owner
+            .dialogs
+            .pending
+            .as_ref()
+            .is_some_and(|request| matches!(request.content, Content::Context { .. }))
+    {
+        owner.dialogs.clear();
+        owner.pointer_context_closed();
+    }
+}
 fn escape(
     mut keys: MessageReader<bevy::input::keyboard::KeyboardInput>,
     mut owner: NonSendMut<HostOwner>,
@@ -628,7 +687,7 @@ fn activate(
     if let Ok(reply) = replies.get(event.entity) {
         if matches!(reply.choice, Choice::CopyName)
             && let Some(mut clipboard) = clipboard
-            && let Some(name) = owner.dialogs.context_player_name(reply.id)
+            && let Some(name) = owner.dialogs.context_name(reply.id)
         {
             let _ = clipboard.set_text(name);
         }
@@ -639,6 +698,7 @@ fn activate(
 pub(super) mod art;
 mod channel_switch;
 mod context;
+pub(super) mod item_rows;
 mod npc;
 pub(super) mod popup;
 mod projection;
@@ -663,6 +723,9 @@ mod party_tests;
 
 #[cfg(test)]
 mod pointer_tests;
+
+#[cfg(test)]
+mod world_menu_tests;
 
 #[cfg(test)]
 #[path = "gameplay_dialogs/audit_lane02.rs"]

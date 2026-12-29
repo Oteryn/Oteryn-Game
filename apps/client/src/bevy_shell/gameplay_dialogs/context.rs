@@ -1,100 +1,126 @@
+//! What a menu is opened on, captured before our own modal blocks new world input.
 use super::*;
+use oteryn_session::EntityKind;
+
+/// The clicked tile, or the creature of a list row. The reference's `battle.lua` passes the
+/// creature alone to `createThingMenu`: no item, so nothing of its tile either.
+#[derive(Clone, Copy)]
+enum Place {
+    Tile(TileCoord),
+    Row(oteryn_session::EntityRef),
+}
 
 impl HostOwner {
     pub(in crate::bevy_shell) fn request_world_context(&mut self, tile: TileCoord) {
-        self.open_world_context(tile, false);
+        self.open_context(Place::Tile(tile));
     }
-    fn open_world_context(&mut self, tile: TileCoord, from_row: bool) {
-        let menu = self
-            .play
-            .as_ref()
-            .and_then(|play| {
-                if from_row {
-                    // A battle list row names only the creature, not the item below it.
-                    play.view.world_context_for(tile, &play.link, false)
-                } else {
-                    play.view.world_context(tile, &play.link)
-                }
-            })
-            .map(Box::new);
-        let rotation = self.play.as_ref().and_then(|play| {
-            (!from_row && play.link.item_rotate_available())
-                .then(|| play.view.world_rotate_target(tile))
-                .flatten()
-                .map(|target| (tile, target))
+
+    pub(in crate::bevy_shell) fn request_creature_context(
+        &mut self,
+        target: oteryn_session::EntityRef,
+    ) {
+        let listed = self.play.as_ref().is_some_and(|play| {
+            play.link
+                .battle_panel()
+                .visible_actors
+                .iter()
+                .any(|row| row.entity == target)
         });
-        // Capture the player before opening our own modal, which correctly blocks new world input.
-        let party = party::context(self, tile).map(Box::new);
-        let report = rule_violation::context(self, tile).map(Box::new);
-        let inspection = item_details::player_context(self, tile).map(|entity| (tile, entity));
-        let trade = self
-            .play
-            .as_ref()
-            .filter(|play| {
-                let panel = play.link.player_trade_panel();
-                panel.selected
-                    && !panel.pending
-                    && !panel.items.pending
-                    && crate::play::feature_0060_player_trade::view::trade_phase(&panel)
-                        == crate::play::feature_0060_player_trade::view::TradePhase::Inactive
-            })
-            .and_then(|play| play.view.player_trade_context_target(tile))
-            .map(|entity| (tile, entity));
-        let browse = self
-            .play
-            .as_ref()
-            .filter(|play| {
-                let panel = play.link.browse_field_panel();
-                panel.selected && !panel.pending
-            })
-            .map(|play| (tile, play.view.satellite_player().2));
-        let marker = if from_row {
-            None
-        } else {
-            viewport_marker::Target::capture(self, tile).map(Box::new)
+        if listed {
+            self.open_context(Place::Row(target));
+        }
+    }
+
+    fn open_context(&mut self, place: Place) {
+        if self.phase != Phase::Playing {
+            return;
+        }
+        let Some(play) = &self.play else {
+            return;
         };
-        let npc = npc::target(self, tile).map(|entity| (tile, entity));
-        let player = self
-            .play
+        let (view, link) = (&play.view, &play.link);
+        let (tile, creature, player) = match place {
+            Place::Tile(tile) => (
+                Some(tile),
+                match view.world_context_target(tile) {
+                    Some(Target::Creature(target)) => Some(target),
+                    _ => None,
+                },
+                view.party_context_target(tile),
+            ),
+            Place::Row(target) => (None, Some(target), view.party_context_entity(target)),
+        };
+        let mut menu = match place {
+            Place::Tile(tile) => view.world_context(tile, link),
+            Place::Row(target) => view.creature_context(target, link),
+        };
+        if let (Some(tile), Some(menu)) = (tile, &mut menu) {
+            view.one_use_entry(tile, menu);
+        }
+        let rotation = tile
+            .filter(|_| link.item_rotate_available())
+            .and_then(|tile| Some((tile, view.world_rotate_target(tile)?)));
+        let party = party::context(self, player.clone()).map(Box::new);
+        let report = rule_violation::context(self, player.clone()).map(Box::new);
+        let inspection = player
             .as_ref()
-            .and_then(|play| play.view.party_context_target(tile)?.1);
-        let creature = self.play.as_ref().and_then(|play| {
-            let Target::Creature(target) = play.view.world_context_target(tile)? else {
-                return None;
-            };
-            Some((play, target))
+            .and_then(|(entity, _)| item_details::player_context(self, *entity));
+        let trade_panel = link.player_trade_panel();
+        let trade = player.as_ref().map(|(entity, _)| *entity).filter(|_| {
+            trade_panel.selected
+                && !trade_panel.pending
+                && !trade_panel.items.pending
+                && crate::play::feature_0060_player_trade::view::trade_phase(&trade_panel)
+                    == crate::play::feature_0060_player_trade::view::TradePhase::Inactive
         });
-        let attack = creature.and_then(|(play, target)| {
-            let (position, attacking) = play.view.row_attack_target(target, &play.link)?;
-            Some(Box::new(AttackChoice {
-                position,
-                target,
-                attacking,
-                from_row,
-            }))
-        });
+        let browse = tile
+            .filter(|_| link.browse_field_panel().selected)
+            .map(|tile| (tile, view.satellite_player().2));
+        let marker = tile
+            .and_then(|tile| viewport_marker::Target::capture(self, tile))
+            .map(Box::new);
+        let npc = match place {
+            Place::Tile(tile) => view.npc_at(tile),
+            Place::Row(target) => Some(target),
+        }
+        .and_then(|target| npc::target(self, target));
+        let kind = creature
+            .and_then(|target| view.context_creature(target))
+            .map(|(kind, _)| kind);
+        // The server neither fights nor follows an NPC.
+        let attack = creature
+            .filter(|_| kind != Some(EntityKind::Npc))
+            .and_then(|target| {
+                let (_, attacking) = view.row_attack_target(target, link)?;
+                Some(Box::new(AttackChoice { target, attacking }))
+            });
         let follow = creature
-            .filter(|(play, target)| play.view.can_follow_context(&play.link, *target))
-            .map(|(_, target)| Box::new(target));
-        let extras = StateEntries::capture(self, tile, follow.as_deref().copied());
-        if self.phase == Phase::Playing
-            && (!extras.is_empty()
-                || attack.is_some()
-                || follow.is_some()
-                || rotation.is_some()
-                || menu.is_some()
-                || npc.is_some()
-                || party.is_some()
-                || report.is_some()
-                || inspection.is_some()
-                || trade.is_some()
-                || marker.is_some()
-                || browse.is_some())
+            .filter(|target| view.can_follow_context(link, *target))
+            .map(Box::new);
+        let mut extras =
+            StateEntries::capture(self, player.as_ref(), creature, follow.as_deref().copied());
+        extras.npc_row = tile.is_none() && kind == Some(EntityKind::Npc);
+        let items = tile.map_or_else(item_rows::ItemRows::default, |tile| {
+            item_rows::ItemRows::capture(self, tile, menu.as_ref())
+        });
+        let player = player.and_then(|(_, name)| name);
+        if !(items.is_empty() && extras.is_empty())
+            || attack.is_some()
+            || follow.is_some()
+            || rotation.is_some()
+            || menu.is_some()
+            || npc.is_some()
+            || party.is_some()
+            || report.is_some()
+            || inspection.is_some()
+            || trade.is_some()
+            || marker.is_some()
+            || browse.is_some()
         {
             self.dialogs.open(
                 self.generation(),
                 Content::Context {
-                    menu,
+                    menu: menu.map(Box::new),
                     party,
                     inspection,
                     report,
@@ -110,108 +136,7 @@ impl HostOwner {
             if let Some(request) = &mut self.dialogs.pending {
                 request.rotation = rotation;
                 request.extras = extras;
-            }
-        }
-    }
-    pub(in crate::bevy_shell) fn request_creature_context(
-        &mut self,
-        target: oteryn_session::EntityRef,
-    ) {
-        if self.phase != Phase::Playing {
-            return;
-        }
-        let Some(play) = self.play.as_ref() else {
-            return;
-        };
-        let row = play
-            .link
-            .battle_panel()
-            .visible_actors
-            .into_iter()
-            .find(|row| row.entity == target);
-        let Some(row) = row else {
-            return;
-        };
-        let tile = TileCoord::new(row.position.x, row.position.y);
-        if row.kind == oteryn_session::EntityKind::Npc {
-            let menu = play.view.creature_context(target, &play.link).map(Box::new);
-            let npc = npc::target(self, tile)
-                .filter(|id| *id == target)
-                .map(|id| (tile, id));
-            let follow = play
-                .view
-                .can_follow_context(&play.link, target)
-                .then(|| Box::new(target));
-            let mut extras = StateEntries::following(self, follow.as_deref().copied());
-            extras.npc_name = row
-                .display_name
-                .as_ref()
-                .and_then(|n| n.as_str().ok())
-                .filter(|n| !n.is_empty())
-                .map(str::to_owned);
-            if menu.is_some() || npc.is_some() || follow.is_some() || extras.npc_name.is_some() {
-                self.dialogs.open(
-                    self.generation(),
-                    Content::Context {
-                        menu,
-                        npc,
-                        follow,
-                        attack: None,
-                        party: None,
-                        inspection: None,
-                        report: None,
-                        trade: None,
-                        browse: None,
-                        marker: None,
-                        player: None,
-                    },
-                );
-                if let Some(request) = &mut self.dialogs.pending {
-                    request.extras = extras;
-                }
-            }
-            return;
-        }
-        if play.view.world_context_target(tile) == Some(Target::Creature(target)) {
-            self.open_world_context(tile, true);
-            return;
-        }
-        let attack =
-            play.view
-                .row_attack_target(target, &play.link)
-                .map(|(position, attacking)| {
-                    Box::new(AttackChoice {
-                        position,
-                        target,
-                        attacking,
-                        from_row: true,
-                    })
-                });
-        let menu = play.view.creature_context(target, &play.link).map(Box::new);
-        let follow = play
-            .view
-            .can_follow_context(&play.link, target)
-            .then(|| Box::new(target));
-        let extras = StateEntries::following(self, follow.as_deref().copied());
-        if menu.is_some() || attack.is_some() || follow.is_some() {
-            self.dialogs.open(
-                self.generation(),
-                Content::Context {
-                    menu,
-                    party: None,
-                    inspection: None,
-                    report: None,
-                    trade: None,
-                    browse: None,
-                    marker: None,
-                    npc: None,
-                    player: None,
-                    attack,
-                    follow,
-                },
-            );
-            if let Some(request) = &mut self.dialogs.pending {
-                request.extras = extras;
+                request.items = items;
             }
         }
     }

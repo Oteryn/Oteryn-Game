@@ -1,5 +1,11 @@
 use super::*;
 
+/// The target of a menu opened on the player who stands on `tile`.
+fn context(owner: &HostOwner, tile: TileCoord) -> Option<Target> {
+    let player = owner.play.as_ref()?.view.party_context_target(tile);
+    super::super::context(owner, player)
+}
+
 #[test]
 fn player_context_revalidates_exact_entity_generation_floor_and_party_snapshot() -> Result {
     use oteryn_session::{

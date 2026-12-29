@@ -342,19 +342,20 @@ fn the_sidebar_list_is_searched_limited_to_the_level_folded_and_closed() -> Test
     })
 }
 
+fn choice(app: &mut App, wanted: Choice) -> Option<Entity> {
+    let world = app.world_mut();
+    world
+        .query::<(Entity, &Action)>()
+        .iter(world)
+        .find_map(|(entity, action)| {
+            matches!(action, Action::Expanded(choice) if *choice == wanted).then_some(entity)
+        })
+}
+
 fn choose(played: &mut Played, wanted: Choice) -> TestResult {
     played
         .client
-        .option_press("a choice of the spell list", |app| {
-            let world = app.world_mut();
-            world
-                .query::<(Entity, &Action)>()
-                .iter(world)
-                .find_map(|(entity, action)| {
-                    matches!(action, Action::Expanded(choice) if *choice == wanted)
-                        .then_some(entity)
-                })
-        })
+        .option_press("a choice of the spell list", |app| choice(app, wanted))
 }
 
 /// The rows of the expanded list from top to bottom.
@@ -475,5 +476,44 @@ fn refused_details_are_loaded_by_the_button() -> TestResult {
             lists(&mut played, &[BERSERK])?;
         }
         Ok(())
+    })
+}
+
+/// The details arrive while the player holds a filter down. The list repaints them only after the
+/// release, so the click still counts.
+#[test]
+fn a_filter_held_down_while_the_details_arrive_still_counts() -> TestResult {
+    scenario(|| {
+        let refuses = Arc::new(AtomicBool::new(true));
+        let mut played = join(SIZES[0], Arc::clone(&refuses))?;
+        expand(&mut played)?;
+        asked(&mut played)?;
+        played.texts("the refusal", |texts| {
+            texts
+                .iter()
+                .any(|text| text.contains("Details unavailable"))
+        })?;
+
+        refuses.store(false, Ordering::SeqCst);
+        played
+            .client
+            .hold_down("Premium", |app| choice(app, Choice::Premium(Some(true))))?;
+        assert!(
+            played
+                .client
+                .link()?
+                .spellbook_request(Default::default(), 0)
+        );
+        asked(&mut played)?;
+        played.client.wait("the details", |app| {
+            Live::play(app).is_some_and(|play| play.link.spellbook_state().page.is_some())
+        })?;
+        // Two polls of the list.
+        let arrived = std::time::Instant::now();
+        played.client.wait("the next polls", |_| {
+            arrived.elapsed() >= std::time::Duration::from_millis(600)
+        })?;
+        played.client.drop_held()?;
+        lists(&mut played, &[BERSERK])
     })
 }

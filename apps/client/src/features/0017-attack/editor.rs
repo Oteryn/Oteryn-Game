@@ -34,6 +34,25 @@ impl PlayLink {
     pub fn battle_list_editor_open(&self) {
         lock(&self.mailbox).battle_lists.editing = true;
     }
+    /// Adds a list and makes it the active one.
+    #[cfg(bevy_shell)]
+    pub fn battle_list_add(&self) {
+        submit(&mut lock(&self.mailbox), 1, &[]);
+    }
+    #[cfg(bevy_shell)]
+    pub fn battle_list_clear(&self, index: usize) {
+        self.battle_list_change(index, 3);
+    }
+    #[cfg(bevy_shell)]
+    pub fn battle_list_remove(&self, index: usize) {
+        self.battle_list_change(index, 2);
+    }
+    #[cfg(bevy_shell)]
+    fn battle_list_change(&self, index: usize, action: usize) {
+        if self.battle_select_list(index) {
+            submit(&mut lock(&self.mailbox), action, &[]);
+        }
+    }
     /// The battle lists the session holds now.
     #[cfg(test)]
     pub fn battle_list_preferences(&self) -> Vec<BattleListPreferences> {

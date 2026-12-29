@@ -99,6 +99,42 @@ impl Client {
         self.button(state)
     }
 
+    /// The rows of the open popup menu in order: "-" for a separator, a checked entry with
+    /// " [x]" and a disabled one with " (off)" after its caption.
+    pub fn menu_rows(&mut self) -> Vec<String> {
+        let world = self.app.world_mut();
+        let Some(root) = world
+            .query_filtered::<&ChildOf, With<PopupEntry>>()
+            .iter(world)
+            .next()
+            .map(ChildOf::parent)
+        else {
+            return Vec::new();
+        };
+        let rows = world.get::<Children>(root);
+        rows.into_iter()
+            .flatten()
+            .map(|row| {
+                if world.get::<PopupEntry>(*row).is_none() {
+                    return "-".to_owned();
+                }
+                let caption = world
+                    .get::<Children>(*row)
+                    .into_iter()
+                    .flatten()
+                    .find_map(|child| world.get::<Text>(*child))
+                    .map_or("", |text| text.0.as_str());
+                let checked = world.get::<bevy::ui::Checked>(*row).is_some();
+                let disabled = world.get::<bevy::ui::InteractionDisabled>(*row).is_some();
+                format!(
+                    "{caption}{}{}",
+                    if checked { " [x]" } else { "" },
+                    if disabled { " (off)" } else { "" }
+                )
+            })
+            .collect()
+    }
+
     /// Clicks the entry of the open popup menu that carries the caption.
     pub fn choose(&mut self, caption: &str) -> TestResult {
         self.click(caption, |app| {

@@ -112,7 +112,7 @@ mod refusal_details;
 mod resource_hud;
 pub use hud_layout::{HudAction, HudDock, HudLayout, HudPane, HudPanel};
 #[cfg(bevy_shell)]
-pub(crate) use resource_hud::GROUPS as SKILLS_GROUPS;
+pub(crate) use resource_hud::{CombatLine, GROUPS as SKILLS_GROUPS};
 mod ordered_step;
 mod session_initialize;
 mod session_loop;

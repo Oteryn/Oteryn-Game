@@ -12,8 +12,12 @@ mod batch18_gift_of_life;
 mod batch19_held_key;
 mod batch19_lock;
 mod batch20_slot_labels;
+mod editor_windows;
 mod layout;
+mod menu_labels;
 mod player_assignment;
+mod slot_menu;
+mod slot_state;
 mod tooltips;
 
 #[path = "tests/focus.rs"]
@@ -439,6 +443,19 @@ fn unlocking_and_selecting_slot_opens_shared_editor_without_casting() -> TestRes
         .iter(app.world())
         .find_map(|(entity, control)| matches!(control, ActionControl::Lock(0)).then_some(entity))
         .ok_or("lock")?;
+    // The bars start unlocked, as in OTClient: the first click locks the bar.
+    app.world_mut().trigger(Activate { entity: lock });
+    assert!(
+        app.world()
+            .non_send::<HostOwner>()
+            .play
+            .as_ref()
+            .ok_or("play")?
+            .link
+            .bar_layout()
+            .rows[0]
+            .locked
+    );
     app.world_mut().trigger(Activate { entity: lock });
     assert!(
         !app.world()
@@ -508,12 +525,15 @@ fn unlocking_and_selecting_slot_opens_shared_editor_without_casting() -> TestRes
             assign = Some(entity);
         }
     }
-    assert_eq!(labels.len(), 8);
+    assert_eq!(labels.len(), 11);
     for choice in [
         MenuChoice::AssignSpell,
         MenuChoice::AssignObject,
         MenuChoice::SetText,
+        MenuChoice::AssignPassive,
+        MenuChoice::AssignAction,
         MenuChoice::EditHotkey,
+        MenuChoice::AssignMulti,
         MenuChoice::Clear,
         MenuChoice::Lock,
         MenuChoice::Hide,
@@ -601,6 +621,18 @@ fn native_drop_swaps_only_unlocked_slots_then_casts_new_binding() -> TestResult 
         ),
         hit: HitData::new(window, 0., None, None),
     };
+    app.world()
+        .non_send::<HostOwner>()
+        .play
+        .as_ref()
+        .ok_or("play")?
+        .link
+        .bar_gesture(BarGesture::Configure {
+            bar: 0,
+            dock: crate::play::BarDock::Bottom,
+            enabled: true,
+            locked: true,
+        });
     app.world_mut().trigger(drop());
     assert!(
         app.world()
@@ -804,40 +836,6 @@ fn side_bars_project_their_dock_and_vertical_capacity() -> TestResult {
 }
 
 #[test]
-fn slot_menu_lists_tibia_entries_and_the_bar_lock_state() {
-    let labels = |locked| {
-        menu_items(locked)
-            .into_iter()
-            .map(|(item, _)| match item {
-                popup::Item::Entry { label, checked, .. } => {
-                    format!(
-                        "{label}{}",
-                        checked.map_or("", |on| if on { " [x]" } else { " [ ]" })
-                    )
-                }
-                popup::Item::Separator => "-".to_owned(),
-            })
-            .collect::<Vec<_>>()
-    };
-    assert_eq!(
-        labels(true),
-        [
-            "Assign Spell",
-            "Assign Object",
-            "Set Text",
-            "Edit Hotkey",
-            "Clear",
-            "-",
-            "Lock Action Bar [x]",
-            "Hide Action Bar",
-            "-",
-            "Reset Zoom",
-        ]
-    );
-    assert_eq!(labels(false)[6], "Lock Action Bar [ ]");
-}
-
-#[test]
 fn each_bar_has_a_twelve_by_sixteen_lock_and_no_configuration_row() -> TestResult {
     let (mut app, _) = fixture()?;
     let mut locks = app
@@ -870,36 +868,6 @@ fn each_bar_has_a_twelve_by_sixteen_lock_and_no_configuration_row() -> TestResul
             .any(|text| text == "Locked" || text.ends_with(" on"))
     );
     Ok(())
-}
-
-#[test]
-fn hotkey_labels_abbreviate_modifiers_like_the_tibia_bar() {
-    assert_eq!(projection::hotkey_label("F1"), "F1");
-    assert_eq!(projection::hotkey_label("CTRL+F2"), "CF2");
-    assert_eq!(projection::hotkey_label("SHIFT+F12"), "SF12");
-    assert_eq!(projection::hotkey_label("ALT+PAGEUP"), "APgUp");
-    assert_eq!(projection::hotkey_label("DELETE"), "Del");
-    assert_eq!(projection::hotkey_label("SHIFT+ALT+3"), "...t+3");
-    assert_eq!(projection::hotkey_label("ALT+SHIFT+3"), "...t+3");
-    assert_eq!(projection::hotkey_label("CTRL+F12"), "CF12");
-    assert_eq!(projection::hotkey_label("ALT+F12"), "...F12");
-    assert_eq!(projection::hotkey_label("ALT+A"), "Alt+A");
-    assert_eq!(projection::hotkey_label("CTRL+A"), "...l+A");
-    assert_eq!(projection::hotkey_label("KEYPADENTER"), "NEnter");
-    assert_eq!(
-        projection::hotkey_label("KEYPAD5"),
-        projection::hotkey_label("NUMPAD5")
-    );
-    assert_eq!(projection::hotkey_label("MOUSE5"), "MB5");
-    assert_eq!(
-        projection::hotkey_label("SUPER+J"),
-        if cfg!(target_os = "windows") {
-            "Win+J"
-        } else {
-            "...r+J"
-        }
-    );
-    assert_eq!(projection::hotkey_label(""), "");
 }
 
 #[test]

@@ -964,6 +964,10 @@ mod batch18_two_lists;
 mod batch30_battle_lists;
 #[path = "tests/battle_filters.rs"]
 mod battle_filters;
+#[path = "tests/battle_menu.rs"]
+mod battle_menu;
+#[path = "tests/status_bar_menu.rs"]
+mod status_bar_menu;
 
 #[path = "tests/battle_rune.rs"]
 mod battle_rune;

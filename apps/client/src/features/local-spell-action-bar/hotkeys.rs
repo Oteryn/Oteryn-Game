@@ -19,9 +19,20 @@ pub(super) fn reservations(preferences: &ReferencePreferences) -> Vec<Chord> {
         .filter_map(parse)
         .collect::<Vec<_>>();
     if let Ok(bindings) = crate::play::preference_bindings() {
+        // A bar slot whose key the player changed in every key map leaves its default key free.
+        let presets = &preferences.hotkey_contexts.presets;
+        let changed = |id: &str| {
+            id.starts_with("local-spell-action-bar-spell-")
+                && preferences.keybindings.contains_key(id)
+                && presets
+                    .values()
+                    .flat_map(|preset| [&preset.chat_on, &preset.chat_off])
+                    .all(|context| context.primary.contains_key(id))
+        };
         chords.extend(
             bindings
                 .iter()
+                .filter(|binding| !changed(binding.id))
                 .filter_map(|binding| parse(binding.default_chord)),
         );
         chords.extend(

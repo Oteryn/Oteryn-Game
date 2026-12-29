@@ -8,7 +8,10 @@ use crate::{
     },
     play::SettingsState,
 };
-use bevy::ui::UiGlobalTransform;
+use bevy::{
+    input::{ButtonState, keyboard::Key},
+    ui::UiGlobalTransform,
+};
 use std::path::Path;
 
 /// The arrow at the lower end of the widget; with it in view, the whole widget is.
@@ -65,8 +68,38 @@ fn started(path: &Path) -> TestResult<Client> {
 }
 
 fn toggle(client: &mut Client, skill: &str) -> TestResult {
-    let name = format!("Toggle {skill}");
-    client.click_scrolled(&name, |app| named(app, &name))
+    open_menu(client)?;
+    client.choose(&format!("Show row: {skill}"))
+}
+
+fn open_menu(client: &mut Client) -> TestResult {
+    client.player_right_click("the level row", |app| {
+        let world = app.world_mut();
+        world
+            .query::<(Entity, &HeadRow)>()
+            .iter(world)
+            .find_map(|(entity, row)| (row.0 == SkillsBar::Level).then_some(entity))
+    })?;
+    client.wait("the menu of the skills", |app| {
+        menu_entry(app, "Magic").is_some()
+    })
+}
+
+/// Whether the bar under the row is drawn.
+fn bar(app: &mut App, row: usize) -> bool {
+    let world = app.world_mut();
+    world
+        .query::<(&Track, &ComputedNode)>()
+        .iter(world)
+        .any(|(track, node)| track.0 == row && node.size().cmpgt(Vec2::ZERO).all())
+}
+
+fn head_bar(app: &mut App) -> bool {
+    let world = app.world_mut();
+    world
+        .query::<(&HeadTrack, &ComputedNode)>()
+        .iter(world)
+        .any(|(track, node)| track.0 == SkillsBar::Level && node.size().cmpgt(Vec2::ZERO).all())
 }
 
 #[test]
@@ -88,20 +121,13 @@ fn a_hidden_row_and_two_moved_rows_stay_after_a_restart() -> TestResult {
                 "Fishing",
             ],
         )?;
-        client.player_right_click("the head of the skills", |app| {
-            let world = app.world_mut();
-            world
-                .query_filtered::<Entity, With<Header>>()
-                .single(world)
-                .ok()
-        })?;
-        client.wait("the menu of the skills", |app| {
-            named(app, "Toggle Magic")
-                .and_then(|entity| app.world().get::<ComputedNode>(entity))
-                .is_some_and(|node| node.size().cmpgt(Vec2::ZERO).all())
-        })?;
+        open_menu(&mut client)?;
         // One click opens one menu: the zoom menu of the window would cover this one.
         assert!(named(&mut client.app, "window.menu").is_none());
+        for state in [ButtonState::Pressed, ButtonState::Released] {
+            client.key(KeyCode::Escape, Key::Escape, state)?;
+        }
+        client.wait("the closed menu", |app| menu_entry(app, "Magic").is_none())?;
         toggle(&mut client, "Sword")?;
         // A row that comes back comes last.
         for skill in ["Fist", "Axe"] {
@@ -126,5 +152,186 @@ fn a_hidden_row_and_two_moved_rows_stay_after_a_restart() -> TestResult {
         drop(client);
 
         reads(&mut started(&path)?, &expected)
+    })
+}
+
+#[test]
+fn a_click_on_a_skill_hides_its_bar_and_the_menu_marks_it() -> TestResult {
+    scenario(|| {
+        let folder = tempfile::tempdir()?;
+        let mut client = started(&folder.path().join("preferences.json"))?;
+        client.wait("the bar of the first skill", |app| bar(app, 0))?;
+        let first = |app: &mut App| {
+            let world = app.world_mut();
+            world
+                .query::<(Entity, &Slot)>()
+                .iter(world)
+                .find_map(|(entity, slot)| (slot.0 == 0).then_some(entity))
+        };
+        client.click("the first skill", first)?;
+        client.wait("no bar", |app| !bar(app, 0))?;
+        assert!(bar(&mut client.app, 1));
+        client.click("the first skill", first)?;
+        client.wait("the bar again", |app| bar(app, 0))?;
+
+        client.click("the level row", |app| {
+            let world = app.world_mut();
+            world
+                .query::<(Entity, &HeadRow)>()
+                .iter(world)
+                .find_map(|(entity, row)| (row.0 == SkillsBar::Level).then_some(entity))
+        })?;
+        client.wait("no level bar", |app| !head_bar(app))?;
+        // One bar is hidden, so the entry shows all; the next choice hides all.
+        open_menu(&mut client)?;
+        client.choose("Show all Skill Bars")?;
+        client.wait("every bar", |app| {
+            head_bar(app) && (0..8).all(|row| bar(app, row))
+        })?;
+        open_menu(&mut client)?;
+        client.choose("Show all Skill Bars")?;
+        client.wait("no bar at all", |app| {
+            !head_bar(app) && (0..8).all(|row| !bar(app, row))
+        })
+    })
+}
+
+#[test]
+fn the_menu_checks_each_bar_and_hidden_bars_stay_after_a_restart() -> TestResult {
+    scenario(|| {
+        let folder = tempfile::tempdir()?;
+        let path = folder.path().join("preferences.json");
+        let mut client = started(&path)?;
+        open_menu(&mut client)?;
+        let menu = client.menu_rows();
+        assert_eq!(
+            menu.get(..18).ok_or("the entries of OTClient")?,
+            [
+                "Reset Experience Counter",
+                "-",
+                "Level [x]",
+                "Stamina [x]",
+                "Magic [x]",
+                "Fist [x]",
+                "Club [x]",
+                "Sword [x]",
+                "Axe [x]",
+                "Distance [x]",
+                "Shielding [x]",
+                "Fishing [x]",
+                "-",
+                "Offence Stats [x]",
+                "Defence Stats [x]",
+                "Misc. Stats [x]",
+                "-",
+                "Show all Skill Bars [x]",
+            ]
+        );
+        client.choose("Level")?;
+        for skill in ["Sword", "Axe", "Fist", "Axe"] {
+            open_menu(&mut client)?;
+            client.choose(skill)?;
+        }
+        let hidden = |app: &mut App| {
+            !head_bar(app) && (0..8).all(|row| bar(app, row) != [1, 3].contains(&row))
+        };
+        client.wait("the chosen bars", hidden)?;
+        client.wait("the settings saved", |app| {
+            let settings = &app.world().non_send::<HostOwner>().settings;
+            !settings.preference_save_pending()
+        })?;
+        drop(client);
+
+        started(&path)?.wait("the chosen bars", hidden)
+    })
+}
+
+#[test]
+fn low_hit_points_mana_and_capacity_are_red() -> TestResult {
+    use oteryn_session::{
+        ActorVitals, AppliedDelta, SessionEvent, inventory_capacity::InventoryCapacity,
+    };
+    scenario(|| {
+        let vitals = |server_sequence, health, mana| {
+            SessionEvent::ActorVitals(AppliedDelta {
+                server_sequence,
+                base_revision: server_sequence - 1,
+                new_revision: server_sequence,
+                value: ActorVitals {
+                    health,
+                    max_health: 1000,
+                    mana,
+                    max_mana: 1000,
+                    soul: 1,
+                    harmony: 0,
+                    serene: false,
+                    death_occurrence_id: None,
+                },
+            })
+        };
+        let capacity = |server_sequence, free| {
+            SessionEvent::InventoryCapacity(AppliedDelta {
+                server_sequence,
+                base_revision: server_sequence - 1,
+                new_revision: server_sequence,
+                value: InventoryCapacity {
+                    capacity: 100_000,
+                    free,
+                },
+            })
+        };
+        fn red(app: &mut App) -> Vec<usize> {
+            let world = app.world_mut();
+            let mut rows: Vec<usize> = world
+                .query::<(&ResourceValue, &TextColor)>()
+                .iter(world)
+                .filter(|(_, tint)| tint.0 == Color::srgb_u8(178, 34, 34))
+                .map(|(row, _)| row.0)
+                .collect();
+            rows.sort_unstable();
+            rows
+        }
+        let mut client = Client::new(SIZES[1], |_, outbox| {
+            outbox.push(vec![vitals(2, 299, 1000), capacity(2, 20_001)]);
+            Ok(())
+        })?;
+        client.wait("red hit points", |app| red(app) == [2])?;
+        client
+            .outbox
+            .push(vec![vitals(3, 300, 290), capacity(3, 20_000)]);
+        client.wait("red mana and capacity", |app| red(app) == [3, 5])
+    })
+}
+
+/// `bindAutoPress` of OTClient's scrollbar: a held arrow steps at the press, again after 250 ms
+/// and then every 30 ms; the release adds nothing.
+#[test]
+fn a_held_scroll_arrow_keeps_scrolling() -> TestResult {
+    scenario(|| {
+        let folder = tempfile::tempdir()?;
+        let mut client = started(&folder.path().join("preferences.json"))?;
+        let list = {
+            let world = client.app.world();
+            let mut current = world.resource::<GameRegions>().skills;
+            while world.get::<bevy::ui_widgets::ScrollArea>(current).is_none() {
+                current = world.get::<ChildOf>(current).ok_or("the list")?.parent();
+            }
+            current
+        };
+        let at = |app: &App| app.world().get::<ScrollPosition>(list).map(|place| place.y);
+        let start = at(&client.app).ok_or("the place")?;
+        let pressed = std::time::Instant::now();
+        client.hold_down("the arrow", arrow)?;
+        let first = at(&client.app).ok_or("the place")?;
+        assert!(first > start, "the press did not scroll");
+        client.wait("the next step", |app| at(app).is_some_and(|y| y > first))?;
+        assert!(pressed.elapsed() >= std::time::Duration::from_millis(250));
+        client.drop_held()?;
+        let last = at(&client.app);
+        for _ in 0..3 {
+            client.app.update();
+        }
+        assert_eq!(at(&client.app), last, "the arrow scrolls after the release");
+        Ok(())
     })
 }

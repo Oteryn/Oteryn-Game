@@ -1,4 +1,4 @@
-//! The read-only mirror opened from the message menu keeps the exact tab it mirrors and its
+//! The read-only mirror opened from the tab menu keeps the exact tab it mirrors and its
 //! own share of the console.
 use super::*;
 use crate::play::play_channel;
@@ -61,6 +61,23 @@ fn menu(app: &mut App, message: &str, label: &str) -> TestResult {
     choose(app, label)
 }
 
+/// Right-clicks the selected tab and picks `label` from its menu.
+fn tab_menu(app: &mut App, label: &str) -> TestResult {
+    open_tab_menu(app)?;
+    choose(app, label)
+}
+
+fn open_tab_menu(app: &mut App) -> TestResult {
+    let tab = app
+        .world_mut()
+        .query_filtered::<(Entity, &Control), With<bevy::ui::Checked>>()
+        .iter(app.world())
+        .find_map(|(entity, control)| matches!(control.action, Action::Tab(_)).then_some(entity))
+        .ok_or("selected tab")?;
+    right_click(app, tab);
+    Ok(())
+}
+
 fn open_menu(app: &mut App, message: &str) -> TestResult {
     let row = app
         .world_mut()
@@ -71,8 +88,13 @@ fn open_menu(app: &mut App, message: &str) -> TestResult {
                 .then_some(entity)
         })
         .ok_or("message row missing")?;
+    right_click(app, row);
+    Ok(())
+}
+
+fn right_click(app: &mut App, entity: Entity) {
     app.world_mut().trigger(PointerClick {
-        entity: row,
+        entity,
         pointer: Pointer::new(
             PointerId::Mouse,
             Location {
@@ -89,7 +111,6 @@ fn open_menu(app: &mut App, message: &str) -> TestResult {
         count: 1,
     });
     app.update();
-    Ok(())
 }
 
 fn choose(app: &mut App, label: &str) -> TestResult {
@@ -153,7 +174,7 @@ fn mirrored_conversation_keeps_its_partner_shares_the_console_and_closes_with_it
     with_link(&mut app, |link| {
         link.chat_open_conversation("Alice");
     })?;
-    menu(&mut app, "from alice", "Mirror This Tab")?;
+    tab_menu(&mut app, "Mirror This Tab")?;
     let (display, text, width) = panes(&mut app)?;
     assert_eq!(display, Display::Flex);
     assert!(text.contains("from alice"), "{text}");
@@ -221,7 +242,7 @@ fn mirrored_public_channel_shows_its_own_messages() -> TestResult {
             )),
         );
     })?;
-    menu(&mut app, "help answer", "Mirror This Tab")?;
+    tab_menu(&mut app, "Mirror This Tab")?;
     let (display, text, _) = panes(&mut app)?;
     assert_eq!(display, Display::Flex);
     assert!(
@@ -452,7 +473,7 @@ fn clear_channel_menu_keeps_other_tabs_and_future_messages() -> TestResult {
         text: "before clear".into(),
     };
     let (mut app, outbox) = console_app(ChatRoomSet::default(), vec![first.clone()])?;
-    menu(&mut app, "before clear", "Clear Messages")?;
+    tab_menu(&mut app, "Clear Messages")?;
     let visible = |app: &mut App, needle: &str| {
         app.world_mut()
             .query_filtered::<&EditableText, With<Transcript>>()
@@ -494,7 +515,7 @@ fn stale_clear_action_cannot_clear_the_newly_selected_tab() -> TestResult {
             text: "keep this message".into(),
         }],
     )?;
-    open_menu(&mut app, "keep this message")?;
+    open_tab_menu(&mut app)?;
     with_link(&mut app, |link| link.chat_console_tab(ConsoleTab::Private))?;
     choose(&mut app, "Clear Messages")?;
     assert!(

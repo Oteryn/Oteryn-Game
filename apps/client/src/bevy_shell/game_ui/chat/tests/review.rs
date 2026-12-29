@@ -430,25 +430,17 @@ fn report_is_offered_only_when_a_report_can_open() -> TestResult {
     let (mut app, _commands, outbox) = fixture()?;
     bevy_chat_fixture(&outbox, ChatRoomSet::default(), vec![line("row")]);
     app.update();
-    let click = |app: &mut App, entity: Entity, button: PointerButton| {
-        app.world_mut().trigger(PointerClick {
-            entity,
-            pointer: Pointer::new(
-                PointerId::Mouse,
-                Location {
-                    target: bevy::camera::NormalizedRenderTarget::None {
-                        width: 100,
-                        height: 100,
-                    },
-                    position: Vec2::ZERO,
+    let pointer = || {
+        Pointer::new(
+            PointerId::Mouse,
+            Location {
+                target: bevy::camera::NormalizedRenderTarget::None {
+                    width: 100,
+                    height: 100,
                 },
-            ),
-            button,
-            hit: HitData::new(Entity::PLACEHOLDER, 0., None, None),
-            duration: std::time::Duration::ZERO,
-            count: 1,
-        });
-        app.update();
+                position: Vec2::ZERO,
+            },
+        )
     };
     let offered = |app: &mut App| -> TestResult<bool> {
         let row = *app
@@ -457,18 +449,33 @@ fn report_is_offered_only_when_a_report_can_open() -> TestResult {
             .row_entities
             .last()
             .ok_or("row")?;
-        click(app, row, PointerButton::Secondary);
+        app.world_mut().trigger(PointerClick {
+            entity: row,
+            pointer: pointer(),
+            button: PointerButton::Secondary,
+            hit: HitData::new(Entity::PLACEHOLDER, 0., None, None),
+            duration: std::time::Duration::ZERO,
+            count: 1,
+        });
+        app.update();
         let found = app
             .world_mut()
             .query::<&Text>()
             .iter(app.world())
             .any(|text| text.0 == "Report Sender");
-        // The open menu covers the rows: a click outside closes it before the next one.
+        // The open menu covers the rows: a click outside closes it on the press.
         let scrim = app
             .world_mut()
             .query_filtered::<Entity, With<PopupScrim>>()
             .single(app.world())?;
-        click(app, scrim, PointerButton::Primary);
+        app.world_mut().trigger(PointerPress {
+            entity: scrim,
+            pointer: pointer(),
+            button: PointerButton::Primary,
+            hit: HitData::new(Entity::PLACEHOLDER, 0., None, None),
+            count: 1,
+        });
+        app.update();
         assert!(app.world().resource::<ChatState>().menu.is_none());
         Ok(found)
     };

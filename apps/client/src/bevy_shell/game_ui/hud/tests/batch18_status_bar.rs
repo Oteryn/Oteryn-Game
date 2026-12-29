@@ -99,10 +99,10 @@ fn every_status_bar_style_shows_the_current_vitals_beside_the_map() -> TestResul
             live.client.close_options()?;
             // Percent of the full health and mana after each change of the style.
             for (revision, (style, percents)) in (1_u64..).zip([
-                ("hud.status_bar_style.1", [25_u8, 75_u8]),
-                ("hud.status_bar_style.2", [50, 50]),
-                ("hud.status_bar_style.3", [75, 25]),
-                ("hud.status_bar_style.0", [25, 75]),
+                ("hud.status_bar_style.2", [25_u8, 75_u8]),
+                ("hud.status_bar_style.3", [50, 50]),
+                ("hud.status_bar_style.0", [75, 25]),
+                ("hud.status_bar_style.1", [25, 75]),
             ]) {
                 live.client.open_options(&["hud.status_bar_style", style])?;
                 live.client.close_options()?;

@@ -1,7 +1,7 @@
 //! Pointer gestures share the camera and marker state used by the minimap projection.
 use super::*;
 use bevy::picking::{
-    events::{PointerDrag, PointerScroll},
+    events::{PointerDrag, PointerDragEnd, PointerScroll},
     pointer::PointerButton,
 };
 
@@ -13,10 +13,26 @@ pub(super) struct DragState {
 pub(super) fn press(
     event: On<bevy::picking::events::PointerPress>,
     mut nodes: Query<&mut DragState>,
+    mut owner: NonSendMut<HostOwner>,
 ) {
     if let Ok(mut state) = nodes.get_mut(event.entity) {
         *state = DragState::default();
+        hold(&mut owner, false);
     }
+}
+fn hold(owner: &mut HostOwner, dragging: bool) {
+    if let Some(play) = &mut owner.play {
+        play.view.set_minimap_dragging(dragging);
+    }
+}
+pub(super) fn drag_end(_: On<PointerDragEnd>, mut owner: NonSendMut<HostOwner>) {
+    hold(&mut owner, false);
+}
+pub(super) fn cancel(
+    _: On<bevy::picking::events::PointerCancel>,
+    mut owner: NonSendMut<HostOwner>,
+) {
+    hold(&mut owner, false);
 }
 pub(super) fn drag(
     event: On<PointerDrag>,
@@ -42,6 +58,7 @@ pub(super) fn drag(
         return;
     }
     state.dragged = true;
+    play.view.set_minimap_dragging(true);
     use bevy::ecs::entity::ContainsEntity;
     let dpi = match &event.pointer.target {
         bevy::camera::NormalizedRenderTarget::Window(window) => windows
@@ -55,12 +72,15 @@ pub(super) fn drag(
     } else {
         Vec2::ONE
     };
-    state.remainder -= event.delta / (4. * scale);
+    // The map follows the pointer at every zoom.
+    let zoom = play.view.minimap_camera().3;
+    let tiles_per_px = zoom.max(1) as f32 / oteryn_client_ui::minimap::tile_px(zoom) as f32;
+    state.remainder -= event.delta / scale * tiles_per_px;
     let delta = state.remainder.trunc();
     state.remainder -= delta;
     let _ = play
         .view
-        .navigate_minimap(crate::play::MinimapNavigation::Pan(
+        .navigate_minimap(crate::play::MinimapNavigation::Shift(
             delta.x as i32,
             delta.y as i32,
         ));

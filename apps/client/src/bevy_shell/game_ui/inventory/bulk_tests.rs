@@ -41,7 +41,7 @@ fn app() -> std::result::Result<Fixture, Box<dyn std::error::Error>> {
         true,
         true,
     );
-    Ok((inventory_app(link)?, commands, outbox))
+    Ok((tests::quiet(inventory_app(link)?), commands, outbox))
 }
 
 fn inventory_app(link: PlayLink) -> Result<App> {
@@ -914,11 +914,11 @@ fn item_context_menu_near_the_bottom_keeps_every_row_inside_the_viewport() -> Re
         })
         .count();
     assert_eq!(
-        rows, 7,
-        "Write ... and Timed item ... are shown; Tibia has no Cancel row"
+        rows, 5,
+        "Look, Use, Open, Write ... and Timed item ...; Tibia has no Cancel row"
     );
-    // Seven 16-pixel entries, six 3-pixel gaps and 4-pixel popup padding on both edges.
-    let bottom = position.y + 7. * 16. + 6. * 3. + 8.;
+    // With Open in New Window six 16-pixel entries, a line, six 3-pixel gaps and the padding.
+    let bottom = position.y + 6. * 16. + 1. + 6. * 3. + 8.;
     assert!(bottom <= height, "menu ends at {bottom}, viewport {height}");
     Ok(())
 }
@@ -937,36 +937,8 @@ mod inscription_attribution;
 #[path = "bulk_tests/browse_feedback.rs"]
 mod browse_feedback;
 
-fn body_scroll(app: &mut App, view: u8) -> Result<Entity> {
-    let name = format!("inventory.container.{view}.body");
-    app.world_mut()
-        .query::<(Entity, &Name)>()
-        .iter(app.world())
-        .find_map(|(entity, value)| (value.as_str() == name).then_some(entity))
-        .ok_or_else(|| name.into())
-}
-
-#[test]
-fn a_rebuild_keeps_the_scroll_offset_of_a_container_window() -> Result {
-    let (mut app, _commands, outbox) = app()?;
-    let old = body_scroll(&mut app, 0)?;
-    app.world_mut()
-        .entity_mut(old)
-        .insert(ScrollPosition(Vec2::new(0., 30.)));
-    let mut changed = views()?;
-    changed.views[1].entries = vec![tests::entry(21, 1)?];
-    replace_views(&outbox, changed);
-    app.update();
-    let new = body_scroll(&mut app, 0)?;
-    assert_ne!(old, new, "the window was rebuilt");
-    assert_eq!(
-        app.world()
-            .get::<ScrollPosition>(new)
-            .map(|scroll| scroll.0),
-        Some(Vec2::new(0., 30.))
-    );
-    Ok(())
-}
+#[path = "bulk_tests/body_scroll.rs"]
+mod body_scroll;
 
 #[test]
 fn move_contents_offers_no_nested_destination_and_names_the_others() -> Result {

@@ -9,7 +9,7 @@ pub(super) fn drop_slot(
     slots: Query<(&ActionControl, &Generation)>,
     items: Query<&super::super::ItemDragSource>,
     owner: NonSend<HostOwner>,
-    editor: Res<editor::EditorState>,
+    mut editor: ResMut<editor::EditorState>,
 ) {
     if !guard.allows(event.entity) {
         return;
@@ -33,14 +33,8 @@ pub(super) fn drop_slot(
                 return;
             };
             if row.enabled && !row.locked && *to % ROW_SLOTS < usize::from(row.count) {
-                play.link.assign_bar_action(
-                    *to,
-                    crate::play::BarAction::Use {
-                        definition: item.item_definition_ref,
-                        sub_type: Some(item.sub_type),
-                        mode: crate::play::ItemUseMode::Cursor,
-                    },
-                );
+                // The player chooses in the object window how the item is used.
+                editor.open_dropped(*to, target.0, item);
                 play.link.item_drag_abort();
             }
         }
@@ -52,7 +46,9 @@ pub(super) fn drop_slot(
     if source.0 != owner.generation() {
         return;
     }
-    if let Some(play) = &owner.play {
+    if let Some(play) = &owner.play
+        && play.link.slot_filled(*from)
+    {
         play.link.bar_gesture(BarGesture::Swap {
             from: *from,
             to: *to,

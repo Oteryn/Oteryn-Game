@@ -9,7 +9,6 @@ pub(super) fn activate(
     fields: Query<(Entity, &Field)>,
     mut owner: NonSendMut<HostOwner>,
     mut state: ResMut<State>,
-    mut presentation: ResMut<presentation::Preferences>,
     clipboard: Res<crate::bevy_shell::game_ui::clipboard_writer::ClipboardWriter>,
 ) {
     if !guard.allows(event.entity) || !available(&owner) {
@@ -27,21 +26,16 @@ pub(super) fn activate(
     if panel.revision != control.revision {
         return;
     }
-    if matches!(control.command, Action::Close) {
-        if owner.settings.preferences.panel_visible("vip") {
-            let mut preferences = owner.settings.preferences.clone();
-            preferences.visible_panels.retain(|panel| panel != "vip");
-            owner.settings.apply(preferences);
-        }
-        if let Some(play) = &owner.play {
-            play.link.vip_close();
-        }
-        state.draft = None;
-        state.pending = None;
-        presentation.context = None;
-        return;
-    }
-    if !panel.selected || panel.pending {
+    // The order, the filters, a copy and a conversation do not wait for the server's list.
+    let waits = !matches!(
+        control.command,
+        Action::Grouped
+            | Action::Sort(_)
+            | Action::HideOffline
+            | Action::CopyName(_)
+            | Action::Message(_)
+    );
+    if !panel.selected || (waits && panel.pending) {
         return;
     }
     let Some(play) = &owner.play else { return };
@@ -49,18 +43,12 @@ pub(super) fn activate(
         Action::GroupAdd | Action::GroupRename(_) | Action::GroupRemove(_) => {
             groups::activate(control.command, &owner, &mut state)
         }
-        Action::Close => {}
-        Action::Grouped | Action::Sort | Action::HideOffline => {
+        Action::Grouped | Action::Sort(_) | Action::HideOffline => {
             presentation::change(&mut owner, control.command);
         }
-        Action::Context(entry) => {
-            presentation.context = Some((owner.generation(), panel.revision, entry))
-        }
-        Action::MenuClose => presentation.context = None,
+        // `menu::below_button` opens it.
+        Action::Context(_) => {}
         Action::CopyName(entry) | Action::Invite(entry) | Action::Exclude(entry) => {
-            if presentation.context != Some((owner.generation(), panel.revision, entry)) {
-                return;
-            }
             let Ok(snapshot) = Snapshot::read(&panel) else {
                 return;
             };
@@ -84,14 +72,12 @@ pub(super) fn activate(
                     matches!(control.command, Action::Invite(_)),
                 );
             }
-            presentation.context = None;
         }
         Action::Message(entry) => {
             if let Ok(snapshot) = Snapshot::read(&panel)
                 && let Some(contact) = snapshot.entries.iter().find(|row| row.entry == entry)
             {
                 play.link.chat_open_conversation(&contact.name);
-                presentation.context = None;
             }
         }
         Action::Refresh => play.link.vip_request(Intent::Query(0)),
@@ -119,7 +105,6 @@ pub(super) fn activate(
                 }
                 _ => None,
             };
-            presentation.context = None;
             state.serial = state.serial.saturating_add(1);
             state.pending = None;
             state.draft = Some(Draft {
@@ -158,28 +143,17 @@ pub(super) fn activate(
             }
         }
         Action::Withdraw(entry) => {
-            if presentation.context == Some((owner.generation(), panel.revision, entry))
-                && Snapshot::read(&panel)
-                    .is_ok_and(|snapshot| snapshot.entries.iter().any(|row| row.entry == entry))
+            if Snapshot::read(&panel)
+                .is_ok_and(|snapshot| snapshot.entries.iter().any(|row| row.entry == entry))
             {
                 play.link.vip_request(Intent::Withdraw(entry));
-                presentation.context = None;
             }
         }
         Action::Remove(entry) => {
-            if (presentation.context == Some((owner.generation(), panel.revision, entry))
-                && Snapshot::read(&panel)
-                    .is_ok_and(|snapshot| snapshot.entries.iter().any(|row| row.entry == entry)))
-                || state.draft.as_ref().is_some_and(|draft| {
-                    current(&owner, draft)
-                        && draft
-                            .contact
-                            .as_ref()
-                            .is_some_and(|contact| contact.entry == entry)
-                })
+            if Snapshot::read(&panel)
+                .is_ok_and(|snapshot| snapshot.entries.iter().any(|row| row.entry == entry))
             {
                 play.link.vip_request(Intent::Remove(entry));
-                presentation.context = None;
                 if play.link.vip_panel().pending {
                     state.draft = None;
                     state.pending = None;

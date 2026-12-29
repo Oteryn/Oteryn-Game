@@ -100,6 +100,7 @@ impl PlayView {
             return Ok(());
         }
         link.pump_store_inbox_refresh();
+        link.pump_direct_wrap();
         link.cyclopedia_atlas_pump();
         self.present_cyclopedia_discovery(link);
         self.project_arena_hazards(link, std::time::Instant::now())

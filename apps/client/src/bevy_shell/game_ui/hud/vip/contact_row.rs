@@ -35,7 +35,6 @@ pub(super) fn spawn(
             },
         ))
         .observe(input::activate)
-        .observe(presentation::click)
         .observe(row_click)
         .id();
     let glyph = commands
@@ -127,6 +126,7 @@ pub(super) fn spawn(
     // Retain the keyboard-accessible action as a compact alternative to right-click.
     commands
         .entity(context)
+        .observe(menu::below_button)
         .entry::<Node>()
         .and_modify(|mut node| {
             node.height = px(16.);

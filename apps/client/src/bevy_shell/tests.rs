@@ -785,7 +785,7 @@ fn holding_a_spell_key_does_not_queue_unacknowledged_casts() -> TestResult {
     host.install_play(view, link);
     let key = |repeat| -> Result<_, oteryn_input_actions::InputError> {
         Ok(NormalizedInputEvent::Key {
-            code: KeyCode::new(30)?,
+            code: KeyCode::new(58)?,
             state: ButtonState::Pressed,
             modifiers: Modifiers::NONE,
             repeat,

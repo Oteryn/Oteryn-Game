@@ -80,12 +80,8 @@ fn vip_list_actions_open_from_the_right_click_menu_without_a_header() -> TestRes
     for header in ["VIP", "↻", "Groups"] {
         assert!(!texts.iter().any(|text| text == header), "{header}");
     }
-    let menu = app
-        .world_mut()
-        .query_filtered::<Entity, With<view::ListMenu>>()
-        .single(app.world())?;
-    let display = |app: &App| app.world().get::<Node>(menu).map(|node| node.display);
-    assert_eq!(display(&app), Some(Display::None));
+    let menu = |app: &mut App| opened(app, "vip.list_menu");
+    assert!(!menu(&mut app));
     let list = app
         .world_mut()
         .query_filtered::<Entity, With<List>>()
@@ -98,30 +94,30 @@ fn vip_list_actions_open_from_the_right_click_menu_without_a_header() -> TestRes
     let blank = app.world_mut().spawn((Node::default(), ChildOf(list))).id();
     app.world_mut().trigger(secondary_click(blank));
     app.update();
-    assert_eq!(display(&app), Some(Display::Flex));
-    let entries: Vec<String> = app
-        .world()
-        .get::<Children>(menu)
-        .ok_or("menu entries")?
-        .iter()
-        .filter_map(|entry| app.world().get::<Name>(entry))
-        .map(|name| name.as_str().to_owned())
-        .collect();
-    assert_eq!(
-        entries,
-        [
-            "vip.add",
-            "vip.groups.add",
-            "vip.next",
-            "vip.refresh",
-            "vip.close",
-            "vip.sort",
-            "vip.hide_offline",
-            "vip.grouped",
-        ]
-    );
-    click(&mut app, |action| matches!(action, Action::Sort))?;
-    assert_eq!(display(&app), Some(Display::None));
+    assert!(menu(&mut app));
+    click(&mut app, |action| {
+        matches!(action, Action::Sort(crate::play::VipSort::Name))
+    })?;
+    assert!(!menu(&mut app), "a choice closes the menu");
+    Ok(())
+}
+
+fn opened(app: &mut App, menu: &str) -> bool {
+    app.world_mut()
+        .query::<&Name>()
+        .iter(app.world())
+        .any(|name| name.as_str() == menu)
+}
+
+fn click_entry(app: &mut App, entry: &str) -> TestResult {
+    let entity = app
+        .world_mut()
+        .query::<(Entity, &Name)>()
+        .iter(app.world())
+        .find_map(|(entity, name)| (name.as_str() == entry).then_some(entity))
+        .ok_or("menu entry")?;
+    app.world_mut().trigger(Activate { entity });
+    app.update();
     Ok(())
 }
 
@@ -155,21 +151,14 @@ fn swapped_contact_and_list_context_clicks() -> TestResult {
             "Alice".into()
         ))
     );
-    assert!(
-        app.world()
-            .resource::<presentation::Preferences>()
-            .context
-            .is_none()
-    );
+    app.update();
+    assert!(!opened(&mut app, "vip.menu"));
     let mut click = secondary_click(row);
     click.button = PointerButton::Primary;
     app.world_mut().trigger(click);
-    assert!(
-        app.world()
-            .resource::<presentation::Preferences>()
-            .context
-            .is_some()
-    );
+    app.update();
+    assert!(opened(&mut app, "vip.menu"));
+    click_entry(&mut app, "vip.hide_offline")?;
     let list = app
         .world_mut()
         .query_filtered::<Entity, With<List>>()
@@ -178,13 +167,7 @@ fn swapped_contact_and_list_context_clicks() -> TestResult {
     click.button = PointerButton::Primary;
     app.world_mut().trigger(click);
     app.update();
-    assert_eq!(
-        app.world_mut()
-            .query_filtered::<&Node, With<view::ListMenu>>()
-            .single(app.world())?
-            .display,
-        Display::Flex
-    );
+    assert!(opened(&mut app, "vip.list_menu"));
     Ok(())
 }
 
@@ -308,12 +291,6 @@ fn vip_group_switch_shows_each_membership_and_restores_flat_rows() -> TestResult
     );
     publish(&outbox, &contacts, 4, VipPresenceStatus::Online);
     app.update();
-    let toggle = app
-        .world_mut()
-        .query::<(Entity, &Name)>()
-        .iter(app.world())
-        .find_map(|(entity, name)| (name.as_str() == "vip.grouped").then_some(entity))
-        .ok_or("group toggle")?;
     let list = app
         .world_mut()
         .query_filtered::<Entity, With<List>>()
@@ -321,8 +298,7 @@ fn vip_group_switch_shows_each_membership_and_restores_flat_rows() -> TestResult
     for grouped in [true, false] {
         app.world_mut().trigger(secondary_click(list));
         app.update();
-        app.world_mut().trigger(Activate { entity: toggle });
-        app.update();
+        click_entry(&mut app, "vip.grouped")?;
         app.update();
         let names: Vec<_> = app
             .world_mut()

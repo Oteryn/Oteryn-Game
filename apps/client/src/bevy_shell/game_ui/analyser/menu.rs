@@ -1,6 +1,6 @@
 //! Use the same scaled HUD popup and command paths as the expanded report.
 use super::*;
-use crate::bevy_shell::gameplay_dialogs::popup::{Item, Look};
+use crate::bevy_shell::gameplay_dialogs::popup::{Item, Look, context_caption as caption};
 use oteryn_client_ui::analyser::Panel;
 
 #[derive(Component)]
@@ -24,94 +24,188 @@ enum Action {
     Expand,
     Config(ConfigKind),
     Reset,
-    Close,
 }
 
-fn rows(tool: Tool, panel: &Panel, expanded: bool) -> Vec<(Item, Option<Action>)> {
-    let mut list = vec![(
-        Item::check(
-            if labels::polish() {
-                "Szczeg\u{f3}\u{142}y"
-            } else {
-                "Details"
-            },
-            expanded,
-        ),
-        Some(Action::Expand),
-    )];
-    for &(owner, rate, _) in Rate::CONTROLS {
-        if owner == tool {
-            let goal = targets::Goal::Rate(rate);
-            list.push((Item::entry(goal.label()), Some(Action::Target(goal))));
+fn section_caption(section: Section) -> &'static str {
+    let (en, pl) = match section {
+        Section::DpsGauge => ("DPS gauge", "Wskaźnik DPS"),
+        Section::DpsGraph => ("DPS graph", "Wykres DPS"),
+        Section::OutgoingTypes => ("Damage Types", "Typy obrażeń"),
+        Section::HpsGauge => ("HPS gauge", "Wskaźnik HPS"),
+        Section::HpsGraph => ("HPS graph", "Wykres HPS"),
+        Section::InputGraph => ("Show Damage Graph", "Pokaż wykres obrażeń"),
+        Section::InputTypes => ("Show Damage Types", "Pokaż typy obrażeń"),
+        Section::InputSources => ("Show Damage Sources", "Pokaż źródła obrażeń"),
+        Section::LootGauge => ("Loot Per Hour Gauge", "Wskaźnik łupów na godzinę"),
+        Section::LootGraph => ("Loot Per Hour Graph", "Wykres łupów na godzinę"),
+        Section::SupplyGauge => ("Supply Per Hour Gauge", "Wskaźnik kosztów na godzinę"),
+        Section::SupplyGraph => ("Supply Per Hour Graph", "Wykres kosztów na godzinę"),
+        Section::XpGauge => ("XP Per Hour Gauge", "Wskaźnik PD na godzinę"),
+        Section::XpGraph => ("XP Per Hour Graph", "Wykres PD na godzinę"),
+        Section::RawXp => ("Show Raw XP", "Pokaż PD bez premii"),
+    };
+    caption(en, pl)
+}
+
+/// The groups of `modules/game_analyser/classes/*.lua`, then our own Details. `leads` is whether
+/// the player leads the party.
+fn rows(tool: Tool, panel: &Panel, expanded: bool, leads: bool) -> Vec<(Item, Option<Action>)> {
+    let act = |en, pl, action| (Item::entry(caption(en, pl)), Some(action));
+    let config = |en, pl, kind| act(en, pl, Action::Config(kind));
+    let reset = || act("Reset Data", "Wyzeruj dane", Action::Reset);
+    let copy = || config("Copy to Clipboard", "Kopiuj do schowka", ConfigKind::Copy);
+    let target = |goal: targets::Goal| (Item::entry(goal.label()), Some(Action::Target(goal)));
+    let check = |section| {
+        (
+            Item::check(section_caption(section), panel.display.visible(section)),
+            Some(Action::Config(ConfigKind::Toggle(section))),
+        )
+    };
+    let session = |shown| {
+        if shown {
+            config(
+                "Show Current Values",
+                "Pokaż bieżące wartości",
+                ConfigKind::Mode,
+            )
+        } else {
+            config(
+                "Show Session Values",
+                "Pokaż wartości sesji",
+                ConfigKind::Mode,
+            )
         }
-    }
-    if tool == Tool::LootTracker {
-        let goal = targets::Goal::Drops;
-        list.push((Item::entry(goal.label()), Some(Action::Target(goal))));
-    }
-    for &(owner, section, label) in Section::CONTROLS {
-        if owner == tool {
-            list.push((
-                Item::check(labels::translate(label), panel.display.visible(section)),
-                Some(Action::Config(ConfigKind::Toggle(section))),
-            ));
-        }
-    }
-    if tool == Tool::Bosses {
-        for (label, name) in [("Sort by cooldown", false), ("Sort by name", true)] {
-            list.push((
-                Item::check(
-                    labels::translate(label),
-                    panel.display.boss_name_order == name,
+    };
+    let metered = |rate, gauge, graph| {
+        vec![
+            target(targets::Goal::Rate(rate)),
+            check(gauge),
+            check(graph),
+        ]
+    };
+    let mut groups = match tool {
+        Tool::Hunting => vec![
+            vec![act(
+                "Start New Session",
+                "Zacznij nową sesję",
+                Action::Reset,
+            )],
+            vec![
+                copy(),
+                config("Save to File", "Zapisz do pliku", ConfigKind::Export(false)),
+                config(
+                    "Export to Json",
+                    "Eksportuj do JSON",
+                    ConfigKind::Export(true),
                 ),
-                Some(Action::Config(ConfigKind::BossOrder(name))),
-            ));
+            ],
+        ],
+        Tool::Impact => vec![
+            vec![
+                reset(),
+                config(
+                    "Reset All-Time High",
+                    "Wyzeruj rekord",
+                    ConfigKind::ResetHigh,
+                ),
+                session(panel.display.impact_session),
+            ],
+            metered(Rate::Dps, Section::DpsGauge, Section::DpsGraph),
+            vec![check(Section::OutgoingTypes)],
+            metered(Rate::Hps, Section::HpsGauge, Section::HpsGraph),
+        ],
+        Tool::Input => vec![
+            vec![reset(), session(panel.display.input_session)],
+            vec![
+                check(Section::InputGraph),
+                check(Section::InputTypes),
+                check(Section::InputSources),
+            ],
+            vec![copy()],
+        ],
+        Tool::Loot => vec![
+            vec![reset()],
+            metered(Rate::Loot, Section::LootGauge, Section::LootGraph),
+        ],
+        Tool::Supply => vec![
+            vec![reset()],
+            metered(Rate::Supply, Section::SupplyGauge, Section::SupplyGraph),
+        ],
+        Tool::Xp => vec![
+            vec![reset()],
+            vec![check(Section::RawXp)],
+            metered(Rate::Xp, Section::XpGauge, Section::XpGraph),
+        ],
+        Tool::Party => {
+            let mut session = Vec::new();
+            if leads {
+                session.push(act(
+                    "Reset Data of Current Party Session",
+                    "Wyzeruj dane sesji drużyny",
+                    Action::Reset,
+                ));
+                if panel.capabilities.party_valuation {
+                    session.push(prices(panel));
+                }
+            }
+            let split = config(
+                "Copy to LootSplitter",
+                "Kopiuj do podziału łupów",
+                ConfigKind::Handoff,
+            );
+            vec![session, vec![copy(), split]]
         }
-    }
-    let session = match tool {
-        Tool::Input => Some(panel.display.input_session),
-        Tool::Impact => Some(panel.display.impact_session),
-        _ => None,
+        Tool::Bosses => {
+            let order = |name: bool, en, pl| {
+                (
+                    Item::check(caption(en, pl), panel.display.boss_name_order == name),
+                    Some(Action::Config(ConfigKind::BossOrder(name))),
+                )
+            };
+            vec![vec![
+                order(false, "sort by cooldown", "sortuj według czasu"),
+                order(true, "sort by name", "sortuj według nazwy"),
+            ]]
+        }
+        Tool::LootTracker => vec![vec![target(targets::Goal::Drops)]],
+        _ => vec![vec![reset()], vec![copy()]],
     };
-    if let Some(session) = session {
-        list.push((
-            Item::check(
-                if labels::polish() {
-                    "\u{15a}rednia sesji"
-                } else {
-                    "Session average"
-                },
-                session,
-            ),
-            Some(Action::Config(ConfigKind::Mode)),
-        ));
+    groups.push(vec![(
+        Item::check(caption("Details", "Szczegóły"), expanded),
+        Some(Action::Expand),
+    )]);
+    groups.retain(|group| !group.is_empty());
+    let mut list = Vec::new();
+    for group in groups {
+        if !list.is_empty() {
+            list.push((Item::Separator, None));
+        }
+        list.extend(group);
     }
-    list.push((Item::Separator, None));
-    list.push((
-        Item::entry(labels::translate("Copy report")),
-        Some(Action::Config(ConfigKind::Copy)),
-    ));
-    if tool == Tool::Hunting {
-        list.push((
-            Item::entry(labels::translate("Save hunt report")),
-            Some(Action::Config(ConfigKind::Save(false))),
-        ));
-    }
-    if tool == Tool::Party {
-        list.push((
-            Item::entry(labels::translate("Copy settlement instructions")),
-            Some(Action::Config(ConfigKind::CopySplit)),
-        ));
-    }
-    let reset = match tool {
-        Tool::Hunting => "Start new session",
-        Tool::Party if panel.capabilities.party_interval => "Reset party interval",
-        _ => "Reset session",
-    };
-    list.push((Item::entry(labels::translate(reset)), Some(Action::Reset)));
-    list.push((Item::Separator, None));
-    list.push((Item::entry(labels::translate("Close")), Some(Action::Close)));
     list
+}
+
+/// The prices that the party session does not use now.
+fn prices(panel: &Panel) -> (Item, Option<Action>) {
+    use oteryn_session::analyser_party::ValuationSource;
+    let leader = panel
+        .party_interval
+        .is_some_and(|interval| interval.source == ValuationSource::Leader);
+    let (label, source) = if leader {
+        (
+            caption("Use Market Prices", "Użyj cen rynkowych"),
+            ValuationSource::Market,
+        )
+    } else {
+        (
+            caption("Use Leader Prices", "Użyj cen lidera"),
+            ValuationSource::Leader,
+        )
+    };
+    (
+        Item::entry(label),
+        Some(Action::Config(ConfigKind::PartyValuation(source))),
+    )
 }
 
 // A 12 px gutter shared with the checkboxes keeps all captions aligned.
@@ -122,17 +216,9 @@ fn action_icon(commands: &mut Commands, row: Entity, action: &Action) {
             Color::srgb_u8(182, 207, 218),
             [0xfc, 0x84, 0xbf, 0xa1, 0xa1, 0xe1, 0x21, 0x3f],
         ),
-        Action::Config(ConfigKind::CopySplit) => (
-            Color::srgb_u8(182, 207, 218),
-            [0x18, 0x18, 0x7e, 0x42, 0x42, 0xe7, 0x42, 0x00],
-        ),
         Action::Reset => (
             Color::srgb_u8(229, 183, 108),
             [0x3c, 0x42, 0xa1, 0xe1, 0x01, 0x81, 0x42, 0x3c],
-        ),
-        Action::Close => (
-            Color::srgb_u8(205, 197, 186),
-            [0x00, 0x42, 0x24, 0x18, 0x18, 0x24, 0x42, 0x00],
         ),
         _ => return,
     };
@@ -267,7 +353,8 @@ fn open(
     let expanded = nodes.get(header.resize.body).is_ok_and(|node| {
         node.display != Display::None && node.height != px(header.resize.compact)
     });
-    let choices = rows(tool, &panel, expanded);
+    let leads = play.link.party_panel().is_leader();
+    let choices = rows(tool, &panel, expanded, leads);
     let look = Look {
         font: skins.font.clone(),
         frame: skins.frame.clone(),
@@ -296,11 +383,6 @@ fn open(
         header: entity,
         closing: false,
     });
-    commands
-        .entity(popup.scrim)
-        .observe(move |_: On<PointerClick>, mut commands: Commands| {
-            commands.entity(layer).try_despawn();
-        });
     for (entity, action) in popup
         .entries
         .iter()
@@ -327,11 +409,11 @@ fn open(
                     kind,
                 });
             }
-            Action::Reset | Action::Close => {
+            Action::Reset => {
                 row.try_insert(Control {
                     generation,
                     tool,
-                    reset: matches!(action, Action::Reset),
+                    reset: true,
                 });
             }
         }
@@ -365,12 +447,41 @@ pub(super) fn cleanup(
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn captions(rows: Vec<(Item, Option<Action>)>) -> Vec<String> {
+        rows.into_iter()
+            .map(|(item, _)| match item {
+                Item::Entry { label, .. } => label,
+                Item::Separator => "-".into(),
+            })
+            .collect()
+    }
+    #[test]
+    fn a_party_leader_resets_and_changes_the_prices_and_a_member_only_copies() {
+        let mut panel = Panel::default();
+        panel.capabilities.party_valuation = true;
+        let member = ["Copy to Clipboard", "Copy to LootSplitter", "-", "Details"];
+        assert_eq!(captions(rows(Tool::Party, &panel, false, false)), member);
+        let mut leader = vec![
+            "Reset Data of Current Party Session",
+            "Use Leader Prices",
+            "-",
+        ];
+        leader.extend(member);
+        assert_eq!(captions(rows(Tool::Party, &panel, false, true)), leader);
+        panel.party_interval = Some(oteryn_client_ui::analyser::party::Interval {
+            number: 1,
+            elapsed_seconds: 1,
+            source: oteryn_session::analyser_party::ValuationSource::Leader,
+        });
+        let rows = captions(rows(Tool::Party, &panel, false, true));
+        assert_eq!(rows[1], "Use Market Prices");
+    }
     #[test]
     fn only_own_sections_show_and_checks_follow_current_preferences() {
         let mut panel = Panel::default();
         panel.display.hidden.insert(Section::InputGraph);
         panel.display.input_session = true;
-        let entries = rows(Tool::Input, &panel, true);
+        let entries = rows(Tool::Input, &panel, true, false);
         let checked: Vec<_> = entries
             .iter()
             .filter_map(|(item, _)| match item {
@@ -378,14 +489,14 @@ mod tests {
                 Item::Separator => None,
             })
             .collect();
-        assert_eq!(checked, [true, false, true, true, true]);
+        assert_eq!(checked, [false, true, true, true]);
         assert!(
             entries
                 .iter()
                 .all(|(item, action)| matches!(item, Item::Separator) == action.is_none())
         );
         assert!(
-            rows(Tool::Xp, &panel, false)
+            rows(Tool::Xp, &panel, false, false)
                 .iter()
                 .all(|(_, action)| !matches!(action, Some(Action::Config(ConfigKind::Mode))))
         );

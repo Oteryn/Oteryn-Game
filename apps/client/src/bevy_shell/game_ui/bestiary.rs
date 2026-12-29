@@ -1,4 +1,5 @@
 //! Bestiary catalogue and discovery details over the capability-67 owner.
+mod loot_menu;
 #[cfg(test)]
 mod tests;
 mod widgets;

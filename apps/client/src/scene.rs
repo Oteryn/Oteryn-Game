@@ -380,6 +380,8 @@ mod reference_hud;
 #[path = "features/0006-world-spatial-entities/cache.rs"]
 mod appearance_cache;
 pub(crate) use appearance_cache::HudIconCells;
+#[cfg(bevy_shell)]
+pub(crate) use appearance_cache::ItemFlags;
 
 #[path = "features/0023-presentation/scene.rs"]
 mod visual_scene;

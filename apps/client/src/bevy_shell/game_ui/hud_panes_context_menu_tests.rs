@@ -92,7 +92,7 @@ fn check_scaled_context_menus(font_bytes: &[u8], fixture_size: Option<f32>) -> T
         app.world_mut().trigger(click);
         app.world_mut().flush();
         let last = if speech {
-            "Mirror This Tab"
+            "Communication Lists"
         } else {
             "Reset Zoom"
         };

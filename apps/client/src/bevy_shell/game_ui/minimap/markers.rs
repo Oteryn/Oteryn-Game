@@ -7,7 +7,7 @@ use bevy::{
     text::EditableText,
     ui_widgets::{Activate, TextInput},
 };
-type MarkerKey = (u64, (i32, i32, i16), u64);
+pub(super) type MarkerKey = (u64, (i32, i32, i16), u64);
 #[derive(Resource, Default)]
 pub(super) struct Editor {
     at: Option<MarkerKey>,
@@ -41,43 +41,12 @@ pub(super) fn install(app: &mut App) {
                 .before(bevy::ui::UiSystems::Stack),
         );
 }
-pub(super) fn click(
-    event: On<PointerClick>,
-    nodes: Query<(&MiniImage, &RelativeCursorPosition)>,
-    owner: NonSend<HostOwner>,
-    guard: super::super::modal::ModalGuard,
-    mut editor: ResMut<Editor>,
-) {
-    if event.button != bevy::picking::pointer::PointerButton::Secondary
-        || owner.modal_active()
-        || !guard.allows(event.entity)
-    {
-        return;
-    }
-    let Ok((node, cursor)) = nodes.get(event.entity) else {
-        return;
-    };
-    let Some(point) = image_position(cursor) else {
-        return;
-    };
-    let Some(play) = &owner.play else {
-        return;
-    };
-    if node.0 != owner.generation() || play.view.gameplay_input_blocked(&play.link) {
-        return;
-    }
-    let pixel = (point.as_dvec2() * SIZE.as_dvec2()).as_ivec2();
-    if let Some(at) = play.view.minimap_marker_edit_position(pixel.x, pixel.y) {
-        editor.open((
-            owner.generation(),
-            at,
-            play.view.minimap_binding_generation(),
-        ));
-    }
-}
 impl Editor {
-    fn open(&mut self, key: MarkerKey) {
-        self.at = Some(key);
+    /// Nothing opens while the window of another mark is open.
+    pub(super) fn open(&mut self, key: MarkerKey) {
+        if self.at.is_none() {
+            self.at = Some(key);
+        }
     }
 
     fn despawn(&mut self, commands: &mut Commands, focus: &mut InputFocus) {
@@ -163,9 +132,6 @@ fn project(
             remembered = true;
             label.clone_from(&mark.label);
         }
-    }
-    if !existing {
-        label = "Mark".into();
     }
     let mut text = EditableText::new(label);
     text.max_characters = Some(128);
@@ -326,42 +292,48 @@ fn activate(
             editor.pending = None;
         }
         Action::Remove => {
-            let (generation, at, binding) = control.key;
-            if owner.generation() != generation || owner.modal_active() {
+            if !remove(&mut owner, control.key) {
                 return;
-            }
-            let owner = &mut *owner;
-            let Some(play) = &mut owner.play else { return };
-            if play.view.minimap_binding_generation() != binding
-                || play.view.gameplay_input_blocked(&play.link)
-            {
-                return;
-            }
-            if has_world_mark(&play.view, at) {
-                if play.view.remove_minimap_marker(at).is_err() {
-                    return;
-                }
-            } else if let Some(index) = remembered_index(&play.view, &owner.settings, at) {
-                if let Err(error) = play.view.require_minimap_preferences_writer() {
-                    owner.status = error.to_string();
-                    return;
-                }
-                let mut preferences = owner.settings.preferences.clone();
-                preferences.minimap.remove_mark(index);
-                owner
-                    .settings
-                    .apply_minimap_marks_in_background(preferences);
-                if let Err(error) = play
-                    .view
-                    .set_preferences(owner.settings.preferences.clone())
-                {
-                    owner.status = error.to_string();
-                }
             }
             editor.at = None;
             editor.pending = None;
         }
     }
+}
+/// Deletes the mark at this position; `false` when it stays.
+pub(super) fn remove(owner: &mut HostOwner, (generation, at, binding): MarkerKey) -> bool {
+    if owner.generation() != generation || owner.modal_active() {
+        return false;
+    }
+    let Some(play) = &mut owner.play else {
+        return false;
+    };
+    if play.view.minimap_binding_generation() != binding
+        || play.view.gameplay_input_blocked(&play.link)
+    {
+        return false;
+    }
+    if has_world_mark(&play.view, at) {
+        return play.view.remove_minimap_marker(at).is_ok();
+    }
+    if let Some(index) = remembered_index(&play.view, &owner.settings, at) {
+        if let Err(error) = play.view.require_minimap_preferences_writer() {
+            owner.status = error.to_string();
+            return false;
+        }
+        let mut preferences = owner.settings.preferences.clone();
+        preferences.minimap.remove_mark(index);
+        owner
+            .settings
+            .apply_minimap_marks_in_background(preferences);
+        if let Err(error) = play
+            .view
+            .set_preferences(owner.settings.preferences.clone())
+        {
+            owner.status = error.to_string();
+        }
+    }
+    true
 }
 fn finish(
     mut commands: Commands,
@@ -434,6 +406,11 @@ fn finish(
     if editor.at.is_none() {
         editor.despawn(&mut commands, &mut focus);
     }
+}
+
+/// Whether the player has a mark here.
+pub(super) fn has_mark(view: &crate::play::PlayView, at: (i32, i32, i16)) -> bool {
+    has_world_mark(view, at) || view.remembered_minimap_mark(at).is_some()
 }
 
 fn has_world_mark(view: &crate::play::PlayView, at: (i32, i32, i16)) -> bool {

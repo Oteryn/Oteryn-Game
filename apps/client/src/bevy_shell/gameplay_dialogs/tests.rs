@@ -128,20 +128,14 @@ fn context_menu_follows_tibia_order_with_shortcuts_and_uses_a_bed() -> Result {
         player: Some("Bryn".into()),
         follow: None,
         attack: Some(Box::new(AttackChoice {
-            position: oteryn_session::ActorPosition {
-                x: tile.x,
-                y: tile.y,
-                floor: 7,
-            },
             target: oteryn_session::EntityRef {
                 identity: [1; 16],
                 generation: 1,
             },
             attacking: false,
-            from_row: false,
         })),
     };
-    let items = projection::context_items(&content, true, false);
+    let items = projection::context_items(&content, true, None);
     let rows: Vec<String> = items
         .iter()
         .map(|(item, _)| match item {
@@ -157,7 +151,7 @@ fn context_menu_follows_tibia_order_with_shortcuts_and_uses_a_bed() -> Result {
             "Attack\tAlt",
             "Look\tShift",
             "Use\tCtrl",
-            "Open",
+            "Open\tCtrl",
             "Bed",
             "-",
             "Rotate",
@@ -189,20 +183,14 @@ fn context_menu_follows_tibia_order_with_shortcuts_and_uses_a_bed() -> Result {
         player: None,
         follow: None,
         attack: Some(Box::new(AttackChoice {
-            position: oteryn_session::ActorPosition {
-                x: tile.x,
-                y: tile.y,
-                floor: 7,
-            },
             target: oteryn_session::EntityRef {
                 identity: [1; 16],
                 generation: 1,
             },
             attacking: true,
-            from_row: false,
         })),
     };
-    let rows = projection::context_items(&current, false, false);
+    let rows = projection::context_items(&current, false, None);
     assert!(matches!(
         &rows[0].0,
         super::popup::Item::Entry { label, .. } if label == "Stop Attack"
@@ -211,7 +199,7 @@ fn context_menu_follows_tibia_order_with_shortcuts_and_uses_a_bed() -> Result {
 }
 
 #[test]
-fn context_attack_rejects_a_replacement_target_or_changed_combat_state() -> Result {
+fn context_attack_follows_the_moved_creature_and_rejects_a_changed_combat_state() -> Result {
     use oteryn_session::{
         ActorCombatState, ActorPosition, EntityDetail, EntityKind, EntityRef, FightModes,
         StepDirection, WorldSpatialEntity,
@@ -274,7 +262,16 @@ fn context_attack_rejects_a_replacement_target_or_changed_combat_state() -> Resu
             host.play.as_mut().ok_or("play")?.view =
                 PlayView::new(own, 7, &[])?.with_entities(vec![moved, replacement])?;
         }
-        assert!(!host.choose_dialog(id, Choice::Attack));
+        // The menu acts on the creature, wherever it stands, and never on the one in its place.
+        assert_eq!(host.choose_dialog(id, Choice::Attack), !attacking);
+        if !attacking {
+            assert!(matches!(
+                commands.try_recv()?,
+                crate::combat_input::PlayCommand::Combat(
+                    crate::combat_input::CombatCommand::Attack(target)
+                ) if target == creature.entity
+            ));
+        }
         assert!(commands.try_recv().is_err());
     }
     Ok(())
@@ -480,7 +477,7 @@ fn follow_from_map_tracks_the_opened_entity_generation() -> Result {
         host.request_world_context(tile);
         let request = host.dialogs.pending.as_ref().ok_or("creature context")?;
         let id = request.id;
-        let items = projection::context_items(&request.content, false, false);
+        let items = projection::context_items(&request.content, false, None);
         assert!(
             items
                 .iter()
@@ -606,7 +603,7 @@ fn secondary_context(look: bool) -> Result {
             host.request_creature_context(target);
         }
         let request = host.dialogs.pending.as_ref().ok_or("creature context")?;
-        let (_, choice) = projection::context_items(&request.content, false, false)
+        let (_, choice) = projection::context_items(&request.content, false, None)
             .into_iter()
             .find(|(item, _)| {
                 matches!(item, super::popup::Item::Entry { label, .. } if label == "Follow")

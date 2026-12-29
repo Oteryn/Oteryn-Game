@@ -335,6 +335,7 @@ pub(super) fn project(
     guard: ModalGuard,
     mut focus: ResMut<InputFocus>,
     search: Query<(), With<Search>>,
+    held: Held,
 ) {
     let root = roots.single().ok().map(|(id, _)| id);
     let active = dock.generation == Some(owner.generation()) && owner.play.is_some();
@@ -355,6 +356,9 @@ pub(super) fn project(
         return;
     };
     let Some(play) = &owner.play else { return };
+    if !held.is_empty() {
+        return;
+    }
     let movement = root.filter(|id| guard.allows(*id)).and_then(|_| {
         let k = keys.as_ref()?;
         match (

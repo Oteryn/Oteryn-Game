@@ -52,6 +52,8 @@ struct Draft {
     scope: Scope,
     values: ReferencePreferences,
     baseline: ReferencePreferences,
+    /// The values changed since the last apply.
+    edited: bool,
 }
 pub(super) struct ActivePlay {
     pub view: PlayView,

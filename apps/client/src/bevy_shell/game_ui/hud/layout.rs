@@ -180,9 +180,12 @@ pub(super) fn setup(
         .id();
     commands.entity(regions.vitals).add_child(resources);
     let monk = row(&mut commands);
-    commands
-        .entity(monk)
-        .try_insert((MonkRow, crate::bevy_shell::hints::LensHudTarget::Monk));
+    commands.entity(monk).try_insert((
+        MonkRow,
+        crate::bevy_shell::hints::LensHudTarget::Monk,
+        crate::bevy_shell::hints::Hint::default(),
+        bevy::picking::hover::Hovered::default(),
+    ));
     commands
         .entity(monk)
         .entry::<Node>()

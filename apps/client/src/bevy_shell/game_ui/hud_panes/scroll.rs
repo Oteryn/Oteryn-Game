@@ -1,18 +1,26 @@
 use super::super::otui;
 use super::{Handle, HostOwner, ModalGuard, Widget};
 use bevy::{
-    picking::hover::Hovered,
+    picking::{events::PointerPress, hover::Hovered, pointer::PointerButton},
     prelude::*,
     ui::Pressed,
     ui_widgets::{Activate, Button},
 };
+use std::time::{Duration, Instant};
 
 #[derive(Component)]
 #[require(Hovered)]
 pub(super) struct Step {
     pub(super) target: Entity,
     pub(super) direction: i8,
+    /// When the arrow scrolls again while it is held down.
+    next: Option<Instant>,
 }
+
+/// `bindAutoPress` of OTClient's scrollbar arrows: one step at the press, the next one after
+/// 250 ms and then one every 30 ms until the release.
+const FIRST_REPEAT: Duration = Duration::from_millis(250);
+const NEXT_REPEAT: Duration = Duration::from_millis(30);
 
 pub(in crate::bevy_shell::game_ui) fn spawn(
     commands: &mut Commands,
@@ -76,7 +84,11 @@ pub(in crate::bevy_shell::game_ui) fn spawn(
         let up = direction < 0;
         let button = commands
             .spawn((
-                Step { target, direction },
+                Step {
+                    target,
+                    direction,
+                    next: None,
+                },
                 Name::new(if up { "Scroll up" } else { "Scroll down" }),
                 Button,
                 bevy::input_focus::tab_navigation::TabIndex(0),
@@ -114,6 +126,7 @@ pub(in crate::bevy_shell::game_ui) fn spawn(
                 }
             })
             .observe(activate)
+            .observe(press)
             .id();
         if let Some(id) = widget {
             commands.entity(button).try_insert(Handle(id));
@@ -161,19 +174,62 @@ pub(super) fn shade(
     }
 }
 
+type Bodies<'w, 's> = Query<'w, 's, (&'static ComputedNode, &'static mut ScrollPosition)>;
+
+/// The keyboard uses the arrow; the pointer has already scrolled at its press.
 fn activate(
     event: On<Activate>,
-    steps: Query<&Step>,
-    mut bodies: Query<(&ComputedNode, &mut ScrollPosition)>,
+    steps: Query<(&Step, Has<Pressed>)>,
+    mut bodies: Bodies,
     guard: ModalGuard,
     owner: NonSend<HostOwner>,
 ) {
     if !guard.allows(event.entity) || owner.modal_active() {
         return;
     }
-    let Ok(step) = steps.get(event.entity) else {
+    if let Ok((step, false)) = steps.get(event.entity) {
+        scroll(step, &mut bodies);
+    }
+}
+
+fn press(
+    event: On<PointerPress>,
+    mut steps: Query<&mut Step>,
+    mut bodies: Bodies,
+    guard: ModalGuard,
+    owner: NonSend<HostOwner>,
+) {
+    if event.button != PointerButton::Primary || !guard.allows(event.entity) || owner.modal_active()
+    {
         return;
-    };
+    }
+    if let Ok(mut step) = steps.get_mut(event.entity) {
+        scroll(&step, &mut bodies);
+        step.next = Some(Instant::now() + FIRST_REPEAT);
+    }
+}
+
+pub(super) fn repeat(
+    mut steps: Query<(Entity, &mut Step, Has<Pressed>)>,
+    mut bodies: Bodies,
+    guard: ModalGuard,
+    owner: NonSend<HostOwner>,
+) {
+    let now = Instant::now();
+    for (entity, mut step, pressed) in &mut steps {
+        let Some(next) = step.next else {
+            continue;
+        };
+        if !pressed || !guard.allows(entity) || owner.modal_active() {
+            step.next = None;
+        } else if next <= now {
+            scroll(&step, &mut bodies);
+            step.next = Some(now + NEXT_REPEAT);
+        }
+    }
+}
+
+fn scroll(step: &Step, bodies: &mut Bodies) {
     if let Ok((node, mut position)) = bodies.get_mut(step.target) {
         position.y = offset(
             position.y,

@@ -1,4 +1,4 @@
-use super::tests::{CONTACTS, click, control, field, publish, request, set_text};
+use super::tests::{CONTACTS, click, control, field, open_list_menu, publish, request, set_text};
 use super::*;
 use oteryn_client_runtime::vip::vip as wire;
 use oteryn_session::VipPresenceStatus;
@@ -125,6 +125,7 @@ fn vip_group_editor_rejects_changed_revision_stale_generation_pending_modal_and_
     let (mut app, mut commands, outbox) = super::super::tests::app()?;
     publish(&outbox, CONTACTS, 4, VipPresenceStatus::Online);
     app.update();
+    open_list_menu(&mut app)?;
     let add = control(&mut app, |action| matches!(action, Action::GroupAdd))?;
     app.world_mut()
         .get_mut::<Control>(add)

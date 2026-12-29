@@ -2,53 +2,13 @@
 mod contact_row;
 use super::*;
 use bevy::picking::{events::PointerClick, hover::Hovered, pointer::PointerButton};
-use bevy::ui_widgets::Activate;
 use oteryn_session::VipPresenceStatus;
 pub(super) fn setup(
     mut commands: Commands,
     regions: Res<super::super::super::GameRegions>,
     skins: Res<Skins>,
 ) {
-    // VipWidget.qml: no header row; the list actions live in the list's right-click menu
-    // and each contact's actions in its own right-click menu.
-    let menu = commands
-        .spawn((
-            ListMenu,
-            ScrollArea,
-            Name::new("vip.list_menu"),
-            Node {
-                width: percent(100.),
-                flex_direction: FlexDirection::Column,
-                row_gap: px(1.),
-                max_height: px(124.),
-                overflow: Overflow::scroll_y(),
-                flex_shrink: 0.,
-                display: Display::None,
-                ..default()
-            },
-        ))
-        .id();
-    for (label, command, id) in [
-        ("Add new VIP", Action::Add, "vip.add"),
-        ("Next page", Action::Next(0), "vip.next"),
-        ("Refresh", Action::Refresh, "vip.refresh"),
-        ("Close", Action::Close, "vip.close"),
-    ] {
-        let button = button(
-            &mut commands,
-            &skins,
-            Control {
-                generation: 0,
-                revision: 0,
-                command,
-            },
-            label,
-            MENU_WIDTH,
-            id,
-        );
-        commands.entity(button).observe(close_list_menu);
-        commands.entity(menu).add_child(button);
-    }
+    // VipWidget.qml: no header row; every action lives in a right-click menu.
     let list = commands
         .spawn((
             List,
@@ -68,9 +28,9 @@ pub(super) fn setup(
                 ..default()
             },
         ))
-        .observe(open_list_menu)
+        .observe(menu::click)
         .id();
-    groups::setup(&mut commands, &skins, list, menu);
+    groups::setup(&mut commands, list);
     let message = commands
         .spawn((
             Message,
@@ -82,71 +42,7 @@ pub(super) fn setup(
         ))
         .try_insert(TextLayout::default())
         .id();
-    commands
-        .entity(regions.vip)
-        .add_children(&[menu, list, message]);
-}
-/// Width of the list menu entries.
-pub(super) const MENU_WIDTH: f32 = 160.;
-/// The VIP list's right-click menu.
-#[derive(Component)]
-pub(super) struct ListMenu;
-/// Resolve the physical button using the same preferences for contact and list clicks.
-pub(super) fn button_role(owner: &HostOwner, button: PointerButton) -> PointerButton {
-    let preferences = &owner.settings.preferences;
-    let swapped = (preferences.controls.mouse == crate::play::MousePreset::LeftHanded)
-        ^ preferences.swap_mouse_buttons;
-    match (swapped, button) {
-        (true, PointerButton::Primary) => PointerButton::Secondary,
-        (true, PointerButton::Secondary) => PointerButton::Primary,
-        _ => button,
-    }
-}
-
-/// A right-click on the list itself (not on a contact) toggles the list menu.
-fn open_list_menu(
-    event: On<PointerClick>,
-    guard: ModalGuard,
-    owner: NonSend<HostOwner>,
-    mut commands: Commands,
-    menus: Query<(Entity, &Node), With<ListMenu>>,
-    parents: Query<&ChildOf>,
-    controls: Query<(), With<Control>>,
-) {
-    if button_role(&owner, event.button) != PointerButton::Secondary
-        || std::iter::once(event.original_event_target())
-            .chain(parents.iter_ancestors(event.original_event_target()))
-            .take_while(|id| *id != event.entity)
-            .any(|id| controls.contains(id))
-        || !guard.allows(event.entity)
-        || !available(&owner)
-    {
-        return;
-    }
-    for (menu, node) in &menus {
-        let display = if node.display == Display::None {
-            Display::Flex
-        } else {
-            Display::None
-        };
-        commands
-            .entity(menu)
-            .entry::<Node>()
-            .and_modify(move |mut node| node.display = display);
-    }
-}
-/// Choosing a list menu entry closes the menu once the entry's own action has run.
-pub(super) fn close_list_menu(
-    _: On<Activate>,
-    mut commands: Commands,
-    menus: Query<Entity, With<ListMenu>>,
-) {
-    for menu in &menus {
-        commands
-            .entity(menu)
-            .entry::<Node>()
-            .and_modify(|mut node| node.display = Display::None);
-    }
+    commands.entity(regions.vip).add_children(&[list, message]);
 }
 // The retained entry list, action state and labels are independently mutable ECS roles.
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
@@ -159,12 +55,7 @@ pub(super) fn project(
     rows: Query<(Entity, &Row, &Hovered, &ComputedNode, &UiGlobalTransform)>,
     mut names: Query<(&VipNameLabel, &mut Text, &mut TextColor), Without<Message>>,
     mut messages: Query<&mut Text, With<Message>>,
-    mut controls: Query<(
-        Entity,
-        &mut Control,
-        Has<InteractionDisabled>,
-        Option<&Visibility>,
-    )>,
+    mut controls: Query<(Entity, &mut Control, Has<InteractionDisabled>)>,
     mut entered: Local<Option<u64>>,
     time: Res<Time<Real>>,
     mut hover: Local<Option<(Entity, std::time::Duration)>>,
@@ -411,7 +302,7 @@ pub(super) fn project(
         }
     }
     let available = available(&owner);
-    for (entity, mut control, disabled, visibility) in &mut controls {
+    for (entity, mut control, disabled) in &mut controls {
         if matches!(control.command,Action::Edit(entry) | Action::Context(entry) if control.generation!=generation || !contacts.contains_key(&entry))
         {
             continue;
@@ -421,8 +312,7 @@ pub(super) fn project(
             Action::Add
                 | Action::Refresh
                 | Action::Next(_)
-                | Action::Close
-                | Action::Sort
+                | Action::Sort(_)
                 | Action::Grouped
                 | Action::HideOffline
         ) {
@@ -435,32 +325,20 @@ pub(super) fn project(
             Action::Add
                 | Action::Refresh
                 | Action::Next(_)
-                | Action::Close
-                | Action::Sort
+                | Action::Sort(_)
                 | Action::Grouped
                 | Action::HideOffline
                 | Action::Edit(_)
                 | Action::Context(_)
         ) {
             control.revision = panel.revision;
-            if matches!(control.command, Action::Next(_)) {
-                let cursor = snapshot
-                    .as_ref()
-                    .ok()
-                    .and_then(|snapshot| snapshot.next_entry)
-                    .filter(|cursor| *cursor != 0);
-                control.command = Action::Next(cursor.unwrap_or(0));
-                let next = if cursor.is_some() {
-                    Visibility::Inherited
-                } else {
-                    Visibility::Hidden
-                };
-                if visibility != Some(&next) {
-                    commands.entity(entity).try_insert(next);
-                }
-            }
+            // The order and the filters are the client's own.
+            let local = matches!(
+                control.command,
+                Action::Sort(_) | Action::Grouped | Action::HideOffline
+            );
             let blocked = !available
-                || (!matches!(control.command, Action::Close)
+                || (!local
                     && (!panel.selected
                         || panel.pending
                         || (!matches!(control.command, Action::Refresh) && snapshot.is_err())));
@@ -606,8 +484,8 @@ fn row_click(
         revision: panel.revision,
         entry: row.entry,
     };
-    // Secondary clicks open the shared presentation context menu (`presentation::click`).
-    if button_role(&owner, event.button) == PointerButton::Primary && event.count >= 2 {
+    // Secondary clicks open the contact's menu (`menu::click`).
+    if menu::button_role(&owner, event.button) == PointerButton::Primary && event.count >= 2 {
         message(&owner, target);
     }
 }

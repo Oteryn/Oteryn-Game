@@ -47,6 +47,12 @@ impl Scene {
         self.cache.stackable_flag(appearance)
     }
 
+    /// `None` when the item is not in the appearance data.
+    #[cfg(bevy_shell)]
+    pub(crate) fn item_flags(&self, appearance: u16) -> Option<ItemFlags> {
+        self.cache.item_flags(appearance)
+    }
+
     #[cfg(bevy_shell)]
     pub(crate) fn item_rotatable(&self, appearance: u16) -> bool {
         self.cache.item_rotatable(appearance)

@@ -53,3 +53,27 @@ fn wheel_up_zooms_in_and_with_ctrl_shows_the_floor_below() -> TestResult {
     assert_eq!((floor, zoom), (8, 2), "the floor below, at the same zoom");
     Ok(())
 }
+
+/// Up to 32 pixels per tile, where a click still finds the tile under the pointer.
+#[test]
+fn the_wheel_zooms_close_enough_to_see_single_tiles() -> TestResult {
+    let mut app = fixture()?;
+    let mut seen = Vec::new();
+    for _ in 0..4 {
+        wheel_up(&mut app)?;
+        seen.push(camera(&app)?.3);
+    }
+    assert_eq!(seen, [-2, -4, -8, -8]);
+    let owner = app.world().non_send::<HostOwner>();
+    let view = &owner.play.as_ref().ok_or("play")?.view;
+    // The player's tile has the 32 pixels in the middle.
+    for (x, y, tile) in [
+        (46, 34, (100, 200, 7)),
+        (77, 65, (100, 200, 7)),
+        (78, 34, (101, 200, 7)),
+        (45, 66, (99, 201, 7)),
+    ] {
+        assert_eq!(view.minimap_marker_edit_position(x, y), Some(tile));
+    }
+    Ok(())
+}

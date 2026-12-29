@@ -72,7 +72,7 @@ pub(super) fn toggle(
 
 // Give each module its own initial title-bar position. The window layer
 // applies drag offsets and clamps the result to the logical screen.
-fn default_origin(id: &str) -> Vec2 {
+pub(super) fn default_origin(id: &str) -> Vec2 {
     let (column, row) = match id {
         "module.analytics_selector" => (0., 0.),
         "module.skills" => (1., 0.),

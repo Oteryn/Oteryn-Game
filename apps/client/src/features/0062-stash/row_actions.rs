@@ -18,6 +18,8 @@ impl PlayLink {
                 .iter()
                 .any(|row| row.handle == intent.row && !row.migration_required)
             || (intent.action == stash::StashRowAction::Market && !mailbox.market.selected)
+            || (intent.action == stash::StashRowAction::Inspect
+                && !mailbox.discovery.inspection.selected)
             || (intent.action.changes_loot_list() && !mailbox.discovery.loot.selected)
         {
             return;
@@ -28,6 +30,7 @@ impl PlayLink {
         let panel = &mut mailbox.stash;
         panel.feedback = None;
         panel.market_definition = None;
+        panel.cyclopedia_definition = None;
         if self
             .commands
             .send(PlayCommand::Feature(FeatureCommand {
@@ -50,6 +53,19 @@ impl PlayLink {
             && !self.market_open_stash_book(definition.get())
         {
             lock(&self.mailbox).stash.feedback = Some("Could not open the Market item".into());
+        }
+    }
+
+    /// Opens the page of the item that the server named for a row, and closes the stash.
+    pub(crate) fn stash_open_row_cyclopedia(&self) {
+        let definition = lock(&self.mailbox).stash.cyclopedia_definition.take();
+        if let Some(definition) = definition {
+            if self.item_catalogue_show(definition.get()) {
+                self.stash_close();
+            } else {
+                lock(&self.mailbox).stash.feedback =
+                    Some("Could not open the Cyclopedia item".into());
+            }
         }
     }
 }
@@ -143,6 +159,14 @@ impl Outbox {
                     stash::StashRowAction::Market,
                 ) => {
                     panel.market_definition = Some(definition);
+                    return;
+                }
+                (
+                    CommandStatus::Accepted | CommandStatus::DuplicateReplay,
+                    Ok(definition),
+                    stash::StashRowAction::Inspect,
+                ) => {
+                    panel.cyclopedia_definition = Some(definition);
                     return;
                 }
                 (

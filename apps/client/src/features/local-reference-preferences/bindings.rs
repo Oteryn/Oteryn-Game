@@ -35,6 +35,8 @@ pub fn preference_bindings() -> Result<Vec<PreferenceBinding>, PreferenceError> 
 /// over the characters and have no window, so Ctrl+Shift+T is the Task Board's alone.
 /// Ctrl+R mounts (OTClient game_playermount) and Ctrl+Alt+D shows the debug information
 /// (OTClient client_debug_info), so the Cyclopedia tracker and map have no default chord either.
+/// OTClient gives F1 and F2 to the first two bar slots and no key to the others
+/// (game_actionbar/json/cipsoft-default-options-minimal.json).
 const UNBOUND_BY_DEFAULT: &[&str] = &[
     "0009-highscores-open",
     "0043-vip-open",
@@ -47,13 +49,16 @@ const UNBOUND_BY_DEFAULT: &[&str] = &[
     "0225-boss-difficulty-open",
     "0233-player-typing-open",
     "0274-loyalty-skills-open",
+    "local-spell-action-bar-spell-3",
+    "local-spell-action-bar-spell-4",
 ];
 
 fn unbound_by_default(id: &str) -> bool {
     UNBOUND_BY_DEFAULT.contains(&id)
 }
 
-/// The key an id answers to: the player's choice, else its default unless it has none.
+/// The key an id answers to: the player's choice, else its default unless it has none. An empty
+/// choice is a bar slot the player left without a key.
 fn effective_chord<'a>(
     map: &'a std::collections::BTreeMap<String, String>,
     id: &str,
@@ -62,6 +67,7 @@ fn effective_chord<'a>(
     map.get(id)
         .map(String::as_str)
         .or_else(|| (!unbound_by_default(id)).then_some(default))
+        .filter(|chord| !chord.is_empty())
 }
 
 #[path = "chords.rs"]
@@ -69,8 +75,11 @@ mod chords;
 use chords::{Chord, parse};
 #[path = "binding_validation.rs"]
 mod binding_validation;
+#[path = "overwrite.rs"]
+mod overwrite;
 pub(super) use binding_validation::validate_custom;
 use binding_validation::{validate_effective, validate_map};
+pub use overwrite::ChordUse;
 
 #[cfg(test)]
 #[path = "tests/input_audit.rs"]
@@ -272,8 +281,36 @@ pub struct PreferenceInput {
     actions: Vec<super::CustomAction>,
     held_actions: std::collections::BTreeMap<KeyCode, super::CustomAction>,
     held: std::collections::BTreeMap<KeyCode, Option<(KeyCode, Modifiers)>>,
+    /// When a held key uses its action bar button again.
+    bar_repeat: std::collections::BTreeMap<KeyCode, std::time::Instant>,
 }
+
+/// `onExecuteAction` of OTClient's `ActionButtonLogic.lua`: a held key uses the button again
+/// half a second after the press, then at most every 600 ms.
+const FIRST_BAR_REPEAT: std::time::Duration = std::time::Duration::from_millis(500);
+const NEXT_BAR_REPEAT: std::time::Duration = std::time::Duration::from_millis(600);
+
+/// Whether the translated key belongs to one of the registered action bar buttons.
+fn bar_key((code, modifiers): (KeyCode, Modifiers)) -> bool {
+    REGISTERED_BINDINGS.iter().any(|(id, default)| {
+        id.starts_with("local-spell-action-bar-spell-")
+            && parse_action_chord(default) == Some((code, modifiers))
+    })
+}
+
 impl PreferenceInput {
+    fn bar_pressed(&mut self, code: KeyCode) {
+        let next = std::time::Instant::now() + FIRST_BAR_REPEAT;
+        self.bar_repeat.insert(code, next);
+    }
+    fn bar_repeats(&mut self, code: KeyCode) -> bool {
+        let now = std::time::Instant::now();
+        let due = self.bar_repeat.get(&code).is_none_or(|next| *next <= now);
+        if due {
+            self.bar_repeat.insert(code, now + NEXT_BAR_REPEAT);
+        }
+        due
+    }
     pub fn take_custom_actions(&mut self) -> Vec<super::CustomAction> {
         std::mem::take(&mut self.actions)
     }
@@ -302,10 +339,11 @@ impl PreferenceInput {
                     repeat,
                     modifiers,
                 } => {
-                    if let Some(action) = self.held_actions.get(code) {
+                    if let Some(action) = self.held_actions.get(code).cloned() {
                         if *state == ButtonState::Released {
                             self.held_actions.remove(code);
                             self.held.remove(code);
+                            self.bar_repeat.remove(code);
                         } else if *repeat
                             && matches!(
                                 action,
@@ -314,8 +352,10 @@ impl PreferenceInput {
                                     | super::CustomAction::Text { send: true, .. }
                             )
                             && self.actions.len() < 16
+                            && (!matches!(action, super::CustomAction::ActionBar { .. })
+                                || self.bar_repeats(*code))
                         {
-                            self.actions.push(action.clone());
+                            self.actions.push(action);
                         }
                         continue;
                     }
@@ -330,6 +370,7 @@ impl PreferenceInput {
                         if *state == ButtonState::Pressed {
                             self.held.insert(*code, None);
                             self.held_actions.insert(*code, action.clone());
+                            self.bar_pressed(*code);
                             if !repeat && self.actions.len() < 16 {
                                 self.actions.push(action);
                             }
@@ -350,8 +391,16 @@ impl PreferenceInput {
                     };
                     if *state == ButtonState::Released {
                         self.held.remove(code);
+                        self.bar_repeat.remove(code);
                     } else {
                         self.held.insert(*code, translated);
+                        if translated.is_some_and(bar_key) {
+                            if !*repeat {
+                                self.bar_pressed(*code);
+                            } else if !self.bar_repeats(*code) {
+                                continue;
+                            }
+                        }
                     }
                     if let Some((code, modifiers)) = translated {
                         output.push(NormalizedInputEvent::Key {
@@ -366,6 +415,7 @@ impl PreferenceInput {
                 | NormalizedInputEvent::DeviceLost => {
                     self.held.clear();
                     self.held_actions.clear();
+                    self.bar_repeat.clear();
                     self.actions.clear();
                     output.push(event.clone());
                 }

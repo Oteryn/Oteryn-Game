@@ -103,6 +103,9 @@ fn join(size: [u32; 2]) -> TestResult<Live> {
             .preferences
             .visible_panels
             .retain(|panel| panel != "battle");
+        // The time on items asks the server by itself and would take command numbers.
+        owner.settings.preferences.expiry_inventory = false;
+        owner.settings.preferences.expiry_containers = false;
         Ok(())
     })?;
     Ok(Live { client, server })

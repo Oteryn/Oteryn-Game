@@ -1,5 +1,5 @@
 use super::*;
-use oteryn_client_ui::minimap::{COLUMNS, ROWS, TILE_PX};
+use oteryn_client_ui::minimap::{HEIGHT, WIDTH};
 
 const ICON_PX: i32 = 4;
 
@@ -58,28 +58,19 @@ impl crate::play::PlayView {
     pub(crate) fn minimap_marker_edit_position(&self, x: i32, y: i32) -> Option<(i32, i32, i16)> {
         let map = lock(&self.minimap);
         map.marker_at_pixel(x, y)
-            .or_else(|| map.position(x / TILE_PX as i32, y / TILE_PX as i32))
+            .or_else(|| map.position(x, y))
     }
 }
 
 impl Minimap {
     /// Project local icons in saved order, with later marks drawn on top.
     pub(crate) fn projected_markers(&self) -> impl DoubleEndedIterator<Item = (&Marker, [i32; 2])> {
-        let project = |tile, center, cells| {
-            let offset: i32 = (tile - center) * TILE_PX as i32;
-            offset.div_euclid(self.zoom) + (cells / 2 * TILE_PX) as i32
-        };
         self.markers
             .iter()
             .filter(|marker| marker.floor == self.floor)
-            .map(move |marker| {
-                let x = project(marker.x, self.x, COLUMNS);
-                let y = project(marker.y, self.y, ROWS);
-                (marker, [x, y])
-            })
+            .map(|marker| (marker, self.icon_pixel(marker.x, marker.y)))
             .filter(|&(_, [x, y])| {
-                (1 - ICON_PX..(COLUMNS * TILE_PX) as i32).contains(&x)
-                    && (1 - ICON_PX..(ROWS * TILE_PX) as i32).contains(&y)
+                (1 - ICON_PX..WIDTH).contains(&x) && (1 - ICON_PX..HEIGHT).contains(&y)
             })
     }
 

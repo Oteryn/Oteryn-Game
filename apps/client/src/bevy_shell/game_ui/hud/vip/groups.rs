@@ -36,21 +36,7 @@ pub(super) fn current(panel: &oteryn_client_ui::vip::VipPanel, draft: Option<&Dr
         Draft::Rename(expected) => groups.contains(expected),
     })
 }
-pub(super) fn setup(commands: &mut Commands, skins: &Skins, list: Entity, menu: Entity) {
-    let add = button(
-        commands,
-        skins,
-        Control {
-            generation: 0,
-            revision: 0,
-            command: Action::GroupAdd,
-        },
-        "Add new group",
-        view::MENU_WIDTH,
-        "vip.groups.add",
-    );
-    commands.entity(add).observe(view::close_list_menu);
-    commands.entity(menu).insert_children(1, &[add]);
+pub(super) fn setup(commands: &mut Commands, list: Entity) {
     let catalog = commands
         .spawn((
             Catalog,
@@ -103,7 +89,7 @@ pub(super) fn project(
                 130.,
                 "vip.groups.row",
             );
-            commands.entity(row).try_insert((
+            commands.entity(row).observe(menu::select_only).try_insert((
                 GroupRow {
                     generation,
                     group: group.clone(),
@@ -147,7 +133,7 @@ pub(super) fn project(
         if blocked {
             commands.entity(entity).try_insert(InteractionDisabled);
         } else {
-            commands.entity(entity).remove::<InteractionDisabled>();
+            commands.entity(entity).try_remove::<InteractionDisabled>();
         }
     }
 }
@@ -191,12 +177,7 @@ pub(super) fn activate(action: Action, owner: &HostOwner, state: &mut State) {
                 feedback: String::new(),
             });
         }
-        Action::GroupRemove(id)
-            if state.draft.as_ref().is_some_and(|draft| {
-                super::current(owner, draft)
-                    && matches!(&draft.group,Some(Draft::Rename(group))if group.group==id)
-            }) =>
-        {
+        Action::GroupRemove(id) if catalog.iter().any(|group| group.group == id) => {
             play.link.vip_request(Intent::GroupRemove(u64::from(id)));
             if play.link.vip_panel().pending {
                 state.draft = None;

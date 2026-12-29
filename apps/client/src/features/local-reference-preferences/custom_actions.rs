@@ -17,7 +17,9 @@ pub enum ObjectTarget {
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum CustomAction {
     Unassigned,
-    Special { action: super::SpecialAction },
+    Special {
+        action: super::SpecialAction,
+    },
     /// Track the status of a named passive ability.
     PassiveStatus {
         ability: crate::play::PassiveAbility,
@@ -44,7 +46,13 @@ pub enum CustomAction {
 }
 impl CustomAction {
     pub fn hotkey_label(&self, key: &str) -> String {
-        if matches!(self, Self::Object { target: ObjectTarget::Cursor, .. }) {
+        if matches!(
+            self,
+            Self::Object {
+                target: ObjectTarget::Cursor,
+                ..
+            }
+        ) {
             format!("{key}: (use object with crosshair)")
         } else {
             key.to_owned()
@@ -53,7 +61,10 @@ impl CustomAction {
 
     pub(super) fn valid(&self) -> bool {
         match self {
-            Self::Special { .. } | Self::Unassigned | Self::PassiveStatus { .. } | Self::Utility { .. } => true,
+            Self::Special { .. }
+            | Self::Unassigned
+            | Self::PassiveStatus { .. }
+            | Self::Utility { .. } => true,
             Self::ActionBar { slot } => usize::try_from(*slot).is_ok_and(|slot| {
                 (1..=oteryn_client_runtime::spell::ACTION_BAR_SLOTS).contains(&slot)
             }),
@@ -126,8 +137,9 @@ pub fn default_custom_hotkeys() -> std::collections::BTreeMap<String, CustomActi
     .collect()
 }
 
-/// Version 1 added the Global chords below to the default custom hotkeys. Version 2 moved the Help
-/// channel to Ctrl+H and the battle list to Ctrl+B, as in OTClient.
+/// Version 1 added the Global chords below to the default custom hotkeys. Version 2 took over
+/// OTClient's defaults (`client_options/data_options.lua`), see `adopt_otclient_defaults`, and
+/// moved the Help channel to Ctrl+H and the battle list to Ctrl+B.
 pub(super) const PREFERENCES_SCHEMA_VERSION: u32 = 2;
 const GLOBAL_CHORDS_V1: [&str; 6] = ["CTRL+M", "CTRL+Y", "CTRL+P", "ALT+S", "CTRL+K", "SHIFT+S"];
 
@@ -196,21 +208,106 @@ impl ReferencePreferences {
         }
     }
 
-    /// One-time upgrade of a file written before `schema_version` 1: the active custom hotkeys
-    /// and every saved hotkey profile gain each version 1 Global chord that no binding of the
-    /// player already uses. A player binding is never replaced. A profile saved without custom
-    /// hotkeys starts from an empty map.
+    /// One-time upgrade of a file that an older client wrote.
     pub(super) fn upgrade_schema(&mut self) {
-        if self.schema_version >= PREFERENCES_SCHEMA_VERSION {
-            return;
+        // First, because every later step checks the whole key map for conflicts.
+        if self.schema_version < 2 {
+            self.keep_own_function_keys();
+            self.adopt_otclient_defaults();
+            self.upgrade_to_v2();
         }
-        self.upgrade_to_v2();
-        if self.schema_version == 0 {
+        if self.schema_version < 1 {
             self.add_global_chords();
         }
-        self.schema_version = PREFERENCES_SCHEMA_VERSION;
+        self.schema_version = self.schema_version.max(PREFERENCES_SCHEMA_VERSION);
     }
 
+    /// The file holds every value, so a value that still equals the old default gets the new
+    /// one. Any other value is the player's own choice and stays.
+    fn adopt_otclient_defaults(&mut self) {
+        self.expiry_containers = true;
+        self.expiry_inventory = true;
+        self.highlight_mouse_target = true;
+        self.health_circle = true;
+        self.game_window.hotkey_messages = false;
+        // The system cursor was the default and excludes the other two choices.
+        if self.system_cursor {
+            self.system_cursor = false;
+            self.animated_cursor = true;
+        }
+        if self.skills_layout.combat_groups == 0 {
+            self.skills_layout.combat_groups =
+                crate::play::feature_0274_loyalty_skills::view::ALL_COMBAT_GROUPS;
+        }
+        if self.status_bar_style == 0 {
+            self.status_bar_style = super::defaults::COMPACT_STATUS_BAR;
+        }
+        if !self.arcs.health && !self.arcs.mana {
+            self.arcs.health = true;
+            self.arcs.mana = true;
+        }
+        if self.arcs.opacity == 85 {
+            self.arcs.opacity = super::ArcPreferences::default().opacity;
+        }
+        for row in &mut self.bar_layout.rows {
+            row.locked = false;
+        }
+    }
+
+    /// The keys of the first two bar slots changed from 1 and 2 to F1 and F2. A player who
+    /// already uses one of the new keys keeps the old key of that slot in every key map.
+    fn keep_own_function_keys(&mut self) {
+        for (id, new, old) in [
+            ("local-spell-action-bar-spell-1", "F1", "1"),
+            ("local-spell-action-bar-spell-2", "F2", "2"),
+        ] {
+            if !self.uses_chord(new) {
+                continue;
+            }
+            let contexts = self
+                .hotkey_contexts
+                .presets
+                .values_mut()
+                .flat_map(|preset| [&mut preset.chat_on.primary, &mut preset.chat_off.primary]);
+            for map in contexts
+                .chain(self.hotkey_profiles.values_mut())
+                .chain([&mut self.keybindings])
+            {
+                map.entry(id.into()).or_insert_with(|| old.into());
+            }
+        }
+    }
+
+    fn uses_chord(&self, chord: &str) -> bool {
+        let wanted = super::bindings::parse_action_chord(chord);
+        let contexts = self
+            .hotkey_contexts
+            .presets
+            .values()
+            .flat_map(|preset| [&preset.chat_on, &preset.chat_off])
+            .flat_map(|context| context.primary.values().chain(context.secondary.values()));
+        contexts
+            .chain(self.keybindings.values())
+            .chain(self.secondary_keybindings.values())
+            .chain(self.hotkey_profiles.values().flat_map(|map| map.values()))
+            .chain(self.custom_hotkeys.keys())
+            .chain(
+                self.custom_hotkey_profiles
+                    .values()
+                    .flat_map(|map| map.keys()),
+            )
+            .chain(self.action_keys.0.values())
+            .chain(
+                self.bar_hotkey_profiles
+                    .values()
+                    .flat_map(|keys| keys.0.values()),
+            )
+            .any(|used| super::bindings::parse_action_chord(used) == wanted)
+    }
+
+    /// Version 1: the active custom hotkeys and every saved hotkey profile gain each version 1
+    /// Global chord that no binding of the player already uses. A player binding is never replaced.
+    /// A profile saved without custom hotkeys starts from an empty map.
     fn add_global_chords(&mut self) {
         let defaults = default_custom_hotkeys();
         let added: Vec<_> = GLOBAL_CHORDS_V1

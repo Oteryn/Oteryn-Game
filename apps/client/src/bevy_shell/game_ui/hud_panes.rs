@@ -319,11 +319,15 @@ pub(super) fn install(app: &mut App) {
     app.add_message::<bevy::input::keyboard::KeyboardInput>()
         .init_resource::<SidebarWidgets>()
         .init_resource::<dock::Persistence>()
+        .add_message::<bevy::window::WindowResized>()
+        .add_systems(PostUpdate, context_menu::close)
         .add_systems(Last, dock::persist)
         .add_systems(
             Update,
             (
                 context_menu::layout,
+                sidebar_arrows,
+                scroll::repeat,
                 scroll::shade,
                 (project, float::project).chain(),
                 float::escape,
@@ -381,6 +385,7 @@ pub(super) fn frame(
             },
         ))
         .observe(move_start)
+        .observe(carry::follow)
         .observe(move_end)
         .id();
     let badge = match widget {
@@ -493,6 +498,8 @@ pub(super) fn frame(
             .id();
         let rows = commands
             .spawn((
+                // `battle::menu` opens here instead of the window menu.
+                crate::bevy_shell::ui::window_layout::ContentMenu,
                 bevy::ui_widgets::ScrollArea,
                 Node {
                     width: percent(100.),
@@ -571,6 +578,43 @@ pub(super) fn arrows(commands: &mut Commands, skins: &Skins, side: Side) -> Enti
     strip
 }
 
+/// `updateSidePanelButtons`: an arrow that has nothing to add or to remove is dimmed and dead.
+fn sidebar_arrows(
+    mut commands: Commands,
+    state: Res<SidebarWidgets>,
+    mut arrows: Query<(
+        Entity,
+        &SidebarArrow,
+        &mut ImageNode,
+        Has<bevy::ui::InteractionDisabled>,
+    )>,
+) {
+    for (entity, arrow, mut image, disabled) in &mut arrows {
+        let shown = match arrow.side {
+            Side::Left => state.left,
+            Side::Right => state.extra,
+        };
+        let dead = arrow.add == shown;
+        let color = Color::WHITE.with_alpha(if dead { 0.4 } else { 1. });
+        // A picture that is not loaded yet is transparent.
+        if image.color.alpha() > 0. && image.color != color {
+            image.color = color;
+        }
+        if dead == disabled {
+            continue;
+        }
+        if dead {
+            commands
+                .entity(entity)
+                .try_insert(bevy::ui::InteractionDisabled);
+        } else {
+            commands
+                .entity(entity)
+                .try_remove::<bevy::ui::InteractionDisabled>();
+        }
+    }
+}
+
 /// Whether `widget` is shown: its own open flag and, for battle, VIP and containers, the
 /// settings panel that the control buttons toggle.
 fn shown(owner: &HostOwner, state: &SidebarWidgets, widget: Widget) -> bool {
@@ -638,6 +682,7 @@ fn close(owner: &mut HostOwner, state: &mut SidebarWidgets, widget: Widget) {
     }
 }
 
+mod carry;
 mod drag;
 use drag::{cancel, move_end, move_start, resize, resize_end, resize_start};
 

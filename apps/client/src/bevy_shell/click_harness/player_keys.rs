@@ -39,6 +39,7 @@ impl PlayerKey {
     pub const KEYPAD_ENTER: Self = Self::new(KeyCode::NumpadEnter, 88, None);
     pub const O: Self = Self::new(KeyCode::KeyO, 18, Some("o"));
     pub const W: Self = Self::new(KeyCode::KeyW, 26, Some("w"));
+    pub const F2: Self = Self::new(KeyCode::F2, 59, None);
     pub const F5: Self = Self::new(KeyCode::F5, 62, None);
     pub const ESCAPE: Self = Self::new(KeyCode::Escape, 41, None);
     pub const UP: Self = Self::new(KeyCode::ArrowUp, 82, None);
@@ -47,6 +48,7 @@ impl PlayerKey {
     fn logical(self) -> Key {
         match (self.code, self.text) {
             (_, Some(text)) => Key::Character(text.into()),
+            (KeyCode::F2, None) => Key::F2,
             (KeyCode::F5, None) => Key::F5,
             (KeyCode::Escape, None) => Key::Escape,
             (KeyCode::ArrowUp, None) => Key::ArrowUp,

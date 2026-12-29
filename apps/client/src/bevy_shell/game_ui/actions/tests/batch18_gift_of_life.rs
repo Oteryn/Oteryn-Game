@@ -56,9 +56,11 @@ fn the_assigned_gift_of_life_shows_the_cooldown_of_the_server_on_its_slot() -> T
             let client = &mut live.client;
             show_bar(client.app.world().non_send::<HostOwner>())?;
             client.player_right_click("slot 1", |app| slot(app, 0).ok())?;
-            client.click("Assign Spell", |app| button_captioned(app, "Assign Spell"))?;
+            client.click("Assign Passive Ability", |app| {
+                button_captioned(app, "Assign Passive Ability")
+            })?;
             client.option_press("Gift of Life", |app| button_captioned(app, "Gift of Life"))?;
-            client.option_press("Close", |app| button_captioned(app, "Close"))?;
+            client.option_press("Ok", |app| button_captioned(app, "Ok"))?;
             client.wait("the editor closed", |app| {
                 !app.world().resource::<editor::EditorState>().active()
             })?;

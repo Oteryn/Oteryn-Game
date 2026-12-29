@@ -68,7 +68,7 @@ fn a_mark_made_and_changed_by_its_key_is_the_same_after_each_restart() -> Client
     scenario(|| {
         let root = tempfile::tempdir()?;
         let mut client = started(root.path())?;
-        open(&mut client, "Mark", "Tick")?;
+        open(&mut client, "", "Tick")?;
         save(&mut client, "cave", "Skull")?;
         drop(client);
 

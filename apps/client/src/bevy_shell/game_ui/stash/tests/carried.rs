@@ -143,7 +143,7 @@ fn a_refused_refresh_after_a_container_stow_is_not_repeated() -> TestResult {
 }
 
 #[test]
-fn an_unrelated_stash_update_keeps_the_amount_dialog_and_row_menu() -> TestResult {
+fn an_unrelated_stash_update_keeps_the_amount_dialog() -> TestResult {
     let (mut app, mut commands, outbox) = fixture()?;
     while commands.try_recv().is_ok() {}
     click(&mut app, Kind::Row(0))?;
@@ -171,21 +171,10 @@ fn an_unrelated_stash_update_keeps_the_amount_dialog_and_row_menu() -> TestResul
     );
 
     let (mut app, _, outbox) = fixture()?;
-    {
-        let mut state = app.world_mut().resource_mut::<State>();
-        state.row_menu = Some([7; 16]);
-        state.dirty = true;
-    }
-    app.update();
-    outbox.bevy_stash_carried(std::num::NonZeroU64::MIN, false);
-    app.update();
-    assert_eq!(app.world().resource::<State>().row_menu, Some([7; 16]));
-
     let mut changed = reply();
     changed.reply.rows[0].quantity = 31;
     outbox.bevy_stash_result(&changed);
     app.update();
-    assert_eq!(app.world().resource::<State>().row_menu, None);
     click(&mut app, Kind::Row(0))?;
     changed.reply.rows[0].quantity = 30;
     outbox.bevy_stash_result(&changed);

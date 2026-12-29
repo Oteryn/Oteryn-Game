@@ -15,7 +15,6 @@ use bevy::{
 };
 use oteryn_client_ui::party::{Intent, PartyPanel};
 use oteryn_client_ui_bevy as source;
-use oteryn_renderer::TileCoord;
 use oteryn_session::EntityRef;
 mod combat;
 #[cfg(test)]
@@ -58,7 +57,11 @@ fn available(owner: &HostOwner) -> bool {
             .as_ref()
             .is_some_and(|play| !play.view.gameplay_input_blocked(&play.link))
 }
-pub(in crate::bevy_shell) fn context(owner: &HostOwner, tile: TileCoord) -> Option<Target> {
+/// The party target of a menu opened on another player: the player and their shown name.
+pub(in crate::bevy_shell) fn context(
+    owner: &HostOwner,
+    player: Option<(EntityRef, Option<String>)>,
+) -> Option<Target> {
     if !available(owner) {
         return None;
     }
@@ -67,7 +70,7 @@ pub(in crate::bevy_shell) fn context(owner: &HostOwner, tile: TileCoord) -> Opti
     if !snapshot.selected {
         return None;
     }
-    let (entity, name) = play.view.party_context_target(tile)?;
+    let (entity, name) = player?;
     Some(Target {
         generation: owner.generation(),
         entity,

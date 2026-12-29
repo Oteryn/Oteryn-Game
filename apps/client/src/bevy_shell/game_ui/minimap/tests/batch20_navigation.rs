@@ -75,10 +75,11 @@ fn label(app: &mut App) -> Option<Entity> {
 }
 
 /// Shows the tile five to the east and one floor down, and right-clicks it.
-fn open_mark(client: &mut Client) -> ClientResult {
+fn open_mark(client: &mut Client, entry: &str) -> ClientResult {
     press(client, "Rose E")?;
     press(client, "minimap-floor-down")?;
     client.player_right_click("the minimap", image)?;
+    client.choose(entry)?;
     client.wait("the window of the mark", |app| label(app).is_some())
 }
 
@@ -96,7 +97,7 @@ fn a_mark_stays_on_the_clicked_tile_after_a_restart() -> ClientResult {
             })
         };
         let mut client = start()?;
-        open_mark(&mut client)?;
+        open_mark(&mut client, "Create mark")?;
         press(&mut client, "Skull")?;
         client.option_type("the text of the mark", label, "cave")?;
         press(&mut client, "Save mark")?;
@@ -121,7 +122,7 @@ fn a_mark_stays_on_the_clicked_tile_after_a_restart() -> ClientResult {
             marks,
             [(PLAYER.0 + 5, PLAYER.1, PLAYER.2 + 1, "cave".to_owned(), 12)]
         );
-        open_mark(&mut client)?;
+        open_mark(&mut client, "Edit mark")?;
         let field = label(&mut client.app).ok_or("the text of the mark")?;
         let text = client.app.world().get::<EditableText>(field);
         assert!(text.is_some_and(|text| text.value() == "cave"));
@@ -145,7 +146,13 @@ fn the_full_map_opens_on_the_player_while_the_minimap_shows_another_place() -> C
             let mut client = Client::new(size, |_, _| Ok(()))?;
             press(&mut client, "Rose E")?;
             press(&mut client, "minimap-floor-down")?;
-            press(&mut client, "minimap-full-map")?;
+            {
+                let mut owner = client.app.world_mut().non_send_mut::<HostOwner>();
+                assert!(crate::bevy_shell::ui::toolbar::open_toolbar(
+                    &mut owner,
+                    crate::bevy_shell::ui::Control::Shortcut("map"),
+                ));
+            }
             let (_, sign) = client.shown("the player on the full map", player_sign)?;
             let (_, map) = client.shown("the full map", |app| {
                 let sign = player_sign(app)?;

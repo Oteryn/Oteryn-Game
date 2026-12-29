@@ -42,8 +42,6 @@ fn pl(key: &'static str) -> &'static str {
         "NPC mean buy prices" => "\u{15a}rednie ceny skupu",
         "Remove" => "Usu\u{144}",
         "Remove All" => "Usu\u{144} wszystkie",
-        "Sort by name" => "Wed\u{142}ug nazwy",
-        "Sort by cooldown" => "Wed\u{142}ug czasu",
         "Set kill goal" => "Ustaw cel zab\u{f3}jstw",
         "Remove kill goal" => "Usu\u{144} cel zab\u{f3}jstw",
         "Refresh hunting tasks" => "Od\u{15b}wie\u{17c} zadania",

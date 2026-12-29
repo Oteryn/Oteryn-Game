@@ -205,7 +205,6 @@ fn choose(
     };
     reveal(client, "the contact", |app| row(app, entry))?;
     client.player_right_click("the contact", |app| row(app, entry))?;
-    reveal(client, what, item)?;
     client.click(what, item)
 }
 
@@ -232,7 +231,6 @@ fn a_vip_added_by_menu_and_dialog_shows_after_the_reply() -> TestResult {
             };
             reveal(&mut live.client, "the list", free)?;
             live.client.player_right_click("the list", free)?;
-            reveal(&mut live.client, "Add new VIP", |app| named(app, "vip.add"))?;
             live.client
                 .click("Add new VIP", |app| named(app, "vip.add"))?;
             live.client

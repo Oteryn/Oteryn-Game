@@ -677,7 +677,7 @@ fn side_lock_switches_update_the_live_rows_at_each_dock() -> TestResult {
             .id();
         app.world_mut().trigger(ValueChange {
             source: checkbox,
-            value: false,
+            value: true,
             is_final: true,
         });
         let ok = app.world_mut().spawn(Control::Ok).observe(activate).id();
@@ -688,7 +688,7 @@ fn side_lock_switches_update_the_live_rows_at_each_dock() -> TestResult {
             .settings
             .sync_bar_actions(&link);
         for row in link.bar_layout().rows {
-            assert_eq!(row.locked, row.dock != dock, "{id}");
+            assert_eq!(row.locked, row.dock == dock, "{id}");
         }
     }
     Ok(())

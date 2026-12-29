@@ -19,7 +19,7 @@ use oteryn_session::{
 };
 
 /// The carried item the player drags; another item lies before it.
-const POTION: u64 = 8;
+pub(super) const POTION: u64 = 8;
 const BACKPACK: u64 = 50;
 
 pub(super) fn show_bar(owner: &HostOwner) -> TestResult<&PlayLink> {
@@ -59,6 +59,47 @@ pub(super) fn spells(outbox: &Outbox) -> TestResult {
     Ok(())
 }
 
+/// An open backpack with two carried items; the potion is the second.
+pub(super) fn backpack(owner: &mut HostOwner, outbox: &Outbox) -> TestResult {
+    // The battle list would share the sidebar's height with the container.
+    owner
+        .settings
+        .preferences
+        .visible_panels
+        .retain(|panel| panel != "battle");
+    let item = |handle: u64, definition: u32| -> TestResult<ItemEntry> {
+        Ok(ItemEntry {
+            appearance_id: 0,
+            handle: handle.try_into()?,
+            item_definition_ref: definition.try_into()?,
+            count: 1.try_into()?,
+            sub_type: 0,
+        })
+    };
+    PlayLink::bevy_items_fixture(
+        outbox,
+        Some(CharacterInventory {
+            // The open container is this backpack, so its items are carried.
+            main_backpack: Some(item(BACKPACK, 44)?),
+            entries: Vec::new(),
+            equipment: Vec::new(),
+        }),
+        Some(ContainerViews {
+            views: vec![ContainerView {
+                view_id: 0,
+                container_handle: BACKPACK.try_into()?,
+                parent_handle: None,
+                capacity: 8,
+                entries: vec![item(7, 42)?, item(POTION, 43)?],
+                browse: None,
+            }],
+        }),
+        false,
+        true,
+    );
+    Ok(())
+}
+
 #[test]
 fn spell_picked_from_the_slot_menu_is_shown_and_cast_only_by_its_slot() -> TestResult {
     scenario(|| {
@@ -71,7 +112,11 @@ fn spell_picked_from_the_slot_menu_is_shown_and_cast_only_by_its_slot() -> TestR
             client.player_right_click("slot 2", |app| slot(app, 1).ok())?;
             client.click("Assign Spell", |app| button_captioned(app, "Assign Spell"))?;
             client.click("the Haste row", |app| button_captioned(app, "Haste"))?;
-            client.click("Close", |app| button_captioned(app, "Close"))?;
+            assert!(
+                !client.link()?.spell_slot_tooltips()[1].contains("Haste"),
+                "the row alone already assigned the spell"
+            );
+            client.click("Ok", |app| button_captioned(app, "Ok"))?;
             client.wait("the editor closed", |app| {
                 !app.world().resource::<editor::EditorState>().active()
             })?;
@@ -101,43 +146,7 @@ fn item_dragged_to_a_slot_stays_carried_and_is_used_by_the_slot_key() -> TestRes
     scenario(|| {
         let mut client = Client::new(SIZES[0], |owner, outbox| {
             assert!(show_bar(owner)?.bind_action_key(4, "F5"));
-            // The battle list would share the sidebar's height with the container.
-            owner
-                .settings
-                .preferences
-                .visible_panels
-                .retain(|panel| panel != "battle");
-            let item = |handle: u64, definition: u32| -> TestResult<ItemEntry> {
-                Ok(ItemEntry {
-                    appearance_id: 0,
-                    handle: handle.try_into()?,
-                    item_definition_ref: definition.try_into()?,
-                    count: 1.try_into()?,
-                    sub_type: 0,
-                })
-            };
-            PlayLink::bevy_items_fixture(
-                outbox,
-                Some(CharacterInventory {
-                    // The open container is this backpack, so its items are carried.
-                    main_backpack: Some(item(BACKPACK, 44)?),
-                    entries: Vec::new(),
-                    equipment: Vec::new(),
-                }),
-                Some(ContainerViews {
-                    views: vec![ContainerView {
-                        view_id: 0,
-                        container_handle: BACKPACK.try_into()?,
-                        parent_handle: None,
-                        capacity: 8,
-                        entries: vec![item(7, 42)?, item(POTION, 43)?],
-                        browse: None,
-                    }],
-                }),
-                false,
-                true,
-            );
-            Ok(())
+            backpack(owner, outbox)
         })?;
         client.drain();
         client.drag(
@@ -151,9 +160,20 @@ fn item_dragged_to_a_slot_stays_carried_and_is_used_by_the_slot_key() -> TestRes
             }),
             ("slot 5", |app: &mut App| slot(app, 4).ok()),
         )?;
-        for _ in 0..3 {
-            client.app.update();
-        }
+        client.wait("the object window", |app| {
+            button_captioned(app, "With crosshair").is_some()
+        })?;
+        assert!(
+            !client.link()?.spell_slot_tooltips()[4].contains("43"),
+            "the drop alone already assigned the potion"
+        );
+        client.click("With crosshair", |app| {
+            button_captioned(app, "With crosshair")
+        })?;
+        client.click("Ok", |app| button_captioned(app, "Ok"))?;
+        client.wait("the closed window", |app| {
+            !app.world().resource::<editor::EditorState>().active()
+        })?;
         let outbox = client.outbox.clone();
         while let Ok(command) = client.commands.try_recv() {
             assert!(

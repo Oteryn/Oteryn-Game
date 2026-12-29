@@ -265,12 +265,12 @@ fn boss_cooldown_controls_filter_sort_and_open_the_selected_boss() -> TestResult
         bosses(app).into_iter().map(|(name, _)| name).collect()
     };
     app.update();
-    click_caption(&mut app, "Sort by name")?;
+    choose_from_menu(&mut app, "sort by name")?;
     app.update();
     assert_eq!(names(&mut app), ["A", "B", "C"]);
     let times = bosses(&mut app).into_iter().map(|(_, time)| time);
     assert_eq!(times.collect::<Vec<_>>(), ["1d 01h 00min", "01h 00min", "No Cooldown"]);
-    click_caption(&mut app, "Sort by cooldown")?;
+    choose_from_menu(&mut app, "sort by cooldown")?;
     app.update();
     assert_eq!(names(&mut app), ["B", "A", "C"], "a boss without a cooldown stands last");
     tracker_item(&mut app, "B:")?;

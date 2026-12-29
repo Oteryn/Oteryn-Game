@@ -241,6 +241,11 @@ impl Outbox {
     pub(crate) fn bevy_world_look_selected(&self) {
         self.world_context_initialize(true, false);
     }
+
+    /// The session admits using an item with a target.
+    pub(crate) fn bevy_use_with_selected(&self) {
+        self.targeting_initialize(true);
+    }
 }
 
 #[cfg(test)]

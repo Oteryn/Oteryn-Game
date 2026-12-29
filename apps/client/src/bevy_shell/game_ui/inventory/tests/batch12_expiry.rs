@@ -118,9 +118,7 @@ fn a_worn_ring_counts_down_only_while_the_option_is_on() -> TestResult {
         for size in SIZES {
             let mut live = join(size)?;
             live.client.wait("the ring", worn)?;
-            assert_eq!(remaining(&mut live.client.app), None, "the option is off");
-
-            click_the_option(&mut live, &["options.advanced", "options.page.Interface"])?;
+            // OTClient has the option on from the start.
             inspected(&mut live, None, 90_000)?;
             live.client.wait("90 seconds", |app| reads(app, "1m30"))?;
             for (time, text) in [(30, "1m00"), (1, "59s")] {
@@ -133,8 +131,7 @@ fn a_worn_ring_counts_down_only_while_the_option_is_on() -> TestResult {
                 .insert_resource(TimeUpdateStrategy::Automatic);
             live.client.app.update();
             assert!(remaining(&mut live.client.app).is_some());
-            // The window opens again on the page it was closed on.
-            click_the_option(&mut live, &[])?;
+            click_the_option(&mut live, &["options.advanced", "options.page.Interface"])?;
             live.client
                 .wait("no time on the ring", |app| remaining(app).is_none())?;
             assert!(worn(&mut live.client.app));
@@ -150,7 +147,6 @@ fn a_ring_without_time_left_shows_its_charges_or_nothing() -> TestResult {
         for (size, charges, left) in [(SIZES[0], Some(5), Some("5")), (SIZES[1], None, None)] {
             let mut live = join(size)?;
             live.client.wait("the ring", worn)?;
-            click_the_option(&mut live, &["options.advanced", "options.page.Interface"])?;
             inspected(&mut live, charges, 2_000)?;
             live.client.wait("2 seconds", |app| reads(app, "2s"))?;
             for text in [Some("1s"), left] {

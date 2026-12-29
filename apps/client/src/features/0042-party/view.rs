@@ -299,12 +299,23 @@ impl crate::play::PlayView {
         &self,
         tile: oteryn_renderer::TileCoord,
     ) -> Option<(oteryn_session::EntityRef, Option<String>)> {
-        let entity = self.party_target(tile)?;
-        let name = self
-            .entities
-            .iter()
-            .find(|entry| entry.entity == entity)
-            .and_then(|entry| entry.display_name.as_ref())
+        self.party_context_entity(self.party_target(tile)?)
+    }
+
+    /// The same for a player named by a list row: another player on the own floor.
+    pub(crate) fn party_context_entity(
+        &self,
+        entity: oteryn_session::EntityRef,
+    ) -> Option<(oteryn_session::EntityRef, Option<String>)> {
+        let entry = self.entities.iter().find(|entry| {
+            entry.entity == entity
+                && entry.kind == oteryn_session::EntityKind::Player
+                && entry.position.floor == self.floor
+                && Some(entity.identity) != self.scene.own_identity()
+        })?;
+        let name = entry
+            .display_name
+            .as_ref()
             .and_then(|name| name.as_str().ok())
             .map(str::to_owned);
         Some((entity, name))

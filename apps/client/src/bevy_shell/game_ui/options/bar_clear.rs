@@ -54,7 +54,6 @@ fn clear(
     let Ok(&ClearBar(row)) = bars.get(event.entity) else {
         return;
     };
-    // The draft only: Apply or OK carries it to the live bars, Cancel drops it.
     let Ok(empty) = serde_json::from_str::<ArchiveBindings>(r#"{"slots":[{"kind":"Empty"}]}"#)
     else {
         return;
@@ -154,7 +153,7 @@ mod tests {
                     .ok_or("Clear Bar button")?;
                 app.world_mut().trigger(Activate { entity: button });
                 app.world_mut().non_send_mut::<HostOwner>().poll([800, 600]);
-                // Nothing changes before Apply or OK.
+                // The page's own system takes the edit to the live bars.
                 let untouched = app
                     .world()
                     .non_send::<HostOwner>()

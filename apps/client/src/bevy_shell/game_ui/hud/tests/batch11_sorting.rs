@@ -179,13 +179,12 @@ fn field(app: &mut App, value: &str) -> Option<Entity> {
         .find_map(|(entity, text)| (text.value() == value).then_some(entity))
 }
 
-/// Header menu, Edit Lists, the order's field, Save list, Close.
+/// Header menu, Edit Name, the order's field, Save list, Close.
 fn choose(live: &mut Live, before: &str, wanted: &str) -> TestResult {
     let client = &mut live.client;
     client.click("the list menu", |app| {
         command_button(app, |command| matches!(command, Command::BattleMenu))
     })?;
-    // The entry is the last one of the menu, which is longer than the widget's page.
     client.click_scrolled("Edit Lists", |app| {
         command_button(app, |command| matches!(command, Command::BattleListEditor))
     })?;

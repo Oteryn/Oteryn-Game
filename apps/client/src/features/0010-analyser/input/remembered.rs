@@ -54,12 +54,6 @@ impl PlayLink {
         serde_json::to_value(settings).ok()
     }
 
-    /// A line in the game window, for the player who has no report open.
-    pub(crate) fn analyser_notice(&self, text: String) {
-        use crate::play::feature_local_text_messages::view::NoticeKind;
-        lock(&self.mailbox).window_notice(NoticeKind::System, text);
-    }
-
     pub(crate) fn analyser_restore_settings(&self, saved: serde_json::Value) {
         let Ok(saved) = serde_json::from_value::<Remembered>(saved) else {
             return;

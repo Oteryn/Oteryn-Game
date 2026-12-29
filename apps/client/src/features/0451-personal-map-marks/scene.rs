@@ -59,8 +59,7 @@ impl Scene {
             map.floor,
             map.zoom,
         ) {
-            let x = cell.x as f32 * 4.0;
-            let y = cell.y as f32 * 4.0;
+            let (x, y) = (cell.x as f32, cell.y as f32);
             for (dx, dy) in [(0., 0.), (2., 0.), (1., 1.), (0., 2.), (2., 2.)] {
                 self.sprites.push_quad(QuadInstance {
                     position: [x + dx, y + dy],

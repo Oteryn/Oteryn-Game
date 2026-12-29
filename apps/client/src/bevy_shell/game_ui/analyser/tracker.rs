@@ -2,7 +2,6 @@
 use super::*;
 use bevy::{
     input_focus::tab_navigation::TabIndex,
-    picking::{events::PointerClick, pointer::PointerButton},
     text::{EditableText, TextCursorStyle},
     ui_widgets::TextInput,
 };
@@ -91,92 +90,6 @@ fn finish(
                     matches!(control.action, Action::Track),
                 );
             }
-        }
-    }
-}
-
-/// One row per tracked item; the right button takes it out of the tracker.
-pub(super) fn replace(
-    commands: &mut Commands,
-    root: Entity,
-    skins: &Skins,
-    generation: u64,
-    rows: &[(u32, String, u64)],
-) {
-    commands.entity(root).despawn_children();
-    for (item, name, count) in rows {
-        let row = commands
-            .spawn((
-                Name::new(format!("Tracked item {item}")),
-                Pickable::default(),
-                Node {
-                    width: percent(100.),
-                    min_height: px(18.),
-                    flex_shrink: 0.,
-                    column_gap: px(4.),
-                    align_items: AlignItems::Center,
-                    justify_content: JustifyContent::SpaceBetween,
-                    ..default()
-                },
-            ))
-            .observe(row_menu(generation, *item))
-            .id();
-        for text in [name.clone(), count.to_string()] {
-            let label = commands
-                .spawn((
-                    source::text(text, source::font(skins.font.clone(), false)),
-                    Pickable::IGNORE,
-                ))
-                .id();
-            commands.entity(row).add_child(label);
-        }
-        commands.entity(root).add_child(row);
-    }
-}
-/// What the menu needs of the client.
-#[derive(bevy::ecs::system::SystemParam)]
-struct Menu<'w, 's> {
-    owner: NonSend<'w, HostOwner>,
-    guard: ModalGuard<'w, 's>,
-    skins: Res<'w, Skins>,
-    scale: Option<Res<'w, UiScale>>,
-    commands: Commands<'w, 's>,
-}
-fn row_menu(generation: u64, item: u32) -> impl Fn(On<PointerClick>, Menu) + Send + Sync + 'static {
-    move |mut event, mut menu| {
-        if event.button != PointerButton::Secondary
-            || menu.owner.modal_active()
-            || !menu.guard.allows(event.entity)
-        {
-            return;
-        }
-        event.propagate(false);
-        let entries = super::super::row_menu::open(
-            &mut menu.commands,
-            &menu.skins,
-            menu.scale.as_deref(),
-            event.pointer.location().position,
-            generation,
-            &[labels::translate("Remove"), labels::translate("Remove All")],
-        );
-        for (entry, all) in entries.into_iter().zip([false, true]) {
-            menu.commands.entity(entry).observe(
-                move |_: On<Activate>, owner: NonSend<HostOwner>| {
-                    let Some(play) = owner
-                        .play
-                        .as_ref()
-                        .filter(|_| owner.generation() == generation)
-                    else {
-                        return;
-                    };
-                    play.link.analyser_select(Tool::LootTracker.key());
-                    if all {
-                        play.link.analyser_clear_tracked();
-                    } else {
-                        play.link.analyser_track_item(&item.to_string(), false);
-                    }
-                },
-            );
         }
     }
 }

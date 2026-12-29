@@ -224,7 +224,8 @@ pub(in crate::bevy_shell) fn spawn(commands: &mut Commands, skins: &Skins, regio
         commands
             .entity(button)
             .insert((control, bevy::ui_widgets::Button))
-            .observe(activate);
+            .observe(activate)
+            .observe(right_click);
         if id == "proficiency" {
             let badge = commands
                 .spawn((
@@ -368,8 +369,6 @@ pub(in crate::bevy_shell) enum MenuAction {
 fn menu_action(
     event: On<Activate>,
     controls: Query<(&MenuAction, &Node)>,
-    bodies: Query<Entity, With<MenuBody>>,
-    mut commands: Commands,
     mut owner: NonSendMut<HostOwner>,
     guard: crate::bevy_shell::game_ui::modal::ModalGuard,
 ) {
@@ -385,18 +384,10 @@ fn menu_action(
     }
     match action {
         MenuAction::Toggle => {
-            for entity in &bodies {
-                commands
-                    .entity(entity)
-                    .entry::<Node>()
-                    .and_modify(|mut body| {
-                        body.display = if body.display == Display::None {
-                            Display::Flex
-                        } else {
-                            Display::None
-                        };
-                    });
-            }
+            // `mainpanel_shrink_options`: the folded state stays for the next start.
+            let mut prefs = owner.settings.preferences.clone();
+            prefs.toolbar_folded = !prefs.toolbar_folded;
+            owner.settings.apply(prefs);
         }
         MenuAction::Zoom(delta) => {
             let mut prefs = owner.settings.preferences.clone();
@@ -425,8 +416,25 @@ fn fixed(
     commands
         .entity(entity)
         .insert((button, bevy::ui_widgets::Button))
-        .observe(activate);
+        .observe(activate)
+        .observe(right_click);
     entity
+}
+
+/// `onMouseRelease` of the control buttons in `mainpanel.lua`: the right button does the same as
+/// the left one, only the middle button does nothing.
+fn right_click(
+    event: On<bevy::picking::events::PointerClick>,
+    disabled: Query<(), With<bevy::ui::InteractionDisabled>>,
+    mut commands: Commands,
+) {
+    if event.button == bevy::picking::pointer::PointerButton::Secondary
+        && !disabled.contains(event.entity)
+    {
+        commands.trigger(Activate {
+            entity: event.entity,
+        });
+    }
 }
 
 #[allow(clippy::too_many_arguments)] // One observer routes every grid button to its own widget state.
@@ -647,6 +655,16 @@ pub(in crate::bevy_shell) fn project(
             }
         }
     }
+    let folded = if owner.settings.preferences.toolbar_folded {
+        Display::None
+    } else {
+        Display::Flex
+    };
+    for mut body in &mut bodies {
+        if body.display != folded {
+            body.display = folded;
+        }
+    }
     let enabled = owner.settings.preferences.toolbar_order.as_ref();
     let layout = live.0.current();
     #[cfg(feature = "live-ui")]
@@ -835,6 +853,7 @@ mod tests {
             .world_mut()
             .spawn((ControlButton::Grid(Control::Market), Node::default()))
             .observe(activate)
+            .observe(right_click)
             .id();
         app.world_mut().trigger(Activate { entity: button });
         assert!(

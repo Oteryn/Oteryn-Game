@@ -337,12 +337,15 @@ impl PlayLink {
                     return false;
                 }
                 let mut selection = None;
-                let target_mode = if *target == ObjectTarget::CurrentTarget
+                // Without a target or a place under the pointer the player picks one.
+                let target_mode = if (*target == ObjectTarget::CurrentTarget
                     && mailbox
                         .battle
                         .combat
                         .and_then(|combat| combat.target)
-                        .is_none()
+                        .is_none())
+                    || (*target == ObjectTarget::CursorPosition
+                        && shortcut_cursor(&mailbox, definition_id).is_none())
                 {
                     ObjectTarget::Cursor
                 } else {
@@ -355,8 +358,6 @@ impl PlayLink {
                     ObjectTarget::CursorPosition => {
                         let Some((target, cursor)) = shortcut_cursor(&mailbox, definition_id)
                         else {
-                            mailbox.custom_hotkey_feedback =
-                                Some("Cursor is outside the game window or battle list".into());
                             return false;
                         };
                         selection = Some(cursor);

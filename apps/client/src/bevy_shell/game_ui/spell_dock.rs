@@ -34,6 +34,9 @@ enum Action {
     Journal,
     Expanded(full::Choice),
 }
+/// The controls that the player holds down. A repaint replaces them, and a click counts only when
+/// its press and its release meet the same control, so the repaint waits for the release.
+type Held<'w, 's> = Query<'w, 's, (), (With<Action>, With<bevy::ui::Pressed>)>;
 #[derive(Resource, Default)]
 pub(in crate::bevy_shell) struct Dock {
     generation: Option<u64>,
@@ -611,6 +614,7 @@ fn project(
     results: Query<Entity, With<Results>>,
     mut visibility: Query<(&mut Node, Has<Hint>), Or<(With<Hint>, With<Body>)>>,
     mut focus: ResMut<InputFocus>,
+    held: Held,
 ) {
     let active = dock.generation == Some(owner.generation()) && owner.play.is_some();
     let Ok(root) = roots.single() else {
@@ -650,7 +654,7 @@ fn project(
             node.display = display;
         }
     }
-    if dock.minimised {
+    if dock.minimised || !held.is_empty() {
         return;
     }
     if dock.search != needle {

@@ -10,7 +10,6 @@ pub(super) enum SlotArtwork {
     Spell(u8),
 }
 use bevy::picking::hover::Hovered;
-use std::time::Duration;
 
 #[derive(bevy::ecs::system::SystemParam)]
 // Disjoint text/node filters are required for Bevy to prove the mutable queries do not alias.
@@ -59,40 +58,29 @@ pub(super) struct Projection<'w, 's> {
         'w,
         's,
         (&'static SlotCaption, &'static mut Text),
-        (
-            Without<CooldownLine>,
-            Without<ActionHint>,
-            Without<SlotHotkey>,
-        ),
+        (Without<CooldownLine>, Without<SlotHotkey>),
     >,
     hotkeys: Query<
         'w,
         's,
         (&'static SlotHotkey, &'static mut Text),
-        (
-            Without<CooldownLine>,
-            Without<ActionHint>,
-            Without<SlotCaption>,
-        ),
+        (Without<CooldownLine>, Without<SlotCaption>),
     >,
-    locks: Query<'w, 's, (&'static ChildOf, &'static mut art::ArtIcon)>,
-    hints: Query<
+    seconds: Query<
         'w,
         's,
-        &'static mut Text,
+        (&'static SlotSeconds, &'static mut Text),
         (
-            With<ActionHint>,
             Without<CooldownLine>,
             Without<SlotCaption>,
             Without<SlotHotkey>,
         ),
     >,
+    locks: Query<'w, 's, (&'static ChildOf, &'static mut art::ArtIcon)>,
+    hints: Query<'w, 's, (&'static Hovered, &'static ActionControl, &'static mut Hint)>,
     scale: Option<Res<'w, ModuleScale>>,
     /// The registered binding of each action-bar slot, by slot index.
     bindings: Local<'s, Option<Vec<Option<crate::play::PreferenceBinding>>>>,
-    hovered: Query<'w, 's, (&'static Hovered, &'static ActionControl)>,
-    hover_since: Local<'s, Option<(u64, ActionControl, Duration)>>,
-    time: Res<'w, Time<Real>>,
 }
 
 pub(super) fn project(
@@ -103,11 +91,8 @@ pub(super) fn project(
     mut page_sizes: ResMut<BarCapacities>,
 ) {
     let Some(play) = &owner.play else {
-        *ui.hover_since = None;
-        for mut hint in &mut ui.hints {
-            if !hint.0.is_empty() {
-                hint.0.clear();
-            }
+        for (_, _, mut hint) in &mut ui.hints {
+            Hint::show(&mut hint, "");
         }
         return;
     };
@@ -320,25 +305,12 @@ pub(super) fn project(
             action,
             Some(crate::play::BarAction::Use { .. } | crate::play::BarAction::Equip { .. })
         );
-        let object_caption;
         let value = match artwork.get(&slot.0) {
             Some(SlotArtwork::Spell(_)) => {
                 spell_caption(value, action_prefs.labels, action.is_none())
             }
             visual if object || matches!(visual, Some(SlotArtwork::Item(_))) => {
-                let cooldown = value.lines().find(|line| {
-                    line.strip_suffix(" ms")
-                        .is_some_and(|ms| ms.parse::<u64>().is_ok())
-                });
-                if visual.is_some() {
-                    cooldown.unwrap_or("")
-                } else {
-                    object_caption = cooldown.map_or_else(
-                        || "Object".to_owned(),
-                        |cooldown| format!("Object\n{cooldown}"),
-                    );
-                    &object_caption
-                }
+                if visual.is_some() { "" } else { "Object" }
             }
             _ => value,
         };
@@ -353,6 +325,15 @@ pub(super) fn project(
         compact_caption(&mut compact, value, slot.0, action, chord, pl);
         if text.0 != compact {
             text.0.clone_from(&compact);
+        }
+    }
+    for (slot, mut text) in &mut ui.seconds {
+        let left = labels
+            .get(slot.0)
+            .and_then(|label| label.lines().find_map(cooldown_line))
+            .map_or_else(String::new, |ms| cooldown_seconds(ms, pl));
+        if text.0 != left {
+            text.0 = left;
         }
     }
     let bindings = ui.bindings.get_or_insert_with(|| {
@@ -399,73 +380,41 @@ pub(super) fn project(
             icon.0 = slot;
         }
     }
-    let prefs = &owner.settings.preferences;
-    let target = if prefs.tooltips_enabled && prefs.action_bar.tooltips {
-        ui.hovered
-            .iter()
-            .find_map(|(hovered, control)| match control {
-                ActionControl::Lock(_) => None,
-                _ if hovered.get() => Some((owner.generation(), *control)),
-                _ => None,
-            })
-    } else {
-        None
-    };
-    let now = ui.time.elapsed();
-    if ui
-        .hover_since
-        .map(|(generation, slot, _)| (generation, slot))
-        != target
-    {
-        *ui.hover_since = target.map(|(generation, slot)| (generation, slot, now));
-    }
-    let hint = ui
-        .hover_since
-        .filter(|(_, _, since)| {
-            now.saturating_sub(*since) >= Duration::from_millis(prefs.tooltip_delay_ms.into())
-        })
-        .map_or_else(String::new, |(_, control, _)| {
-            let slot = match control {
-                ActionControl::Scroll(bar, _) | ActionControl::Jump(bar, _) => {
-                    let row = &layout.rows[bar];
-                    let side = row.dock != crate::play::BarDock::Bottom;
-                    let enabled = arrows::delta(
-                        control,
-                        side,
-                        row.visible_slots(capacities[bar]),
-                        row.count,
-                        row.offset,
-                    )
-                    .is_some();
-                    return arrows::hint(control, side, enabled, pl).into();
-                }
-                ActionControl::Slot(slot) => slot,
-                ActionControl::Lock(_) => return String::new(),
-            };
-            let labels = play.link.spell_slot_tooltips();
-            let raw = labels.get(slot).map_or("", String::as_str);
-            if !pl {
-                return raw.replace('\n', "  ");
+    let tooltips = owner.settings.preferences.action_bar.tooltips;
+    for (hovered, control, mut hint) in &mut ui.hints {
+        if !tooltips || !hovered.get() {
+            Hint::show(&mut hint, "");
+            continue;
+        }
+        match *control {
+            ActionControl::Lock(_) => {}
+            ActionControl::Scroll(bar, _) | ActionControl::Jump(bar, _) => {
+                let row = &layout.rows[bar];
+                let side = row.dock != crate::play::BarDock::Bottom;
+                let enabled = arrows::delta(
+                    *control,
+                    side,
+                    row.visible_slots(capacities[bar]),
+                    row.count,
+                    row.offset,
+                )
+                .is_some();
+                Hint::show(&mut hint, arrows::hint(*control, side, enabled, pl));
             }
-            let multi = matches!(
-                owner.settings.preferences.bar_actions.0.get(&slot),
-                Some(crate::play::BarAction::Multi { .. })
-            );
-            if multi && let Some(next) = raw.strip_prefix("Next ") {
-                return format!("Następna akcja {}", next.replace('\n', "  "));
+            ActionControl::Slot(slot) => {
+                let chord = bindings
+                    .get(slot)
+                    .and_then(Option::as_ref)
+                    .map_or("", |binding| {
+                        editor::slot_chord(&owner.settings.preferences, binding, slot, chat_on)
+                    });
+                Hint::show(&mut hint, play.link.slot_hint(slot, ROW_SLOTS, chord, pl));
             }
-            if multi || !owner.settings.preferences.bar_actions.0.contains_key(&slot) {
-                return raw.lines().map(slot_state).collect::<Vec<_>>().join("  ");
-            }
-            raw.replace('\n', "  ")
-        });
-    for mut text in &mut ui.hints {
-        if text.0 != hint {
-            text.0.clone_from(&hint);
         }
     }
 }
 
+/// The server's answer to a spell with a parameter, in the line under the bars.
 pub(super) fn parameter_feedback(
     owner: NonSend<HostOwner>,
     mut hints: Query<(&mut Text, &mut Node), With<ActionHint>>,
@@ -480,10 +429,9 @@ pub(super) fn parameter_feedback(
         px(13.)
     };
     for (mut text, mut node) in &mut hints {
-        if let Some(line) = &feedback
-            && text.0 != *line
-        {
-            text.0.clone_from(line);
+        let line = feedback.as_deref().unwrap_or("");
+        if text.0 != line {
+            text.0 = line.to_owned();
         }
         if node.max_height != max_height {
             node.max_height = max_height;
@@ -493,7 +441,7 @@ pub(super) fn parameter_feedback(
 
 pub(super) fn slot_timers(
     owner: NonSend<HostOwner>,
-    mut overlays: Query<(&SlotCooldown, &mut Node)>,
+    mut overlays: Query<(&SlotCooldown, &mut Node, &mut BackgroundGradient)>,
 ) {
     let prefs = owner.settings.preferences.action_bar;
     let fills = owner
@@ -502,17 +450,52 @@ pub(super) fn slot_timers(
         .filter(|_| prefs.cooldowns && prefs.graphical_cooldown)
         .map(|play| play.link.slot_cooldown_fills())
         .unwrap_or_default();
-    for (slot, mut node) in &mut overlays {
+    for (slot, mut node, mut shade) in &mut overlays {
         let fill = fills.get(slot.0).copied().unwrap_or(0);
-        let height = percent(f32::from(fill) / 10.);
         let display = if fill == 0 {
             Display::None
         } else {
             Display::Flex
         };
-        if node.height != height || node.display != display {
-            node.height = height;
+        if node.display != display {
             node.display = display;
+        }
+        if fill > 0 {
+            shade.set_if_neq(super::cooldown::sweep(fill, action_style::PROGRESS));
+        }
+    }
+}
+
+/// Greys a slot that cannot be used and holds the button of a worn item down.
+pub(super) fn slot_states(
+    mut commands: Commands,
+    owner: NonSend<HostOwner>,
+    mut shades: Query<(&SlotGrey, &ChildOf, &mut Node)>,
+    pressed: Query<Has<bevy::ui::Checked>, With<ActionControl>>,
+) {
+    let states = owner
+        .play
+        .as_ref()
+        .map(|play| play.link.slot_uses())
+        .unwrap_or_default();
+    for (slot, parent, mut node) in &mut shades {
+        let state = states.get(slot.0).copied().unwrap_or_default();
+        let display = if state.grey {
+            Display::Flex
+        } else {
+            Display::None
+        };
+        if node.display != display {
+            node.display = display;
+        }
+        let Ok(checked) = pressed.get(parent.parent()) else {
+            continue;
+        };
+        let mut button = commands.entity(parent.parent());
+        if state.equipped && !checked {
+            button.try_insert(bevy::ui::Checked);
+        } else if !state.equipped && checked {
+            button.remove::<bevy::ui::Checked>();
         }
     }
 }
@@ -580,7 +563,6 @@ fn compact_caption(
     pl: bool,
 ) {
     use crate::play::BarAction;
-    use std::fmt::Write as _;
     out.clear();
     let value = chord
         .and_then(|key| value.strip_suffix(key))
@@ -617,47 +599,47 @@ fn compact_caption(
                 .or_else(|| line.strip_prefix("Insert: "))
                 .unwrap_or(line);
         }
-        if line.is_empty() {
+        if line.is_empty() || header.is_none() && cooldown_line(line).is_some() {
             continue;
         }
         if count > 0 {
             out.push('\n');
         }
-        if let Some(ms) = line.strip_suffix(" ms").and_then(|n| n.parse::<u64>().ok())
+        if matches!(action, Some(BarAction::Multi { .. })) && header.is_some() {
+            line = sequence_caption(line, pl);
+        } else if pl
             && header.is_none()
+            && (action.is_none()
+                || matches!(
+                    action,
+                    Some(BarAction::Use { .. } | BarAction::Equip { .. })
+                ))
         {
-            if ms < 10_000 {
-                let tenths = ms.div_ceil(100);
-                let _ = write!(
-                    out,
-                    "{}{}{}",
-                    tenths / 10,
-                    if pl { ',' } else { '.' },
-                    tenths % 10
-                );
-            } else {
-                let _ = write!(out, "{}s", ms.div_ceil(1000));
-            }
-        } else {
-            if matches!(action, Some(BarAction::Multi { .. })) && header.is_some() {
-                line = sequence_caption(line, pl);
-            } else if pl
-                && header.is_none()
-                && (action.is_none()
-                    || matches!(
-                        action,
-                        Some(BarAction::Use { .. } | BarAction::Equip { .. })
-                    ))
-            {
-                line = slot_state(line);
-            }
-            out.extend(line.chars().take(6));
+            line = slot_state(line);
         }
+        out.extend(line.chars().take(6));
         count += 1;
         if count == 2 {
             break;
         }
     }
+}
+
+/// The milliseconds of a label line that tells the time left.
+fn cooldown_line(line: &str) -> Option<u64> {
+    line.strip_suffix(" ms")?.parse().ok()
+}
+
+/// The time left as OTClient writes it: whole seconds, tenths below ten and hundredths below one.
+fn cooldown_seconds(ms: u64, pl: bool) -> String {
+    let seconds = ms as f64 / 1000.;
+    let text = match ms {
+        0 => return String::new(),
+        10_000.. => format!("{seconds:.0}s"),
+        1_000.. => format!("{seconds:.1}s"),
+        _ => format!("{seconds:.2}s"),
+    };
+    if pl { text.replace('.', ",") } else { text }
 }
 
 fn sequence_caption(state: &str, pl: bool) -> &str {
@@ -684,13 +666,25 @@ fn compact_slots_keep_keys_separate_from_actions_and_timers() {
         ("1: Heal\nCooldown ?", true, "Heal"),
         ("1: Cooldown ?\nReady", false, "Cooldo"),
         ("1: Heal\nReady\nSHIFT+K", false, "Heal"),
-        ("1: Heal\n250 ms", true, "Heal\n0,3"),
-        ("10001 ms", false, "11s"),
+        ("1: Heal\n250 ms", true, "Heal"),
+        ("10001 ms", false, ""),
         ("1: Empty\nReady", true, "Empty"),
     ] {
         compact_caption(&mut text, raw, 0, None, Some("SHIFT+K"), pl);
         assert_eq!(text, expected);
     }
+    for (line, pl, expected) in [
+        ("250 ms", true, "0,25s"),
+        ("1500 ms", false, "1.5s"),
+        ("10001 ms", false, "10s"),
+        ("0 ms", false, ""),
+    ] {
+        assert_eq!(
+            cooldown_line(line).map(|ms| cooldown_seconds(ms, pl)),
+            Some(expected.to_owned())
+        );
+    }
+    assert_eq!(cooldown_line("Ready"), None);
 }
 
 #[test]

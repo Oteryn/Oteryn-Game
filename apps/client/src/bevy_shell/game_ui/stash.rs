@@ -1,4 +1,5 @@
 //! Supply stash over the retained panel and its existing command owner.
+mod menu;
 mod supply_filter;
 #[cfg(test)]
 mod tests;
@@ -11,7 +12,6 @@ use super::{
     GameModal,
     modal::ModalGuard,
 };
-use bevy::picking::{events::PointerClick, pointer::PointerButton};
 use bevy::{
     input_focus::InputFocus, prelude::*, text::EditableText, ui::Pressed, ui_widgets::Activate,
 };
@@ -85,7 +85,6 @@ struct State {
     filter: Option<(Entity, Kind)>,
     confirm: Option<Entity>,
     market_available: bool,
-    row_menu: Option<[u8; 16]>,
     carried_menu: Option<(usize, bool)>,
     loot_available: bool,
     /// The container whose contents wait for the player's confirmation without a server quote.
@@ -172,18 +171,17 @@ fn perform(owner: &HostOwner, state: &mut State, kind: Kind) {
             play.link.stash_close();
             state.amount = None;
         }
-        Kind::RowAction(row, action) if state.row_menu == Some(row) && state.amount.is_none() => {
+        Kind::RowAction(row, action) if state.amount.is_none() => {
             if let Some(panel) = &state.panel {
                 play.link.stash_row_action(
                     panel,
                     oteryn_client_ui::stash::stash::StashRowIntent { row, action },
                 );
             }
-            state.row_menu = None;
+            state.carried_menu = None;
             state.dirty = true;
         }
         Kind::Row(row) => {
-            state.row_menu = None;
             state.carried_menu = None;
             if state.amount.is_some() {
                 return;
@@ -260,7 +258,6 @@ fn perform(owner: &HostOwner, state: &mut State, kind: Kind) {
                         })
                     });
             if panel.actions_selected || (panel.container_selected && container) {
-                state.row_menu = None;
                 state.carried_menu =
                     (state.carried_menu != Some((row, container))).then_some((row, container));
                 state.dirty = true;
@@ -352,51 +349,21 @@ fn perform(owner: &HostOwner, state: &mut State, kind: Kind) {
     }
     state.filter = None;
 }
-fn open_row_menu(
-    mut event: On<PointerClick>,
-    rows: Query<(&Row, &Control)>,
-    guard: ModalGuard,
-    owner: NonSend<HostOwner>,
-    mut state: ResMut<State>,
-) {
-    if event.button != PointerButton::Secondary || !guard.allows(event.entity) {
-        return;
-    }
-    let Ok((row, control)) = rows.get(event.entity) else {
-        return;
-    };
-    if control.generation != state.generation
-        || control.revision != state.revision
-        || state.amount.is_some()
-        || !valid(&owner, &state)
-        || !state.panel.as_ref().is_some_and(|panel| {
-            panel.selected
-                && panel.actions_selected
-                && !panel.pending
-                && panel
-                    .rows
-                    .iter()
-                    .any(|item| item.handle == row.0 && !item.migration_required)
-        })
-    {
-        return;
-    }
-    event.propagate(false);
-    state.carried_menu = None;
-    state.row_menu = (state.row_menu != Some(row.0)).then_some(row.0);
-    state.dirty = true;
-}
-
 fn activate(
     event: On<Activate>,
     controls: Query<&Control>,
     mut ui: ParamSet<(ModalGuard, Query<&mut Node, With<SupplyMenu>>)>,
     owner: NonSend<HostOwner>,
+    keys: Option<Res<ButtonInput<KeyCode>>>,
     mut state: ResMut<State>,
 ) {
     let Ok(control) = controls.get(event.entity) else {
         return;
     };
+    // Ctrl and a click on a row open its menu.
+    if matches!(control.kind, Kind::Row(_)) && menu::ctrl(keys.as_deref()) {
+        return;
+    }
     if !ui.p0().allows(event.entity)
         || control.generation != state.generation
         || control.revision != state.revision
@@ -529,9 +496,7 @@ fn keyboard(
                 }
             }
         } else if event.key_code == KeyCode::Escape && !event.repeat {
-            let menu_open = state.row_menu.take().is_some()
-                | state.carried_menu.take().is_some()
-                | state.contents.take().is_some();
+            let menu_open = state.carried_menu.take().is_some() | state.contents.take().is_some();
             if menu_open {
                 state.dirty = true;
             } else {
@@ -576,7 +541,7 @@ fn auto_confirm(owner: &HostOwner, panel: &mut Option<StashPanel>) {
     }
     *panel = Some(play.link.stash_panel());
 }
-/// Whether the amount dialog or a row menu still describes what it was opened on.
+/// Whether the amount dialog or the menu of a carried item still describes what it was opened on.
 fn steady(old: &StashPanel, new: &StashPanel) -> bool {
     old.pending == new.pending
         && old.selected == new.selected
@@ -620,6 +585,7 @@ fn project(
         && !play.view.gameplay_input_blocked(&play.link)
     {
         play.link.stash_open_row_market();
+        play.link.stash_open_row_cyclopedia();
     }
     let mut panel = owner
         .play
@@ -658,14 +624,6 @@ fn project(
             .filter(|(old, new)| same_session && steady(old, new));
         state.amount = state.amount.take().filter(|amount| {
             kept.is_some_and(|(old, new)| same_amount_item(old, new, amount.target))
-        });
-        state.row_menu = state.row_menu.filter(|handle| {
-            kept.is_some_and(|(old, new)| {
-                let row = |panel: &StashPanel| {
-                    panel.rows.iter().find(|row| row.handle == *handle).cloned()
-                };
-                row(old).is_some_and(|item| row(new) == Some(item))
-            })
         });
         state.carried_menu = state.carried_menu.filter(|(index, _)| {
             kept.is_some_and(|(old, new)| {

@@ -36,6 +36,11 @@ mod groups;
 mod groups_tests;
 #[path = "vip/input.rs"]
 mod input;
+#[path = "vip/menu.rs"]
+pub(super) mod menu;
+#[cfg(test)]
+#[path = "vip/menu_tests.rs"]
+mod menu_tests;
 #[path = "vip/model.rs"]
 mod model;
 #[path = "vip/presentation.rs"]
@@ -84,8 +89,7 @@ struct Control {
 }
 #[derive(Clone, Copy)]
 enum Action {
-    Close,
-    Sort,
+    Sort(crate::play::VipSort),
     HideOffline,
     Grouped,
     Context(u64),
@@ -93,7 +97,6 @@ enum Action {
     CopyName(u64),
     Invite(u64),
     Exclude(u64),
-    MenuClose,
     Add,
     GroupAdd,
     GroupRename(u8),
@@ -201,18 +204,9 @@ fn vip_label(label: &str) -> &str {
         return label;
     }
     match label {
-        "Add new VIP" | "Add VIP" => "Dodaj do listy VIP",
-        "Add new group" | "Add VIP Group" => "Dodaj grupę VIP",
-        "Next page" => "Następna strona",
-        "Refresh" => "Odśwież",
-        "Close" => "Zamknij",
+        "Add VIP" => "Dodaj do listy VIP",
+        "Add VIP Group" => "Dodaj grupę VIP",
         "Cancel" => "Anuluj",
-        "Sort: Name" => "Sortuj wg nazwy",
-        "Sort: Status" => "Sortuj wg statusu",
-        "Sort: Icon" => "Sortuj wg ikony",
-        "Hide offline" => "Ukryj niedostępnych",
-        "Show offline" => "Pokaż niedostępnych",
-        "Toggle grouped display" => "Przełącz grupowanie",
         "No Group" => "Bez grupy",
         "Group name" => "Nazwa grupy",
         "Character name" => "Nazwa postaci",

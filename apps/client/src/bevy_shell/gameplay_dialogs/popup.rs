@@ -1,6 +1,6 @@
 //! The Tibia Global popup menu: anchored at the cursor, sized to its entries, kept inside the
-//! window. A click outside closes it through the caller's scrim observer; there is no Cancel.
-use bevy::{picking::hover::Hovered, prelude::*};
+//! window. A press outside closes it through the scrim's observer; there is no Cancel.
+use bevy::{picking::hover::Hovered, prelude::*, ui::InteractionDisabled};
 use oteryn_client_ui_bevy as source;
 
 // Tibia Global PopupMenu QML: entry height 16, spacing 3, shortcut at least 40 px after the label.
@@ -9,6 +9,8 @@ pub(in crate::bevy_shell) const ENTRY_SPACING: f32 = 3.;
 pub(in crate::bevy_shell) const SHORTCUT_GAP: f32 = 40.;
 const PADDING: f32 = 4.;
 const CHECK_SIZE: f32 = 12.;
+/// OTClient's `$disabled` caption is a grey below the white of a usable entry.
+pub(in crate::bevy_shell) const DISABLED: Color = Color::srgb_u8(112, 112, 112);
 
 /// One row of a popup menu.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -61,6 +63,18 @@ pub(in crate::bevy_shell) fn context_caption(en: &'static str, pl: &'static str)
 }
 
 impl Item {
+    /// Keeps the click hint that the control scheme gives: none in Classic, where Ctrl and a click
+    /// open the menu, and no Look in the smart left click scheme.
+    pub(in crate::bevy_shell) fn hint_for(&mut self, scheme: crate::play::MouseScheme) {
+        use crate::play::MouseScheme;
+        if let Self::Entry { shortcut, .. } = self
+            && (scheme == MouseScheme::Classic
+                || (scheme == MouseScheme::LeftSmart && *shortcut == Some("Shift")))
+        {
+            *shortcut = None;
+        }
+    }
+
     pub(in crate::bevy_shell) fn context_row(&self) -> Self {
         let Self::Entry {
             label,
@@ -95,13 +109,19 @@ impl Item {
             }
             "Cyclopedia" => context_caption("Cyclopedia", "Cyklopedia"),
             "Weapon Proficiency" => context_caption("Weapon Proficiency", "Biegłość w broni"),
-            "Rotate house furniture" => context_caption("Rotate house furniture", "Obróć mebel"),
             "Rotate" => context_caption("Rotate", "Obróć"),
             "Stop Attack" => context_caption("Stop Attack", "Przerwij atak"),
             "Attack" => context_caption("Attack", "Atakuj"),
             "Follow" => context_caption("Follow", "Podążaj"),
             "Stop Follow" => context_caption("Stop Follow", "Przestań podążać"),
             "Wrap/Unwrap" => context_caption("Wrap/Unwrap", "Zapakuj lub rozpakuj"),
+            "Wrap" => context_caption("Wrap", "Zapakuj"),
+            "Unwrap" => context_caption("Unwrap", "Rozpakuj"),
+            "Loot corpse" => context_caption("Loot corpse", "Ograb zwłoki"),
+            "Prey Dialog" => context_caption("Prey Dialog", "Okno ofiar"),
+            "Manage Loot Containers" => {
+                context_caption("Manage Loot Containers", "Zarządzaj pojemnikami na łupy")
+            }
             "Browse Field" => context_caption("Browse Field", "Przeglądaj pole"),
             "Add marker on this tile" => {
                 context_caption("Add marker on this tile", "Dodaj znacznik na polu")
@@ -312,6 +332,9 @@ pub(in crate::bevy_shell) fn spawn(
                         }
                     }
                     commands.entity(entry).add_child(check);
+                    if *checked {
+                        commands.entity(entry).try_insert(bevy::ui::Checked);
+                    }
                 }
                 let caption = commands
                     .spawn((
@@ -355,7 +378,16 @@ pub(in crate::bevy_shell) fn layout(
     windows: Query<&Window>,
     scale: Option<Res<UiScale>>,
     mut menus: Query<(&PopupMenu, &ComputedNode, &mut Node)>,
-    mut entries: Query<(&Hovered, &mut BackgroundColor), With<PopupEntry>>,
+    mut entries: Query<
+        (
+            &Hovered,
+            &mut BackgroundColor,
+            Has<InteractionDisabled>,
+            Option<&Children>,
+        ),
+        With<PopupEntry>,
+    >,
+    mut captions: Query<&mut TextColor>,
 ) {
     if let Ok(window) = windows.single() {
         let scale = scale.as_deref().map_or(1., |scale| scale.0);
@@ -371,8 +403,17 @@ pub(in crate::bevy_shell) fn layout(
             }
         }
     }
-    for (hovered, mut background) in &mut entries {
-        let color = if hovered.get() {
+    for (hovered, mut background, disabled, children) in &mut entries {
+        if disabled {
+            for child in children.into_iter().flatten() {
+                if let Ok(mut caption) = captions.get_mut(*child)
+                    && caption.0 != DISABLED
+                {
+                    caption.0 = DISABLED;
+                }
+            }
+        }
+        let color = if hovered.get() && !disabled {
             Color::srgb_u8(98, 98, 98)
         } else {
             Color::NONE

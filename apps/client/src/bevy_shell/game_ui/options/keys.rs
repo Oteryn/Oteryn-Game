@@ -1,8 +1,10 @@
 //! Row 147: General and Action Bar Hotkeys key bindings; each action gets a primary and a secondary chord.
 use super::*;
+use crate::bevy_shell::game_ui::actions::pressed_chord;
 use crate::play::{PreferenceBinding, ReferencePreferences, preference_bindings};
 use bevy::{text::EditableText, ui_widgets::Activate};
 
+/// Shows the key that the player pressed for the selected action, or the action's own key.
 #[derive(Component)]
 pub(super) struct ChordField;
 #[derive(Component, Clone, Copy)]
@@ -63,19 +65,44 @@ pub(super) fn build(
     table::build(commands, parent, skins, draft, &bindings, selected);
     let selected = selected.and_then(|id| bindings.iter().find(|binding| binding.id == id));
     let chord = selected.map_or("", |binding| draft.binding_chord(binding));
-    let (row, field) = labeled_field(
-        commands,
-        parent,
-        skins,
-        localized("Key", "Klawisz"),
-        "hotkeys.binding.chord",
-        chord,
-    );
+    let row = section::bar(commands, parent);
+    commands.spawn((
+        source::text(
+            localized("Key", "Klawisz"),
+            source::font(skins.font.clone(), false),
+        ),
+        Node {
+            width: px(72.),
+            ..default()
+        },
+        ChildOf(row),
+    ));
+    let shown = commands
+        .spawn((
+            Node {
+                flex_basis: px(138.),
+                flex_grow: 1.,
+                min_width: px(105.),
+                height: px(24.),
+                align_items: AlignItems::Center,
+                padding: UiRect::horizontal(px(4.)),
+                ..default()
+            },
+            BackgroundColor(Color::srgb(0.1, 0.1, 0.1)),
+            Name::new("hotkeys.binding.chord"),
+            ChildOf(row),
+        ))
+        .id();
+    commands.spawn((
+        source::text(chord, source::font(skins.font.clone(), false)),
+        ChordField,
+        ChildOf(shown),
+    ));
     let hint = selected.map_or_else(
         || {
             localized(
-                "Select an action, then type a key like CTRL+F1",
-                "Wybierz akcję i wpisz skrót, np. CTRL+F1",
+                "Select an action, then press its new key",
+                "Wybierz akcję i naciśnij jej nowy klawisz",
             )
             .to_owned()
         },
@@ -95,7 +122,6 @@ pub(super) fn build(
                 ..default()
             },
         ));
-    commands.entity(field).try_insert(ChordField);
     let bar = section::bar(commands, parent);
     for (text, action, id) in [
         (
@@ -220,10 +246,65 @@ fn restore(p: &mut ReferencePreferences, binding: &PreferenceBinding) -> Result<
         .map_err(|error| error.to_string())
 }
 
+/// Keys that work the window itself and never become a key of an action.
+fn belongs_to_window(chord: &str) -> bool {
+    matches!(
+        chord,
+        "ESCAPE" | "ENTER" | "NUMPADENTER" | "ALT+F4" | "F4+ALT"
+    )
+}
+
+/// `editKeybindKeyDown` of OTClient's `client_options/keybins.lua`: the pressed key shows at
+/// once, and a key of another action says that it is used.
+// The chord, its window and its guard are separate parts of the page.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn capture(
+    dialogs: Query<Entity, With<OptionsDialog>>,
+    guard: ModalGuard,
+    keys: Option<Res<ButtonInput<KeyCode>>>,
+    focus: Res<InputFocus>,
+    searches: Query<(), With<EditableText>>,
+    mut texts: Query<&mut Text, With<ChordField>>,
+    mut owner: NonSendMut<HostOwner>,
+    mut state: ResMut<OptionsState>,
+) {
+    let Some(id) = state.binding.filter(|_| state.page.lists_bindings()) else {
+        return;
+    };
+    if focus.get().is_some_and(|entity| searches.contains(entity))
+        || state.generation != Some(owner.generation())
+        || top_server_dialog(&owner)
+        || !dialogs.iter().any(|dialog| guard.allows(dialog))
+    {
+        return;
+    }
+    let Some(chord) = keys.and_then(|keys| pressed_chord(&keys)) else {
+        return;
+    };
+    if belongs_to_window(&chord) {
+        return;
+    }
+    let Some(mut candidate) = owner.preferences_draft().cloned() else {
+        return;
+    };
+    owner.settings.feedback = if candidate.rebind(id, &chord).is_err() {
+        localized(
+            "This hotkey is already in use.",
+            "Ten skrót jest już zajęty.",
+        )
+        .into()
+    } else {
+        String::new()
+    };
+    for mut text in &mut texts {
+        text.0.clone_from(&chord);
+    }
+    state.chord = Some(chord);
+}
+
 pub(super) fn activate(
     event: On<Activate>,
     actions: Query<&Action>,
-    fields: Query<&EditableText, With<ChordField>>,
     mut owner: NonSendMut<HostOwner>,
     mut state: ResMut<OptionsState>,
     guard: ModalGuard,
@@ -238,6 +319,7 @@ pub(super) fn activate(
     };
     if let Action::Pick(id) = action {
         state.binding = Some(id);
+        state.chord = None;
         state.revision = state.revision.wrapping_add(1);
         return;
     }
@@ -250,11 +332,12 @@ pub(super) fn activate(
             localized("Choose an action first", "Najpierw wybierz akcję").into();
         return;
     };
-    let chord = fields
-        .iter()
-        .next()
-        .map(|field| field.value().to_string().trim().to_ascii_uppercase())
-        .unwrap_or_default();
+    let chord = state.chord.take().unwrap_or_else(|| {
+        owner
+            .preferences_draft()
+            .map(|draft| draft.binding_chord(&binding).to_owned())
+            .unwrap_or_default()
+    });
     section::try_edit(
         &mut owner,
         &mut state,
@@ -270,10 +353,7 @@ pub(super) fn activate(
                 .map_err(|error| error.to_string()),
             Action::Default | Action::Pick(_) => restore(p, &binding),
         },
-        localized(
-            "Key binding changed; Apply or OK to keep it",
-            "Zmieniono skrót. Wybierz Zastosuj lub OK, aby go zachować.",
-        ),
+        localized("Key binding changed", "Zmieniono skrót"),
     );
 }
 
@@ -286,6 +366,9 @@ mod tests {
     fn press(app: &mut App, action: Action) {
         let button = app.world_mut().spawn(action).observe(activate).id();
         app.world_mut().trigger(Activate { entity: button });
+    }
+    fn pressed(app: &mut App, chord: &str) {
+        app.world_mut().resource_mut::<OptionsState>().chord = Some(chord.into());
     }
     fn key(chord: &str) -> Result<NormalizedInputEvent, String> {
         let (code, modifiers) =
@@ -305,22 +388,15 @@ mod tests {
         let path = fixture.path().join("bevy-options-keys.json");
         let result = (|| -> TestResult {
             let mut app = super::super::tests::app(Page::GeneralHotkeys, Some(path.clone()))?;
-            let field = app
-                .world_mut()
-                .spawn((ChordField, EditableText::new("ctrl+alt+shift+f11")))
-                .id();
             press(&mut app, Action::Primary);
             assert_eq!(
                 app.world().non_send::<HostOwner>().settings.feedback,
                 localized("Choose an action first", "Najpierw wybierz akcję")
             );
             press(&mut app, Action::Pick("0165-hireling-open"));
+            pressed(&mut app, "CTRL+ALT+SHIFT+F11");
             press(&mut app, Action::Primary);
-            app.world_mut()
-                .get_mut::<EditableText>(field)
-                .ok_or("field")?
-                .editor_mut()
-                .set_text("CTRL+ALT+SHIFT+F10");
+            pressed(&mut app, "CTRL+ALT+SHIFT+F10");
             press(&mut app, Action::Secondary);
             let owner = app.world().non_send::<HostOwner>();
             let draft = owner.preferences_draft().ok_or("draft")?;
@@ -381,10 +457,6 @@ mod tests {
         let path = fixture.path().join("bevy-options-keys-slots.json");
         let result = (|| -> TestResult {
             let mut app = super::super::tests::app(Page::ActionBarHotkeys, Some(path.clone()))?;
-            let field = app
-                .world_mut()
-                .spawn((ChordField, EditableText::new("CTRL+ALT+SHIFT+F9")))
-                .id();
             for slot in [5, 36, 450] {
                 let id = keyboard_bindings()
                     .into_iter()
@@ -392,6 +464,7 @@ mod tests {
                     .ok_or("slot binding")?
                     .id;
                 press(&mut app, Action::Pick(id));
+                pressed(&mut app, "CTRL+ALT+SHIFT+F9");
                 press(&mut app, Action::Primary);
                 let chord = |app: &App| -> Result<String, Box<dyn std::error::Error>> {
                     let owner = app.world().non_send::<HostOwner>();
@@ -403,11 +476,7 @@ mod tests {
                     Ok(draft.binding_chord(&binding).to_owned())
                 };
                 assert_eq!(chord(&app)?, "CTRL+ALT+SHIFT+F9", "slot {slot}");
-                app.world_mut()
-                    .get_mut::<EditableText>(field)
-                    .ok_or("field")?
-                    .editor_mut()
-                    .set_text("CTRL+ALT+SHIFT+F8");
+                pressed(&mut app, "CTRL+ALT+SHIFT+F8");
                 press(&mut app, Action::Secondary);
                 app.world_mut().non_send_mut::<HostOwner>().apply(false);
                 let mut saved = crate::play::SettingsState::new(Some(path.clone()));
@@ -431,11 +500,6 @@ mod tests {
                 let stored = crate::play::SettingsState::new(Some(path.clone())).preferences;
                 assert!(stored.action_keys.0.is_empty(), "slot {slot}");
                 assert!(stored.secondary_keybindings.is_empty(), "slot {slot}");
-                app.world_mut()
-                    .get_mut::<EditableText>(field)
-                    .ok_or("field")?
-                    .editor_mut()
-                    .set_text("CTRL+ALT+SHIFT+F9");
             }
             Ok(())
         })();
@@ -446,13 +510,13 @@ mod tests {
     #[test]
     fn mouse_actions_are_not_offered_by_the_keyboard_editor() -> TestResult {
         let mut app = super::super::tests::app(Page::GeneralHotkeys, None)?;
-        app.world_mut().spawn((ChordField, EditableText::new("F9")));
         for id in [
             "0011-world-interaction-click",
             "0011-world-interaction-context",
         ] {
             assert!(keyboard_bindings().iter().all(|binding| binding.id != id));
             press(&mut app, Action::Pick(id));
+            pressed(&mut app, "F9");
             press(&mut app, Action::Primary);
             assert_eq!(
                 app.world().non_send::<HostOwner>().settings.feedback,

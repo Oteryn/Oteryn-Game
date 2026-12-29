@@ -23,11 +23,6 @@ struct Snapshot {
     /// The soul points of the status widget's vitals and the inventory widget state.
     soul: Option<u32>,
     widget: super::super::hud::EquipmentWidget,
-    /// The writing (115) and timed item (39) windows the item menu can open.
-    write: bool,
-    timed: bool,
-    quick_loot: bool,
-    rotate: bool,
     more: ItemExtras,
     /// Tibia Global's Manual Sort Mode: orange container titles, and drops name their slot.
     manual_sort: bool,
@@ -83,14 +78,18 @@ pub(super) fn project(
         ui.menu = None;
     }
     let movement = play.link.item_movement();
+    super::amount::retain_stow(&mut ui, &owner);
     if movement.prompt.is_none() && movement.dragged.is_none() {
         ui.ground_source = None;
     }
-    let prompt = movement.prompt.map(|(item, destination)| Prompt {
-        generation: owner.generation(),
-        item,
-        destination,
-    });
+    let prompt = movement
+        .prompt
+        .map(|(item, destination)| Prompt {
+            generation: owner.generation(),
+            item,
+            destination,
+        })
+        .or(ui.stow);
     if ui.prompt != prompt {
         ui.prompt = prompt;
         ui.split_count = prompt.map_or(0, |prompt| prompt.item.count.min(100));
@@ -125,14 +124,6 @@ pub(super) fn project(
             .map(|vitals| vitals.soul)
             .or(preview.then_some(100)),
         widget: widget.as_deref().copied().unwrap_or_default(),
-        write: play.link.mail_panel().selected,
-        timed: play.link.timed_item_panel().selected,
-        quick_loot: ui
-            .menu
-            .is_some_and(|(slot, _)| slot.offers_quick_loot(play)),
-        rotate: ui
-            .menu
-            .is_some_and(|(slot, _)| super::actions::can_rotate(slot, &owner)),
         more: ui.menu.map_or_else(ItemExtras::default, |(slot, _)| {
             ItemExtras::of(slot, &owner)
         }),
@@ -176,10 +167,6 @@ pub(super) fn project(
             && old.preview == snapshot.preview
             && old.soul == snapshot.soul
             && old.widget == snapshot.widget
-            && old.write == snapshot.write
-            && old.timed == snapshot.timed
-            && old.quick_loot == snapshot.quick_loot
-            && old.rotate == snapshot.rotate
             && old.more == snapshot.more
             && old.manual_sort == snapshot.manual_sort
     }) {
@@ -323,15 +310,7 @@ pub(super) fn project(
         label(&mut commands, &skins, equipment, "Moving item…");
     }
     if let Some((slot, position)) = snapshot.menu {
-        context(
-            &mut commands,
-            &skins,
-            slot,
-            position,
-            (snapshot.write, snapshot.timed, snapshot.quick_loot),
-            slot.parent_container(&snapshot.containers),
-            (snapshot.rotate, snapshot.more),
-        );
+        context(&mut commands, &skins, slot, position, snapshot.more);
     }
     previous.0 = Some(snapshot);
 }
