@@ -43,7 +43,7 @@ fn deeper_fibula_quest_journey() -> TestResult {
 
 fn journey() -> TestResult {
     run(async |admin| {
-        Harness::create_with_admission_seed(admin, "deeper_fibula_journey", false, false)
+        Harness::create_quest_reward(admin, "deeper_fibula_journey", true)
             .await?
             .run_clean(play)
             .await
@@ -229,7 +229,7 @@ async fn play(h: &Harness) -> TestResult {
         1,
         1,
         "runtime-scope-assignment:1",
-        2,
+        3, // Player, Dermot and one live cavern creature.
         pin,
     )
     .map_err(debug)?;
@@ -291,19 +291,16 @@ async fn play(h: &Harness) -> TestResult {
     owner.movement_cells = (&cells).into();
     owner.quest_catalogue = Some(super::quest_container_chests_fixtures::embedded_catalogue()?);
     admitted.runtime_actor = Some(actor);
-    super::qengine_outfit_stories_fixtures::seed_production_progression_context(
-        h,
-        &owner,
-        game_session_id,
-    )
-    .await?;
     owner.admit_progression_session(&mut admitted).await;
     owner.admit_quest_session(&admitted).await;
     deps.initialize(&owner).await;
-    deps.bind_lease(fence).await?;
+    let offered = crate::gameplay_transport::appearance_change::offer::offered(
+        owner.offered_capabilities(),
+        owner.appearance_available(),
+    );
 
     admitted.continuity.selected_capabilities =
-        SelectedCapabilities::select(owner.offered_capabilities(), &[3, 4, 6, 11, 15, 18, 25])
+        SelectedCapabilities::select(&offered, &[3, 4, 6, 11, 15, 18, 25])
             .ok_or("quest capabilities")?;
     let [dermot] =
         super::classic_quests_fixtures::install(&owner, &admitted, [sale.npc.as_str()]).await?;
@@ -323,11 +320,22 @@ async fn play(h: &Harness) -> TestResult {
         wire_grant(&mut owner, &mut admitted, dermot, sale).await?.0,
         NpcIntentDisposition::Ok
     );
+    eprintln!("Fibula key purchased");
     let paid: i64 =
         sqlx::query_scalar("SELECT fee_gold_units FROM game_item_fee_burns WHERE cause_kind=18")
             .fetch_one(&h.pool)
             .await?;
     assert_eq!(paid, 2000);
+    // Dermot's sale and the six map claims use the same mint ledger.
+    let minted = async || -> TestResult<Vec<(String, i64)>> {
+        Ok(sqlx::query_as(
+            "SELECT i.definition_production_key, i.quantity::bigint
+             FROM game_reward_claim_mint_receipts r JOIN game_item_instances i USING(item_instance_id)
+             ORDER BY r.command_id",
+        ).fetch_all(&h.pool).await?)
+    };
+    let mut expected = vec![("oteryn:item.tibia.i2968".to_string(), 1_i64)];
+    assert_eq!(minted().await?, expected);
     let target = |p: Position, ordinal| -> TestResult<_> {
         let key = oteryn_world_bundle::bundle::placement_key(p.floor, p.x, p.y, ordinal)
             .ok_or("placement")?;
@@ -355,6 +363,7 @@ async fn play(h: &Harness) -> TestResult {
         position().await?,
         local(well.teleport.ok_or("well destination")?)
     );
+    eprintln!("Fibula well entered");
     let index = native.item_index().ok_or("items")?;
     for (door, item, number) in [
         (entrance, "oteryn:item.tibia.i2968", 3940i32),
@@ -400,6 +409,7 @@ async fn play(h: &Harness) -> TestResult {
             y: door.y,
             floor: door.floor
         }));
+        eprintln!("Fibula opened {number}");
         if door == entrance {
             // Descend the stairs, then approach the open hole by the eastern treasure chest.
             for _ in 0..4 {
@@ -477,8 +487,19 @@ async fn play(h: &Harness) -> TestResult {
     }
     step(&mut owner, &mut admitted, StepDirection::South).await?;
     step(&mut owner, &mut admitted, StepDirection::South).await?;
+    relocate(
+        &owner,
+        &admitted,
+        Position {
+            x: 32235,
+            y: 32474,
+            floor: cavern.floor,
+        },
+    )
+    .await?;
     super::questpc6_native_goals_fixtures::prepare(&owner, &admitted).await?;
     super::questpc6_native_goals_fixtures::active_goals(&owner, &admitted).await?;
+    eprintln!("Fibula cavern goal settled");
     for (i, c) in claims.iter().enumerate().skip(1) {
         let (x, y, floor) = c.position;
         let p = Position { x, y, floor };
@@ -537,6 +558,23 @@ async fn play(h: &Harness) -> TestResult {
             floor: -i8::try_from(z)?
         })
     );
+    expected.extend(
+        claims
+            .iter()
+            .map(|c| (c.root.clone(), i64::from(c.quantity))),
+    );
+    assert_eq!(minted().await?, expected);
+    let before = h
+        .root
+        .read_character_quest_state(&authority, fence.character_id)
+        .await
+        .map_err(debug)?;
+    assert!(
+        !before
+            .states()
+            .get(&well.quest)
+            .is_some_and(|q| q.completed)
+    );
     relocate(&owner, &admitted, start).await?;
     assert_eq!(
         wire_grant(&mut owner, &mut admitted, dermot, report)
@@ -550,5 +588,6 @@ async fn play(h: &Harness) -> TestResult {
         .await
         .map_err(debug)?;
     assert!(snapshot.states().get(&well.quest).ok_or("quest")?.completed);
+    assert_eq!(minted().await?, expected, "report grants no duplicate loot");
     Ok(())
 }
