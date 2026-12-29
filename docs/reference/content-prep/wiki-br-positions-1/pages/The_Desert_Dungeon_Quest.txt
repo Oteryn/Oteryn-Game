@@ -1,0 +1,224 @@
+Source: tibiawiki.com.br page source, read 2026-12-29. Text by the TibiaWiki BR contributors.
+￼
+￼
+￼
+￼
+￼
+￼
+￼
+￼
+I Smell a Rat Quest
+￼
+Há algo de podre sob Thais, e não é só o esgoto! Infiltre-se na cidade dos ratos, liberte um rei esquecido e enfrente o poder da ganância. Nosso spoiler mostra o caminho!
+Saiba mais ➔
+￼
+Winter Update 2026
+￼
+Explore as novas quests, bosses, criaturas e equipamentos. Confira nossos spoilers e guias e prepare-se para o lançamento oficial do Update de Inverno 2026!
+Saiba mais ➔
+￼
+Banner's Return Quest
+￼
+Desvende a traição contra Banner e conquiste seu Omega Knight Outfit! Confira mapas e estratégias do boss em nosso guia com Modo História e Modo Expresso.
+Saiba mais ➔
+￼
+Exibir código-fonte para The Desert Dungeon Quest
+← The Desert Dungeon Quest
+￼
+￼
+Ir para navegação
+Ir para pesquisar
+Você não possui permissão para editar esta página, pelo seguinte motivo:
+A ação que você tentou executar está limitada a usuários de um dos seguintes grupos: Usuários, Membros_Honorários, Ajudantes, Editores, Revisores, Burocratas, Administradores.
+￼
+Você pode ver e copiar o código desta página.
+{{Infobox_Quest|List={{{1|}}}|GetValue={{{GetValue|}}}
+| premium   = não
+| name      = The Desert Dungeon Quest
+| reward    = 125 [[Platinum Coin]]s e uma [[Green Bag]] com: [[Protection Amulet]], [[Ring of Healing]], [[Magic Light Wand]] e [[Ankh]].
+| location  = Subsolo do [[Jakundaf Desert|Deserto de Jakundaf]] <noinclude>({{mapa|32649,32093,7:5|aqui}}).</noinclude>
+| questloc  = Mainland
+| lvl       = 20
+| lvlreq    = 
+| duration  = Média 
+| team      = 5 jogadores
+| teamnote  = 1 de cada [[vocação]]
+| dif       = 1
+| imgleg    = 
+| quests    =
+| implemented = 
+| expanded1   = 15.00.249ccc
+| dangers   = Dependendo da rota você pode evitar todas as criaturas difíceis. Se você for pelo caminho errado, você pode achar [[Fire Devil]]s, [[Orc Berserker]]s e [[Bonelord]]s juntos com outras criaturas.
+| legend    = Um velho mito, quase enterrado pelas areias do tempo, foi descoberto por bravos guerreiros que se aventuraram pelo complicado deserto e acharam o segredo.
+| spoiler   =
+
+=== Preparação ===
+Jogadores apenas podem completar essa quest em grupos de cinco pessoas. Você precisa de um jogador de level 20+ de cada vocação. Cada um deve levar um item específico para sacrificar.
+* O [[knight]] precisa de uma [[Sword]]. [[Arquivo:Sword.gif]]
+* O [[paladin]] precisa de um [[Crossbow]]. [[Arquivo:Crossbow.gif]]
+* O [[druid]] precisa de uma [[Red Apple]]. [[Arquivo:Red_Apple.gif]]
+* O [[sorcerer]] precisa de um [[Spellbook]]. [[Arquivo:Spellbook.gif]]
+* O [[monk]] precisa de um [[Pair of Monk Fists]]. [[Arquivo:Pair of Monk Fists.gif]]
+
+'''(Note que os itens são sacrificados na quest. Portanto, por exemplo, se o paladin usar um crossbow como arma, ele deve levar 2 [[crossbow]]s, pois um irá ser sacrificado.)'''<br />
+Em adição a tudo isso, pelo menos um jogador precisa carregar uma [[shovel]] para abrir o buraco no começo da quest.
+
+=== Começando a quest ===
+Para um jogador experiente, localizar quatro outros membros para a quest é a parte mais difícil. 
+
+Quando estiver procurando outras pessoas para a quest, cuidado para não sair gritando sobre a mesma. É comum para [[PK]]s que ouvem sobre a quest esperarem do lado de fora, lhes matando assim que o time sai da sala dos prêmios em mundos [[Open PvP]], e mais ainda em servidores lançados recentemente.<br />
+Para sua segurança, chame seus amigos ou pessoas de forma cuidadosa para evitar um fim trágico.
+
+Uma vez que você se certifique que todos tenham os itens para sacrifício, vocês devem se encontrar e viajar para o [[Jakundaf Desert]]. Cuidado com os [[scorpion]]s ou algo mais que possa estar [[luring|lurado]] para essa área.
+
+Você verá um buraco coberto por pedras, localizado em algo parecido com uma construção quebrada cercada por [[Energy Field|energy]], [[Fire Field|fire]] e [[Poison Field|poison]] fields, {{mapa|32649,32093,7:5|aqui}}. Tente não pisar nesses fields.
+
+Cave o buraco e desça. Você deverá descer alguns níveis. Note que uma vez que você desce até o fundo, é impossível subir novamente usando sua corda. Você deve sair pelo portal de escapatória caso não possa fazer a quest.
+
+=== Andando pela caverna ===
+1. Quando você chegar no fundo, você normalmente verá um monte de [[spider]]s. No entanto, é raro, porém possível, que você encontre [[bonelord]]s ou [[Fire Devil]]s lurados. Siga o caminho mostrado no mapa.
+
+[[Arquivo:The Desert Dungeon Quest Mapa 5-1.png|250px]]
+
+2. Suba a escada para o próximo andar do mapa. Então vá para a esquerda e suba novamente. Não desça no buraco ao sul.
+
+[[Arquivo:The Desert Dungeon Quest Mapa 5-2.png|250px]]
+
+3. No próximo andar você deve seguir um caminho tortuoso, sem nenhum perigo.
+
+[[Arquivo:The Desert Dungeon Quest Mapa 5-3.png|250px]]
+
+4. Suba novamente e siga o caminho. Haverá um [[slime]] à direita. Siga para o Norte e você verá um buraco a esquerda. Não caia nele. Existem [[Orc Warrior]]s e [[Orc Berserker]]s aqui embaixo. Continue andando pelo caminho e suba a escada que se encontra ao fim. Siga o caminho e suba a escada ao fim do corredor.
+
+[[Arquivo:The Desert Dungeon Quest Mapa 5-4.png|250px]]
+
+Isso irá te levar a sala de sacrifício. Você deve passar pela [[Gate of Expertise|porta para level 20+]] para entrar.
+
+Logo ao lado está um [[Magic Forcefield (Azul)|portal]] que deve ser usado para sair da quest se, por algum motivo, o time não pode completar a quest.Por exemplo, use-o se algum membro ou item não esteja presente.
+
+=== A Sala do Tesouro ===
+Existem pisos que funcionam como botões que serão ativados quando o jogador da vocação correta estiver em posição e o item correto estiver no pequeno altar. Existem maneiras corretas de se posicionar.
+* [[Paladin]]s se posicionam no piso ao norte.
+* [[Druid]]s se posicionam no piso ao oeste.
+* [[Sorcerer]]s se posicionam no piso ao leste.
+* [[Knight]]s se posicionam no piso ao sul.
+* [[Monk]]s '''precisam primeiro clicar no SQM do centro da sala, que fica cercado por fire fields e usando o conhecimento antigo dos Merudri, irão revelar o piso do centro ao qual devem se posicionar'''.
+
+Se o piso não for "acionado" quando você pisar nele, se certifique de ter colocado o item no altar antes de se dirigir ao piso.
+[[Arquivo:Desert_quest_room.jpg|thumb|Colocação correta dos itens e das vocações]]
+
+Uma vez que todos os pisos estejam ativados, o [[paladin]]o deve puxar a alavanca perto da sua posição. Isso irá teleportar todos os 4 jogadores para a sala do tesouro. Existem dois baús para serem abertos:
+
+* Um contém '''125''' [[Platinum Coin]]s.
+* O outro contém uma [[Green Bag|Green Bag]] contendo:
+** Um [[Protection Amulet]]
+** Um [[Magic Light Wand]]
+** Um [[Ring of Healing]]
+** Um [[Ankh]]
+
+Para sair, vá para o norte, suba as escadas e você aparecerá no Deserto de Jakundaf.
+
+=== Notas ===
+Se você está fazendo essa quest com jogadores em quem você não confia, é aconselhável que você saia do jogo imediatamente após entrar na sala do tesouro. Então você poderá entrar novamente alguns minutos depois e pegar seus prêmios sem a chance de seus supostos amigos te matarem para pegar os prêmios que você carrega.
+
+Em servidores [[Hardcore PvP]] e até mesmo em servidores [[PvP]] você pode encontrar pessoas a espera logo na saída da quest apenas para matar as pessoas que terminaram a quest e pegar o dinheiro. Seja cuidadoso ao subir e tente não ser o primeiro.
+
+Não se preocupe em sair do jogo rapidamente porque só vão te matar se você pegar o loot da quest.
+
+Essa quest pode ser completada por qualquer jogador de level acima do 20 quantas vezes você quiser, porém, os prêmios só podem ser coletados uma vez. Normalmente, um jogador experiente aceita preencher um espaço no time em troca de itens ou dinheiro dados a ele pelos outros jogadores do time.<br />
+[[Arquivo:desertreward.jpg|thumb|none|Sala dos Prêmios da Desert Quest]]
+
+=== Spoiler do Atalho ===
+Esse spoiler pula a maior parte da atual quest, e vai diretamente para o prêmio. A verdadeira quest constitui em coletar uma série de chaves, ler muitos livros e falar com muitos NPCs, além de ir a vários teleports que determinam aonde cada vocação se posiciona e os itens que cada um irá sacrificar.
+
+A maioria das áreas do deserto existe como parte dessa quest.
+
+}}
+
+Predefinições usadas nesta página:
+￼
+Predefinição:Infobox Criatura/Categoria Boss Quest (ver código-fonte)
+￼
+Predefinição:Infobox Quest (ver código-fonte) (protegida)
+￼
+Predefinição:Mapa (ver código-fonte) (protegida)
+￼
+Predefinição:Tip2 (ver código-fonte) (protegida)
+￼
+Predefinição:Version Date (ver código-fonte) (protegida)
+￼
+Predefinição:Vídeos (ver código-fonte) (protegida)
+Retornar para The Desert Dungeon Quest.
+Menu de navegação
+Crie uma conta
+Entrar
+Página
+Discussão
+Ler
+Ver código-fonte
+Ver histórico
+Pesquisa
+Pesquisar em Tibia Wiki - A Enciclopédia do Tibia
+Pesquisar
+Ir
+￼
+Home
+Mudanças recentes
+Página aleatória
+Rank Editores
+Contato
+Sobre Tibia
+O que é Tibia
+Guia Rapido
+Manual
+Dicas de Segurança
+Cyclopedia
+Itens
+Bestiary
+Charms
+Mapa
+Casas
+Guildhalls
+Bosstiary
+Store
+Magical Archive
+Utilidades
+Calculadoras
+Imbuement Tool
+Outfitter
+Menu
+Achievements
+Bibliotecas
+Cidades
+Construções
+Criaturas
+Locais de Caça
+Magias
+Mini World Changes
+Montarias
+NPCs
+Objetos
+Outfits
+Quests
+Runas
+Servidores
+Tasks Diárias
+Tibiadrome
+Updates
+World Changes
+World Quests
+Ferramentas
+Páginas afluentes
+Mudanças relacionadas
+Páginas especiais
+Informações da página
+
+
+
+
+￼
+Nossa política
+Sobre o Tibia Wiki - A Enciclopédia do Tibia
+Alerta de conteúdo
+￼
+￼
