@@ -297,6 +297,8 @@ def chest_transitions() -> set[str]:
 PREMIUM_CLAIMS = {
     "kv.bananapremium", "kv.honeyflower", "kv.stealhring1", "kv.stealhring2",
     "kv.trollcave1", "kv.weddingring1", "kv.weddingring2",
+    # Tibia Fandom Lone Medusa Quest, page 52501 rev 843873 (Premium), Crystal 201189f8 chest.lua:2733.
+    "quest.u8_5.lone_medusa",
 }
 
 
