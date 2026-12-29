@@ -1427,6 +1427,17 @@ def build():
             outfit=("wayfarer", bit),
             topic=bit,
         )
+        callbacks[-1]["sources"].append(
+            "https://tibia.fandom.com/wiki/Wayfarer_Outfits_Quest/Spoiler#Transcripts"
+        )
+        callbacks[-1]["reply"] = (
+            [
+                "Hm, alright zen. Give me a minute. ...",
+                "Zo, zere you go. Now finally leave me be.",
+            ]
+            if bit == 1
+            else ["Alright let me zee. ...", "Here you are. Now begone."]
+        )
         callbacks[-1]["requires_completed_quests"] = [
             "oteryn:quest.the_spirit_will_get_you_quest"
         ]
@@ -1446,10 +1457,16 @@ def build():
                         "maximum": 2,
                     }
                 ],
+                # Keep the item cue before the Crone's confirmation question.
                 "reply": [
-                    "Do you have the "
-                    + ("old cape" if bit == 1 else "sedge hat")
-                    + " with you?"
+                    "Do you have the old cape with you?",
+                    "Mh, I zee, well I probably darned more capez in my time than you wore in your entire life. Give it here, one more or lezz will not make a differenze, right?",
+                ]
+                if bit == 1
+                else [
+                    "Do you have the sedge hat with you?",
+                    "Do I look like your perzonal hatter?! ...",
+                    "Well, on ze ozer hand, I do have zome experienze from my time working for zeze people. And zat hat surely needz a makeover. Care to give it to me?",
                 ],
             }
         )
