@@ -7,6 +7,8 @@ import re
 NPCS = ('baa_leal', 'partos', 'alesar', 'yaman', 'bo_ques', 'rata_mari',
         'fa_hradin', 'gabel', 'malor', 'the_orc_king', 'haroun', 'nah_bob')
 ITEMS = {3029, 3035, 3231, 3232, 3233, 3234, 3243, 3607}
+EFREET_SPOILER = 'https://tibia.fandom.com/wiki/The_Djinn_War_-_Efreet_Faction/Spoiler'
+EFREET_SUCCESS = "Well, well, human. So you really made it - you have smuggled the modified lamp into Gabel's bedroom! ..."
 ROOT = 'oteryn:quest-progress/quest/u7_4/djinn_war/'
 
 
@@ -14,12 +16,25 @@ def append(add, state, callbacks, offers, inputs, pin):
     def path(npc):
         return f'data-global/npc/{npc}.lua'
 
-    def text(npc, needle):
+    def text(npc, needle, full=False):
         rows = inputs[path(npc)].decode().splitlines()
         for number, line in enumerate(rows, 1):
             for value in re.findall(r'"([^"\n]*)"', line):
                 if needle in value:
-                    return value, f'crystal:{pin}:{path(npc)}:{number}:sha256:{hashlib.sha256(inputs[path(npc)]).hexdigest()}'
+                    reply, span = [value], str(number)
+                    # A mission briefing is one Lua speech table. A single line
+                    # can omit the destination or the next contact entirely.
+                    if full and line.strip().startswith('"'):
+                        first = last = number - 1
+                        while first and rows[first - 1].strip().startswith('"'):
+                            first -= 1
+                        while last + 1 < len(rows) and rows[last + 1].strip().startswith('"'):
+                            last += 1
+                        if 'npcHandler:say({' not in rows[first - 1] or not rows[last + 1].strip().startswith('},'):
+                            raise ValueError('Unexpected speech table: ' + npc)
+                        reply = [json.loads(row.strip().removesuffix(',')) for row in rows[first:last + 1]]
+                        span = f'{first + 1}-{last + 1}'
+                    return reply, f'crystal:{pin}:{path(npc)}:{span}:sha256:{hashlib.sha256(inputs[path(npc)]).hexdigest()}'
         raise ValueError('Djinn source speech changed: ' + npc + ':' + needle)
 
     def s(faction, suffix, before, after=None):
@@ -31,23 +46,34 @@ def append(add, state, callbacks, offers, inputs, pin):
                 'minimum': value, 'maximum': value}
 
     def grant(key, faction, npc, words, states, needle, topic=0, requires=(), **values):
-        reply, witness = text(npc, needle)
+        reply, witness = text(npc, needle, full=faction == 'efreet')
         add('l2-' + faction + '-' + key, 'the_djinn_war_' + faction + '_faction',
             npc, words, states, topic=topic, requires=requires, **values)
-        callbacks[-1].update(reply=[reply], sources=[witness])
+        callbacks[-1].update(reply=reply, sources=[witness])
+        if faction == 'efreet' and key in ('enlist', 'finish'):
+            callbacks[-1]['sources'].append(EFREET_SPOILER)
+        if faction == 'efreet' and key == 'finish':
+            reply[0] = EFREET_SUCCESS
 
     def offer(faction, npc, words, topic, states, needle, requires=(), before=0):
-        reply, _ = text(npc, needle)
+        reply, _ = text(npc, needle, full=faction == 'efreet')
         offers.append({'npc': 'oteryn:npc.' + npc, 'keywords': words,
                        'topic': before, 'next_topic': topic, 'storage': states,
-                       'requires': list(requires), 'reply': [reply]})
+                       'requires': list(requires), 'reply': reply})
 
     # The two start flags are checked atomically by the existing fenced writer.
     for faction, npc, needle in [('efreet', 'baa_leal', 'Are you interested, human?'),
                                  ('marid', 'bo_ques', 'Are you interested?')]:
         other = 'marid' if faction == 'efreet' else 'efreet'
         exclusive = [requirement(other, 'start', 0)]
-        if faction == 'marid':
+        # The Djinn War - Efreet Faction/Spoiler, Method: Ubaid's pledge
+        # precedes Baa'leal, including when contacted outside the fortress.
+        if faction == 'efreet':
+            exclusive += [
+                {'track': ROOT + 'faction/efreet_door', 'minimum': 1, 'maximum': 1},
+                {'track': ROOT + 'faction/marid_door', 'minimum': 0, 'maximum': 0},
+            ]
+        else:
             exclusive += [
                 {'track': ROOT + 'faction/marid_door', 'minimum': 1, 'maximum': 1},
                 {'track': ROOT + 'faction/efreet_door', 'minimum': 0, 'maximum': 0},
@@ -115,6 +141,9 @@ def append(add, state, callbacks, offers, inputs, pin):
               requires=[requirement(faction, 'mission03', 1)], give=(3231, 1))
         offer(faction, npc, ['mission'], 2, [s(faction, 'mission03', 2)], 'Have you found')
         offers[-1].update(msg_contains=True, any_topic=True)
+        if faction == 'efreet':
+            # EFREET_SPOILER, Mission 3 transcript corrects Crystal's reversed chamber.
+            offers[-1]['reply'] = ["Have you found Fa'hradin's lamp and placed it in Gabel's personal chambers?"]
         grant('finish', faction, npc, ['yes'],
               [s(faction, 'mission03', 2, 3), s(faction, enemy_door, 1)],
               'permission to trade' if faction == 'efreet' else 'welcome to trade', topic=2,

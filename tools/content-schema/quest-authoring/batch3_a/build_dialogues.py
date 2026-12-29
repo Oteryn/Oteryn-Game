@@ -98,6 +98,13 @@ def materialize(quest, check=False):
     document = json.loads(source.read_text())
     if document["quest"] != QUESTS[quest]:
         raise ValueError(f"Wrong quest source: {source}")
+    if quest == "djinn_war_efreet":
+        # https://tibia.fandom.com/wiki/The_Djinn_War_-_Efreet_Faction/Spoiler#Mission_3_-_Orc_Fortress
+        for rule in document["rules"]:
+            if rule["key"].endswith("/report-offer"):
+                rule["reply"] = ["Have you found Fa'hradin's lamp and placed it in Gabel's personal chambers?"]
+            elif rule["key"].endswith("/report-complete"):
+                rule["reply"][0] = "Well, well, human. So you really made it - you have smuggled the modified lamp into Gabel's bedroom! ..."
     if quest == "bigfoot_burden":
         grindstone_reports(document)
     validate_document(document)
