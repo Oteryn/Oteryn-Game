@@ -736,23 +736,7 @@ where
             // survivor's notice before its Instance connection is transferred.
             return self.queue_soulpit_completion_for(&stored, Some(member.session));
         }
-        if snapshot.phase.is_terminal() {
-            return Ok(());
-        }
-        owner.refresh_survivors().await?;
-        let survivors = owner
-            .survivors()?
-            .into_iter()
-            .filter(|fence| fence.character_id != member.character)
-            .collect();
-        let step = request(
-            binding,
-            &stored,
-            now,
-            SoulpitAction::Leave { slot: member.slot },
-            survivors,
-        )?;
-        owner.commit_progress(step).await?;
+        // shared_returning closes a nonterminal membership with the return receipt.
         Ok(())
     }
 }

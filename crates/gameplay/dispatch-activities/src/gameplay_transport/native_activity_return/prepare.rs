@@ -530,7 +530,7 @@ where
                         return refuse(ActivityRefusal::AuthorityRejected);
                     }
                 };
-            let prepared = if placement.boss_room {
+            let prepared = if placement.authored_exit {
                 from.prepare_activity_boss_return(&mut to, &[member])
             } else {
                 from.prepare_activity_transfer(&mut to, &[member])
