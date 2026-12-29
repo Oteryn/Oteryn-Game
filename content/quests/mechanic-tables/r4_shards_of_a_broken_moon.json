@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "rows": [
+    {
+      "kind": "callback_gate",
+      "callback": "oteryn:quest-callback/authored-shards/volcano-blue-lava",
+      "sources": [
+        "https://tibia.fandom.com/wiki/Shards_of_a_Broken_Moon_Quest/Spoiler#Mission_4:_Talk_to_Niral",
+        "https://tibia.fandom.com/wiki/Time"
+      ],
+      "world_time": {
+        "from": 1080,
+        "to": 360
+      },
+      "message": "You can only collect blue lava at night."
+    }
+  ]
+}

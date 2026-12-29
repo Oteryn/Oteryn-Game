@@ -341,13 +341,8 @@ async fn play(
     talk(owner, admitted, udu, 3513, "moon").await?;
     assert_eq!(stage().await?, 3);
     travel(owner, admitted, offset(site("discover-crater")?, 1, 1)).await?;
-    step(
-        owner,
-        admitted,
-        admitted.continuity.next_command_id,
-        StepDirection::NorthWest,
-    )
-    .await?;
+    let command = admitted.continuity.next_command_id;
+    step(owner, admitted, command, StepDirection::NorthWest).await?;
     assert_eq!(stage().await?, 4);
     travel(owner, admitted, offset(npc("sharai-crater")?, 1, 0)).await?;
     talk(owner, admitted, sharai, 3516, "hi").await?;
@@ -360,13 +355,8 @@ async fn play(
     );
     assert_eq!(stage().await?, 6);
     travel(owner, admitted, offset(site("discover-moon-shard")?, 1, 0)).await?;
-    step(
-        owner,
-        admitted,
-        admitted.continuity.next_command_id,
-        StepDirection::West,
-    )
-    .await?;
+    let command = admitted.continuity.next_command_id;
+    step(owner, admitted, command, StepDirection::West).await?;
     assert_eq!(stage().await?, 7);
     let door = site("knock-citadel-door")?;
     assert_eq!(
@@ -526,8 +516,18 @@ async fn play(
     .bind(MOON_MIRROR)
     .fetch_one(&h.pool)
     .await?;
+    let collect_at = async |owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+                            admitted: &mut AdmittedSession,
+                            minute: u64| {
+        crate::gameplay_transport::quest_callbacks::threatened_dreams::LIGHT_TEST_TIME
+            .scope(
+                minute * crate::world_clock::TIBIAN_MINUTE_MS,
+                interact_from(owner, admitted, EMPTY_FLASK, offset(lava, -1, 0), lava, 0),
+            )
+            .await
+    };
     assert_eq!(
-        interact_from(owner, admitted, EMPTY_FLASK, offset(lava, -1, 0), lava, 0).await?,
+        collect_at(owner, admitted, 0).await?,
         UseDisposition::Rejected,
         "a Moon Mirror in the backpack does not protect against the heat",
     );
@@ -555,7 +555,14 @@ async fn play(
     .await;
     assert!(matches!(equipment, EquipmentMoveResult::Committed));
     assert_eq!(
-        interact_from(owner, admitted, EMPTY_FLASK, offset(lava, -1, 0), lava, 0).await?,
+        collect_at(owner, admitted, 6 * 60).await?,
+        UseDisposition::Rejected
+    );
+    assert_eq!(quantity(h, owner, EMPTY_FLASK).await?, 1);
+    assert_eq!(quantity(h, owner, BLUE_LAVA).await?, 0);
+    assert_eq!(stage().await?, 14);
+    assert_eq!(
+        collect_at(owner, admitted, 18 * 60).await?,
         UseDisposition::Committed,
     );
     assert_eq!(quantity(h, owner, EMPTY_FLASK).await?, 0);
