@@ -62,6 +62,19 @@
       "fight": "library_desk"
     },
     {
+      "kind": "callback_gate",
+      "callback": "oteryn:quest-callback/secret-library/telescope",
+      "sources": [
+        "https://tibia.fandom.com/wiki/The_Secret_Library_Quest/Spoiler?oldid=1194739",
+        "https://tibia.fandom.com/wiki/Night"
+      ],
+      "world_time": {
+        "from": 1080,
+        "to": 360
+      },
+      "message": "The telescope provides a perfect view over the endless ocean - no land in sight."
+    },
+    {
       "kind": "quest_script",
       "key": "oteryn:quest-script/secret-library/desk",
       "on": {

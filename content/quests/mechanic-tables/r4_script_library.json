@@ -216,6 +216,30 @@
     },
     {
       "kind": "quest_script",
+      "key": "oteryn:quest-script/secret-library/asura-mirror",
+      "on": {
+        "callback": "oteryn:quest-callback/secret-library/asura-mirror"
+      },
+      "require": [
+        {
+          "check": {
+            "track": {
+              "track": "oteryn:quest-progress/quest/u10_80/the_lost_brother_quest",
+              "minimum": 3,
+              "maximum": 3
+            }
+          },
+          "not": false
+        }
+      ],
+      "then": [],
+      "sources": [
+        "https://tibia.fandom.com/wiki/The_Secret_Library_Quest/Spoiler?oldid=1194739",
+        "content/dialogues/quest-rules-supplemental/lost-brother.json:136-137"
+      ]
+    },
+    {
+      "kind": "quest_script",
       "key": "oteryn:quest-script/secret-library/color-blue-complete",
       "on": {
         "callback": "oteryn:quest-callback/secret-library/color-complete-blue"
@@ -628,6 +652,30 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_secret_library_quest/creaturescripts_kill.lua:5-42",
         "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/quests/the_secret_library_quest/creaturescripts_kill.lua:5-42",
         "content/quests/authored-bindings/engenc-asura-palace.json:1140-1149"
+      ]
+    },
+    {
+      "kind": "quest_script",
+      "key": "oteryn:quest-script/secret-library/liquid-ruins-entry",
+      "on": {
+        "callback": "oteryn:quest-callback/secret-library/liquid-ruins-entry"
+      },
+      "require": [
+        {
+          "check": {
+            "track": {
+              "track": "oteryn:quest-progress/quest/u9_4/liquid_black_quest/visitor",
+              "minimum": 5,
+              "maximum": 5
+            }
+          },
+          "not": false
+        }
+      ],
+      "then": [],
+      "sources": [
+        "https://tibia.fandom.com/wiki/The_Secret_Library_Quest/Spoiler?oldid=1194739",
+        "content/quests/journals/r4_liquid_black.json:15-18"
       ]
     },
     {

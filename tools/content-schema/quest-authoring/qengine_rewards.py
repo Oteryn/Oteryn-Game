@@ -140,6 +140,9 @@ def reward_greetings(callbacks, inputs, *, root=None):
             citations.append(
                 f"crystal:{PIN}:{origin}:{line}:sha256:{sha(inputs[origin])}"
             )
+        if npc == "oteryn:npc.dedoras":
+            messages["greet"] = "Greetings, seeker of knowledge. You seem to be just the person I'm looking for."
+            citations[0] = "https://tibia.fandom.com/wiki/The_Secret_Library_Quest/Spoiler?oldid=1194739"
         if npc == "oteryn:npc.king_tibianus":
             messages["greet"] = "I greet thee, my loyal subject."
             citations[0] = "https://tibia.fandom.com/wiki/King_Tibianus/Transcripts"
@@ -1638,6 +1641,15 @@ def build():
         ("desert", "darashia", 9, "114-124"),
         ("museum", "mo_ta", 8, "104-115"),
     ]
+    dedoras_lines = inputs["data-global/npc/dedoras.lua"].decode().splitlines()
+    report_lines = {
+        "isle": (163,),
+        "fishmen": (127,),
+        "asuri": (151,),
+        "order": (139,),
+        "desert": (118,),
+        "museum": (107, 108),
+    }
     for keyword, name, value, lines in reports:
         add(
             "l2-battle-mage-report-" + keyword,
@@ -1656,7 +1668,9 @@ def build():
                 "effect": {"kind": "add_at_least", "value": 1, "minimum": 1},
             }
         ]
-        callbacks[-1]["reply"] = ["I will add your findings to the library research."]
+        callbacks[-1]["reply"] = [
+            dedoras_lines[number - 1].split('"')[1] for number in report_lines[keyword]
+        ]
         callbacks[-1]["sources"] = [barbarian_and_library_source("dedoras", lines)]
     library_ready = [
         storage(library + "library_permission", 6, 7),

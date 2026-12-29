@@ -2586,7 +2586,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "I will add your findings to the library research."
+        "This is incredible! Thank you so much for digging out that hint!"
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/dedoras.lua:142-153:sha256:75b3c6e0215ce23ab7f2f6812a77d71a80d3f4ff1565a33eb3308f3c21310fd1"
@@ -2635,7 +2635,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "I will add your findings to the library research."
+        "That's simply a scientific sensation. It will provide me with lots of much needed knowledge!"
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/dedoras.lua:114-124:sha256:75b3c6e0215ce23ab7f2f6812a77d71a80d3f4ff1565a33eb3308f3c21310fd1"
@@ -2684,7 +2684,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "I will add your findings to the library research."
+        "You brought incredible news. This book proves an invaluable clue!"
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/dedoras.lua:119-131:sha256:75b3c6e0215ce23ab7f2f6812a77d71a80d3f4ff1565a33eb3308f3c21310fd1"
@@ -2733,7 +2733,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "I will add your findings to the library research."
+        "Thank you so much for your efforts to provide this valuable piece of the puzzle!"
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/dedoras.lua:153-165:sha256:75b3c6e0215ce23ab7f2f6812a77d71a80d3f4ff1565a33eb3308f3c21310fd1"
@@ -2782,7 +2782,8 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "I will add your findings to the library research."
+        "This is ...",
+        "An astonishing find to say the least! I'm certain it will help the efforts of accessing the library a lot!"
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/dedoras.lua:104-115:sha256:75b3c6e0215ce23ab7f2f6812a77d71a80d3f4ff1565a33eb3308f3c21310fd1"
@@ -2831,7 +2832,7 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "I will add your findings to the library research."
+        "You brought incredible news. This book proves an invaluable clue!"
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/dedoras.lua:131-142:sha256:75b3c6e0215ce23ab7f2f6812a77d71a80d3f4ff1565a33eb3308f3c21310fd1"

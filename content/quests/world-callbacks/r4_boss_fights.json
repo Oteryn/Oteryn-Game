@@ -777,6 +777,7 @@
       "requirements": null,
       "success_message": null,
       "sources": [
+        "https://tibia.fandom.com/wiki/The_Secret_Library_Quest/Spoiler?oldid=1194739",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_secret_library_quest/liquid_death/actions_brokulLever.lua:1-32",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:263",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/libs/functions/boss_lever.lua:64-66",
@@ -879,7 +880,7 @@
               "limit_ms": 1200000,
               "after_kill_ms": 60000,
               "cooldown_s": 72000,
-              "minimum_players": 5,
+              "minimum_players": 1,
               "gate": {
                 "quest": "oteryn:quest.the_secret_library_quest",
                 "track": "oteryn:quest-progress/quest/u11_80/the_secret_library/liquid_death/questline",
