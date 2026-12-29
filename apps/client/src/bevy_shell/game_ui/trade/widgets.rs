@@ -100,7 +100,6 @@ pub(super) fn build(
             .zip(contents)
             .filter(|(_, node)| node.parent.is_some())
             .map(|(index, node)| (Kind::Inspect(counter, index), Some(node.item)));
-        let mut shown = 0;
         for (kind, item) in std::iter::once((Kind::Look(counter), offer)).chain(held) {
             let action = Action {
                 generation,
@@ -108,9 +107,8 @@ pub(super) fn build(
                 kind,
             };
             slot(commands, skins, cells, action, item, panel);
-            shown += 1;
         }
-        if shown == 1 {
+        if contents.len() < 2 {
             let action = Action {
                 generation,
                 revision,
