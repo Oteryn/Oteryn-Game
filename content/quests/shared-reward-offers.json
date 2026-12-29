@@ -1332,7 +1332,7 @@
         "I'm sorry I'm busy. Speak with Ongulf to get some missions!"
       ],
       "reply": [
-        "Have you found a Tome of Knowledge for me to read?"
+        "Oh! That sounds fascinating. Have you found a Tome of Knowledge for me to read?"
       ]
     },
     {
@@ -1366,7 +1366,7 @@
         "I'm sorry I'm busy. Speak with Ongulf to get some missions!"
       ],
       "reply": [
-        "Have you found a Tome of Knowledge for me to read?"
+        "Oh! That sounds fascinating. Have you found a new Tome of Knowledge for me to read?"
       ]
     },
     {
@@ -1400,7 +1400,7 @@
         "I'm sorry I'm busy. Speak with Ongulf to get some missions!"
       ],
       "reply": [
-        "Have you found a Tome of Knowledge for me to read?"
+        "Oh! That sounds fascinating. Have you found a new Tome of Knowledge for me to read?"
       ]
     },
     {
@@ -1434,7 +1434,7 @@
         "I'm sorry I'm busy. Speak with Ongulf to get some missions!"
       ],
       "reply": [
-        "Have you found a Tome of Knowledge for me to read?"
+        "Oh! That sounds fascinating. Have you found a new Tome of Knowledge for me to read?"
       ]
     },
     {
@@ -1468,7 +1468,7 @@
         "I'm sorry I'm busy. Speak with Ongulf to get some missions!"
       ],
       "reply": [
-        "Have you found a Tome of Knowledge for me to read?"
+        "Oh! That sounds fascinating. Have you found a new Tome of Knowledge for me to read?"
       ]
     },
     {
@@ -1502,7 +1502,7 @@
         "I'm sorry I'm busy. Speak with Ongulf to get some missions!"
       ],
       "reply": [
-        "Have you found a Tome of Knowledge for me to read?"
+        "Oh! That sounds fascinating. Have you found a new Tome of Knowledge for me to read?"
       ]
     },
     {
@@ -1541,7 +1541,7 @@
         "I'm sorry I'm busy. Speak with Ongulf to get some missions!"
       ],
       "reply": [
-        "Have you found a Tome of Knowledge for me to read?"
+        "Oh! That sounds fascinating. Have you found a new Tome of Knowledge for me to read?"
       ]
     },
     {
@@ -1580,7 +1580,7 @@
         "I'm sorry I'm busy. Speak with Ongulf to get some missions!"
       ],
       "reply": [
-        "Have you found a Tome of Knowledge for me to read?"
+        "Oh! That sounds fascinating. Have you found a new Tome of Knowledge for me to read?"
       ]
     },
     {
@@ -1619,7 +1619,7 @@
         "I'm sorry I'm busy. Speak with Ongulf to get some missions!"
       ],
       "reply": [
-        "Have you found a Tome of Knowledge for me to read?"
+        "Oh! That sounds fascinating. Have you found a new Tome of Knowledge for me to read?"
       ]
     },
     {
@@ -1658,7 +1658,7 @@
         "I'm sorry I'm busy. Speak with Ongulf to get some missions!"
       ],
       "reply": [
-        "Have you found a Tome of Knowledge for me to read?"
+        "Oh! That sounds fascinating. Have you found a new Tome of Knowledge for me to read?"
       ]
     },
     {
@@ -1697,7 +1697,7 @@
         "I'm sorry I'm busy. Speak with Ongulf to get some missions!"
       ],
       "reply": [
-        "Have you found a Tome of Knowledge for me to read?"
+        "Oh! That sounds fascinating. Have you found a new Tome of Knowledge for me to read?"
       ]
     },
     {
@@ -1736,7 +1736,7 @@
         "I'm sorry I'm busy. Speak with Ongulf to get some missions!"
       ],
       "reply": [
-        "Have you found a Tome of Knowledge for me to read?"
+        "Oh! That sounds fascinating. Have you found a new Tome of Knowledge for me to read?"
       ]
     },
     {
@@ -1764,13 +1764,18 @@
           "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/mission08",
           "minimum": 2,
           "maximum": 2
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/mission10_1",
+          "minimum": 2,
+          "maximum": 2
         }
       ],
       "failure_reply": [
         "I'm sorry I'm busy. Speak with Ongulf to get some missions!"
       ],
       "reply": [
-        "Have you found a Tome of Knowledge for me to read?"
+        "Oh! That sounds fascinating. Have you found a Tome of Knowledge for me to read? I have the feeling though that I can only share some of my experience with you now. Is that alright with you?"
       ]
     },
     {
