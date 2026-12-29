@@ -156,6 +156,10 @@ fn clicked_highscore_filters_and_pages_send_their_query_and_mark_the_own_row() -
             live.client.click_scrolled("Sword", |app| {
                 control(app, "Sword", |kind| matches!(kind, Kind::PickCategory(_)))
             })?;
+            live.until("the picked category", |app| {
+                control(app, "Sword", |kind| kind == Kind::Menu(Filter::Category)).is_some()
+            })?;
+
             live.client.click("the vocation", |app| {
                 control(app, "All", |kind| kind == Kind::Menu(Filter::Vocation))
             })?;
