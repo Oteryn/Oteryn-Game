@@ -18,6 +18,8 @@ mod batch33_mark_editor;
 mod drag_then_click;
 #[path = "tests/layer_knob.rs"]
 mod layer_knob;
+#[path = "tests/otclient_marks.rs"]
+mod otclient_marks;
 #[path = "tests/wheel_up.rs"]
 mod wheel_up;
 
@@ -497,6 +499,14 @@ fn open_marker_editor(app: &mut App) -> TestResult {
         count: 1,
     });
     app.update();
+    choose_mark(app)
+}
+
+/// The entry of the open menu that shows the window of a mark, new or already here.
+fn choose_mark(app: &mut App) -> TestResult {
+    if activate(app, "Create mark").is_err() {
+        activate(app, "Edit mark")?;
+    }
     Ok(())
 }
 

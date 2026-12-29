@@ -1,4 +1,5 @@
 //! Sidebar projection of the existing Scene minimap, rendered through an upstream image target.
+mod mark_menu;
 mod markers;
 mod mouse;
 mod strips;
@@ -9,9 +10,11 @@ use super::{
     },
     GameRegions, art,
 };
+use crate::bevy_shell::hints::Hint;
 use crate::scene::Scene;
 use bevy::{
     camera::{RenderTarget, visibility::RenderLayers},
+    picking::hover::Hovered,
     prelude::*,
     render::render_resource::TextureFormat,
     ui::RelativeCursorPosition,
@@ -46,6 +49,7 @@ struct CaptionImage;
 mod subarea;
 pub(super) fn install(app: &mut App) {
     markers::install(app);
+    app.init_resource::<mark_menu::MarkMenu>();
     app.add_systems(Startup, setup.after(super::setup))
         .add_systems(
             Update,
@@ -56,6 +60,8 @@ pub(super) fn install(app: &mut App) {
                 strips::update,
                 caption,
                 subarea::project,
+                mark_menu::hints,
+                mark_menu::close,
             )
                 .chain(),
         );
@@ -159,6 +165,8 @@ fn project(
                 ..ImageNode::new(state.image.clone())
             },
             RelativeCursorPosition::default(),
+            Hovered::default(),
+            Hint::default(),
             Scaled {
                 width: Some(SIZE.x as f32),
                 height: Some(SIZE.y as f32),
@@ -173,9 +181,11 @@ fn project(
             },
         ))
         .observe(click)
-        .observe(markers::click)
+        .observe(mark_menu::open)
         .observe(mouse::press)
         .observe(mouse::drag)
+        .observe(mouse::drag_end)
+        .observe(mouse::cancel)
         .observe(mouse::scroll)
         .id();
     commands.entity(viewport).add_child(image);
@@ -510,7 +520,7 @@ fn navigate(
             focus.clear();
             super::super::ui::toolbar::open_toolbar(
                 &mut owner,
-                super::super::ui::Control::Shortcut("map"),
+                super::super::ui::Control::CyclopediaMap,
             );
         }
         return;

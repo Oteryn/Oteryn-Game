@@ -27,9 +27,11 @@ impl PlayView {
             && self.out_of_walk_range(x, y)
         {
             super::state::lock(&self.minimap).feedback = tr!("Destination is out of range.").into();
-        } else if let Some((x, y, floor)) = goal
-            && floor == self.floor
-        {
+        } else if let Some((x, y, floor)) = goal {
+            if floor != self.floor {
+                super::state::lock(&self.minimap).feedback = tr!("There is no way.").into();
+                return true;
+            }
             let tile = oteryn_renderer::TileCoord::new(x, y);
             if tile != self.own {
                 self.walk_to(tile);
@@ -209,6 +211,11 @@ impl PlayView {
         }
         self.rebuild()
     }
+    /// The minimap does not follow the player's steps while the mouse drags it.
+    #[cfg(bevy_shell)]
+    pub(crate) fn set_minimap_dragging(&mut self, dragging: bool) {
+        super::state::lock(&self.minimap).dragging = dragging;
+    }
     /// Camera coordinates, floor, tiles per cell, and player-follow mode.
     pub fn minimap_camera(&self) -> (i32, i32, i16, i32, bool) {
         let map = super::state::lock(&self.minimap);
@@ -250,6 +257,49 @@ impl PlayView {
             .inspect_err(|error| {
                 super::state::lock(&self.minimap).feedback = format!("Map mark: {error}");
             })
+    }
+
+    /// The description of the mark drawn at this pixel of the minimap.
+    #[cfg(bevy_shell)]
+    pub(crate) fn minimap_mark_label(&self, x: i32, y: i32) -> Option<String> {
+        let map = super::state::lock(&self.minimap);
+        let pixel = TILE_PX as i32;
+        let covered = map.position(x / pixel, y / pixel);
+        let shown = |at: (i32, i32, i16)| {
+            covered.is_some_and(|(left, top, floor)| {
+                at.2 == floor
+                    && (0..map.zoom).contains(&at.0.saturating_sub(left))
+                    && (0..map.zoom).contains(&at.1.saturating_sub(top))
+            })
+        };
+        map.quest_marks
+            .0
+            .iter()
+            .find(|mark| shown((mark.x.into(), mark.y.into(), mark.floor.into())))
+            .map(|mark| &mark.text)
+            .or_else(|| {
+                map.projected_markers()
+                    .rev()
+                    .find(|(_, [left, top])| {
+                        (*left..left + pixel).contains(&x) && (*top..top + pixel).contains(&y)
+                    })
+                    .map(|(mark, _)| &mark.label)
+            })
+            .or_else(|| {
+                map.quest_markers
+                    .iter()
+                    .find(|mark| shown((mark.x, mark.y, mark.floor)))
+                    .map(|mark| &mark.label)
+            })
+            .or_else(|| {
+                self.scene
+                    .minimap_memory
+                    .marks
+                    .iter()
+                    .find(|mark| shown((mark.x, mark.y, mark.floor)))
+                    .map(|mark| &mark.label)
+            })
+            .cloned()
     }
 
     #[cfg(bevy_shell)]

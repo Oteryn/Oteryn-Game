@@ -1,7 +1,12 @@
 use super::Minimap;
 
 impl Minimap {
+    /// OTClient `game_minimap/minimap.lua` `onPositionChange`: every step of the player shows
+    /// the player again, except while the map is dragged.
     pub fn follow(&mut self, x: i32, y: i32, floor: i16) {
+        if self.own != (x, y, floor) && !self.dragging {
+            self.tracking = true;
+        }
         self.own = (x, y, floor);
         if self.tracking {
             self.x = x;

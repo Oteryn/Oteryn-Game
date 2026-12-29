@@ -165,21 +165,24 @@ fn create_mark_hotkey_edits_existing_mark() -> Result<(), Box<dyn std::error::Er
     Ok(())
 }
 #[test]
-fn t076_floor_and_zoom_controls_stop_following_and_recentre_on_the_player() {
+fn t076_floor_and_zoom_controls_stop_following_until_the_next_step() {
     use oteryn_client_ui::minimap::{floor_down, floor_up, zoom_out};
     let mut map = Minimap::default();
     map.follow(100, 200, 7);
     map.tracking = false;
     map.floor = floor_down(map.floor);
     map.zoom = zoom_out(map.zoom);
-    map.follow(101, 200, 7);
+    // The same place again is not a step, and a step during a drag waits for the next one.
+    map.follow(100, 200, 7);
     assert_eq!((map.x, map.y, map.floor, map.zoom), (100, 200, 8, 2));
     assert_eq!(map.position(15, 12), Some((100, 200, 8)));
+    map.dragging = true;
+    map.follow(101, 200, 7);
+    assert_eq!((map.x, map.y, map.floor), (100, 200, 8));
+    map.dragging = false;
     map.floor = floor_up(map.floor);
-    map.tracking = true;
-    let (x, y, floor) = map.own;
-    map.follow(x, y, floor);
-    assert_eq!((map.x, map.y, map.floor), (101, 200, 7));
+    map.follow(102, 200, 7);
+    assert_eq!((map.x, map.y, map.floor, map.zoom), (102, 200, 7, 2));
 }
 
 #[test]

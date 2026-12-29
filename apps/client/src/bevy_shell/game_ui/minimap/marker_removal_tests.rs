@@ -25,7 +25,7 @@ fn removing_a_mark_clears_the_cache_and_reopens_an_empty_sidebar_editor() -> Tes
         .world_mut()
         .query::<&bevy::text::EditableText>()
         .single(app.world())?;
-    assert_eq!(field.value(), "Mark");
+    assert_eq!(field.value(), "");
     assert!(
         !app.world_mut()
             .query::<&Text>()
@@ -262,7 +262,7 @@ fn renaming_then_removing_an_imported_mark_does_not_reveal_the_original() -> Tes
         .world_mut()
         .query::<&bevy::text::EditableText>()
         .single(app.world())?;
-    assert_eq!(field.value(), "Mark");
+    assert_eq!(field.value(), "");
     finish_marker_preferences(&mut app)?;
     assert!(crate::play::PreferenceStore::load(path)?.preferences().minimap.marks.is_empty());
     Ok(())
