@@ -2,7 +2,7 @@
 //! another owner has the write connection. A step onto a listed tile still asks the store.
 use super::TestResult;
 use super::fixture::{Harness, debug};
-use super::two_player_world_fixtures::run_two_players_with_reads;
+use super::two_player_world_fixtures::{STEP_FIELD, run_two_players_with_reads};
 use crate::durability::observe_passes;
 use crate::gameplay_transport::ComposedFreshAdmission;
 use crate::gameplay_transport::connection::{AdmittedSession, FreshAdmissionAuthority};
@@ -11,8 +11,8 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::loop_move::step_ground::S
 use oteryn_protocol_oteryn::world_spatial::{StepDirection, StepDisposition};
 use std::time::Duration;
 
-const START: TilePos = TilePos {
-    x: 6,
+const FREE: TilePos = TilePos {
+    x: 7,
     y: 0,
     floor: -7,
 };
@@ -23,7 +23,7 @@ const PACE: Duration = Duration::from_secs(2);
 
 #[test]
 fn an_ordinary_step_and_a_view_refresh_ask_the_database_nothing_postgres() -> TestResult {
-    run_two_players_with_reads("step_beside_writes", 1, exercise)
+    run_two_players_with_reads(STEP_FIELD, 1, exercise)
 }
 
 async fn exercise(
@@ -46,7 +46,12 @@ async fn exercise(
 
     // The first step of a Channel reads the casks retired before its start, once. The steps
     // measured below come after it.
-    for direction in [StepDirection::East, StepDirection::West] {
+    // The other player stands on the start tile, so every measured step stays east of it.
+    for direction in [
+        StepDirection::East,
+        StepDirection::East,
+        StepDirection::West,
+    ] {
         tokio::time::sleep(PACE).await;
         let (step, _) = owner
             .ordinary_paced_step(actor, session, direction, None, None)
@@ -110,9 +115,9 @@ async fn exercise(
         base,
         epoch: ground.hazard_epoch().ok_or("epoch")?,
         cells: [(
-            START.x.into(),
-            START.y.into(),
-            i16::from(START.floor).saturating_abs(),
+            FREE.x.into(),
+            FREE.y.into(),
+            i16::from(FREE.floor).saturating_abs(),
         )]
         .into_iter()
         .collect(),

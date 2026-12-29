@@ -2,7 +2,7 @@
 //! it, because the legality of that attack is read from the database.
 use super::TestResult;
 use super::fixture::{Harness, debug};
-use super::two_player_world_fixtures::run_two_players;
+use super::two_player_world_fixtures::{ATTACK_FIELD, run_two_players};
 use crate::durability::observe_passes;
 use crate::gameplay_transport::ComposedFreshAdmission;
 use crate::gameplay_transport::connection::AdmittedSession;
@@ -15,7 +15,7 @@ const RAT: &str = "oteryn:creature.rat";
 
 #[test]
 fn a_monster_is_attacked_beside_a_held_lane_postgres() -> TestResult {
-    run_two_players("monster_beside_lane", exercise)
+    run_two_players(ATTACK_FIELD, exercise)
 }
 
 async fn exercise(

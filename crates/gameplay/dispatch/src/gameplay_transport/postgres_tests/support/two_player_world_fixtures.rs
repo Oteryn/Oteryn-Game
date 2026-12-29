@@ -32,6 +32,12 @@ const FIELD: MovementLocalPosition = MovementLocalPosition {
 };
 
 /// Run `exercise` in this world. Without the PostgreSQL route there is nothing to run.
+/// The scenario whose ground carries tile facts.
+pub(super) const ATTACK_FIELD: &str = "monster_beside_lane";
+
+/// The scenario with one more free tile, east of the two fields.
+pub(super) const STEP_FIELD: &str = "step_beside_writes";
+
 pub(super) fn run_two_players(
     name: &'static str,
     exercise: impl for<'a, 'f, 's> AsyncFnOnce(
@@ -123,6 +129,11 @@ fn scenario(
             (COIN, reference(COIN).ok_or("coin ref")?.get() - 1),
         );
         let mut bundle = oteryn_world_bundle::bundle::read(&bytes).map_err(debug)?;
+        if name == ATTACK_FIELD {
+            // Only a ground of the source map has the tile facts an attack asks for.
+            let grass = bundle.manifest.palette.first_mut().ok_or("ground")?;
+            grass.key = "oteryn:terrain.tibia.i409".into();
+        }
         let sector = bundle.sectors.first_mut().ok_or("sector")?;
         let tile = sector
             .tiles
@@ -130,6 +141,11 @@ fn scenario(
             .find(|tile| tile.x == 7)
             .ok_or("field")?;
         tile.items.truncate(1);
+        if name == STEP_FIELD {
+            let mut free = tile.clone();
+            free.x += 1;
+            sector.tiles.push(free);
+        }
         let bytes =
             oteryn_world_bundle::writer::write(&bundle.manifest, &bundle.sectors, &bundle.spawns)
                 .map_err(debug)?;

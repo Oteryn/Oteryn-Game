@@ -16,12 +16,19 @@ const FOOD_SECONDS: u16 = 144;
 
 #[test]
 fn logout_waits_for_a_settling_commit_and_saves_the_current_food() -> TestResult {
-    logout_with_pending_commit(true)
+    logout_with_pending_commit(true, false)
 }
 
 #[test]
 fn logout_completes_without_a_position_when_the_commit_never_settles() -> TestResult {
-    logout_with_pending_commit(false)
+    logout_with_pending_commit(false, false)
+}
+
+/// Its memory shows what the refused save did not store, such as the healing of a potion that is
+/// still in the backpack.
+#[test]
+fn a_release_after_a_refused_save_keeps_the_stored_values() -> TestResult {
+    logout_with_pending_commit(true, true)
 }
 
 /// The player eats, and one commit of the actor is still pending when the session ends.
@@ -42,7 +49,7 @@ async fn eat_with_pending_commit(
     Ok(())
 }
 
-fn logout_with_pending_commit(settles: bool) -> TestResult {
+fn logout_with_pending_commit(settles: bool, refused_save: bool) -> TestResult {
     run_async(async move |admin| {
         let harness =
             Harness::create_with_admission_seed(admin, "logout_position", true, false).await?;
@@ -72,6 +79,12 @@ fn logout_with_pending_commit(settles: bool) -> TestResult {
         let mut admitted = deps.admitted;
         admitted.item_fence = item_fence_of(current);
 
+        if refused_save {
+            owner.open_list(true).await.ok_or("the list")?;
+            let journal = owner.states.journal.get().ok_or("the open list")?;
+            journal.drop_play_for_test(session);
+        }
+
         let barrier = RetryBarrier::default();
         if settles {
             let (_, binding) = owner.logout_preflight(admitted).await.map_err(debug)?;
@@ -100,7 +113,10 @@ fn logout_with_pending_commit(settles: bool) -> TestResult {
                 Ok::<_, Box<dyn std::error::Error>>(())
             };
             let (released, settled) = tokio::join!(release, settle);
-            settled?;
+            // Nothing is captured for a refused save, so its release does not wait either.
+            if !refused_save {
+                settled?;
+            }
             assert_eq!(released, GraceExpiryResult::Released);
         } else {
             // The commit appears after the preflight, which refuses a logout that it finds.
@@ -135,7 +151,9 @@ fn logout_with_pending_commit(settles: bool) -> TestResult {
         .await?
         .flatten();
         let full = i32::from(FOOD_SECONDS) * 1_000;
-        if settles {
+        if refused_save {
+            assert_eq!(food.unwrap_or(0), 0, "the live values were not saved");
+        } else if settles {
             let food = food.ok_or("the release wrote no last position")?;
             assert!((full / 2..=full).contains(&food), "saved food {food}");
         } else {

@@ -253,12 +253,36 @@ async fn journey(h: &Harness, explorer_only: bool) -> TestResult {
             .ok_or("First Dragon book")?;
         // UTC January 14 and February 12 are both within Tamoril's window.
         // Check February before the first claim to isolate the month guard.
+        // The receipt guard of the database reads its own clock; it follows the test clock here.
+        sqlx::query("CREATE TABLE public.test_quest_clock AS SELECT now() AS at")
+            .execute(&h.pool)
+            .await?;
+        sqlx::query("GRANT SELECT ON public.test_quest_clock TO PUBLIC")
+            .execute(&h.pool)
+            .await?;
+        sqlx::query(
+            "DO $$ DECLARE body TEXT := pg_get_functiondef(
+                 'game_quest_reward_effects_valid(jsonb,text[],bigint[],bigint[])'::regprocedure);
+             BEGIN
+                 IF position('transaction_timestamp()' IN body) = 0 THEN
+                     RAISE EXCEPTION 'the receipt guard lost its clock';
+                 END IF;
+                 EXECUTE replace(body, 'transaction_timestamp()',
+                     '(SELECT at FROM public.test_quest_clock)');
+             END $$",
+        )
+        .execute(&h.pool)
+        .await?;
         for (command, epoch, disposition) in [
             (1, 1_739_318_400, UseDisposition::Rejected),
             (2, 1_768_348_800, UseDisposition::Committed),
             (3, 1_768_348_801, UseDisposition::Rejected),
         ] {
             let _clock = h.root.scoped_test_quest_clock(epoch).map_err(debug)?;
+            sqlx::query("UPDATE public.test_quest_clock SET at=to_timestamp($1::bigint)")
+                .bind(epoch)
+                .execute(&h.pool)
+                .await?;
             assert_eq!(
                 use_chest(&owner, &admitted, command, at).await?,
                 disposition
