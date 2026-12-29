@@ -4,7 +4,8 @@
     {
       "npc": "oteryn:npc.cael",
       "keywords": [
-        "cloth"
+        "cloth",
+        "red piece of cloth"
       ],
       "topic": 0,
       "any_topic": true,

@@ -461,8 +461,8 @@ fn quest_parity_explorer_society_loads_ordered_enrollment_and_powder_report() ->
     }
     for (name, uid, reward, before, after) in [
         ("family-brooch", 14029, 4834, 2, 3),
-        ("bonelord-parchment", 14030, 173, 30, 31),
-        ("orc-powder", 14031, 13974, 33, 34),
+        ("bonelord-parchment", 14030, 4846, 30, 31),
+        ("orc-powder", 14031, 4838, 33, 34),
         ("elven-poetry", 14032, 4844, 36, 37),
         ("memory-stone", 14033, 4841, 39, 40),
         ("spectral-dress", 14034, 4836, 48, 49),
