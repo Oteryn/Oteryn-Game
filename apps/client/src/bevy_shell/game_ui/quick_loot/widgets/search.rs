@@ -91,14 +91,11 @@ pub(in crate::bevy_shell::game_ui::quick_loot) fn project(
     let query = value.trim().to_lowercase();
     for (item, mut node) in &mut rows {
         if search.is_changed() || item.is_added() {
-            let display = if match query.strip_prefix('#') {
+            let shown = match query.strip_prefix('#') {
                 Some(number) => item.number.contains(number),
                 None => item.number.contains(&query) || item.name.contains(&query),
-            } {
-                Display::Flex
-            } else {
-                Display::None
             };
+            let display = if shown { Display::Flex } else { Display::None };
             if node.display != display {
                 node.display = display;
             }

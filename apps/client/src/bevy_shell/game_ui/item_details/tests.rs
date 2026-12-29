@@ -120,8 +120,15 @@ fn inspect_player_outfit(with_palette: bool) -> TestResult {
     response(&link, &equipment)?;
     app.update();
     let text = visible(&mut app);
-    assert!(text.contains("Slot 1: Player helmet"));
-    assert!(text.contains("Slot 10: Player backpack"));
+    assert!(text.contains("Inspecting Player helmet"));
+    let slots = |app: &mut App| {
+        app.world_mut()
+            .query::<&Control>()
+            .iter(app.world())
+            .filter(|control| matches!(control.kind, Kind::Select(_)))
+            .count()
+    };
+    assert_eq!(slots(&mut app), 2);
     assert!(text.contains("Attack: 30"));
     assert_eq!(
         app.world_mut()
@@ -142,7 +149,7 @@ fn inspect_player_outfit(with_palette: bool) -> TestResult {
         Ok(())
     };
     toggle(&mut app)?;
-    assert!(!visible(&mut app).contains("Slot 1: Player helmet"));
+    assert_eq!(slots(&mut app), 0);
     assert!(visible(&mut app).contains("Outfit unavailable"));
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     app.world_mut().resource_mut::<portrait::Cache>().artwork =
@@ -235,7 +242,7 @@ fn inspect_player_outfit(with_palette: bool) -> TestResult {
     );
 
     toggle(&mut app)?;
-    assert!(visible(&mut app).contains("Slot 1: Player helmet"));
+    assert_eq!(slots(&mut app), 2);
     Ok(())
 }
 type Fixture = (

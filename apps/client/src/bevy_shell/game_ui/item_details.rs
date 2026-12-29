@@ -5,9 +5,9 @@ use super::super::{
     owner::{HostOwner, Phase},
     ui::Skins,
 };
-use super::{GameModal, modal::ModalGuard};
+use super::{GameModal, item_facts, modal::ModalGuard};
 use bevy::{clipboard::Clipboard, input_focus::InputFocus, prelude::*, ui_widgets::Activate};
-use oteryn_client_ui::inspection::{Panel, Request};
+use oteryn_client_ui::inspection::{InspectedItem, Panel, Request};
 use oteryn_session::EntityRef;
 pub(in crate::bevy_shell) fn player_context(
     owner: &HostOwner,

@@ -65,6 +65,101 @@ fn text(commands: &mut Commands, skin: &Skins, parent: Entity, value: impl Into<
         .id();
     commands.entity(parent).add_child(entity);
 }
+/// The column and the row of each slot on the body, by the slot's number: the native slots and
+/// the backpack as 10.
+const BODY: [(u8, i16, i16); 10] = [
+    (1, 2, 1),
+    (2, 1, 1),
+    (3, 2, 2),
+    (4, 1, 2),
+    (5, 3, 2),
+    (6, 2, 3),
+    (7, 2, 4),
+    (8, 1, 3),
+    (9, 3, 3),
+    (10, 3, 1),
+];
+
+/// The slots of an inspected player with the pictures of what is worn (`renderInventorySlots`
+/// of `inspect.lua`); a click shows the item.
+fn worn(
+    commands: &mut Commands,
+    skin: &Skins,
+    parent: Entity,
+    key: Key,
+    items: &[InspectedItem],
+    selected: usize,
+    enabled: bool,
+) {
+    let grid = commands
+        .spawn(Node {
+            display: Display::Grid,
+            grid_template_columns: RepeatedGridTrack::px(3, 37.),
+            column_gap: px(3.),
+            row_gap: px(3.),
+            flex_shrink: 0.,
+            ..default()
+        })
+        .id();
+    commands.entity(parent).add_child(grid);
+    let cell = |column: Option<(i16, i16)>| {
+        let (grid_column, grid_row) = column.map_or_else(default, |(column, row)| {
+            (GridPlacement::start(column), GridPlacement::start(row))
+        });
+        (
+            source::frame(skin.inset.clone(), [1.; 4]),
+            Node {
+                width: px(37.),
+                height: px(37.),
+                justify_content: JustifyContent::Center,
+                align_items: AlignItems::Center,
+                grid_column,
+                grid_row,
+                ..default()
+            },
+        )
+    };
+    for (slot, column, row) in BODY {
+        if !items.iter().any(|item| item.slot == slot) {
+            commands.spawn((cell(Some((column, row))), ChildOf(grid)));
+        }
+    }
+    for (index, item) in items.iter().enumerate() {
+        let place = BODY
+            .iter()
+            .find(|(slot, ..)| *slot == item.slot)
+            .map(|(_, column, row)| (*column, *row));
+        let mut shown = commands.spawn((
+            Control {
+                key,
+                kind: Kind::Select(index),
+            },
+            bevy::ui_widgets::Button,
+            bevy::input_focus::tab_navigation::TabIndex(0),
+            cell(place),
+            ChildOf(grid),
+        ));
+        if index == selected {
+            shown.try_insert(Outline::new(px(1.), px(0.), Color::WHITE));
+        }
+        if !enabled {
+            shown.try_insert(bevy::ui::InteractionDisabled);
+        }
+        let shown = shown.observe(activate).id();
+        picture(commands, skin, shown, item);
+    }
+}
+
+/// The picture of an item, or a mark while this build has none for it.
+fn picture(commands: &mut Commands, skin: &Skins, parent: Entity, item: &InspectedItem) {
+    match crate::play::PlayLink::definition_appearance(item.definition_ref) {
+        Some(appearance) => {
+            item_facts::picture(commands, parent, appearance, item.count, item.count > 1);
+        }
+        None => text(commands, skin, parent, "?"),
+    }
+}
+
 pub(super) fn render(
     commands: &mut Commands,
     skin: &Skins,
@@ -116,7 +211,18 @@ pub(super) fn render(
     if let Some(player) = player.filter(|_| outfit) {
         portrait::spawn(commands, skin, scroll, player);
     } else if let Some(reply) = model.reply.as_ref().filter(|reply| reply.status == 1) {
-        if reply.items.len() > 1 || matches!(model.last_request, Some(Request::Player(_))) {
+        let enabled = model.selected && !model.pending;
+        if matches!(model.last_request, Some(Request::Player(_))) {
+            worn(
+                commands,
+                skin,
+                scroll,
+                key,
+                &reply.items,
+                selected_index,
+                enabled,
+            );
+        } else if reply.items.len() > 1 {
             for (index, item) in reply.items.iter().enumerate() {
                 let row = commands
                     .spawn((
@@ -135,7 +241,7 @@ pub(super) fn render(
                     })
                     .observe(activate)
                     .id();
-                if !model.selected || model.pending {
+                if !enabled {
                     commands
                         .entity(row)
                         .try_insert(bevy::ui::InteractionDisabled);
@@ -145,7 +251,7 @@ pub(super) fn render(
                     commands,
                     skin,
                     row,
-                    format!("{marker}Slot {}: {} ×{}", item.slot, item.name, item.count),
+                    format!("{marker}{} ×{}", item.name, item.count),
                 );
                 commands.entity(scroll).add_child(row);
             }
@@ -173,7 +279,7 @@ pub(super) fn render(
                 ))
                 .id();
             commands.entity(header).add_child(icon);
-            text(commands, skin, icon, &item.name);
+            picture(commands, skin, icon, item);
             text(commands, skin, header, format!("Inspecting {}", item.name));
             let chrome = commands
                 .spawn((
