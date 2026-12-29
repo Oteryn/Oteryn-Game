@@ -1255,7 +1255,8 @@ async fn post_parcel_and_observe_capacity(
     };
     use oteryn_protocol_oteryn::{
         ClientCommandValue, CommandStatus, MessageType, decode_command_result,
-        decode_snapshot_chunk, decode_wire_envelope, encode_client_command, item_view,
+        decode_snapshot_chunk, decode_state_delta, decode_wire_envelope, encode_client_command,
+        item_view,
         world_map::{self, MapDefinition, MapOrigin},
     };
     use tokio::io::AsyncWriteExt;
@@ -1340,6 +1341,8 @@ async fn post_parcel_and_observe_capacity(
         .map_err(debug)?;
         write_frame(&mut client, &frame).await?;
         let mut posted = false;
+        let mut inventory_refreshed = false;
+        let mut capacity_refreshed = false;
         tokio::time::timeout(std::time::Duration::from_secs(3), async {
             loop {
                 let frame = read_frame(&mut client).await?;
@@ -1351,6 +1354,21 @@ async fn post_parcel_and_observe_capacity(
                     assert_eq!(result.payload, [MailOutcome::Posted as u8]);
                     posted = true;
                 }
+                if envelope.message_type() == MessageType::StateDelta {
+                    let delta = decode_state_delta(envelope.payload()).map_err(debug)?;
+                    if delta.domain_id == item_view::STATE_DOMAIN_CHARACTER_INVENTORY {
+                        assert!(posted, "inventory follows the posted reply");
+                        let inventory =
+                            item_view::decode_character_inventory(delta.payload).map_err(debug)?;
+                        assert!(
+                            inventory
+                                .entries
+                                .iter()
+                                .all(|entry| entry.item_definition_ref != parcel)
+                        );
+                        inventory_refreshed = true;
+                    }
+                }
                 if let Some(after) =
                     super::super::player_trade_fixtures::capacity_frame(&frame, selected)?
                 {
@@ -1360,6 +1378,9 @@ async fn post_parcel_and_observe_capacity(
                         after.free > before.free,
                         "posting the parcel frees carrying capacity"
                     );
+                    capacity_refreshed = true;
+                }
+                if inventory_refreshed && capacity_refreshed {
                     return Ok::<_, Box<dyn std::error::Error>>(());
                 }
             }
