@@ -2290,7 +2290,8 @@
         "oteryn:docs/agents/tasks/s2-content-formats/boss-fights-format.md@49d3b2bed3e80fa12c9fbc117cdd4d67c5093373:248",
         "content/world/placements/region-z14-x126-y121.b3:1#(32302,31087,14)",
         "content/creatures/definitions/creatures-00000-00499.json:1#oteryn:creature.dragon_egg/healing_from_damage",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/spells/monster/icicle_heal.lua:1-34"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/spells/monster/icicle_heal.lua:1-34",
+        "https://tibia.fandom.com/wiki/Forgotten_Knowledge_Quest/Spoiler#Dragon_in_Distress_-_Ice_Portal"
       ],
       "effects": {
         "encounter": {
@@ -2408,7 +2409,7 @@
                 "y": 31091,
                 "floor": -14
               },
-              "limit_ms": 1800000,
+              "limit_ms": 1020000,
               "after_kill_ms": 300000,
               "cooldown_s": 72000,
               "fight": {
@@ -2777,7 +2778,8 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_bound_astral_power.lua:1-31",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_astral_source.lua:1-31",
         "oteryn:docs/agents/tasks/s2-content-formats/boss-fights-format.md@49d3b2bed3e80fa12c9fbc117cdd4d67c5093373:247",
-        "content/world/placements/region-z14-x125-y128.b3:1#(32019,32843,14)"
+        "content/world/placements/region-z14-x125-y128.b3:1#(32019,32843,14)",
+        "https://tibia.fandom.com/wiki/The_Last_Lore_Keeper#History"
       ],
       "effects": {
         "encounter": {
@@ -3009,7 +3011,7 @@
               },
               "limit_ms": 1800000,
               "after_kill_ms": 300000,
-              "cooldown_s": 1209600,
+              "cooldown_s": 1195200,
               "annexes": [
                 [
                   {
@@ -15049,7 +15051,8 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/movements_dragonking_vortex.lua:1-60",
         "oteryn:docs/agents/tasks/s2-content-formats/boss-fights-format.md@49d3b2bed3e80fa12c9fbc117cdd4d67c5093373:245",
         "content/world/placements/region-z10-x130-y121.b3:1#(33391,31177,10)",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_soulcatcher_summon.lua:1-14"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/creaturescripts_soulcatcher_summon.lua:1-14",
+        "https://tibia.fandom.com/wiki/Forgotten_Knowledge_Quest/Spoiler#The_Unwary_Mage_-_Fire_Portal"
       ],
       "effects": {
         "encounter": {
@@ -15183,7 +15186,7 @@
                 "y": 31172,
                 "floor": -10
               },
-              "limit_ms": 1800000,
+              "limit_ms": 1020000,
               "after_kill_ms": 300000,
               "cooldown_s": 72000,
               "annexes": [
