@@ -11,6 +11,7 @@ mod bulk;
 #[cfg(test)]
 mod bulk_tests;
 mod dialogs;
+mod drop_target;
 mod expiry;
 mod extras;
 #[cfg(test)]

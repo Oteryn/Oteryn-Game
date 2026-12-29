@@ -1,6 +1,10 @@
 // UI cells share the scene's verified assets and packed atlas.
 impl PresentationCache {
     pub(super) fn container_flag(&self, appearance: u16) -> Option<bool> {
+        #[cfg(test)]
+        if self.fixture_containers.contains(&appearance) {
+            return Some(true);
+        }
         let assets = self.assets.as_ref()?.lock().unwrap_or_else(PoisonError::into_inner);
         assets.index.get(u32::from(appearance)).map(|item| item.container)
     }

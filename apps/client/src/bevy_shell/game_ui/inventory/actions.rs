@@ -549,8 +549,7 @@ fn drop_slot(
         return;
     };
     let destination = target
-        .current(owner)
-        .and(target.destination)
+        .drop_destination(owner, source.item.map(|item| item.handle))
         .filter(|destination| {
             !matches!(destination, ItemMoveDestination::Ground(_))
                 || super::world_drag::world_input_allowed(owner)

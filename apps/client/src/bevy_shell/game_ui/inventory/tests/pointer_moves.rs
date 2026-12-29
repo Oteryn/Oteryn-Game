@@ -126,3 +126,50 @@ fn item_dragged_from_the_head_slot_moves_to_an_empty_container_cell() -> TestRes
         Ok(())
     })
 }
+
+/// The appearance the tests below declare as a container.
+const POUCH_LOOK: u16 = 2853;
+
+/// The reference server puts an item dropped on a bag into that bag, closed or not.
+#[test]
+fn item_dropped_on_a_closed_bag_moves_into_that_bag() -> TestResult {
+    scenario(|| {
+        for size in SIZES {
+            let item = entry(7, 1)?;
+            let pouch = ItemEntry {
+                appearance_id: POUCH_LOOK,
+                ..entry(9, 1)?
+            };
+            let mut client = client(size, None, vec![item, pouch])?;
+            client
+                .app
+                .world_mut()
+                .non_send_mut::<HostOwner>()
+                .play
+                .as_mut()
+                .ok_or("play")?
+                .view
+                .fixture_container(POUCH_LOOK);
+            let holding = |handle| {
+                move |app: &mut App| {
+                    find(app, |slot| {
+                        slot.item.is_some_and(|item| item.handle == handle)
+                    })
+                }
+            };
+            client.drag(
+                ("the item", holding(item.handle)),
+                ("the closed bag", holding(pouch.handle)),
+            )?;
+            assert_eq!(
+                moved(&mut client)?,
+                MoveRequest {
+                    source: item.handle,
+                    destination: ItemMoveDestination::Container(pouch.handle, None),
+                    count: None,
+                }
+            );
+        }
+        Ok(())
+    })
+}

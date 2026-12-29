@@ -361,7 +361,18 @@ fn before(
                     {
                         None
                     }
-                    picking::Destination::Slot(slot) => slot.current(owner).and(slot.destination),
+                    picking::Destination::Slot(slot) => {
+                        let dragged = if gesture.active {
+                            gesture
+                                .candidate
+                                .map(|candidate| candidate.source.item.handle)
+                        } else {
+                            ui.dragged
+                                .and_then(|slot| slot.item)
+                                .map(|item| item.handle)
+                        };
+                        slot.drop_destination(owner, dragged)
+                    }
                     picking::Destination::World => tile(owner, viewport, point).and_then(|tile| {
                         owner.play.as_ref().map(|play| {
                             ItemMoveDestination::Ground(

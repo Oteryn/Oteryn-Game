@@ -485,6 +485,12 @@ mod tests;
 
 #[cfg(bevy_shell)]
 impl Scene {
+    /// Declares an appearance a container in a test without asset files.
+    #[cfg(test)]
+    pub(crate) fn fixture_container(&mut self, appearance: u16) {
+        self.cache.fixture_containers.insert(appearance);
+    }
+
     pub(crate) fn item_artwork(&self, key: (u16, u32, u32)) -> Option<&[Draw]> {
         self.cache.item(key)
     }

@@ -75,19 +75,26 @@ impl PlayView {
 
     #[cfg(bevy_shell)]
     pub(crate) fn viewport_tile_position(&self, tile: TileCoord) -> oteryn_session::ActorPosition {
-        self.local.world().visible_tile_position(tile).unwrap_or(
-            oteryn_session::ActorPosition {
+        self.local
+            .world()
+            .visible_tile_position(tile)
+            .unwrap_or(oteryn_session::ActorPosition {
                 x: tile.x,
                 y: tile.y,
                 floor: self.floor,
-            },
-        )
+            })
     }
 
     /// The floor the camera shows.
     #[must_use]
     pub const fn floor(&self) -> i16 {
         self.floor
+    }
+
+    /// Declares an appearance a container in a test without asset files.
+    #[cfg(all(test, bevy_shell))]
+    pub(crate) fn fixture_container(&mut self, appearance: u16) {
+        self.scene.fixture_container(appearance);
     }
 
     #[cfg(all(test, bevy_shell))]
@@ -216,13 +223,19 @@ impl PlayView {
         self.scene.target_frame = self.preferences().game_window.target_frame;
         let prefs = self.preferences();
         let [own, players, creatures] = prefs.hud_names;
-        let names = [own && prefs.player_hud_enabled, players && prefs.other_hud_enabled, creatures && prefs.other_hud_enabled];
+        let names = [
+            own && prefs.player_hud_enabled,
+            players && prefs.other_hud_enabled,
+            creatures && prefs.other_hud_enabled,
+        ];
         self.scene.set_name_visibility(names);
         self.scene.set_name_options(
             self.preferences().other_hud_enabled && self.preferences().hud_marks_other,
-            self.preferences().other_hud_enabled && self.preferences()
-                .hud_npc_names
-                .unwrap_or(self.preferences().hud_names[2]),
+            self.preferences().other_hud_enabled
+                && self
+                    .preferences()
+                    .hud_npc_names
+                    .unwrap_or(self.preferences().hud_names[2]),
         );
         self.scene
             .set_presentations(&self.appearances, self.floor)?;
@@ -293,7 +306,9 @@ impl PlayView {
                 Err(status) => {
                     map.quest_marks = Default::default();
                     map.quest_marks_status = Some(match status {
-                        oteryn_session::CommandStatus::DuplicateOutcomeExpired => "Marks read expired",
+                        oteryn_session::CommandStatus::DuplicateOutcomeExpired => {
+                            "Marks read expired"
+                        }
                         _ => "Marks unavailable",
                     });
                 }
