@@ -805,6 +805,8 @@ fn actor_motion_outfit_toggle_sends_mount_action_independently_of_selection()
     Ok(())
 }
 
+#[path = "batch19_preview.rs"]
+mod batch19_preview;
 #[path = "gallery_tests.rs"]
 mod gallery_tests;
 #[path = "pointer_tests.rs"]
