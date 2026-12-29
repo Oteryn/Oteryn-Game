@@ -61,7 +61,7 @@ def build():
         )
         entry.update(
             teleport=position(32063, 31091, -7),
-            success_message="You cannot pass here outside the period from April 1 to May 1.",
+            success_message="You cannot pass here outside the period from April 1st to May 1st.",
             effects={"annual_window": {**SEASON, "outside": True}, "teleport_effect": 10},
         )
         rows.append(entry)
@@ -160,6 +160,7 @@ def main():
                            "effect": {"kind": "set_now"}}]
     claim["effects"].update(annual_window=SEASON, item_reward_cycle=COOLDOWN)
     claim["failure_message"] = "The pile of bones is empty."
+    claim["success_message"] = "You have found a tinder box."
     source = SCRIPTS + "actions_reward.lua:3-22"
     if source not in claim["sources"]:
         claim["sources"].append(source)
