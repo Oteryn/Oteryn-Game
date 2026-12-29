@@ -1,3 +1,4 @@
+use super::grace_expiry::pause_release;
 use super::*;
 #[cfg(test)]
 pub(in crate::gameplay_transport) use oteryn_gameplay_dispatch_core::gameplay_transport::composed_admission::HolderCheckoutProbe;
@@ -95,9 +96,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         // Keep preference through the existing release attempts, after any
         // combat hold has ended; a single busy read must not drop the demand.
-        let Ok(_foreground) = self.root.foreground_demand() else {
+        let Ok(demand) = self.root.foreground_demand() else {
             return GraceExpiryResult::Unknown;
         };
+        let mut foreground = Some(demand);
         let token = {
             if !self.settle_paid_quest_callbacks(session).await
                 || !self.end_door_calls(session).await
@@ -138,7 +140,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             match step {
                 ReleaseAttempt::Done(result) => return result,
                 ReleaseAttempt::Retry(_) | ReleaseAttempt::Unknown => {
-                    tokio::time::sleep(next_backoff()).await;
+                    pause_release(next_backoff(), &mut foreground).await;
+                    if foreground.is_none() {
+                        foreground = self.root.foreground_demand().ok();
+                    }
                 }
             }
         }

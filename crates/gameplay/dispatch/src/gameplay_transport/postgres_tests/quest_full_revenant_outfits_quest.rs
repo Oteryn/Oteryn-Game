@@ -1,5 +1,4 @@
-//! Slice through Malice and the blocked Mirrored Nightmare entrance.
-//! The World rejects the rightmost portal before the Soul War MoveEvent.
+//! Slice through Malice and the Mirrored Nightmare landing.
 //! Use the same pinned room and combat flow as w11_world_journeys.
 use super::fixture::{Harness, debug};
 use super::m01b_explore_fixtures::koshei::relocate;
@@ -9,7 +8,7 @@ use crate::content::bosses::activity_template::{
     PinnedActivitySourceRoom as Room, captured_boss_levers,
 };
 use crate::foundation::{
-    CommandId, CommandRef, ExactActorRef, GameSessionId, MovementLocalPosition, OwnerDamageCommand,
+    ChannelContentPin, CommandId, CommandRef, ExactActorRef, GameSessionId, OwnerDamageCommand,
     RuntimeScopeRefV1,
 };
 use crate::gameplay_transport::connection::AdmittedSession;
@@ -94,31 +93,60 @@ async fn journey(admin: String) -> TestResult {
     ))?;
     let hunts: [[[i32; 3]; 2]; 5] = serde_json::from_value(entrances["hunts"].clone())?;
 
-    let (scene, world, entry_pin) =
-        super::srx3_soul_war_world_fixture_fixtures::source_world_with_bundle(
-            MovementLocalPosition {
-                x: i32::from(start.x),
-                y: i32::from(start.y),
-                floor: -i16::from(start.floor),
-            },
+    // The fog portal has no native Item profile. Use the same Crystal
+    // collision fallback as the server when booting the pinned World.
+    let world_id = super::fixture::fence(1)?.runtime_scope.world_id();
+    let (controller, baseline) =
+        super::death_ml_loss_composed_fixtures::production_generation_with_pin(
+            world_id,
+            "content-1",
         )?;
-    let active = scene.controller.active().ok_or("active World generation")?;
+    let active = controller.active().ok_or("active World generation")?;
+    let world = super::qc_pinned_world::world(active.native_gameplay().ok_or("native gameplay")?)?;
+    let origin = super::quest_world_callbacks_fixtures::local(start);
+    let frame = world.frame_binding_digest(world_id);
+    let cells = world
+        .movement_cells(baseline.qualified_room().movement_cells())
+        .map_err(debug)?;
+    let world_room = baseline
+        .qualified_room()
+        .bundle_view(
+            cells,
+            frame,
+            world.map_revision_digest(),
+            crate::content::NativeEntryStart {
+                x: origin.x,
+                y: origin.y,
+                floor: origin.floor,
+            },
+        )
+        .ok_or("published World room")?;
+    let pin = ChannelContentPin::from_activation(
+        world_id,
+        active.activation_sequence(),
+        active.identity().server_artifact_digest(),
+        active.identity().client_artifact_digest(),
+        frame,
+        world.map_revision_digest(),
+        (origin.x, origin.y, origin.floor),
+    );
+    let entry_pin = baseline.into_channel_pin();
     let deps = Dependencies::with_content_and_capacity(
-        scene.pin.clone(),
-        scene.room.clone(),
+        pin.clone(),
+        world_room.clone(),
         crate::spell::cast::v1_spell_book().map_err(debug)?,
         16,
     )?;
     let mut rooms = Vec::new();
     for &(kind, _) in chain {
         let raw = active
-            .qualify_activity_source_room(&scene.room, kind)
+            .qualify_activity_source_room(&world_room, kind)
             .map_err(debug)?;
         let room = crate::gameplay_transport::activity_runtime::source_bundle::qualify(
             &raw,
             kind,
             active,
-            scene.pin.world_id(),
+            pin.world_id(),
             deps.admitted.channel_id,
         )
         .map_err(|_| format!("pinned destination {kind:?}"))?;
@@ -140,7 +168,7 @@ async fn journey(admin: String) -> TestResult {
     let mut owner = deps.owner(&h, &authority);
     owner.evidence = &evidence.evidence;
     owner.active_generation = Some(active);
-    owner.rooms = crate::gameplay_transport::SeamRooms::new(Some(&scene.room), Some(&scene.room));
+    owner.rooms = crate::gameplay_transport::SeamRooms::new(Some(&world_room), Some(&world_room));
     let catalogue = oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
         .map_err(debug)?;
     owner.quest_catalogue = Some(std::sync::Arc::new(catalogue.catalogue().clone()));
@@ -153,7 +181,7 @@ async fn journey(admin: String) -> TestResult {
     super::boss_activity_fixtures::issue_content_and_reset_with_runtime_pin(
         &h,
         &entry_pin,
-        &scene.pin,
+        &pin,
         world.map_revision(),
     )
     .await?;
@@ -232,7 +260,7 @@ async fn journey(admin: String) -> TestResult {
     );
     assert!(barrier.is_none());
 
-    fog_portal(&mut owner, &admitted, hunts[0], StepDisposition::Moved).await?;
+    fog_portal(&mut owner, &admitted, hunts[0]).await?;
     relocate(&owner, player, session, lever(key)?).await?;
     let (_, reply, barrier) =
         super::boss_activity_fixtures::exchange(&owner, &mut admitted, key, true)
@@ -304,8 +332,7 @@ async fn journey(admin: String) -> TestResult {
     assert!(state.first_taint_at.is_some());
 
     // Fandom, Soul War Quest/Spoiler: the rightmost portal leads to Greed.
-    // Do not relocate past the solid tile or manufacture a second taint.
-    fog_portal(&mut owner, &admitted, hunts[4], StepDisposition::Blocked).await?;
+    fog_portal(&mut owner, &admitted, hunts[4]).await?;
     let session = admitted.game_session_id;
     let fence = current(&owner, session).await?;
     assert_eq!(
@@ -348,7 +375,6 @@ async fn fog_portal(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &AdmittedSession,
     [[x, y, z], destination]: [[i32; 3]; 2],
-    expected: StepDisposition,
 ) -> TestResult {
     let player = admitted.runtime_actor.ok_or("World player")?;
     let session = admitted.game_session_id;
@@ -372,7 +398,11 @@ async fn fog_portal(
     let (step, _) = owner
         .ordinary_paced_step(player, session, StepDirection::South, Some(before), None)
         .await;
-    assert_eq!(step.disposition, expected, "fog portal at {x},{y},{z}");
+    assert_eq!(
+        step.disposition,
+        StepDisposition::Moved,
+        "fog portal at {x},{y},{z}"
+    );
     assert!(owner.settle_step_publications(player, session).await);
     let at = owner
         .runtime
@@ -381,12 +411,7 @@ async fn fog_portal(
         .read_actor_position(player)
         .map_err(debug)?
         .position();
-    let landing = if expected == StepDisposition::Moved {
-        destination
-    } else {
-        [x, y - 1, z]
-    };
-    assert_eq!([at.x, at.y, i32::from(at.floor)], landing);
+    assert_eq!([at.x, at.y, i32::from(at.floor)], destination);
     Ok(())
 }
 

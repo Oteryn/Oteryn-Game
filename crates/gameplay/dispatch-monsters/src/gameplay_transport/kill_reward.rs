@@ -2098,7 +2098,11 @@ impl<H: MonsterHost> MonsterOwner<'_, '_, '_, '_, H> {
             .await
             {
                 Ok(corpse) => {
-                    self.states.loop_ground.invalidate();
+                    self.states.loop_ground.corpse_laid(
+                        self.active_generation
+                            .and_then(|active| active.native_gameplay()),
+                        Some((&body.production_key, &body.revision_ref)),
+                    );
                     let loot = Ok(Some(CommittedCorpseLoot {
                         corpse,
                         entries: Vec::new(),

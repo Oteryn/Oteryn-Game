@@ -438,6 +438,10 @@ const TIBIA_TALES_WITH_ARITO_ENTRANCE: DefinitionHash =
 const TIBIA_TALES_AFTER_QUEST_AUDIT: DefinitionHash =
     hash(b"2789ae6b0907bb9aeda4278b7af3956c744e6c5d2d74018dede2bfd367dc3578");
 
+// The quest repair batch changes the Tibia Tales routes. Measured without the hidden-threats
+// and fountain additions (tibia_tales_before_fountain).
+const TIBIA_TALES_AFTER_QUEST_REPAIR: DefinitionHash =
+    hash(b"1ea58d5dbc5bd3439472f384028a1ae745436e5dad34b23cbf5d82ebfbcf7416");
 fn is_content_train_successor(
     quest: &str,
     current: DefinitionHash,
@@ -449,7 +453,9 @@ fn is_content_train_successor(
 
 fn is_successor(quest: &str, current: DefinitionHash, active: Option<DefinitionHash>) -> bool {
     active == Some(current)
-        || (quest == TIBIA_TALES && active == Some(TIBIA_TALES_AFTER_QUEST_AUDIT))
+        || (quest == TIBIA_TALES
+            && (active == Some(TIBIA_TALES_AFTER_QUEST_AUDIT)
+                || active == Some(TIBIA_TALES_AFTER_QUEST_REPAIR)))
         || (quest == TIBIA_TALES
             && current != TIBIA_TALES_WITH_ARITO_ENTRANCE
             && (active == Some(TIBIA_TALES_WITH_ARITO_ENTRANCE)
@@ -512,7 +518,8 @@ fn before_hidden_threats(catalogue: &QuestStateCatalogue) -> Option<DefinitionHa
     .definition_hash(TIBIA_TALES)?;
     (previous == TIBIA_TALES_WITH_LIONS_ROCK
         || previous == TIBIA_TALES_WITH_ARITO_ENTRANCE
-        || previous == TIBIA_TALES_AFTER_QUEST_AUDIT)
+        || previous == TIBIA_TALES_AFTER_QUEST_AUDIT
+        || previous == TIBIA_TALES_AFTER_QUEST_REPAIR)
         .then_some(previous)
 }
 
@@ -928,10 +935,10 @@ mod tests {
         hash(b"cab96523f101dda9dea22ea0b0c6b3a88054c5c5f71949e5f93f205fac1495f6");
     const HERO_OF_RATHLETON_BEFORE_REWARD_CORRECTION: DefinitionHash =
         hash(b"a124f146976b28bfedba9bf73d43e425fed9267ba60e7c23a523faba0bd11b38");
-    // q115 Hero of Rathleton shared trials after the corrected reward, measured on
-    // the q115 integration with the merged definition shards.
-    const HERO_OF_RATHLETON_SHARED_TRIALS: DefinitionHash =
-        hash(b"0ba7b36bde5611b04e7c98ddacb31c03b6968c4978c715a540e20485d695fa20");
+    // Hero of Rathleton after the quest repair batch, measured with
+    // load_embedded_quest_state.
+    const HERO_OF_RATHLETON_AFTER_QUEST_REPAIR: DefinitionHash =
+        hash(b"ed52b1feedfac1a73c33db7be8b28f18d3026055afa1dd592e90ebfc2ceee40e");
     const OUTFITS_BEFORE_SHAMAN_ADDONS: DefinitionHash =
         hash(b"a9f70bb9fb2d498c4b82ff905d5b51dc774eb99e51d4701d651971dc15fb5831");
     // q115 Druid Griffinclaw (16fbd31e55) adds one world transition to the Dream Warden
@@ -1163,11 +1170,16 @@ mod tests {
     fn iceberg_raid_journey_allows_the_staging_survey_save() -> Result<(), String> {
         let state =
             loader::load_embedded_quest_state("content-1").map_err(|error| format!("{error:?}"))?;
-        let (quest, current, previous) = gameplay_predecessors()
-            .find(|row| row.0 == "oteryn:quest.authored.chakoya_iceberg_mini_world_change")
-            .ok_or("Chakoya Iceberg row")?;
-        assert_eq!(state.catalogue().definition_hash(quest), Some(current));
-        assert!(npc_rules::legacy_defaults(state.catalogue(), quest, &previous[0]).is_some());
+        let quest = "oteryn:quest.authored.chakoya_iceberg_mini_world_change";
+        let (_, _, previous) = gameplay_predecessors()
+            .chain(authored_gameplay_predecessors())
+            .find(|row| row.0 == quest && state.catalogue().definition_hash(quest) == Some(row.1))
+            .ok_or("current Chakoya Iceberg row")?;
+        // dcc9003ce8ad is the staging survey pin.
+        let staging = hash(b"dcc9003ce8adaa91ab3c64f09d851ad985a939736cee59f41af9d89340d9c8e4");
+        for pin in previous.iter().chain([&staging]) {
+            assert!(npc_rules::legacy_defaults(state.catalogue(), quest, pin).is_some());
+        }
         Ok(())
     }
 
@@ -1455,12 +1467,12 @@ mod tests {
         let main = hash(b"8d75517e41359a25abea653c8fd44fa5b4d2768c1470d9acaa9442b73f543065");
         assert_eq!(
             tibia_tales_before_fountain(&catalogue),
-            Some(TIBIA_TALES_AFTER_QUEST_AUDIT)
+            Some(TIBIA_TALES_AFTER_QUEST_REPAIR)
         );
         // Both reconstructions strip both addition sets; Lions Rock stays admitted below.
         assert_eq!(
             before_hidden_threats(&catalogue),
-            Some(TIBIA_TALES_AFTER_QUEST_AUDIT)
+            Some(TIBIA_TALES_AFTER_QUEST_REPAIR)
         );
         assert!(
             npc_rules::legacy_defaults(&catalogue, quest, &TIBIA_TALES_WITHOUT_ARITO_REFERRAL)
@@ -1479,6 +1491,7 @@ mod tests {
             (TIBIA_TALES_WITH_PHYSICAL_JOURNEYS, true),
             (TIBIA_TALES_WITH_ARITOS_TASK, true),
             (TIBIA_TALES_AFTER_QUEST_AUDIT, true),
+            (TIBIA_TALES_AFTER_QUEST_REPAIR, true),
             ([0x5a; 32], false),
         ] {
             catalogue.predecessors.remove(quest);
@@ -1499,6 +1512,7 @@ mod tests {
                         | TIBIA_TALES_WITH_PHYSICAL_JOURNEYS
                         | TIBIA_TALES_WITH_ARITOS_TASK
                         | TIBIA_TALES_AFTER_QUEST_AUDIT
+                        | TIBIA_TALES_AFTER_QUEST_REPAIR
                 )
             );
             assert_eq!(
@@ -1511,6 +1525,7 @@ mod tests {
                         | TIBIA_TALES_WITH_PHYSICAL_JOURNEYS
                         | TIBIA_TALES_WITH_ARITOS_TASK
                         | TIBIA_TALES_AFTER_QUEST_AUDIT
+                        | TIBIA_TALES_AFTER_QUEST_REPAIR
                 )
             );
         }
@@ -1988,7 +2003,7 @@ mod tests {
         let hero = "oteryn:quest.hero_of_rathleton_quest";
         assert_eq!(
             catalogue.definition_hash(hero),
-            Some(HERO_OF_RATHLETON_SHARED_TRIALS)
+            Some(HERO_OF_RATHLETON_AFTER_QUEST_REPAIR)
         );
         assert_eq!(
             npc_rules::legacy_defaults(

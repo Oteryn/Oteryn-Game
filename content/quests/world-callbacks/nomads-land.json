@@ -237,9 +237,9 @@
       "storage": [
         {
           "track": "oteryn:quest-progress/quest/u8_1/tibia_tales/aritos_task",
-          "minimum": 2,
+          "minimum": 3,
           "maximum": 3,
-          "set": 2,
+          "set": 3,
           "preserve": true
         },
         {
@@ -257,6 +257,7 @@
         "scripted_teleport": true
       },
       "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/arito.lua:97-105:sha256:72036db5c28bae5fabb54a43657cb83f57a550665def3fc01b33357a652d79f1",
         "https://tibia.fandom.com/index.php?curid=22842&oldid=1002600",
         "content/world/placements/region-z07-x129-y128.b3",
         "content/world/placements/region-z09-x129-y128.b3",

@@ -58,8 +58,13 @@ fn tile(Position { x, y, floor }: Position) -> TilePos {
 
 async fn play(h: &Harness, open: bool) -> TestResult {
     // May 1 (inclusive) and June 1, matching the two Berlin save fixtures.
-    h.root
-        .set_test_quest_clock(if open { 1_777_593_600 } else { 1_780_315_200 })?;
+    // The fixture clock installs once, so the closed season holds a scoped one until it moves.
+    let closed_season = if open {
+        h.root.set_test_quest_clock(1_777_593_600)?;
+        None
+    } else {
+        Some(h.root.scoped_test_quest_clock(1_780_315_200)?)
+    };
     let lowered = load_embedded_quest_state("content-1").map_err(debug)?;
     let callbacks = world_callbacks::load_for(lowered.catalogue())?;
     let row = |key: &str| {
@@ -203,6 +208,7 @@ async fn play(h: &Harness, open: bool) -> TestResult {
     } else {
         assert_eq!(position(&owner, actor).await?, local(landing));
         // Isolate the save predicate from the UTC use window for a stranded player.
+        drop(closed_season);
         h.root.set_test_quest_clock(1_777_593_600)?;
     }
     assert_eq!(stage(h, track).await?, None);
@@ -249,7 +255,18 @@ async fn play(h: &Harness, open: bool) -> TestResult {
         .bind(&grant)
         .fetch_one(&h.pool)
     };
+    let account = id(40);
+    let icy_glare = || {
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM game_account_achievements
+             WHERE account_id=encode($1,'hex')::uuid AND achievement_key=$2",
+        )
+        .bind(account.as_slice())
+        .bind("oteryn:achievement/icy_glare")
+        .fetch_one(&h.pool)
+    };
     assert_eq!(unlocks().await?, 0);
+    assert_eq!(icy_glare().await?, 0);
     assert_eq!(quantity(h, tinder).await?, 0);
     claim(&mut owner, &mut admitted, bones, UseDisposition::Committed).await?;
     assert_eq!(stage(h, track).await?, Some(bones.storage[0].set));
@@ -345,6 +362,7 @@ async fn play(h: &Harness, open: bool) -> TestResult {
                 Some(melt.storage[0].set)
             );
             assert_eq!(unlocks().await?, i64::from(final_melt));
+            assert_eq!(icy_glare().await?, i64::from(final_melt));
         }
         if !replay {
             let map = owner.bundle_map().ok_or("map")?;
@@ -353,6 +371,7 @@ async fn play(h: &Harness, open: bool) -> TestResult {
             assert_eq!(map.facts.expire_movement_items(due), 1);
         }
         assert_eq!(unlocks().await?, 1);
+        assert_eq!(icy_glare().await?, 1);
         assert_eq!(stage(h, &ice.storage[0].track).await?, Some(1));
     }
     Ok(())

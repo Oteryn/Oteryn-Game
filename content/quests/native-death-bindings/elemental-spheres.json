@@ -93,6 +93,27 @@
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:elemental_spheres/creaturescripts_overlord_kill.lua:2-5,24-26"
       ]
+    },
+    {
+      "creature": "oteryn:creature.spirit_overlord",
+      "transition": "oteryn:quest-transition/elemental-spheres/spirit-overlord-death",
+      "effects": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_2/elemental_spheres/boss_storage",
+          "default": -1,
+          "from": {
+            "kind": "lt",
+            "value": 1
+          },
+          "set": 1
+        }
+      ],
+      "room": null,
+      "define_transition": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:elemental_spheres/creaturescripts_overlord_kill.lua:2-5,24-26",
+        "https://tibia.fandom.com/wiki/Elemental_Spheres_Quest/Spoiler#The_Elemental_Sphere"
+      ]
     }
   ]
 }

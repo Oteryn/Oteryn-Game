@@ -16,6 +16,8 @@
 //! The kill block, skull, unjustified points and revenge marks are written by the death
 //! transaction (PVP-DEATH-1), not here.
 
+mod due_look;
+
 use super::character_authority::{
     CharacterAuthorityError, ReconciledCharacterAuthority, assert_recovery_fence,
     current_gameplay_fence_in_transaction,

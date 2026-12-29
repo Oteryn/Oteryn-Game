@@ -82,6 +82,7 @@
         "oteryn:quest-progress/crystalserver/kv/nest-timer",
         "oteryn:quest-progress/crystalserver/kv/rottinwood-corpsecount",
         "oteryn:quest-progress/crystalserver/kv/rottinwood-trap-count",
+        "oteryn:quest-progress/rottin-wood/fake-feet-delivered",
         "oteryn:quest-progress/rottin-wood/net-replacements"
       ]
     }

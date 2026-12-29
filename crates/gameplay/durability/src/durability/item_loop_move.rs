@@ -3265,7 +3265,7 @@ impl DurabilityRoot {
     }
 
     /// Historical root hint for a bounded external container path. The view
-    /// reader must revalidate this exact root and placement under its locks.
+    /// reader must prove this exact root and placement again.
     pub async fn read_item_loop_ground_container_root(
         &self,
         recovery: &ReconciledCharacterAuthority<'_, '_>,
@@ -3276,26 +3276,21 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
         let world = fence.runtime_scope.world_id();
-        self.issue_semantic_pass_in_turn()
-            .await?
-            .run(move |holder, deadline| {
-                Box::pin(async move {
-                    let mut tx = super::db::begin_semantic_transaction(holder, deadline).await?;
-                    assert_recovery_fence(&mut tx, &record).await?;
-                    let root = ground_container_path(&mut tx, world, container)
-                        .await?
-                        .and_then(|path| path.last().copied());
-                    super::db::commit_semantic_read(tx, deadline).await?;
-                    Ok(root)
-                })
+        self.run_look_in_turn(record, move |tx| {
+            Box::pin(async move {
+                Ok(ground_container_path(tx, world, container)
+                    .await?
+                    .and_then(|path| path.last().copied()))
             })
-            .await
+        })
+        .await
     }
 
     /// Container below a proven Ground root at the exact owner-observed placement. This
-    /// is view data only: the caller checks current session and reach under its
-    /// Channel lane; a subsequent text write must reacquire every custody fence.
-    /// Ancestry is bounded, locked in UUID order and reread after lock waits.
+    /// is view data only: the caller checks the current session and reach again after
+    /// it, and a subsequent text write must reacquire every custody fence.
+    /// Ancestry is bounded. One snapshot shows custody and contents together, so the
+    /// look takes no lock and needs no write connection.
     /// Houses and corpse/reward roots remain unavailable.
     pub async fn read_item_loop_ground_container(
         &self,
@@ -3310,51 +3305,12 @@ impl DurabilityRoot {
             .map_err(|_| DurabilityError::Unavailable)?;
         let world = fence.runtime_scope.world_id();
         let (scope_kind, channel, instance) = ground_scope_columns(fence.runtime_scope);
-        self.issue_semantic_pass_in_turn().await?.run(move |holder, deadline| {
+        self.run_look_in_turn(record, move |tx| {
             Box::pin(async move {
-                let mut tx = super::db::begin_semantic_transaction(holder, deadline).await?;
-                assert_recovery_fence(&mut tx, &record).await?;
-                let Some(path) = ground_container_path(&mut tx, world, container).await? else {
+                let Some(path) = ground_container_path(tx, world, container).await? else {
                     return Ok(None);
                 };
                 if path.last() != Some(&root) {
-                    return Ok(None);
-                }
-                let mut sorted = path.clone();
-                sorted.sort_unstable();
-                // A concurrent move must finish before we read custody. All
-                // item locks precede the Ground owner lock, as in the text owner.
-                for item in sorted {
-                    sqlx::query("SELECT item_instance_id FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid FOR SHARE")
-                        .bind(item.as_slice()).fetch_one(&mut *tx).await?;
-                }
-                // Ground rows have no runtime UPDATE grant: retain the existing
-                // location-owner lock rather than FOR SHARE on the Ground table.
-                // Keep the key-33 acquisition in this inventoried read-only owner.
-                // Channel bytes stay unchanged; Instance uses its tagged assignment key.
-                let mut key = Vec::with_capacity(33);
-                match fence.runtime_scope {
-                    crate::foundation::RuntimeScopeRefV1::Channel {
-                        world_id,
-                        channel_id,
-                    } => {
-                        key.extend_from_slice(world_id.as_bytes());
-                        key.extend_from_slice(channel_id.as_bytes());
-                    }
-                    crate::foundation::RuntimeScopeRefV1::Instance {
-                        world_id,
-                        instance_id,
-                    } => {
-                        key.push(super::runtime_scope_assignment::assignment_scope_key(fence.runtime_scope)[0]);
-                        key.extend_from_slice(world_id.as_bytes());
-                        key.extend_from_slice(&instance_id);
-                    }
-                }
-                sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended(encode($1,'hex'),33))")
-                    .bind(key)
-                    .execute(&mut *tx)
-                    .await?;
-                if ground_container_path(&mut tx, world, container).await?.as_ref() != Some(&path) {
                     return Ok(None);
                 }
                 let row = sqlx::query(
@@ -3370,25 +3326,24 @@ impl DurabilityRoot {
                         AND (g.spatial_position,g.map_revision,g.content_revision,g.native_room_placement_context) \
                             = ($5,$6,$7,$8) \
                         AND (game_item_loop_drop_ref(g.corpse_ref) \
-                             OR game_monster_item_push_ground_current(i.item_instance_id) OR game_item_loop_map_mint_source(i.item_instance_id) OR game_item_action_ground_source(i.item_instance_id) OR game_item_map_harvest_source(i.item_instance_id) OR game_item_quest_floor_reward_source(i.item_instance_id)) \
-                      FOR SHARE OF i, target",
+                             OR game_monster_item_push_ground_current(i.item_instance_id) OR game_item_loop_map_mint_source(i.item_instance_id) OR game_item_action_ground_source(i.item_instance_id) OR game_item_map_harvest_source(i.item_instance_id) OR game_item_quest_floor_reward_source(i.item_instance_id))",
                 )
                 .bind(root.as_slice()).bind(world.as_bytes().as_slice())
                 .bind(channel.map(|id| id.to_vec())).bind(fence.scope_ownership_generation.get().to_string())
                 .bind(&ground.spatial_position).bind(&ground.map_revision)
                 .bind(&ground.content_revision).bind(&ground.placement_context).bind(container.as_slice())
                 .bind(scope_kind).bind(instance.map(|id| id.to_vec()))
-                .fetch_optional(&mut *tx).await?;
+                .fetch_optional(&mut **tx).await?;
                 let read = match row {
                     None => None,
                     Some(row) => {
-                        let entries = match load_nested_entries(&mut tx, container).await {
+                        let entries = match load_nested_entries(tx, container).await {
                             Ok(entries) => entries,
                             Err(LoopError::Durability(error)) => return Err(error),
                             Err(LoopError::Database(error)) => return Err(error.into()),
                             Err(LoopError::Refused(_)) => return Err(DurabilityError::InvalidStoredState),
                         };
-                        let fluids = super::item_transfer::load_fluids(&mut tx, &entries).await?;
+                        let fluids = super::item_transfer::load_fluids(tx, &entries).await?;
                         Some(LoopContainer {
                             container: InventoryItem {
                                 item_instance_id: container,
@@ -3402,7 +3357,6 @@ impl DurabilityRoot {
                         })
                     }
                 };
-                super::db::commit_semantic_read(tx, deadline).await?;
                 Ok(read)
             })
         }).await
@@ -3439,6 +3393,60 @@ impl DurabilityRoot {
     ) -> std::result::Result<Vec<LoopGroundItem>, DurabilityError> {
         self.read_item_loop_ground_for_scope_inner(scope, GroundRows::Observed)
             .await
+    }
+
+    /// Every definition that lies on each cell of `scope`, whatever its source or lifecycle is:
+    /// what a step onto the cell could meet. On a read connection; it decides no write.
+    pub async fn observe_step_ground(
+        &self,
+        scope: RuntimeScopeRefV1,
+    ) -> std::result::Result<Vec<(Vec<u8>, TypedDefinitionRef)>, DurabilityError> {
+        let world = scope.world_id();
+        let (scope_kind, channel, instance) = ground_scope_columns(scope);
+        self.run_read_in_turn(true, &mut (), move |holder, deadline, _| {
+            Box::pin(async move {
+                let mut tx = super::db::begin_observation_transaction(holder, deadline).await?;
+                let bound = super::item_mint::PERMANENT_REMAINS_MAX
+                    + ITEM_LOOP_CHANNEL_DROPS_MAX
+                    + super::field_removal::CHANNEL_FIELDS_MAX
+                    + super::item_mint::COMBAT01_CORPSES_PER_SCOPE_MAX
+                    + super::item_mint::KOSHEI_REMAINS_HEADROOM;
+                let rows = sqlx::query(
+                    "SELECT DISTINCT g.spatial_position, i.definition_family, \
+                            i.definition_production_key, i.definition_revision_ref \
+                       FROM game_item_ground_locations g \
+                       JOIN game_item_instances i USING (item_instance_id, world_id) \
+                      WHERE g.world_id = encode($1,'hex')::uuid AND g.scope_kind = $4 \
+                        AND g.channel_id IS NOT DISTINCT FROM encode($2,'hex')::uuid \
+                        AND g.instance_id IS NOT DISTINCT FROM encode($5,'hex')::uuid \
+                      LIMIT $3",
+                )
+                .bind(world.as_bytes().as_slice())
+                .bind(channel.map(|id| id.to_vec()))
+                .bind(bound + 1)
+                .bind(scope_kind)
+                .bind(instance.map(|id| id.to_vec()))
+                .map(|row| -> Result<_, DurabilityError> {
+                    Ok((
+                        row.try_get("spatial_position")?,
+                        TypedDefinitionRef {
+                            family: row.try_get("definition_family")?,
+                            production_key: row.try_get("definition_production_key")?,
+                            revision_ref: row.try_get("definition_revision_ref")?,
+                        },
+                    ))
+                })
+                .fetch_all(&mut *tx)
+                .await?;
+                let items = rows.into_iter().collect::<Result<Vec<_>, _>>()?;
+                if i64::try_from(items.len()).map_or(true, |count| count > bound) {
+                    return Err(DurabilityError::InvalidStoredState);
+                }
+                super::db::commit_semantic_read(tx, deadline).await?;
+                Ok(items)
+            })
+        })
+        .await
     }
 
     /// Read receipt-backed custody after a sculpture transaction has resolved.

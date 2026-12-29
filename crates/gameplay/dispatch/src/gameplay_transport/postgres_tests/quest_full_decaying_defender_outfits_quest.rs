@@ -3,7 +3,7 @@
 //! Campaign credit comes from native deaths, including the first Bakragore win.
 use super::fixture::{Harness, debug};
 use super::kill_reward_e2e_fixtures::scenario_thread::run_async_with_stack;
-use super::qengine_voucher_stories_fixtures::{mask, mint, quantity, use_native};
+use super::qengine_voucher_stories_fixtures::{mask, quantity, use_native};
 use super::soul_war_fixtures::current;
 use super::w11_chain::prerequisite;
 use super::w11_journey_session as session_fixture;
@@ -51,6 +51,20 @@ fn decaying_defender_outfits_full_journey() -> TestResult {
             stacks.push((crystal.production_key(), i64::try_from(quantity)?));
             coins -= quantity;
         }
+        // The accessories are market items, so they are part of the starting inventory too.
+        let callbacks = oteryn_gameplay_quests::quest::reward_callbacks::load()?;
+        let accessory = |bit| -> TestResult<&str> {
+            let stage = callbacks
+                .iter()
+                .find(|c| {
+                    c.quest == "oteryn:quest.decaying_defender_outfits_quest"
+                        && c.outfit.as_ref().is_some_and(|o| o.addons == bit)
+                })
+                .ok_or("outfit stage")?;
+            Ok(stage.carried_item.as_deref().ok_or("accessory")?)
+        };
+        let (wood_key, geode_key) = (accessory(1)?, accessory(2)?);
+        stacks.extend([(wood_key, 1), (geode_key, 1), (geode_key, 1)]);
         super::item_look_fixtures::seed_main_backpack(&h, &stacks).await?;
         sqlx::query(
             "INSERT INTO game_type2_audit_activation VALUES(1,now()) ON CONFLICT (id) DO NOTHING",
@@ -239,23 +253,13 @@ fn decaying_defender_outfits_full_journey() -> TestResult {
             .ok_or("USE capabilities")?;
         admitted.item_fence = Some(current(&owner, session).await?.item_fence());
         owner.admit_quest_session(&admitted).await;
-        let callbacks = oteryn_gameplay_quests::quest::reward_callbacks::load()?;
-        let item = |bit| -> TestResult<u16> {
-            let stage = callbacks
-                .iter()
-                .find(|c| {
-                    c.quest == "oteryn:quest.decaying_defender_outfits_quest"
-                        && c.outfit.as_ref().is_some_and(|o| o.addons == bit)
-                })
-                .ok_or("outfit stage")?;
-            Ok(stage
-                .carried_item
-                .as_deref()
-                .and_then(|s| s.strip_prefix("oteryn:item.tibia.i"))
+        let item = |key: &str| -> TestResult<u16> {
+            Ok(key
+                .strip_prefix("oteryn:item.tibia.i")
                 .ok_or("accessory")?
                 .parse()?)
         };
-        let (wood, geode) = (item(1)?, item(2)?);
+        let (wood, geode) = (item(wood_key)?, item(geode_key)?);
         // Crystal 201189f8 usable_outfit_items.lua:29-31.
         assert_eq!((wood, geode), (43899, 43900));
         let key = "oteryn:outfit.decaying_defender";
@@ -265,10 +269,6 @@ fn decaying_defender_outfits_full_journey() -> TestResult {
         ).fetch_one(&h.pool)
         };
         mask(&owner, &admitted, key, 0).await?;
-        let mut ordinal = 99000;
-        for accessory in [wood, geode, geode] {
-            mint(&owner, &admitted, accessory, 1, &mut ordinal).await?;
-        }
         use_native(&owner, &mut admitted, geode, Rejected).await?;
         assert_eq!(quantity(&h, geode).await?, 2);
         let premium = owner.premium_coordinator.take();

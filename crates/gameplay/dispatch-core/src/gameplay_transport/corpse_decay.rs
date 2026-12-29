@@ -212,7 +212,7 @@ impl AdmissionOwners<'_, '_, '_> {
             corpse.loop_ground_spatial_position.is_some()
                 && gone.contains(&corpse.corpse_item_instance_id)
         }) {
-            self.states.loop_ground.invalidate();
+            self.states.loop_ground.invalidate_items();
         }
         live.retain(|item| !gone.contains(item));
         let retired = !gone.is_empty();
@@ -289,7 +289,7 @@ impl AdmissionOwners<'_, '_, '_> {
             for corpse in &schedule.corpses {
                 if !live.contains(&corpse.corpse_item_instance_id) {
                     if !schedule.complete {
-                        self.states.loop_ground.invalidate();
+                        self.states.loop_ground.invalidate_items();
                         let _ = runtime
                             .set_corpse_item_ground_position(corpse.corpse_item_instance_id, None);
                     }

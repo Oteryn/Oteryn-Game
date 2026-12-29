@@ -270,7 +270,7 @@
     {"npc": "oteryn:npc.seymour", "note": "TIBIAWIKI_STRUCTURED: Present Quest/Spoiler, Seymour transcript.", "roles": ["name_templates"], "late_opening": {"greet": "Hello, |PLAYERNAME|. Welcome to the Academy of Rookgaard. May I sign you up as a student?", "farewell": "Good bye, |PLAYERNAME|! And remember: No running up and down in the academy!"}},
     {"npc": "oteryn:npc.shirtalis_of_the_summer_court", "roles": ["regional"]},
     {"npc": "oteryn:npc.sholley", "dark_trails": {"greet_reply": "sholley:83"}},
-    {"npc": "oteryn:npc.sinatuki", "roles": ["literal_shop_focus"]},
+    {"npc": "oteryn:npc.sinatuki", "roles": ["literal_shop_focus"], "greet_override": "Sajoq, jinuma!", "source": "https://tibia.fandom.com/index.php?title=Sinatuki_Quest/Spoiler&oldid=1003500"},
     {"npc": "oteryn:npc.skjaar", "roles": ["regional"]},
     {"npc": "oteryn:npc.snake_eye", "reward_greet": "Hi |PLAYERNAME|. Come in and have a drink."},
     {"npc": "oteryn:npc.spectulus", "roles": ["native_caller_only", "quest_greeting_held"]},

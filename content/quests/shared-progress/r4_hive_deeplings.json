@@ -96,7 +96,20 @@
       "track": "oteryn:quest-progress/hive/kollos",
       "active_track": "oteryn:quest-progress/hive/kollos-active",
       "required": 9,
-      "achievement_progress": []
+      "achievement_progress": [
+        [
+          "oteryn:achievement/guard_killer",
+          10
+        ],
+        [
+          "oteryn:achievement/hive_infiltrator",
+          50
+        ],
+        [
+          "oteryn:achievement/exterminator",
+          100
+        ]
+      ]
     },
     {
       "key": "oteryn:quest-transition/hive/monolith-turn-in",

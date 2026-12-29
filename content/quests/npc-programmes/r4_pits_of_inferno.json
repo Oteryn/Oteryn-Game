@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "rows": [
+    {
+      "kind": "additive_legacy",
+      "quest": "oteryn:quest.the_pits_of_inferno_quest",
+      "program": "oteryn:quest-npc-program.pits-of-inferno"
+    },
+    {
+      "kind": "runtime",
+      "program": "oteryn:quest-npc-program.pits-of-inferno"
+    }
+  ]
+}

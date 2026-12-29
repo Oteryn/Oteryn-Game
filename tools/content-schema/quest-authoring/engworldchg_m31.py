@@ -256,7 +256,11 @@ def expected(root=ROOT):
 
     p = programs["kingsday"]
     p["achievement"] = "oteryn:achievement/loyal_subject"
-    world(p, "royal-visit", position(32309, 32173, 6), 464, (-1, 0), 1, ["s1"], trigger="step_in")
+    # https://tibia.fandom.com/wiki/Loyal_Subject requires attendance during Kingsday.
+    p["mode"] = "reset_bound"
+    p["reset_gate"] = {"key": p["key"]}
+    visit = world(p, "royal-visit", position(32309, 32173, 6), 464, (-1, 0), 1, ["s1"], trigger="step_in")
+    visit["world_change"] = p["reset_gate"]["key"]
     npc(p, "greeting", "king_tibianus", "hail the king", (1, 1), 3, ["s2", "s3"],
         achievement=p["achievement"], completes=True)
 

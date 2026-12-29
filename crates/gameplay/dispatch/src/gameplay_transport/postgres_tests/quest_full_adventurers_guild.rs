@@ -635,6 +635,28 @@ async fn hunt(
                     .eq(expected)
             });
         assert!(valid, "round {round}: {minted:?}");
+        // The Great Dragon Hunt Quest/Spoiler, Method. A gem bundle has
+        // three item instances but produces one line for the entire reward.
+        let description = match minted.first().map(|(key, _, _)| key.as_str()) {
+            Some("oteryn:item.tibia.i3035") => "some platinum coins",
+            Some("oteryn:item.tibia.i3029") => "some gems",
+            Some("oteryn:item.tibia.i3089") => "a precious ring",
+            Some("oteryn:item.tibia.i3039") => "a red gem",
+            Some("oteryn:item.tibia.i237") => "some mana potions",
+            Some("oteryn:item.tibia.i236") => "some health potions",
+            _ => return Err("unknown hoard reward".into()),
+        };
+        let expected = format!(
+            "It is impossible to take along all of the treasures here. But you pick out {description}"
+        );
+        let lines = owner.states.chat.drain(admitted.game_session_id);
+        assert_eq!(
+            lines.iter().filter(|line| matches!(line,
+                oteryn_protocol_oteryn::chat::ChatLine::Private { text, .. } if text == &expected
+            )).count(),
+            1,
+            "hoard feedback for round {round}"
+        );
         let grants: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM game_account_achievements WHERE achievement_key=$1",
         )

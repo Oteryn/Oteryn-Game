@@ -390,7 +390,8 @@ async fn exercise(h: &Harness) -> TestResult {
     stage(h, 7, "mission02", 4).await?;
     assert_eq!(progress(h, REVOLUTION, "spy_building_03").await?, 1);
 
-    arrive(&owner, &admitted, south(tome)).await?;
+    // The tile south of this chest is solid wall 10148; the floor to its west is open.
+    arrive(&owner, &admitted, at(tome.x - 1, tome.y, tome.floor)).await?;
     assert_eq!(quantity(h, 10217).await?, 0);
     use_object(&mut owner, &mut admitted, tome, 1).await?;
     assert_eq!(quantity(h, 10217).await?, 1);

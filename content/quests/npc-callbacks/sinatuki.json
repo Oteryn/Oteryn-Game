@@ -420,19 +420,21 @@
         "Jinuma, suvituka siq chuqua!! Nguraka, nguraka! <happily takes the food from you>"
       ],
       "sources": [
+        "https://tibia.fandom.com/index.php?title=Sinatuki_Quest&oldid=842457",
         "https://tibia.fandom.com/index.php?title=Sinatuki_Quest/Spoiler&oldid=1003500",
         "https://tibia.fandom.com/index.php?title=Jamjam&oldid=844221",
         "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/sinatuki.lua"
       ],
+      "requires_premium": true,
       "requires": [
         {
           "track": "oteryn:quest-progress/quest/u8_0/barbarian_test/questline",
-          "minimum": 3,
+          "minimum": 8,
           "maximum": 8
         },
         {
           "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/questline",
-          "minimum": 5,
+          "minimum": 20,
           "maximum": 44
         }
       ],

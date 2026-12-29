@@ -160,9 +160,7 @@ impl<H: MovementHost> MovementOwner<'_, '_, '_, '_, H> {
             {
                 return None;
             }
-            let copy = (!observation)
-                .then(|| self.worn_copy_for(&runtime, &states, actor, session))
-                .flatten();
+            let copy = self.worn_copy_for(&runtime, &states, actor, session);
             let position = runtime.read_actor_position(actor).ok()?;
             if position.context() != runtime.pinned_movement_context()
                 || source.source_digest() != runtime.content_pin().server_artifact_digest()

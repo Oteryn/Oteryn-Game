@@ -2514,7 +2514,7 @@ pub(super) fn valid(callback: &Callback) -> bool {
                 || !callback.item_on_target.as_ref().is_some_and(|tool| {
                     tool.selected_instance
                         && (tool.replacement.as_deref() == Some(FACTS.charge_tool)
-                            || (tool.reusable && tool.item == FACTS.charge_tool))
+                            || tool.item == FACTS.charge_tool)
                 })
                 || rule.minimum.x > rule.maximum.x
                 || rule.minimum.y > rule.maximum.y

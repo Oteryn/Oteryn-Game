@@ -243,6 +243,385 @@
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/wrath_of_the_emperor/actions_mission10_a_message_of_freedom_sceptre.lua:37-47"
       ]
+    },
+    {
+      "key": "oteryn:quest-reward/wrath-city/priest-1-intro",
+      "quest": "oteryn:quest.wrath_of_the_emperor_quest",
+      "npc": "oteryn:npc.ghost_of_a_priest",
+      "keywords": [
+        "mission",
+        "sceptre"
+      ],
+      "msg_contains": true,
+      "topic": 0,
+      "next_topic": 1,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/questline",
+          "minimum": 10,
+          "maximum": 10,
+          "set": 10,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/ghost_of_apriest01",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Although we are willing to hand this item to you, there is something you have to understand: There is no such thing as 'the' sceptre. ...",
+        "Those sceptres are created for special purposes each time anew. Therefore you will have to create one on your own. It will be your {mission} to find us three keepers and to get the three parts of the holy sceptre. ...",
+        "Then go to the holy altar and create a new one."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/ghost_of_a_priest.lua:56-64"
+      ],
+      "npc_area": {
+        "minimum": {
+          "x": 32732,
+          "y": 32564,
+          "floor": -12
+        },
+        "maximum": {
+          "x": 32732,
+          "y": 32564,
+          "floor": -12
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-reward/wrath-city/priest-1-offer",
+      "quest": "oteryn:quest.wrath_of_the_emperor_quest",
+      "npc": "oteryn:npc.ghost_of_a_priest",
+      "keywords": [
+        "mission",
+        "sceptre"
+      ],
+      "msg_contains": true,
+      "topic": 1,
+      "next_topic": 2,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/questline",
+          "minimum": 10,
+          "maximum": 10,
+          "set": 10,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/ghost_of_apriest01",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Even though we are spirits, we can't create anything out of thin air. You will have to donate some precious metal which we can drain for energy and substance. ...",
+        "The equivalent of 5000 gold will do. Are you willing to make such a donation?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/ghost_of_a_priest.lua:56-57",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/ghost_of_a_priest.lua:65-70"
+      ],
+      "npc_area": {
+        "minimum": {
+          "x": 32732,
+          "y": 32564,
+          "floor": -12
+        },
+        "maximum": {
+          "x": 32732,
+          "y": 32564,
+          "floor": -12
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-reward/wrath-city/priest-1-purchase",
+      "quest": "oteryn:quest.wrath_of_the_emperor_quest",
+      "npc": "oteryn:npc.ghost_of_a_priest",
+      "keywords": [
+        "yes"
+      ],
+      "msg_contains": true,
+      "topic": 2,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/questline",
+          "minimum": 10,
+          "maximum": 10,
+          "set": 10,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/ghost_of_apriest01",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i11368",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "So be it! Here is my part of the sceptre. Combine it with the other parts on the altar of the Great Snake in the depths of this temple."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/ghost_of_a_priest.lua:85-85",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/ghost_of_a_priest.lua:86-92"
+      ],
+      "npc_area": {
+        "minimum": {
+          "x": 32732,
+          "y": 32564,
+          "floor": -12
+        },
+        "maximum": {
+          "x": 32732,
+          "y": 32564,
+          "floor": -12
+        }
+      },
+      "fee": {
+        "gold": 5000,
+        "include_bank": true
+      }
+    },
+    {
+      "key": "oteryn:quest-reward/wrath-city/priest-2-offer",
+      "quest": "oteryn:quest.wrath_of_the_emperor_quest",
+      "npc": "oteryn:npc.ghost_of_a_priest",
+      "keywords": [
+        "mission",
+        "sceptre"
+      ],
+      "msg_contains": true,
+      "topic": 0,
+      "next_topic": 3,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/questline",
+          "minimum": 10,
+          "maximum": 10,
+          "set": 10,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/ghost_of_apriest02",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Even though we are spirits, we can't create anything out of thin air. You will have to donate some precious metal which we can drain for energy and substance. ...",
+        "The equivalent of 5000 gold will do. Are you willing to make such a donation?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/ghost_of_a_priest.lua:56-57",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/ghost_of_a_priest.lua:71-76"
+      ],
+      "npc_area": {
+        "minimum": {
+          "x": 32784,
+          "y": 32528,
+          "floor": -13
+        },
+        "maximum": {
+          "x": 32784,
+          "y": 32528,
+          "floor": -13
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-reward/wrath-city/priest-2-purchase",
+      "quest": "oteryn:quest.wrath_of_the_emperor_quest",
+      "npc": "oteryn:npc.ghost_of_a_priest",
+      "keywords": [
+        "yes"
+      ],
+      "msg_contains": true,
+      "topic": 3,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/questline",
+          "minimum": 10,
+          "maximum": 10,
+          "set": 10,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/ghost_of_apriest02",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i11369",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "So be it! Here is my part of the sceptre. Combine it with the other parts on the altar of the Great Snake in the depths of this temple."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/ghost_of_a_priest.lua:85-85",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/ghost_of_a_priest.lua:94-100"
+      ],
+      "npc_area": {
+        "minimum": {
+          "x": 32784,
+          "y": 32528,
+          "floor": -13
+        },
+        "maximum": {
+          "x": 32784,
+          "y": 32528,
+          "floor": -13
+        }
+      },
+      "fee": {
+        "gold": 5000,
+        "include_bank": true
+      }
+    },
+    {
+      "key": "oteryn:quest-reward/wrath-city/priest-3-offer",
+      "quest": "oteryn:quest.wrath_of_the_emperor_quest",
+      "npc": "oteryn:npc.ghost_of_a_priest",
+      "keywords": [
+        "mission",
+        "sceptre"
+      ],
+      "msg_contains": true,
+      "topic": 0,
+      "next_topic": 4,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/questline",
+          "minimum": 10,
+          "maximum": 10,
+          "set": 10,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/ghost_of_apriest03",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Even though we are spirits, we can't create anything out of thin air. You will have to donate some precious metal which we can drain for energy and substance. ...",
+        "The equivalent of 5000 gold will do. Are you willing to make such a donation?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/ghost_of_a_priest.lua:56-57",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/ghost_of_a_priest.lua:77-82"
+      ],
+      "npc_area": {
+        "minimum": {
+          "x": 32809,
+          "y": 32641,
+          "floor": -14
+        },
+        "maximum": {
+          "x": 32809,
+          "y": 32641,
+          "floor": -14
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-reward/wrath-city/priest-3-purchase",
+      "quest": "oteryn:quest.wrath_of_the_emperor_quest",
+      "npc": "oteryn:npc.ghost_of_a_priest",
+      "keywords": [
+        "yes"
+      ],
+      "msg_contains": true,
+      "topic": 4,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/questline",
+          "minimum": 10,
+          "maximum": 10,
+          "set": 10,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/ghost_of_apriest03",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i11370",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "So be it! Here is my part of the sceptre. Combine it with the other parts on the altar of the Great Snake in the depths of this temple."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/ghost_of_a_priest.lua:85-85",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/ghost_of_a_priest.lua:102-108"
+      ],
+      "npc_area": {
+        "minimum": {
+          "x": 32809,
+          "y": 32641,
+          "floor": -14
+        },
+        "maximum": {
+          "x": 32809,
+          "y": 32641,
+          "floor": -14
+        }
+      },
+      "fee": {
+        "gold": 5000,
+        "include_bank": true
+      }
     }
   ]
 }

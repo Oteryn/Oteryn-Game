@@ -124,7 +124,8 @@ def source_expiry(xml_raw, item_id):
     if node is None:
         raise ValueError('AUTHORED_TIMED_SOURCE_ITEM')
     attributes = grizzly.source.attrs(node)
-    if not {'duration', 'decayto', 'stopduration'} & attributes.keys():
+    timed = {'duration', 'decayto', 'stopduration'} & attributes.keys()
+    if not timed or (timed == {'stopduration'} and 'charges' not in attributes):
         return None
     if ({'charges', 'stopduration', 'transformequipto', 'transformdeequipto'} & attributes.keys()
             or not {'duration', 'decayto'} <= attributes.keys()):

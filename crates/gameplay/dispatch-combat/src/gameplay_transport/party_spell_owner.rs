@@ -433,6 +433,16 @@ pub fn virtue_party_bonuses(
     Some(bonuses)
 }
 
+/// Whether `stored` is the party that `held` shows, read no earlier.
+fn is_same_party(held: &PartySnapshot, stored: &PartySnapshot) -> bool {
+    held.observed_database_micros <= stored.observed_database_micros
+        && *held
+            == PartySnapshot {
+                observed_database_micros: held.observed_database_micros,
+                ..stored.clone()
+            }
+}
+
 impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
     /// Actual admission/current owner producer, committed before the projection is cached.
     pub async fn refresh_source_party_presence(
@@ -440,6 +450,9 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
         actor: ExactActorRef,
         session: GameSessionId,
     ) -> bool {
+        if self.source_party_is_projected(actor, session).await {
+            return true;
+        }
         // Lock order (§1.2): the lane before any Channel guard.
         let Some(permit) = self.optional_spell_lane_permit().await else {
             return false;
@@ -467,6 +480,45 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
         presence.matches_current(&runtime)
             && !states.has_pending_spell_commit(actor, session)
             && runtime.project_world_party(actor, session, view).is_ok()
+    }
+
+    /// Whether the stored party and presence are those that this player already has here. Almost
+    /// every period ends with this, without the lane. Any difference goes through the lane,
+    /// where no command can change the party between the read and the projection.
+    async fn source_party_is_projected(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> bool {
+        if !self.root.has_read_connections() {
+            return false;
+        }
+        let presence = {
+            let (runtime, states, _) = self.host.lock_spell_cast_owners(false).await;
+            if runtime.assert_actor_spell_unreserved(actor).is_err()
+                || states.has_pending_spell_commit(actor, session)
+                || !matches!(runtime.cached_world_party(actor, session), Ok(Some(_)))
+            {
+                return false;
+            }
+            let Some(presence) = CurrentPartyPresence::qualify(&runtime, actor, session) else {
+                return false;
+            };
+            presence
+        };
+        let Some(stored) = self
+            .root
+            .observe_stored_party_presence(self.character, self.holder, &presence)
+            .await
+        else {
+            return false;
+        };
+        let (mut runtime, states, _) = self.host.lock_spell_cast_owners(false).await;
+        // The projection takes only the later time of this read.
+        presence.matches_current(&runtime)
+            && !states.has_pending_spell_commit(actor, session)
+            && matches!(runtime.cached_world_party(actor, session), Ok(Some(held)) if is_same_party(held, &stored))
+            && runtime.project_world_party(actor, session, stored).is_ok()
     }
 
     /// Idempotent source World deadline pass; no player command or invented caster identity.
@@ -697,5 +749,52 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
         })
         .await
         .ok()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::foundation::PartyMemberSnapshot;
+
+    fn party() -> PartySnapshot {
+        let member = |character, channel| PartyMemberSnapshot {
+            character: [character; 16],
+            invitation_order: u64::from(character),
+            presence_revision: 1,
+            presence: PartyPresence::Hidden,
+            channel,
+        };
+        PartySnapshot {
+            world: [9; 16],
+            character: [1; 16],
+            party_id: Some([5; 16]),
+            revision: Some(3),
+            leader: Some([1; 16]),
+            shared_xp_enabled: true,
+            members: vec![member(1, Some([7; 16])), member(2, None)],
+            observed_database_micros: 100,
+        }
+    }
+
+    #[test]
+    fn only_a_later_read_of_the_same_party_needs_no_lane() {
+        let held = party();
+        let later = PartySnapshot {
+            observed_database_micros: 200,
+            ..party()
+        };
+        assert!(is_same_party(&held, &later));
+        assert!(!is_same_party(&later, &held), "an earlier read");
+
+        let mut changed = vec![later.clone(); 5];
+        changed[0].revision = Some(4);
+        changed[1].shared_xp_enabled = false;
+        changed[2].leader = Some([2; 16]);
+        changed[3].members[1].presence_revision = 2;
+        changed[4].members.pop();
+        for stored in changed {
+            assert!(!is_same_party(&held, &stored), "{stored:?}");
+        }
     }
 }

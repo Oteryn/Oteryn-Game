@@ -168,6 +168,7 @@ pub mod spell_owner_commit;
 pub mod spell_parameter_result;
 pub mod spell_privacy;
 pub mod sqlstate_codes;
+mod statement_refusal;
 pub mod starter_grant;
 pub mod store;
 pub mod team_finder;
@@ -337,7 +338,13 @@ impl SqlxFailureClass {
                 Some("55P03" | "57014" | "25P04") => Self::RetryableStatement,
                 Some("40P01") => Self::Deadlock,
                 Some(code) if is_server_condition(code) => Self::ServerCondition,
-                code => Self::Database(code.and_then(sqlstate_codes::SqlstateKind::from_sqlstate)),
+                code => {
+                    let kind = code.and_then(sqlstate_codes::SqlstateKind::from_sqlstate);
+                    if kind.is_none() {
+                        statement_refusal::log(database.as_ref());
+                    }
+                    Self::Database(kind)
+                }
             },
             sqlx::Error::Io(_) => Self::Transport,
             sqlx::Error::Tls(_) => Self::Tls,

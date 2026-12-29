@@ -520,7 +520,8 @@
       "keywords": [
         "backpack",
         "minotaur",
-        "leather"
+        "leather",
+        "minotaur leather"
       ],
       "topic": 1,
       "next_topic": 2,
@@ -694,13 +695,18 @@
       "npc": "oteryn:npc.avar_tar",
       "keywords": [
         "outfit",
-        "demon outfit"
+        "demon outfit",
+        "outfits"
       ],
       "topic": 0,
       "next_topic": 1,
       "storage": [],
       "reply": [
-        "Choose the base, shield or helmet."
+        "I'm tired of all these young unskilled wannabe heroes. Every Tibian can show his skills or actions by wearing a special outfit. To prove oneself worthy of the demon outfit, this is how it goes: ...",
+        "The base outfit will be granted for completing the annihilator quest, which isn't much of a challenge nowadays, in my opinion. Anyway ...",
+        "The shield however will only be granted to those adventurers who have finished the demon helmet quest. ...",
+        "Well, the helmet is for those who really are tenacious and have hunted down all 6666 demons and finished the demon oak as well. ...",
+        "Are you interested?"
       ]
     },
     {
@@ -712,7 +718,7 @@
       "next_topic": 2,
       "storage": [],
       "reply": [
-        "Choose the base, shield or helmet."
+        "So you want to have the demon outfit, hah! Let's have a look first if you really deserve it. Tell me: {base}, {shield} or {helmet}?"
       ]
     },
     {
@@ -3234,6 +3240,33 @@
       ]
     },
     {
+      "npc": "oteryn:npc.elathriel",
+      "crystal_keyword": true,
+      "keywords": [
+        "key"
+      ],
+      "topic": 0,
+      "any_topic": true,
+      "next_topic": 1,
+      "storage": [],
+      "reply": [
+        "If you are that curious, do you want to buy a key for 5000 gold? Don't blame me if you get sucked in."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.elathriel",
+      "crystal_keyword": true,
+      "keywords": [
+        "no"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "Believe me, it's better for you that way."
+      ]
+    },
+    {
       "npc": "oteryn:npc.emperor_kruzak",
       "keywords": [
         "outfit",
@@ -3549,6 +3582,31 @@
       "storage": [],
       "reply": [
         "Ask about the base outfit, the dream warden mask, or the dream warden claw."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.eshaya",
+      "keywords": [
+        "wanted"
+      ],
+      "topic": 0,
+      "next_topic": 1,
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/kilmaresh/wanted/phase",
+          "minimum": 0,
+          "maximum": 0
+        },
+        {
+          "track": "oteryn:quest-progress/chosen-source/kilmaresh_quest/s21",
+          "minimum": 0,
+          "maximum": 0
+        }
+      ],
+      "reward_order": "before",
+      "reply": [
+        "The poster names Amenef, Neferi, Petaris and Hetai. Will you help the Sapphire Blade find them?"
       ]
     },
     {
@@ -3989,7 +4047,7 @@
       "next_topic": 105,
       "storage": [],
       "reply": [
-        "Will you help me with this task?"
+        "Do you want to trade a gnomish supply package for 2 minor tokens?"
       ],
       "any_topic": true
     },
@@ -4701,13 +4759,13 @@
         {
           "track": "oteryn:quest-progress/spike/nests/progress",
           "minimum": 1,
-          "maximum": 5,
+          "maximum": 8,
           "set": 1,
           "preserve": true
         }
       ],
       "reply": [
-        "Gnowful! Step into the transformer and destroy five monster nests."
+        "Gnowful! Step into the transformer and destroy eight monster nests."
       ]
     },
     {
@@ -4800,7 +4858,7 @@
         "seconds": 72001
       },
       "reply": [
-        "Will you use the gnomish transformer and destroy five monster nests?"
+        "Will you use the gnomish transformer and destroy eight monster nests?"
       ]
     },
     {
@@ -5225,7 +5283,7 @@
         }
       ],
       "reply": [
-        "Buy the basic outfit reward for 1,000 gold? This also costs 100 Spike fame."
+        "Buy the basic outfit reward for 1,000 gold?"
       ],
       "failure_reply": [
         "You need more experience or Spike fame."
@@ -5249,7 +5307,7 @@
         }
       ],
       "reply": [
-        "Buy the first outfit reward for 2,000 gold? This also costs 100 Spike fame."
+        "Buy the first outfit reward for 2,000 gold?"
       ],
       "failure_reply": [
         "You need more experience or Spike fame."
@@ -5273,7 +5331,7 @@
         }
       ],
       "reply": [
-        "Buy the second outfit reward for 3,000 gold? This also costs 100 Spike fame."
+        "Buy the second outfit reward for 3,000 gold?"
       ],
       "failure_reply": [
         "You need more experience or Spike fame."
@@ -8023,6 +8081,14 @@
       "topic": 0,
       "next_topic": 1,
       "storage": [],
+      "msg_contains": true,
+      "inventory": [
+        {
+          "item": "oteryn:item.tibia.i12517",
+          "minimum": 1,
+          "maximum": 4294967295
+        }
+      ],
       "reply": [
         "Did you bring me the medicine pouch?"
       ]
@@ -8035,6 +8101,8 @@
       ],
       "topic": 0,
       "next_topic": 6,
+      "minimum_level": 80,
+      "requires_premium": true,
       "storage": [
         {
           "track": "oteryn:quest-progress/quest/u8_4/in_service_of_yalahar/questline",
@@ -8062,6 +8130,8 @@
       ],
       "topic": 0,
       "next_topic": 6,
+      "minimum_level": 80,
+      "requires_premium": true,
       "storage": [
         {
           "track": "oteryn:quest-progress/quest/u8_4/in_service_of_yalahar/questline",

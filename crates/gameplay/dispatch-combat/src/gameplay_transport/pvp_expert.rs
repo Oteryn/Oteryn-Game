@@ -1,4 +1,5 @@
-//! Session-owned expert fight modes. World and skull facts always come from fenced SQL reads.
+//! Session-owned expert fight modes. World and skull facts come from fenced SQL reads, or from
+//! the proven copies of the Channel when these decide the choice alone.
 
 use crate::durability::DurabilityError;
 use crate::durability::{pvp_live, spell_item_transaction as item_tx};
@@ -50,6 +51,13 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
         command_id: u64,
         modes: ExpertFightModes,
     ) -> Result<Result<AttackIntentDisposition, RefusalDetail>, DurabilityError> {
+        if self
+            .expert_modes_from_memory(actor, session, modes)
+            .await
+            .is_some()
+        {
+            return Ok(Ok(AttackIntentDisposition::Ok));
+        }
         let permit = match self.try_spell_lane_permit().await.checkout_outcome() {
             crate::durability::CheckoutOutcome::Acquired(permit) => permit,
             crate::durability::CheckoutOutcome::Busy(busy) => {
@@ -61,6 +69,53 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
         self.publish_expert_modes(actor, session, command_id, Some(modes), &permit)
             .await
             .map(|r| r.map(|_| AttackIntentDisposition::Ok))
+    }
+
+    /// Sets the modes when the proven copies alone decide them: nothing of this is stored, so
+    /// neither the spell lane nor the database is needed. `None` changes nothing and leaves the
+    /// answer to the fenced read.
+    async fn expert_modes_from_memory(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        requested: ExpertFightModes,
+    ) -> Option<()> {
+        let (runtime, states) =
+            oteryn_gameplay_dispatch_core::gameplay_transport::lock_runtime_and_spell_states(
+                &self.runtime,
+                &self.states.spell_states,
+            )
+            .await;
+        let mut attack = self.states.attack.lock().await;
+        let (identity, optional_pvp, unskulled) = {
+            let copies = self.states.owner_copies.proven()?;
+            let entry = copies.sessions.get(&session)?;
+            (entry.identity?, copies.world.optional_pvp?, entry.unskulled)
+        };
+        let mut modes = requested;
+        if optional_pvp {
+            // Expert controls are disabled outside Open PvP; ignore the requested choice.
+            modes.expert = ExpertMode::Dove;
+        } else if !unskulled || modes.expert != ExpertMode::RedFist || modes.modes.secure {
+            // The copy does not tell Open, Retro and Hardcore Worlds apart. Without a black skull
+            // they agree only on Red Fist with the secure mode off.
+            return None;
+        }
+        states.get(&runtime, actor, session)?;
+        let binding = runtime.binding();
+        let current = runtime
+            .player_control_facts(actor, session)
+            .is_ok_and(|facts| facts.control_loss.is_none())
+            && runtime.owner_fence().is_ok()
+            && states.current_cooldown_transport(actor, session, identity.connection_generation)
+            && runtime
+                .bound_attacker_lease(actor, session)
+                .is_ok_and(|lease| {
+                    *lease.character_id().as_bytes() == identity.character
+                        && lease.generation() == identity.character_lease_generation
+                })
+            && binding.scope_generation().get() == identity.scope_ownership_generation;
+        (current && attack.set_expert_modes(&runtime, actor, session, modes)).then_some(())
     }
 
     pub async fn observe_expert_fight_modes(

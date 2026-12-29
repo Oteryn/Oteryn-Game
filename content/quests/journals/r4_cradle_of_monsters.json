@@ -1,0 +1,50 @@
+{
+  "schema": 1,
+  "journals": [
+    {
+      "key": "oteryn:quest.cradle_of_monsters",
+      "title": "The Cradle of Monsters Quest",
+      "kind": "storyline",
+      "replaces_source": true,
+      "start": {
+        "track": "oteryn:quest-progress/cradle-of-monsters/ingol-passage",
+        "at_least": 1
+      },
+      "missions": [
+        {
+          "name": "Access to the Laboratory",
+          "track": "oteryn:quest-progress/cradle-of-monsters/laboratory-access",
+          "start_value": 0,
+          "end_value": 1,
+          "stages": [
+            {
+              "value": 0,
+              "text": "Ask Hawkhurst for passage to Ingol. Bring Vasko a mushroom pie and ten pieces of bug meat."
+            },
+            {
+              "value": 1,
+              "text": "Vasko accepted the food. Enter the room south of him."
+            }
+          ]
+        },
+        {
+          "name": "Rhindeers",
+          "track": "oteryn:quest-progress/cradle-of-monsters/rhindeers",
+          "start_value": 1,
+          "end_value": 100,
+          "pieces": [
+            {
+              "text": "Rhindeers killed: "
+            },
+            {
+              "track": "oteryn:quest-progress/cradle-of-monsters/rhindeers"
+            },
+            {
+              "text": "/100."
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

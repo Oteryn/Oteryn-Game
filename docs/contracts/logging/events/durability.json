@@ -49,6 +49,18 @@
       "note": "Bounded PostgreSQL pool capacity snapshot after connection."
     },
     {
+      "event": "db_statement_refused",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "sqlstate",
+        "constraint",
+        "routine"
+      ],
+      "codes": [],
+      "note": "PostgreSQL refused a statement or a COMMIT with an SQLSTATE this repository does not register. Constraint name and the function and line that raised it only; never the message, the detail or a value."
+    },
+    {
       "event": "db_tx",
       "level": "debug",
       "span": true,
@@ -187,6 +199,17 @@
       ],
       "codes": [],
       "note": "One store step of a Platform feed failed and is tried again with the next publication; reason is the failure class. No identities, payloads or raw database text."
+    },
+    {
+      "event": "quest_exit_refused",
+      "level": "info",
+      "span": false,
+      "fields": [
+        "key",
+        "line"
+      ],
+      "codes": [],
+      "note": "The quest writer refused a USE or a command with StageMismatch before the stage check: the transition and the line of writer.rs that refused it; no character identity."
     },
     {
       "event": "quest_experience_refused",

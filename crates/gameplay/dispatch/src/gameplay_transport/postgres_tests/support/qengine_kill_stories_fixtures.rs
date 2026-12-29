@@ -840,17 +840,18 @@ async fn spike_outpost_and_legacy_reports(
             .await;
         let fame = count(h, FAME).await?;
         let command = 410 + 4 * u64::try_from(progress)?;
-        for (id, word) in [(command, "report"), (command + 1, "nests")] {
-            assert_eq!(
-                talk(owner, admitted, bold, id, word).await?,
-                NpcIntentDisposition::Ok
-            );
+        let _ = talk(owner, admitted, bold, command, "report").await?;
+        let reported = talk(owner, admitted, bold, command + 1, "nests").await?;
+        // The report settles only after all eight nests (stage 9).
+        let settled = progress == 9;
+        if settled {
+            assert_eq!(reported, NpcIntentDisposition::Ok);
         }
-        assert_eq!(count(h, NESTS).await?, 0);
-        assert_eq!(count(h, FAME).await?, fame + 1);
+        assert_eq!(count(h, NESTS).await?, if settled { 0 } else { progress });
+        assert_eq!(count(h, FAME).await?, fame + i64::from(settled));
         let receipts: i64 = sqlx::query_scalar("SELECT count(*) FROM game_character_quest_receipts WHERE transition_key='oteryn:quest-reward/l12-spike-nests-report'")
             .fetch_one(&h.pool).await?;
-        assert_eq!(receipts, progress - 6);
+        assert_eq!(receipts, i64::from(settled));
     }
     Ok(())
 }

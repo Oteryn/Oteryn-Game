@@ -389,6 +389,24 @@
       ]
     },
     {
+      "objective": "oteryn:quest-death/authored-illuminator-tropical-desolator",
+      "item_source_id": 51656,
+      "sources": [
+        "content/quests/definitions/quests-00200-00299.json:oteryn:quest.illuminator_outfits_quest:s1",
+        "https://tibia.fandom.com/index.php?curid=109156&oldid=1119531",
+        "content/items/definitions/items-28000-28499.json:oteryn:item.tibia.i51656"
+      ]
+    },
+    {
+      "objective": "oteryn:quest-death/authored-illuminator-wrathful-archivist",
+      "item_source_id": 51657,
+      "sources": [
+        "content/quests/definitions/quests-00200-00299.json:oteryn:quest.illuminator_outfits_quest:s3",
+        "https://tibia.fandom.com/index.php?curid=109156&oldid=1119531",
+        "content/items/definitions/items-28000-28499.json:oteryn:item.tibia.i51657"
+      ]
+    },
+    {
       "objective": "oteryn:quest-transition/native-kills/engenc-asura-orchid",
       "encounter_source": "oteryn:quest-callback/engenc/asura/orchid/entry",
       "item_source_id": 38634,

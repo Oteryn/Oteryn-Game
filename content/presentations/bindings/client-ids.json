@@ -314,6 +314,13 @@
       "source_member": "CONST_ME_DRAWBLOOD"
     },
     {
+      "client_id": 171,
+      "key": "canary.appearance:effect/early_thunder",
+      "kind": "effect",
+      "source": "opentibiabr/canary",
+      "source_member": "CONST_ME_EARLY_THUNDER"
+    },
+    {
       "client_id": 221,
       "key": "canary.appearance:effect/electricalspark",
       "kind": "effect",

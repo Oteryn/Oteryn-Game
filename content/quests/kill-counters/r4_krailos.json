@@ -1,0 +1,25 @@
+{
+  "schema": 1,
+  "rows": [
+    {
+      "kind": "counter",
+      "transition": "oteryn:quest-transition/native-kills/krailos-brute",
+      "creature": "oteryn:creature.ogre_brute",
+      "quest": "oteryn:quest.krailos_quest",
+      "track": "oteryn:quest-progress/krailos/thunder/kills",
+      "gate": "oteryn:quest-progress/krailos/thunder",
+      "maximum": 200,
+      "note": "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#The_Thunder_Tusk_Clan"
+    },
+    {
+      "kind": "counter",
+      "transition": "oteryn:quest-transition/native-kills/krailos-savage",
+      "creature": "oteryn:creature.ogre_savage",
+      "quest": "oteryn:quest.krailos_quest",
+      "track": "oteryn:quest-progress/krailos/thunder/kills",
+      "gate": "oteryn:quest-progress/krailos/thunder",
+      "maximum": 200,
+      "note": "https://tibia.fandom.com/wiki/Krailos_Quest/Spoiler#The_Thunder_Tusk_Clan"
+    }
+  ]
+}

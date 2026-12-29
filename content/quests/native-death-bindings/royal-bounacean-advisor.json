@@ -4,6 +4,12 @@
   "quest": "oteryn:quest.authored.royal_bounacean_advisor_outfits_quest",
   "tracks": [
     {
+      "key": "oteryn:quest-progress/royal-bounacean-advisor/forest",
+      "initial": -1,
+      "min": -1,
+      "max": 2
+    },
+    {
       "key": "oteryn:quest-progress/royal-bounacean-advisor/stage",
       "initial": 0,
       "min": 0,
@@ -32,7 +38,21 @@
             "value": 0
           },
           "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/royal-bounacean-advisor/forest",
+          "default": -1,
+          "from": {
+            "kind": "eq",
+            "value": 1
+          },
+          "set": 1
         }
+      ],
+      "sources": [
+        "oteryn-authored:chosen-recipe:royal-bounacean-advisor-outfits-quest:authored-r1",
+        "https://tibia.fandom.com/index.php?curid=94851&oldid=1151549",
+        "https://tibia.fandom.com/wiki/Adventures_of_Galthen_Quest/Spoiler#Megasylvan_Yselda"
       ]
     },
     {
@@ -55,8 +75,22 @@
             "kind": "eq",
             "value": 2
           },
-          "set": 3
+          "set": 2
+        },
+        {
+          "track": "oteryn:quest-progress/royal-bounacean-advisor/forest",
+          "default": -1,
+          "from": {
+            "kind": "eq",
+            "value": 1
+          },
+          "set": 2
         }
+      ],
+      "sources": [
+        "oteryn-authored:chosen-recipe:royal-bounacean-advisor-outfits-quest:authored-r1",
+        "https://tibia.fandom.com/index.php?curid=94851&oldid=1151549",
+        "https://tibia.fandom.com/wiki/Adventures_of_Galthen_Quest/Spoiler#Megasylvan_Yselda"
       ]
     }
   ]

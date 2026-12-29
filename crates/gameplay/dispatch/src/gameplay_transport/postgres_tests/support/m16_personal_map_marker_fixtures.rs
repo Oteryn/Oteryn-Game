@@ -261,8 +261,9 @@ async fn conversation(
                         result.status,
                         if command_id < before.continuity.next_command_id {
                             CommandStatus::DuplicateReplay
-                        } else if matches!(command_id, 3 | 10) {
-                            // Missing or already advanced storage cannot confirm this transition.
+                        } else if command_id == 3 {
+                            // Missing storage cannot confirm this transition. After it (command
+                            // 10) Sterling no longer asks, so "yes" is plain talk.
                             CommandStatus::Rejected
                         } else {
                             CommandStatus::Accepted

@@ -106,7 +106,8 @@
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/bosses_levers/the_pale_worm.lua:1-44",
         "https://www.tibiawiki.com.br/index.php?title=Feaster_of_Souls_Quest&oldid=421868",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/feaster_of_souls/creaturescripts_pale_worm_death.lua:1-26"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/feaster_of_souls/creaturescripts_pale_worm_death.lua:1-26",
+        "https://tibia.fandom.com/wiki/Feaster_of_Souls_Quest/Spoiler#The_Pale_Worm"
       ],
       "requires_damage": false,
       "effects": [
@@ -120,8 +121,7 @@
           "set": 1
         }
       ],
-      "base_outfit": "oteryn:outfit.poltergeist/quest-grant/0",
-      "achievement": "oteryn:achievement/beyonder"
+      "base_outfit": "oteryn:outfit.poltergeist/quest-grant/0"
     },
     {
       "creature": "oteryn:creature.brain_head",

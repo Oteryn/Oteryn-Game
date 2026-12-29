@@ -484,6 +484,9 @@ def _requested_inputs(root, extra_keys=(), railway=True, *, native_profile_admis
     authored_keys.add("oteryn:item.tibia.i10159")
     authored_keys.add(MOLTEN_GOLD)
     authored_keys.update(ECTOPLASM_BUCKETS)
+    # Put-out torches (Crystal 201189f data/items/items.xml:6323-6339). Lighting a
+    # torch is refused until every one of its stages 2920-2926 has a native profile.
+    authored_keys.update(("oteryn:item.tibia.i2922", "oteryn:item.tibia.i2924"))
     # The Chyllfroest recipe joins the tinder box and the fireproof horn into this
     # portable melting horn (Crystal 201189f data/items/items.xml:41285-41289).
     authored_keys.add("oteryn:item.tibia.i20355")
@@ -807,6 +810,11 @@ def _requested_inputs(root, extra_keys=(), railway=True, *, native_profile_admis
             for task in grizzly["tasks"]
             if task.get("item")
         )
+    # questpc7_smith_item_profile.py owns the giant smithhammer's complete weapon
+    # profile; the Cyclops chest that also grants it adds no second owner.
+    keys.discard("oteryn:item.tibia.i3208")
+    # world_change_profiles.py owns the Heart of the Sea made by the Deepling vortex.
+    keys.discard("oteryn:item.tibia.i14018")
     if not native_profile_admission:
         # Header lowering leaves the ITEMCAP cohort to its own registrar.
         # Native callbacks still need their source-qualified custody profiles.

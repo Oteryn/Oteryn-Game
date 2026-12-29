@@ -11,7 +11,7 @@ use crate::foundation::GameSessionId;
 use crate::foundation::WorldId;
 use crate::gameplay_transport::AdmissionOwners;
 use oteryn_protocol_oteryn::guild_emblem::Emblem;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 use tokio::time::Instant;
 
@@ -21,6 +21,10 @@ const FRESH_FOR: Duration = Duration::from_secs(2);
 /// A session counts as ordinary for one visibility round after the read of it began. A ban that
 /// becomes due, or one committed by another process, announces itself in no other way.
 const ORDINARY_FOR: Duration = Duration::from_millis(250);
+
+/// How long one read answers that a Character is not muted. A mute of this process announces
+/// itself at once; only one stored by another process waits for the next read.
+const UNMUTED_FOR: Duration = Duration::from_secs(1);
 
 #[derive(Default)]
 pub struct Facts {
@@ -34,6 +38,7 @@ pub struct Ordinary {
     /// When the read began, and the number of announced changes at that time.
     pub read: Option<(Instant, u64)>,
     pub sessions: HashMap<[u8; 16], OrdinarySession>,
+    unmuted: HashSet<GameSessionId>,
 }
 
 impl Facts {
@@ -74,6 +79,11 @@ impl OwnerCopies {
         if let Some(mut copies) = self.proven() {
             copies.ordinary = Ordinary {
                 read: Some((started, changes)),
+                unmuted: read
+                    .iter()
+                    .filter(|session| session.unmuted)
+                    .map(|session| session.session)
+                    .collect(),
                 sessions: read
                     .into_iter()
                     .map(|session| (session.character, session))
@@ -85,9 +95,19 @@ impl OwnerCopies {
     /// True while no ban, disconnect order, revocation or staff right is stored for this exact
     /// connection. False also when that is not known.
     pub fn ordinary(&self, fence: &CurrentCharacterItemFence) -> bool {
+        self.ordinary_within(fence, ORDINARY_FOR)
+    }
+
+    /// The same from a read that is late, up to a second: for the visibility round, where a
+    /// late read must not send every connection of the Channel to the database.
+    pub fn ordinary_lately(&self, fence: &CurrentCharacterItemFence) -> bool {
+        self.ordinary_within(fence, UNMUTED_FOR)
+    }
+
+    fn ordinary_within(&self, fence: &CurrentCharacterItemFence, within: Duration) -> bool {
         self.proven().is_some_and(|copies| {
             copies.ordinary.read.is_some_and(|(started, changes)| {
-                started.elapsed() < ORDINARY_FOR && changes == enforcement_changes()
+                started.elapsed() < within && changes == enforcement_changes()
             }) && copies
                 .ordinary
                 .sessions
@@ -96,6 +116,16 @@ impl OwnerCopies {
                     ordinary.session == fence.game_session_id
                         && ordinary.connection_generation == fence.connection_generation.get()
                 })
+        })
+    }
+
+    /// True while no mute is stored for the Character of this session. False also when that is
+    /// not known: the caller then asks the database.
+    pub fn unmuted(&self, session: GameSessionId) -> bool {
+        self.proven().is_some_and(|copies| {
+            copies.ordinary.read.is_some_and(|(started, changes)| {
+                started.elapsed() < UNMUTED_FOR && changes == enforcement_changes()
+            }) && copies.ordinary.unmuted.contains(&session)
         })
     }
 

@@ -63,7 +63,7 @@ impl AdmissionOwners<'_, '_, '_> {
     pub async fn observe_staff_mute(&self, session: GameSessionId) -> Option<bool> {
         use crate::durability::{DurabilityError, SqlxFailureClass};
 
-        if !self.root.staff_moderation_configured() {
+        if !self.root.staff_moderation_configured() || self.states.owner_copies.unmuted(session) {
             return Some(false);
         }
         super::AdmissionRetryBudget::for_root(&session, self.root)
@@ -179,7 +179,8 @@ impl AdmissionOwners<'_, '_, '_> {
         extend_wait_with_spam: bool,
     ) -> Option<u32> {
         // All booted nodes enforce DB truth, including nodes without operator trust.
-        if !self.root.staff_moderation_configured() {
+        // The read of the whole Channel answers for a Character without any mute.
+        if !self.root.staff_moderation_configured() || self.states.owner_copies.unmuted(session) {
             return None;
         }
         let staff_wait = match super::AdmissionRetryBudget::for_command(self.root)
@@ -225,7 +226,9 @@ impl AdmissionOwners<'_, '_, '_> {
         extend_staff_wait_with_spam: bool,
     ) -> Option<u32> {
         let mut platform_wait = None;
-        if platform_enforcement_enabled(self.states.platform_enforcement_enabled) {
+        if platform_enforcement_enabled(self.states.platform_enforcement_enabled)
+            && !self.states.owner_copies.unmuted(session)
+        {
             use super::connection::AdmissionRefusal;
             use crate::durability::DurabilityError;
             let read = async {
