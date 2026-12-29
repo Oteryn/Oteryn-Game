@@ -222,6 +222,13 @@ async fn scenario(h: &Harness) -> TestResult {
     // Direct dispatch does not advance the wire session. Keep its first ID
     // reserved for the factory STEP and give each direct call a unique ID.
     let mut commands = (a.continuity.next_command_id + 1)..;
+    let denied = speak(o, a, &mut commands, marvin, &["hi", "voting", "boss"]).await?;
+    assert!(!denied.is_empty());
+    assert_eq!(
+        speak(o, a, &mut commands, marvin, &["bosses"]).await?,
+        denied
+    );
+    speak(o, a, &mut commands, marvin, &["bye"]).await?;
     for earned in 1..=highest {
         // Direct dispatch has no source_item_cycle tick between gathering trips.
         o.states.world_gate.lock().map_err(debug)?.begin_turn();
@@ -292,13 +299,13 @@ async fn scenario(h: &Harness) -> TestResult {
     let mut awards = Vec::new();
     // Rathleton Quest/Spoiler, the four successive promotion transcripts.
     let choices = [
-        ("shortcut", "catacombs"),
-        ("dungeon", "wrath"),
-        ("boss", "glooth fairy"),
-        ("raid", "wild life"),
+        ("shortcut", "catacombs", "shortcut", "catacombs"),
+        ("dungeon", "wrath", "dungeon", "wrath of evil"),
+        ("boss", "glooth fairy", "bosses", "Glooth Fairy"),
+        ("raid", "wild life", "raid", "wild life"),
     ];
     assert_eq!(election.ranks.len(), choices.len());
-    for (i, (topic, choice)) in choices.into_iter().enumerate() {
+    for (i, (topic, choice, requested, option)) in choices.into_iter().enumerate() {
         let rank = &election.ranks[i];
         let amount = rank.threshold - spent;
         let promotion = callbacks
@@ -310,9 +317,11 @@ async fn scenario(h: &Harness) -> TestResult {
             a,
             &mut commands,
             marvin,
-            &["topic", topic, choice, &amount.to_string(), "yes"],
+            &["topic", requested, option, &amount.to_string(), "yes"],
         )
         .await?;
+        // A repeated confirmation outside the prompt must not spend a second ballot.
+        speak(o, a, &mut commands, marvin, &["yes"]).await?;
         spent = rank.threshold;
         assert_eq!(track(h, &election.rights).await?, highest - spent);
         assert_eq!(track(h, &election.spent_track).await?, spent);

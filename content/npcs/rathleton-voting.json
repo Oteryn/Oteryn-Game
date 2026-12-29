@@ -1,0 +1,21 @@
+{
+  "topics": {
+    "bosses": "boss",
+    "raids": "raid"
+  },
+  "choices": {
+    "shortcut": {
+      "catacomb": "catacombs",
+      "minotaurs": "minotaur"
+    },
+    "dungeon": {
+      "golems": "golem",
+      "minotaurs": "minotaur",
+      "the wrath of evil": "wrath",
+      "wrath of evil": "wrath"
+    },
+    "raid": {
+      "mechanical creature": "mechanical creatures"
+    }
+  }
+}
