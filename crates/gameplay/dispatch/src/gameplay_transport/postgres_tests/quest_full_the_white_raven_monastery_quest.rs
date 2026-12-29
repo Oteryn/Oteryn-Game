@@ -50,13 +50,6 @@ fn white_raven_ghostlands_slice() -> TestResult {
         return Ok(());
     }
     let diary = callback("white-raven-monks-diary")?;
-    let diary_text = diary
-        .item_reward()
-        .as_ref()
-        .and_then(|r| r.text.as_ref())
-        .and_then(|t| t.root())
-        .ok_or("Fugio's diary text")?
-        .to_owned();
     static QUEST: OnceLock<String> = OnceLock::new();
     let quest = QUEST.get_or_init(|| diary.quest);
     let corpse = diary.selector.native.ok_or("diary corpse")?;
@@ -190,11 +183,6 @@ fn white_raven_ghostlands_slice() -> TestResult {
                 [("oteryn:item.tibia.i3212".to_owned(), 1)]
             );
             investigation(j, false).await?;
-            let written: String = sqlx::query_scalar(
-                "SELECT t.text FROM game_item_texts t JOIN game_item_instances i USING(item_instance_id)
-                 WHERE i.definition_production_key=$1 AND i.lifecycle=1 LIMIT 1",
-            ).bind("oteryn:item.tibia.i3212").fetch_one(&j.h.pool).await?;
-            assert_eq!(written, diary_text);
             // Crystal startup/tables/teleport.lua:701-706, exit 38014.
             let exits: Value = serde_json::from_str(include_str!(concat!(
                 env!("CARGO_MANIFEST_DIR"),
@@ -217,6 +205,8 @@ fn white_raven_ghostlands_slice() -> TestResult {
             assert_eq!(j.inventory().await?, reward);
             investigation(j, true).await?;
             let claims = j.claim_keys().await?;
+            assert_eq!(claims.len(), 3, "brooch, diary and Ankh");
+            assert!(claims.contains(&diary.key));
             j.reconnect().await?;
             assert_eq!(j.talk(costello, &["hi", "diary", "yes"]).await?, Rejected);
             assert_eq!(j.inventory().await?, reward);

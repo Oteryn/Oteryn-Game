@@ -463,15 +463,13 @@
       "item_on_target": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/container_quest.lua:519-547",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/costello.lua:63-95",
-        "https://tibia.fandom.com/wiki/They_Are_Coming_(Book)"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/costello.lua:63-95"
       ],
       "effects": {
         "item_reward": {
           "item": "oteryn:item.tibia.i3212",
           "count": 1,
-          "contents": [],
-          "text": "<the text seems to be a mostly ruined diary of some sort, found on the body of a dead monk. Most passages make no sense at all to you>\n... abbot still clueless about my ...\n...\nAfter all those perils and puzzles I have located the throne of darkness at last. I will lead ...\n...\n... crypts and monsters ... found one of the caged demons that seem to be leached as a powersupply of some sort ...\n...\n... switches on the end of the scorpion path and the lair of the wicked web ...\n... died but I could make it to the throne. My wards are holding the howling ghosts and spectres at bay for now and I prepare to unleash the powers of the throne ...\n...\n... still impossible! My wards are fading and the ancient spirits feel that they will soon claim another victory. I failed the brotherhood and will soon join the howling hords in their eternal torment and madness. ...\n...\nhas stopped. I KNOW they are coming after me now. I can see the flickering of the shadows as they aproach. THEY ARE COMING"
+          "contents": []
         }
       },
       "present": [],
