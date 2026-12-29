@@ -1,0 +1,85 @@
+{
+  "schema": 1,
+  "offers": [
+    {
+      "npc": "oteryn:npc.ra_clette",
+      "keywords": [
+        "help"
+      ],
+      "topic": 0,
+      "next_topic": 1,
+      "requires_premium": true,
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_60/apirates_tail/handkerchief",
+          "minimum": -1,
+          "maximum": -1
+        }
+      ],
+      "reply": [
+        "Yes, this pretty witch needs some help. Spiritual help. What do you say?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.ra_clette",
+      "keywords": [
+        "help"
+      ],
+      "topic": 0,
+      "next_topic": 2,
+      "requires_premium": true,
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_60/apirates_tail/handkerchief",
+          "minimum": 1,
+          "maximum": 1
+        }
+      ],
+      "reply": [
+        "Do you have something personal from Eustacio?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.sniff",
+      "keywords": [
+        "help"
+      ],
+      "topic": 0,
+      "next_topic": 1,
+      "requires_premium": true,
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_60/apirates_tail/smuggled_goods",
+          "minimum": -1,
+          "maximum": -1
+        }
+      ],
+      "reply": [
+        "Yes, there something. Some small problem me has right now. Want to help?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.sniff",
+      "keywords": [
+        "help"
+      ],
+      "topic": 0,
+      "next_topic": 2,
+      "requires_premium": true,
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_60/apirates_tail/smuggled_goods",
+          "minimum": 0,
+          "maximum": 0
+        }
+      ],
+      "reply": [
+        "Found my precious goods?"
+      ]
+    }
+  ]
+}

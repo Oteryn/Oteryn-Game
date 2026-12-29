@@ -423,7 +423,7 @@
         "Something that belongs to the merchant. His name is Eustacio. Maybe you find something of use in his house. Go, bring some of his belongings, then this pretty rat will tell you more about the treasure."
       ],
       "sources": [
-        "docs/reference/content-prep/wiki-br-positions-1/pages/A_Pirate_s_Tail_Quest.txt:522-524",
+        "docs/reference/content-prep/wiki-br-positions-1/pages/A_Pirate_s_Tail_Quest.txt:520-524",
         "content/world/npc-placements/placements-00500-00999.json:1#oteryn:npc_placement.ra_clette.x33030_y32139_z5"
       ]
     },
@@ -465,36 +465,6 @@
       ]
     },
     {
-      "key": "oteryn:quest-reward/pirates-tail/ra-clette-help",
-      "quest": "oteryn:quest.a_pirates_tail",
-      "npc": "oteryn:npc.ra_clette",
-      "keywords": [
-        "help"
-      ],
-      "topic": 0,
-      "next_topic": 1,
-      "requires_premium": true,
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/quest/u12_60/apirates_tail/handkerchief",
-          "minimum": -1,
-          "maximum": -1,
-          "set": -1
-        }
-      ],
-      "take": [],
-      "give": null,
-      "outfit": null,
-      "achievement": null,
-      "reply": [
-        "Yes, this pretty witch needs some help. Spiritual help. What do you say?"
-      ],
-      "sources": [
-        "docs/reference/content-prep/wiki-br-positions-1/pages/A_Pirate_s_Tail_Quest.txt:520-521",
-        "content/world/npc-placements/placements-00500-00999.json:1#oteryn:npc_placement.ra_clette.x33030_y32139_z5"
-      ]
-    },
-    {
       "key": "oteryn:quest-reward/pirates-tail/ra-clette-queso",
       "quest": "oteryn:quest.a_pirates_tail",
       "npc": "oteryn:npc.ra_clette",
@@ -521,36 +491,6 @@
       ],
       "sources": [
         "docs/reference/content-prep/wiki-br-positions-1/pages/A_Pirate_s_Tail_Quest.txt:556-557",
-        "content/world/npc-placements/placements-00500-00999.json:1#oteryn:npc_placement.ra_clette.x33030_y32139_z5"
-      ]
-    },
-    {
-      "key": "oteryn:quest-reward/pirates-tail/ra-clette-report",
-      "quest": "oteryn:quest.a_pirates_tail",
-      "npc": "oteryn:npc.ra_clette",
-      "keywords": [
-        "help"
-      ],
-      "topic": 0,
-      "next_topic": 2,
-      "requires_premium": true,
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/quest/u12_60/apirates_tail/handkerchief",
-          "minimum": 1,
-          "maximum": 1,
-          "set": 1
-        }
-      ],
-      "take": [],
-      "give": null,
-      "outfit": null,
-      "achievement": null,
-      "reply": [
-        "Do you have something personal from Eustacio?"
-      ],
-      "sources": [
-        "docs/reference/content-prep/wiki-br-positions-1/pages/A_Pirate_s_Tail_Quest.txt:551-552",
         "content/world/npc-placements/placements-00500-00999.json:1#oteryn:npc_placement.ra_clette.x33030_y32139_z5"
       ]
     },
@@ -583,7 +523,7 @@
         "Be careful. Can't swim everywhere without being attacked by sharks. Some spots safe, others not."
       ],
       "sources": [
-        "docs/reference/content-prep/wiki-br-positions-1/pages/A_Pirate_s_Tail_Quest.txt:483-487",
+        "docs/reference/content-prep/wiki-br-positions-1/pages/A_Pirate_s_Tail_Quest.txt:481-487",
         "content/world/npc-placements/placements-01000-01203.json:1#oteryn:npc_placement.sniff.x33001_y32096_z7"
       ]
     },
@@ -624,36 +564,6 @@
       ]
     },
     {
-      "key": "oteryn:quest-reward/pirates-tail/sniff-help",
-      "quest": "oteryn:quest.a_pirates_tail",
-      "npc": "oteryn:npc.sniff",
-      "keywords": [
-        "help"
-      ],
-      "topic": 0,
-      "next_topic": 1,
-      "requires_premium": true,
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/quest/u12_60/apirates_tail/smuggled_goods",
-          "minimum": -1,
-          "maximum": -1,
-          "set": -1
-        }
-      ],
-      "take": [],
-      "give": null,
-      "outfit": null,
-      "achievement": null,
-      "reply": [
-        "Yes, there something. Some small problem me has right now. Want to help?"
-      ],
-      "sources": [
-        "docs/reference/content-prep/wiki-br-positions-1/pages/A_Pirate_s_Tail_Quest.txt:481-482",
-        "content/world/npc-placements/placements-01000-01203.json:1#oteryn:npc_placement.sniff.x33001_y32096_z7"
-      ]
-    },
-    {
       "key": "oteryn:quest-reward/pirates-tail/sniff-ra-clette",
       "quest": "oteryn:quest.a_pirates_tail",
       "npc": "oteryn:npc.sniff",
@@ -680,36 +590,6 @@
       ],
       "sources": [
         "docs/reference/content-prep/wiki-br-positions-1/pages/A_Pirate_s_Tail_Quest.txt:506-507",
-        "content/world/npc-placements/placements-01000-01203.json:1#oteryn:npc_placement.sniff.x33001_y32096_z7"
-      ]
-    },
-    {
-      "key": "oteryn:quest-reward/pirates-tail/sniff-report",
-      "quest": "oteryn:quest.a_pirates_tail",
-      "npc": "oteryn:npc.sniff",
-      "keywords": [
-        "help"
-      ],
-      "topic": 0,
-      "next_topic": 2,
-      "requires_premium": true,
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/quest/u12_60/apirates_tail/smuggled_goods",
-          "minimum": 0,
-          "maximum": 0,
-          "set": 0
-        }
-      ],
-      "take": [],
-      "give": null,
-      "outfit": null,
-      "achievement": null,
-      "reply": [
-        "Found my precious goods?"
-      ],
-      "sources": [
-        "docs/reference/content-prep/wiki-br-positions-1/pages/A_Pirate_s_Tail_Quest.txt:502-503",
         "content/world/npc-placements/placements-01000-01203.json:1#oteryn:npc_placement.sniff.x33001_y32096_z7"
       ]
     }
