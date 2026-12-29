@@ -267,7 +267,10 @@ def npc_callbacks():
     cookie_list = ("Deliver one cookie each to Avar Tar, Simon the Beggar, Ariella, Lorbas, "
                    "King Markwin, Hjaern, Wyda, Hairycles and the Orc King. "
                    "Give the last to either Yaman or Nah'Bob. Ask for the list again if you forget.")
-    add("delivery-list", "list", [state("questline", 31, 31)], cookie_list, source=SPOILER)
+    add("delivery-list", "list", [state("questline", 31, 31)], cookie_list, source=SPOILER, next_topic=310)
+    add("delivery-report", "mission", [state("questline", 31, 31)],
+        "Have you delivered all ten cookies?", topic=310, next_topic=131,
+        requires=[guard("cookie_delivery/" + recipient, 1) for recipient in recipients[:8]])
     for before, after, mission, old, new, prompt, take, give, present, required in stages:
         changes = [state("questline", before, after), state(mission, old, new)]
         if before in (9, 18):
@@ -370,7 +373,10 @@ def npc_callbacks():
 
     add("pie-instructions", "pies", [state("questline", 5, 5)],
         "I need 24 portions of flour for twelve pies. Ask me about flour when you have them.",
-        npc="mirabell", source=npc_source("mirabell"), requires=[guard("pie_buying", -1)])
+        npc="mirabell", source=npc_source("mirabell"), next_topic=53, requires=[guard("pie_buying", -1)])
+    add("pie-flour", "flour", [state("questline", 5, 5)],
+        "Have you brought enough flour to bake twelve pies?", npc="mirabell",
+        source=npc_source("mirabell"), topic=53, next_topic=51, requires=[guard("pie_buying", -1)])
     offer("flour", "flour", 5, "Have you brought enough flour to bake twelve pies?",
           "I can bake the pies now.",
           [state("questline", 5, 5), state("pie_buying", -1, 0)],

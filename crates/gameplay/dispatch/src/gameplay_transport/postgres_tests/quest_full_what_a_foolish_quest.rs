@@ -137,7 +137,7 @@ fn world(
             crop!(
                 "region-z07-x126-y124.b3",
                 site("seat-cushion")?.position,
-                1,
+                2,
                 1
             ),
             crop!("region-z09-x126-y124.b3", cat_door()?, 2, 2),
@@ -159,7 +159,7 @@ fn world(
                 1,
                 1
             ),
-            crop!("region-z01-x129-y126.b3", site("age-cloth")?.position, 1, 1),
+            crop!("region-z01-x129-y126.b3", site("age-cloth")?.position, 2, 1),
             crop!(
                 "region-z06-x129-y126.b3",
                 site("scare-kazzan")?.position,
@@ -797,7 +797,7 @@ async fn exercise(
         (1, "oteryn:creature.quara_constrictor", 126),
     ] {
         let p = Position {
-            x: SLIME.x + 1 + i,
+            x: SLIME.x - 1 + i * 2,
             ..SLIME
         };
         move_to!(p);
