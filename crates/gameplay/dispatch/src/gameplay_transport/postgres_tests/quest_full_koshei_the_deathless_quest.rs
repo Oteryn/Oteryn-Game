@@ -90,7 +90,6 @@ async fn journey(admin: String) -> TestResult {
     let evidence = super::house_transfer_fixtures::RecoverySource::start(&h).await?;
     super::house_transfer_fixtures::prepare_owned_session(&h).await?;
 
-    super::item_look_fixtures::seed_main_backpack(&h, &[]).await?;
     let premium = super::qengine_endgame_stories_fixtures::current_premium(&h).await?;
     let seal = h.recovery.seal_current().map_err(debug)?;
     let authority = h
@@ -134,6 +133,23 @@ async fn journey(admin: String) -> TestResult {
         "monk",
     )
     .await?;
+    // Mint through the same starter owner as the native journey. A manually
+    // inserted backpack occupies the slot without recording the starter grant.
+    let template = crate::durability::starter_grant::StarterTemplate {
+        definition: super::viola_book_fixtures::definition(2854),
+        ..crate::durability::starter_grant::StarterTemplate::main()
+    };
+    let native = active.native_gameplay().ok_or("native items")?;
+    h.root
+        .grant_starter_items(
+            &authority,
+            &h.node,
+            &admitted.item_fence.ok_or("starter fence")?,
+            &crate::gameplay_transport::item_ref_admission::NativeItemWeights(native),
+            &template,
+        )
+        .await
+        .map_err(debug)?;
     owner.premium_coordinator = Some(&premium);
     owner.admit_premium(id(40), admitted.game_session_id);
     owner.admit_quest_session(&admitted).await;
