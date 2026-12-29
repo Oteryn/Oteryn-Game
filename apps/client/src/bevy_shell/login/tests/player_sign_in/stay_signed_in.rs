@@ -3,6 +3,8 @@
 use super::*;
 use crate::{native_entry::test_support::device_sessions::CLIENT, play::SettingsState};
 
+mod batch26_forget;
+
 mod batch27_reconnect;
 
 /// The certificate of the local Platform, in place of the system's certificates.

@@ -690,6 +690,8 @@ mod options_revoke_tests;
 mod admission_tests;
 
 #[cfg(test)]
+mod batch26_channels;
+#[cfg(test)]
 mod reconnect_tests;
 
 #[cfg(test)]

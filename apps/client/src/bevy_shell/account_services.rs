@@ -1,4 +1,6 @@
 //! Pre-admission account menu and Premium overview over the authenticated controllers.
+#[cfg(test)]
+mod batch26_mouse;
 mod bridge;
 mod commerce;
 #[cfg(test)]

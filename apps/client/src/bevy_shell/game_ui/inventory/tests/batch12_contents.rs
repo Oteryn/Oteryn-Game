@@ -26,7 +26,16 @@ use oteryn_session::{
     },
 };
 
+<<<<<<< ours
 pub(super) const BACKPACK: u64 = 100;
+||||||| base
+const BACKPACK: u64 = 100;
+=======
+#[path = "batch26_managed.rs"]
+mod batch26_managed;
+
+const BACKPACK: u64 = 100;
+>>>>>>> incoming
 const BAG: u64 = 200;
 
 pub(super) fn window(
