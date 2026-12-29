@@ -367,6 +367,8 @@ fn witness_search<'a>(
             .collect();
         for &goal in &missing {
             if !enabled.contains(&goal.key) {
+                // A long journey may spend the first search's expansions.
+                search.budget = STATE_LIMIT;
                 search.explore(&cone_of_influence(transitions, goal), &[goal], enabled);
             }
         }
@@ -374,7 +376,7 @@ fn witness_search<'a>(
             .iter()
             .filter(|goal| !enabled.contains(&goal.key))
             .count();
-        if left == 0 || left == missing.len() || search.budget == 0 {
+        if left == 0 || left == missing.len() {
             break;
         }
     }
@@ -408,7 +410,7 @@ struct Witnesses<'c, 'a> {
     catalogue: &'c QuestStateCatalogue,
     writes: BTreeMap<&'a str, Writes>,
     reached: Vec<Reached<'a>>,
-    /// Expansions left.
+    /// Expansions left in the current search.
     budget: usize,
 }
 
