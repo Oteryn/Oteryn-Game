@@ -246,9 +246,13 @@ impl PlayView {
                 oteryn_client_runtime::world_interaction::Target::Object(_)
             )
             && let Some(tile) = menu.tile
-            && self.own().x.abs_diff(tile.x).max(self.own().y.abs_diff(tile.y)) <= 1
-            && let Some(crate::play::GroundItem::Map { item, .. }) =
-                self.scene.item_target_at(tile)
+            && self
+                .own()
+                .x
+                .abs_diff(tile.x)
+                .max(self.own().y.abs_diff(tile.y))
+                <= 1
+            && let Some(crate::play::GroundItem::Map { item, .. }) = self.scene.item_target_at(tile)
             && crate::play::feature_0068_imbue::input::is_imbuing_shrine(item.appearance_id)
             && mailbox.imbue.selected
             && !mailbox.imbue_shutdown
@@ -303,7 +307,67 @@ impl PlayLink {
     }
 }
 
+/// What a plain left click on the tile under the pointer does.
+#[cfg(bevy_shell)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PointerAction {
+    Attack,
+    Talk,
+    Look,
+    Use,
+    Open,
+    Walk,
+    QuickLoot,
+}
+
 impl PlayView {
+    /// The action of a plain left click on `tile`, in the order in which `loot_click`,
+    /// `direct_click` and `click` decide it. `None` when the click has no single known action.
+    #[cfg(bevy_shell)]
+    pub(crate) fn pointer_action(
+        &self,
+        tile: TileCoord,
+        link: &PlayLink,
+        scheme: crate::play::MouseScheme,
+    ) -> Option<PointerAction> {
+        if self.gameplay_input_blocked(link) || self.cursor_spell.is_some() {
+            return None;
+        }
+        {
+            let mailbox = lock(&link.mailbox);
+            if mailbox.world_context.armed() || mailbox.hireling_picking {
+                return None;
+            }
+        }
+        if self.loot_target(link, tile, false, None).is_some() {
+            return Some(PointerAction::QuickLoot);
+        }
+        let smart = scheme == crate::play::MouseScheme::LeftSmart;
+        if self.npc_at(tile).is_some() {
+            let own = self.own();
+            let near = own.x.abs_diff(tile.x).max(own.y.abs_diff(tile.y)) <= 3;
+            return (smart && near).then_some(PointerAction::Talk);
+        }
+        if let Some((target, _)) = self.attack_target(tile, link) {
+            // The other schemes only select a player with this click.
+            let creature = self.entities.iter().any(|entity| {
+                entity.entity == target && entity.kind == oteryn_session::EntityKind::Creature
+            });
+            return (smart || creature).then_some(PointerAction::Attack);
+        }
+        if !smart {
+            return None;
+        }
+        let item = self.scene.item_target_at(tile)?;
+        match self.scene.smart_item_action(self.ground_appearance(item)) {
+            Some(Action::Open) => Some(PointerAction::Open),
+            Some(Action::Use | Action::UseWith) => Some(PointerAction::Use),
+            Some(Action::Look) => Some(PointerAction::Look),
+            Some(_) => None,
+            None => (tile != self.own()).then_some(PointerAction::Walk),
+        }
+    }
+
     #[cfg(bevy_shell)]
     pub(crate) fn direct_click(
         &mut self,

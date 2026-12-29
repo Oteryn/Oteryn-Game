@@ -66,31 +66,7 @@ impl PlayView {
         secondary: bool,
         shortcut: Option<oteryn_input_actions::Modifier>,
     ) -> bool {
-        if !matches!(
-            (self.preferences().gameplay.loot_click, secondary, shortcut),
-            (RIGHT_CLICK_LOOT, true, None)
-                | (2, true, Some(oteryn_input_actions::Modifier::Shift))
-                | (3, false, None)
-        ) {
-            return false;
-        }
-        if !self.quick_loot_available(link) {
-            return false;
-        }
-        // A plain click on a creature, player or NPC keeps its attack or greeting; only the
-        // Shift chord loots the corpse under it.
-        if shortcut.is_none()
-            && (self.attack_target(tile, link).is_some() || self.npc_at(tile).is_some())
-        {
-            return false;
-        }
-        // The topmost corpse, also with a creature standing on it.
-        let Some(entity) = self.entities.iter().rev().find(|row| {
-            row.position.x == tile.x
-                && row.position.y == tile.y
-                && row.position.floor == self.floor
-                && row.kind == oteryn_session::EntityKind::Corpse
-        }) else {
+        let Some(entity) = self.loot_target(link, tile, secondary, shortcut) else {
             return false;
         };
         use oteryn_client_ui::quick_loot::Action;
@@ -115,6 +91,41 @@ impl PlayView {
         };
         link.quick_loot_action(action);
         true
+    }
+    /// The corpse that this click loots.
+    #[cfg(any(test, bevy_shell))]
+    pub(in crate::play) fn loot_target(
+        &self,
+        link: &PlayLink,
+        tile: oteryn_renderer::TileCoord,
+        secondary: bool,
+        shortcut: Option<oteryn_input_actions::Modifier>,
+    ) -> Option<&oteryn_session::WorldSpatialEntity> {
+        if !matches!(
+            (self.preferences().gameplay.loot_click, secondary, shortcut),
+            (RIGHT_CLICK_LOOT, true, None)
+                | (2, true, Some(oteryn_input_actions::Modifier::Shift))
+                | (3, false, None)
+        ) {
+            return None;
+        }
+        if !self.quick_loot_available(link) {
+            return None;
+        }
+        // A plain click on a creature, player or NPC keeps its attack or greeting; only the
+        // Shift chord loots the corpse under it.
+        if shortcut.is_none()
+            && (self.attack_target(tile, link).is_some() || self.npc_at(tile).is_some())
+        {
+            return None;
+        }
+        // The topmost corpse, also with a creature standing on it.
+        self.entities.iter().rev().find(|row| {
+            row.position.x == tile.x
+                && row.position.y == tile.y
+                && row.position.floor == self.floor
+                && row.kind == oteryn_session::EntityKind::Corpse
+        })
     }
     #[cfg(bevy_shell)]
     pub(crate) fn secondary_click_reserved_for_loot(&self) -> bool {
