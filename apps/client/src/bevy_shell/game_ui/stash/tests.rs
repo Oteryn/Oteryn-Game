@@ -696,7 +696,9 @@ fn click_label(app: &mut App, caption: &str) -> TestResult {
         .iter(app.world())
         .find_map(|(text, parent)| {
             let entity = parent.parent();
-            (text.0 == caption && app.world().get::<Control>(entity).is_some()).then_some(entity)
+            let at = app.world().entity(entity);
+            (text.0 == caption && (at.contains::<Control>() || at.contains::<menu::Choice>()))
+                .then_some(entity)
         })
         .ok_or_else(|| format!("missing button {caption}"))?;
     app.world_mut().trigger(Activate { entity });
@@ -710,14 +712,14 @@ fn stash_row_context_sends_market_and_loot_actions() -> TestResult {
         events::{Pointer, PointerClick},
         pointer::{Location, PointerButton, PointerId},
     };
+    use stash::StashRowAction::{LootAdd, LootRemove, Market};
     for (caption, action, cached_market) in [
-        ("Market", stash::StashRowAction::Market, false),
-        ("Market", stash::StashRowAction::Market, true),
-        ("Loot add", stash::StashRowAction::LootAdd, false),
-        ("Loot remove", stash::StashRowAction::LootRemove, false),
+        ("Show in Market", Market, false),
+        ("Show in Market", Market, true),
+        ("Add to Loot List", LootAdd, false),
+        ("Remove from Loot List", LootRemove, false),
     ] {
-        let (mut app, mut commands, outbox) =
-            fixture_with_market(action == stash::StashRowAction::Market)?;
+        let (mut app, mut commands, outbox) = fixture_with_market(action == Market)?;
         outbox.bevy_stash_actions_selected();
         outbox.bevy_market_initialize(true);
         outbox.bevy_quick_loot_selected(true);
@@ -831,7 +833,6 @@ fn stash_row_context_sends_market_and_loot_actions() -> TestResult {
             count: 1,
         });
         app.update();
-        assert_eq!(app.world().resource::<State>().row_menu, Some([7; 16]));
         click_label(&mut app, caption)?;
         let PlayCommand::Feature(command) = commands
             .try_recv()
@@ -860,7 +861,7 @@ fn stash_row_context_sends_market_and_loot_actions() -> TestResult {
             },
         );
         app.update();
-        if action == stash::StashRowAction::Market {
+        if action == Market {
             let PlayCommand::Feature(book) = commands
                 .try_recv()
                 .map_err(|error| format!("item Market query: {error}"))?

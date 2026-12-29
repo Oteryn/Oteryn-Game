@@ -20,6 +20,8 @@ pub struct StashPanel {
     pub container_stowed: Option<u32>,
     pub row_action: Option<stash::StashRowIntent>,
     pub market_definition: Option<std::num::NonZeroU32>,
+    /// The item of a row whose Cyclopedia page opens next.
+    pub cyclopedia_definition: Option<std::num::NonZeroU32>,
     pub open: bool,
     pub page: u32,
     pub has_more: bool,

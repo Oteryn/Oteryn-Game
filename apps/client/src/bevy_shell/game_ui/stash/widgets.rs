@@ -370,35 +370,11 @@ pub(super) fn build(
                 &oteryn_client_ui::stash::row_label(row),
                 enabled && row.quantity > 0,
             );
-            commands.entity(entity).observe(open_row_menu).try_insert((
+            commands.entity(entity).observe(menu::open).try_insert((
                 Row(row.handle),
                 TabIndex(0),
                 bevy::picking::hover::Hovered::default(),
             ));
-            if state.row_menu == Some(row.handle) {
-                let menu = line(commands, list);
-                for (action, caption, available) in [
-                    (StashRowAction::Market, "Market", state.market_available),
-                    (StashRowAction::LootAdd, "Loot add", state.loot_available),
-                    (
-                        StashRowAction::LootRemove,
-                        "Loot remove",
-                        state.loot_available,
-                    ),
-                ] {
-                    if available {
-                        button(
-                            commands,
-                            skins,
-                            menu,
-                            state,
-                            Kind::RowAction(row.handle, action),
-                            caption,
-                            enabled,
-                        );
-                    }
-                }
-            }
         }
         commands.spawn((
             ChildOf(overlay),
@@ -645,9 +621,6 @@ fn tr(text: &str) -> &str {
         "Sort: Name" => "Sortuj wg nazwy",
         "Sort: Stock" => "Sortuj wg ilości",
         "No matching items" => "Brak pasujących przedmiotów",
-        "Market" => "Rynek",
-        "Loot add" => "Dodaj do łupów",
-        "Loot remove" => "Usuń z łupów",
         "Page" => "Strona",
         "Manage Containers" => "Zarządzaj pojemnikami",
         "Previous" => "Wstecz",

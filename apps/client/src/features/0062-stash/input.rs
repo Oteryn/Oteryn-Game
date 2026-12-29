@@ -186,6 +186,7 @@ impl PlayLink {
         let mut mailbox = lock(&self.mailbox);
         mailbox.stash.open = false;
         mailbox.stash.market_definition = None;
+        mailbox.stash.cyclopedia_definition = None;
         mailbox.stash.container_stow.discard_quote();
         #[cfg(any(test, bevy_shell))]
         mailbox.invalidate_stash_prices();
