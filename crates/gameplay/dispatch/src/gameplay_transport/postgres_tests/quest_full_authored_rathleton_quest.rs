@@ -16,6 +16,7 @@ use crate::gameplay_transport::{
 };
 use crate::map::overlay::TilePos;
 use oteryn_gameplay_quests::quest::world_callbacks::Position;
+use oteryn_protocol_oteryn::world_spatial::{StepDirection, StepDisposition};
 use oteryn_protocol_oteryn::{world_object::UseDisposition, world_spatial_entities::EntityRef};
 #[test]
 fn earned_votes_to_squire() -> TestResult {
@@ -90,15 +91,10 @@ async fn scenario(h: &Harness) -> TestResult {
                 .ok_or("plant")?,
         );
     }
-    let mut min = tile(start);
-    let mut max = min;
-    for plant in &plants {
-        min.x = min.x.min(plant.position.x - 1);
-        min.y = min.y.min(plant.position.y - 1);
-        max.x = max.x.max(plant.position.x + 1);
-        max.y = max.y.max(plant.position.y + 1);
-    }
-    let map = super::source_world_crop::world(min, max, tile(start), content)?;
+    let factory = callback("rathleton/factory/citizen")?;
+    let gate = factory.selector.position.ok_or("factory gate")?;
+    let map =
+        super::source_world_crop::node_regions(tile(start), tile(gate), tile(start), content)?;
     let cells = map
         .movement_cells(activated.qualified_room().movement_cells())
         .map_err(debug)?;
@@ -243,9 +239,22 @@ async fn scenario(h: &Harness) -> TestResult {
         }
     }
     assert_eq!(receipts(h, &report.key, None).await?, highest);
-    speak(o, a, marvin, &["hi", "voting", "status", "yes"]).await?;
+    // https://tibia.fandom.com/index.php?curid=68051&oldid=1141625
+    // Marvin tells the player how to request promotion after spending votes.
+    let menu = speak(o, a, marvin, &["hi", "voting"]).await?;
+    assert!(menu.iter().any(|line| line.contains("promotion")));
+    speak(o, a, marvin, &["status", "yes"]).await?;
     assert_eq!(track(h, &election.journal_track).await?, 1);
-    let refused = ["You have no promotion available."];
+    let lines: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../../content/npcs/quests-dialogue.json"
+    ))?;
+    let refused = [lines["rathleton_no_promotion"]
+        .as_str()
+        .ok_or("promotion refusal")?];
+    assert_eq!(
+        speak(o, a, marvin, &["dungeon"]).await?,
+        [lines["rathleton_rank"].as_str().ok_or("topic refusal")?]
+    );
     assert_eq!(speak(o, a, marvin, &["promotion"]).await?, refused);
     assert_eq!(track(h, &election.rank_track).await?, 0);
     let mut spent = 0;
@@ -276,8 +285,15 @@ async fn scenario(h: &Harness) -> TestResult {
         assert_eq!(track(h, &election.rights).await?, highest - spent);
         assert_eq!(track(h, &election.spent_track).await?, spent);
         assert_eq!(track(h, &election.rank_track).await?, i64::try_from(i)?);
-        let tally:i64=sqlx::query_scalar("SELECT coalesce(sum(votes),0)::bigint FROM game_world_civic_ballot_totals WHERE election_key=$1 AND topic=$2 AND choice=$3")
-        .bind(&election.key).bind(topic).bind(choice).fetch_one(&h.pool).await?;
+        let tally: i64 = sqlx::query_scalar(
+            "SELECT coalesce(sum(votes),0)::bigint FROM game_world_civic_ballot_totals
+             WHERE election_key=$1 AND topic=$2 AND choice=$3",
+        )
+        .bind(&election.key)
+        .bind(topic)
+        .bind(choice)
+        .fetch_one(&h.pool)
+        .await?;
         assert_eq!(tally, amount);
         assert_eq!(
             speak(o, a, marvin, &["promotion", "yes"]).await?,
@@ -286,7 +302,12 @@ async fn scenario(h: &Harness) -> TestResult {
         assert_eq!(track(h, &election.rank_track).await?, i64::try_from(i + 1)?);
         awards.push(promotion.achievement.clone().ok_or("rank achievement")?);
         awards.sort();
-        let earned:Vec<String>=sqlx::query_scalar("SELECT achievement_key FROM game_account_achievements WHERE achievement_key LIKE 'oteryn:achievement/rathleton_%' ORDER BY achievement_key").fetch_all(&h.pool).await?;
+        let earned: Vec<String> = sqlx::query_scalar(
+            "SELECT achievement_key FROM game_account_achievements
+             WHERE achievement_key LIKE 'oteryn:achievement/rathleton_%' ORDER BY achievement_key",
+        )
+        .fetch_all(&h.pool)
+        .await?;
         assert_eq!(earned, awards);
         assert_eq!(speak(o, a, marvin, &["promotion"]).await?, refused);
         assert_eq!(receipts(h, &rank.transition, None).await?, 1);
@@ -302,6 +323,27 @@ async fn scenario(h: &Harness) -> TestResult {
                 .is_some_and(|s| s.completed),
             spent == highest
         );
+        if rank.title == "Citizen" {
+            speak(o, a, marvin, &["bye"]).await?;
+            approach(o, a, gate).await?;
+            let near = at(o, a).await?;
+            assert_ne!(Some(near), factory.teleport, "approach from outside");
+            let direction = if near.x < gate.x {
+                StepDirection::East
+            } else if near.x > gate.x {
+                StepDirection::West
+            } else if near.y < gate.y {
+                StepDirection::South
+            } else {
+                StepDirection::North
+            };
+            native::expect_step(o, a, direction, StepDisposition::Moved).await?;
+            assert_eq!(at(o, a).await?, factory.teleport.ok_or("factory landing")?);
+            assert!(factory.is_read_only());
+            assert_eq!(receipts(h, &factory.key, None).await?, 0);
+            relocate(o, a, start).await?;
+            speak(o, a, marvin, &["hi", "voting"]).await?;
+        }
     }
     Ok(())
 }
