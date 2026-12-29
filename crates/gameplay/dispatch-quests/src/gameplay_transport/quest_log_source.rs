@@ -148,12 +148,19 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         admitted: oteryn_gameplay_dispatch_core::gameplay_transport::connection::AdmittedSession,
         mission_tracking: bool,
         selection: Option<Vec<crate::durability::quest_tracker::QuestTrackerEntry>>,
-    ) -> Option<Vec<crate::durability::quest_tracker::QuestTrackerEntry>> {
-        let fence = admitted.item_fence.filter(|fence| {
+    ) -> Result<
+        Option<Vec<crate::durability::quest_tracker::QuestTrackerEntry>>,
+        crate::durability::DurabilityError,
+    > {
+        let Some(fence) = admitted.item_fence.filter(|fence| {
             fence.game_session_id == admitted.game_session_id
                 && fence.connection_generation.get() == admitted.continuity.connection_generation
-        })?;
-        let _permit = self.host.spell_lane_permit().await.ok()?;
+        }) else {
+            return Ok(None);
+        };
+        let Ok(_permit) = self.host.spell_lane_permit().await else {
+            return Ok(None);
+        };
         self.root
             .quest_tracker(
                 self.character,
@@ -163,7 +170,6 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 selection,
             )
             .await
-            .ok()?
     }
 
     pub async fn quest_log_observation(

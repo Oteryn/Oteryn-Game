@@ -63,7 +63,7 @@ fn tracker_read_failure_retries_once_with_current_kill_count() -> TestResult {
                             creature_key: boss.key.clone(),
                         },
                     )
-                    .await
+                    .await?
                     .ok_or("add credited boss")?;
                 assert_boss_count(&[tracked], &boss.key, 1);
             }

@@ -760,7 +760,7 @@ fn scenario(verify_ordering: bool) -> TestResult {
                         creature_key: key.to_owned(),
                     },
                 )
-                .await
+                .await?
                 .ok_or("remove")?;
             assert!(removed.entries.is_empty());
         }

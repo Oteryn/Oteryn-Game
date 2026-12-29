@@ -106,7 +106,7 @@ fn refusal_case(
                 COMMAND_TYPE_BESTIARY_TRACKER,
                 TrackerRequest::Read,
             )
-            .await;
+            .await?;
         assert_eq!(after.as_ref(), Some(&before));
         let keys: Vec<String> = sqlx::query_scalar(
             "SELECT creature_key FROM game_character_cyclopedia_tracker WHERE tracker_kind = 1",
@@ -284,6 +284,8 @@ async fn change(
             },
         )
         .await
+        .ok()
+        .flatten()
 }
 
 async fn read_tracker(
@@ -296,7 +298,7 @@ async fn read_tracker(
             COMMAND_TYPE_BESTIARY_TRACKER,
             TrackerRequest::Read,
         )
-        .await
+        .await?
         .ok_or_else(|| "read Bestiary tracker".into())
 }
 
@@ -359,11 +361,24 @@ async fn replay_after_lost_ack(
             tokio::task::yield_now().await;
         }
     };
-    let (ended, cut) = tokio::time::timeout(
-        Duration::from_secs(30),
-        super::fixture::join_two(serve, cut_after_commit),
+    let command = crate::foundation::CommandRef::new(
+        admitted.game_session_id,
+        crate::foundation::CommandId::new(admitted.continuity.next_command_id).map_err(debug)?,
+    );
+    let (ended, reached) = crate::durability::with_store_commit_ack_loss_at(
+        "durability/cyclopedia_tracker.rs",
+        crate::durability::observe_store_command_commit(
+            command,
+            |_| {},
+            tokio::time::timeout(
+                Duration::from_secs(30),
+                super::fixture::join_two(serve, cut_after_commit),
+            ),
+        ),
     )
-    .await?;
+    .await;
+    assert!(reached, "lost the tracker write COMMIT acknowledgment");
+    let (ended, cut) = ended?;
     cut?;
     let ConnectionEnd::AdmittedThenDisconnected(lost) = ended else {
         return Err(format!("expected disconnected tracker transport, got {ended:?}").into());

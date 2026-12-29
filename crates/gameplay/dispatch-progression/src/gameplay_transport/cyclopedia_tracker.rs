@@ -222,13 +222,15 @@ impl<H: ProgressionHost> ProgressionOwner<'_, '_, '_, '_, H> {
         admitted: AdmittedSession,
         command_type: u32,
         request: TrackerRequest,
-    ) -> Option<TrackerSnapshot> {
+    ) -> Result<Option<TrackerSnapshot>, DurabilityError> {
         let kind = match command_type {
             COMMAND_TYPE_BESTIARY_TRACKER => TrackerKind::Bestiary,
             COMMAND_TYPE_BOSSTIARY_TRACKER => TrackerKind::Bosstiary,
-            _ => return None,
+            _ => return Ok(None),
         };
-        let fence = current_fence(&admitted)?;
+        let Some(fence) = current_fence(&admitted) else {
+            return Ok(None);
+        };
         let rewards = self.host.reward_table();
         let change = match &request {
             TrackerRequest::Read => None,
@@ -236,18 +238,28 @@ impl<H: ProgressionHost> ProgressionOwner<'_, '_, '_, '_, H> {
                 action,
                 creature_key,
             } => {
-                stages(rewards, kind, creature_key, 0)?;
+                if stages(rewards, kind, creature_key, 0).is_none() {
+                    return Ok(None);
+                }
                 Some((*action, creature_key.as_str()))
             }
         };
-        let _permit = self.host.optional_spell_lane_permit().await?;
+        let Some(_permit) = self.host.optional_spell_lane_permit().await else {
+            return Ok(None);
+        };
         let tracked = self
             .root
             .cyclopedia_tracker(self.character, self.holder, fence, kind, change, |key| {
                 stages(rewards, kind, key, 0).is_some()
             })
-            .await
-            .ok()??;
-        Some(snapshot(rewards, kind, tracked))
+            .await;
+        match tracked {
+            Ok(rows) => Ok(rows.map(|rows| snapshot(rewards, kind, rows))),
+            Err(
+                error @ (DurabilityError::CommitOutcomeUnknown
+                | DurabilityError::RootPassDeadlineExceeded),
+            ) => Err(error),
+            Err(_) => Ok(None),
+        }
     }
 }

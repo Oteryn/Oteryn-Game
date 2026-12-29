@@ -86,7 +86,7 @@ fn replayed_death_after_lost_tracker_delta_rejoins_with_one_credit() -> TestResu
                     creature_key: boss.key.clone(),
                 },
             )
-            .await
+            .await?
             .ok_or("add credited boss")?;
         assert_eq!(count(&tracked, &boss.key)?, 1);
 

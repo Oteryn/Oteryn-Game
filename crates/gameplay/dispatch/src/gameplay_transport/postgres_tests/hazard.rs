@@ -209,7 +209,7 @@ fn scenario() -> TestResult {
         // A same-state selection has a durable receipt but no semantic revision successor.
         assert_eq!(
             h.root
-                .character_hazard(&authority, &h.node, fence, Some((6, 12)))
+                .character_hazard(&authority, &h.node, fence, Some((800, 12)))
                 .await
                 .map_err(debug)?,
             Some((12, 12, vec![12, 12]))
@@ -255,6 +255,58 @@ fn scenario() -> TestResult {
         assert_eq!(replayed_guard, current_guard, "migration replay preserves every receipt owner");
         let access: (bool,bool,bool) = sqlx::query_as("SELECT has_table_privilege('oteryn_game_runtime','game_character_hazard','SELECT'),has_table_privilege('oteryn_game_runtime','game_character_hazard','UPDATE'),has_table_privilege('oteryn_game_runtime','game_character_hazard','DELETE')").fetch_one(&h.pool).await?;
         assert_eq!(access, (true, true, false));
+        admitted.continuity.selected_capabilities =
+            SelectedCapabilities::select(owner.offered_capabilities(), &[CAPABILITY_HAZARD_V1])
+                .ok_or("hazard capability not offered")?;
+        let id = admitted.continuity.next_command_id;
+        let command = crate::foundation::CommandRef::new(
+            admitted.game_session_id,
+            crate::foundation::CommandId::new(id).map_err(debug)?,
+        );
+        let (reply, reached) = crate::durability::with_store_commit_ack_loss_at(
+            "durability/character_hazard.rs",
+            crate::durability::observe_store_command_commit(
+                command,
+                |_| {},
+                exchange(&owner, &mut admitted, id, &[2]),
+            ),
+        )
+        .await;
+        assert!(
+            reached && reply.is_err(),
+            "selection committed without a wire result"
+        );
+        let persisted: i16 = sqlx::query_scalar(
+            "SELECT selected FROM game_character_hazard WHERE character_id=encode($1,'hex')::uuid",
+        )
+        .bind(fixture::id(41).as_slice())
+        .fetch_one(&h.pool)
+        .await?;
+        assert_eq!(persisted, 2);
+        super::maintain_ready(&h.root).await?;
+        assert_eq!(
+            owner
+                .lose_control(admitted, std::time::Duration::ZERO, None)
+                .await,
+            crate::gameplay_transport::connection::ControlLossResult::Recorded
+        );
+        let budget = crate::gameplay_transport::AdmissionRetryBudget::for_command(&h.root);
+        owner
+            .recover_reply_receipt(&budget, &admitted, admitted.continuity.server_sequence)
+            .await
+            .map_err(debug)?;
+        assert!(
+            owner.states.command_ingress.resumable(&admitted),
+            "committed hazard selection must clear ingress before resume"
+        );
+        assert_eq!(
+            owner
+                .runtime
+                .lock()
+                .await
+                .hazard_level(deps.actor, admitted.game_session_id),
+            Some(2)
+        );
         eprintln!(
             "HAZARD PostgreSQL: dispatched selection, replay, reload, capability and stale lease verified"
         );
