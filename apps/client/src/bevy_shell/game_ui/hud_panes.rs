@@ -495,6 +495,8 @@ pub(super) fn frame(
             .id();
         let rows = commands
             .spawn((
+                // `battle::menu` opens here instead of the window menu.
+                crate::bevy_shell::ui::window_layout::ContentMenu,
                 bevy::ui_widgets::ScrollArea,
                 Node {
                     width: percent(100.),

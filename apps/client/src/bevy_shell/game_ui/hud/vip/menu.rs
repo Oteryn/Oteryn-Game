@@ -20,7 +20,10 @@ enum Target {
 }
 
 /// Resolve the physical button using the same preferences for contact and list clicks.
-pub(super) fn button_role(owner: &HostOwner, button: PointerButton) -> PointerButton {
+pub(in crate::bevy_shell::game_ui) fn button_role(
+    owner: &HostOwner,
+    button: PointerButton,
+) -> PointerButton {
     let preferences = &owner.settings.preferences;
     let swapped = (preferences.controls.mouse == crate::play::MousePreset::LeftHanded)
         ^ preferences.swap_mouse_buttons;

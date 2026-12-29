@@ -44,9 +44,15 @@ enum Command {
     ToggleExpert,
     BattleList(usize),
     BattleListEditor,
-    /// Opens or closes the battle list menu (sort, lists, list editor).
+    /// The name of this list, in the list editor.
+    BattleListName(usize),
+    BattleListNew,
+    BattleListClear(usize),
+    BattleListClose(usize),
+    /// Opens the battle list menu (`battle::menu`).
     BattleMenu,
-    BattleCycle(bool),
+    /// Orders the active battle list.
+    BattleSort(crate::play::feature_0017_attack::view::BattleSort),
     BattleToggleFilters,
     /// Toggles a type filter of the active battle list.
     BattleFilter(battle::Filter),
@@ -141,7 +147,6 @@ pub(super) fn install(app: &mut App) {
     skills::install(app);
     app.init_resource::<DevOverlay>()
         .init_resource::<ExpertVisibility>()
-        .init_resource::<battle::Menu>()
         .init_resource::<EquipmentWidget>();
     vip::install(app);
     app.add_systems(
@@ -170,7 +175,9 @@ pub(super) fn install(app: &mut App) {
         )
             .chain(),
     )
-    .add_observer(activate);
+    .add_observer(activate)
+    .add_observer(battle::menu::button)
+    .add_observer(battle::menu::window);
 }
 /// The developer overlay over the game window (status line, world and channel ids, combat
 /// state); it is shown only when `OTERYN_DEV_OVERLAY=1`.
@@ -226,7 +233,6 @@ fn activate(
     guard: ModalGuard,
     actions: Query<&HudAction>,
     mut owner: NonSendMut<HostOwner>,
-    mut menu: ResMut<battle::Menu>,
     mut expert_visibility: ResMut<ExpertVisibility>,
     mut equipment: ResMut<EquipmentWidget>,
 ) {
@@ -242,11 +248,8 @@ fn activate(
     // Battle list filters edit the saved active list; the session mailbox
     // takes them over on the next settings sync.
     match action.command {
-        Command::BattleMenu => {
-            menu.0 = !menu.0;
-            return;
-        }
-        Command::BattleFilter(_) | Command::BattleToggleFilters => {
+        Command::BattleMenu => return,
+        Command::BattleFilter(_) | Command::BattleToggleFilters | Command::BattleSort(_) => {
             let Some(active) = owner
                 .play
                 .as_ref()
@@ -280,13 +283,20 @@ fn activate(
                         }
                     }
                 }
+            } else if let Command::BattleSort(sort) = action.command {
+                // setFilter: the checked order goes off, and by name is what remains.
+                use crate::play::feature_0017_attack::view::BattleSort;
+                list.sort = if list.sort == sort {
+                    BattleSort::Name
+                } else {
+                    sort
+                };
             } else {
                 list.filters_collapsed = !list.filters_collapsed;
             }
             owner.settings.apply(preferences);
             return;
         }
-        Command::BattleList(_) | Command::BattleListEditor => menu.0 = false,
         _ => {}
     }
     let Some(play) = &owner.play else { return };
@@ -311,33 +321,6 @@ fn activate(
                 },
             );
         }
-        Command::BattleCycle(previous) => {
-            // Target cycling follows the primary list even while editing another list.
-            let rows = play.link.filtered_battle_rows(0);
-            let targets: Vec<_> = rows
-                .iter()
-                .filter(|row| row.kind != oteryn_session::EntityKind::Npc)
-                .map(|row| row.entity)
-                .collect();
-            if !targets.is_empty() {
-                let current = play
-                    .link
-                    .battle_panel()
-                    .combat
-                    .and_then(|combat| combat.target);
-                let index = targets
-                    .iter()
-                    .position(|target| Some(*target) == current)
-                    .map_or(0, |i| {
-                        if previous {
-                            (i + targets.len() - 1) % targets.len()
-                        } else {
-                            (i + 1) % targets.len()
-                        }
-                    });
-                play.link.battle_request(Action::Attack(targets[index]));
-            }
-        }
         Command::Stop => play.link.battle_request(Action::Stop),
         Command::Fight(mode) => play.link.battle_request(Action::Fight(mode)),
         Command::Chase(mode) => play.link.battle_request(Action::Chase(mode)),
@@ -355,7 +338,18 @@ fn activate(
             let _ = play.link.battle_select_list(index);
         }
         Command::BattleListEditor => play.link.battle_list_editor_open(),
-        Command::BattleMenu | Command::BattleToggleFilters | Command::BattleFilter(_) => {
+        Command::BattleListName(index) => {
+            if play.link.battle_select_list(index) {
+                play.link.battle_list_editor_open();
+            }
+        }
+        Command::BattleListNew => play.link.battle_list_add(),
+        Command::BattleListClear(index) => play.link.battle_list_clear(index),
+        Command::BattleListClose(index) => play.link.battle_list_remove(index),
+        Command::BattleMenu
+        | Command::BattleToggleFilters
+        | Command::BattleSort(_)
+        | Command::BattleFilter(_) => {
             unreachable!("settings actions return before combat dispatch")
         }
         Command::Analyser(tool) => {

@@ -83,8 +83,7 @@ fn filter_and_menu_labels_follow_the_active_language() {
         ("Hide knights", "Ukryj rycerzy"),
         ("Hide NPCs", "Ukryj NPC"),
         ("Hide party members", "Ukryj członków drużyny"),
-        ("Next target", "Następny cel"),
-        ("Edit Lists…", "Edytuj listy…"),
+        ("Battle list menu", "Menu listy walki"),
     ] {
         assert_eq!(
             localization::with_language(Language::Pl, || battle_label(en)),

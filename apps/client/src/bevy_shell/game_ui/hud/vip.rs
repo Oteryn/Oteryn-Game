@@ -37,7 +37,7 @@ mod groups_tests;
 #[path = "vip/input.rs"]
 mod input;
 #[path = "vip/menu.rs"]
-mod menu;
+pub(super) mod menu;
 #[cfg(test)]
 #[path = "vip/menu_tests.rs"]
 mod menu_tests;

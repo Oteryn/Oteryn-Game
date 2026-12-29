@@ -5,7 +5,7 @@ mod metadata;
 use crate::play::{PlayLink, mailbox::lock};
 #[path = "preferences.rs"]
 mod preferences;
-#[cfg(test)]
+#[cfg(any(test, bevy_shell))]
 pub use preferences::BattleSort;
 #[cfg(bevy_shell)]
 pub(crate) use preferences::health;

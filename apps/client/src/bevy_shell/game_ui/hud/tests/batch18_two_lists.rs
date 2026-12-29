@@ -61,7 +61,6 @@ fn a_filter_of_the_second_battle_list_leaves_the_first_list_alone() -> TestResul
         client.click("the list menu", |app| {
             command_button(app, |command| matches!(command, Command::BattleMenu))
         })?;
-        // The entry is the last one of the menu, which is longer than the widget's page.
         client.click_scrolled("Edit Lists", |app| {
             command_button(app, |command| matches!(command, Command::BattleListEditor))
         })?;
