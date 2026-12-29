@@ -7,6 +7,8 @@ use bevy::asset::AssetPlugin;
 
 mod batch10_side_bars;
 mod batch12_text;
+mod batch18_clear_and_arrows;
+mod batch18_gift_of_life;
 mod layout;
 mod player_assignment;
 mod tooltips;

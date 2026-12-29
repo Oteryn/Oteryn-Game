@@ -956,6 +956,10 @@ fn compact_inventory_reflows_without_replacing_controls() -> TestResult {
 mod batch11_filters;
 #[path = "tests/batch11_sorting.rs"]
 mod batch11_sorting;
+#[path = "tests/batch18_status_bar.rs"]
+mod batch18_status_bar;
+#[path = "tests/batch18_two_lists.rs"]
+mod batch18_two_lists;
 #[path = "tests/battle_filters.rs"]
 mod battle_filters;
 
