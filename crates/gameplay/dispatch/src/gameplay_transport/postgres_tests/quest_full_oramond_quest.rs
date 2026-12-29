@@ -295,8 +295,13 @@ async fn scenario(h: &Harness) -> TestResult {
     assert_eq!(carried(h, 21208).await?, 1);
     survey(o, a, h).await?;
     assert_eq!(track(h, &mission).await?, 2);
+    assert_eq!(carried(h, 21301).await?, 1);
     relocate(o, a, start).await?;
     say(o, a, doubleday, 160, &["hi", "probe"]).await?;
+    assert_eq!(track(h, &mission).await?, 3);
+    assert_eq!(carried(h, 21192).await?, 0);
+    assert_eq!(carried(h, 21301).await?, 0);
+    talk(o, a, doubleday, 161, "probe").await?;
     assert_eq!(track(h, &mission).await?, 3);
     say(o, a, doubleday, 162, &["exchange", "2", "yes"]).await?;
     assert_eq!(track(h, &votes).await?, 1);
