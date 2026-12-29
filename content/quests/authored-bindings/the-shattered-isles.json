@@ -299,10 +299,11 @@
               "outfit": null,
               "achievement": null,
               "reply": [
-                "Deliver this payment to Charlotta and tell me when it is done."
+                "Please take these 200 gold pieces to Charlotta in the southwest of town. I'll pay you five gold when you report back."
               ],
               "sources": [
                 "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/eleonore.lua:72-85",
+                "https://tibia.fandom.com/wiki/The_Shattered_Isles_Quest/Spoiler",
                 "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/eleonore.lua:115-122"
               ],
               "requires": [
@@ -343,9 +344,10 @@
               "outfit": null,
               "achievement": null,
               "reply": [
-                "The payment is settled. You may report back to Eleonore."
+                "That settles the payment. Report back to Eleonore about the errand, then tell her the password, 'peg leg'."
               ],
               "sources": [
+                "https://tibia.fandom.com/wiki/The_Shattered_Isles_Quest/Spoiler",
                 "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/charlotta.lua:61-75"
               ],
               "fee": {
@@ -385,9 +387,10 @@
               "outfit": null,
               "achievement": null,
               "reply": [
-                "Thank you. You have my trust. Ask me about the peg leg."
+                "Thank you! Here are your five gold pieces. Did Charlotta give you a message for me?"
               ],
               "sources": [
+                "https://tibia.fandom.com/wiki/The_Shattered_Isles_Quest/Spoiler",
                 "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/eleonore.lua:77-85"
               ]
             }
@@ -426,11 +429,12 @@
               "outfit": null,
               "achievement": null,
               "reply": [
-                "Say peg leg to Captain Waverider. He can take you to Meriana."
+                "I've lost contact with Raymond Striker. Say 'peg leg' to Captain Waverider. He'll take you to Meriana to look for Raymond."
               ],
               "sources": [
                 "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/eleonore.lua:84-88",
                 "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/eleonore.lua:123-133",
+                "https://tibia.fandom.com/wiki/The_Shattered_Isles_Quest/Spoiler",
                 "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/captain_waverider.lua:58-65"
               ]
             }
@@ -472,9 +476,10 @@
               "outfit": null,
               "achievement": null,
               "reply": [
-                "Bring thirty pieces of wood for repairs."
+                "The island trolls ran off with parts of my ship. Bring me thirty pieces of wood so I can repair it."
               ],
               "sources": [
+                "https://tibia.fandom.com/wiki/The_Shattered_Isles_Quest/Spoiler",
                 "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jack_fate_goroma.lua:65-90"
               ]
             }
@@ -560,9 +565,10 @@
               "outfit": null,
               "achievement": null,
               "reply": [
-                "Speak to Marina about me."
+                "I can't stop thinking about the mermaid. Ask Marina about Raymond Striker."
               ],
               "sources": [
+                "https://tibia.fandom.com/wiki/The_Shattered_Isles_Quest/Spoiler",
                 "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/raymond_striker.lua:134-141"
               ],
               "requires": [
@@ -602,9 +608,10 @@
               "outfit": null,
               "achievement": null,
               "reply": [
-                "Find someone who can persuade me to let Raymond go."
+                "I won't let Raymond go unless you find me someone more charming. Perhaps you could ask Ocelus about a date?"
               ],
               "sources": [
+                "https://tibia.fandom.com/wiki/The_Shattered_Isles_Quest/Spoiler",
                 "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/marina.lua:69-75"
               ]
             }
@@ -637,9 +644,10 @@
               "outfit": null,
               "achievement": null,
               "reply": [
-                "Ask Marina whether she would meet me."
+                "Would you ask Marina if she'll go on a date with me?"
               ],
               "sources": [
+                "https://tibia.fandom.com/wiki/The_Shattered_Isles_Quest/Spoiler",
                 "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/ocelus.lua:62-90"
               ],
               "requires": [
@@ -679,9 +687,10 @@
               "outfit": null,
               "achievement": null,
               "reply": [
-                "I will consider it if he sends me a poem."
+                "A date? Tell Ocelus I expected something more poetic from a djinn."
               ],
               "sources": [
+                "https://tibia.fandom.com/wiki/The_Shattered_Isles_Quest/Spoiler",
                 "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/marina.lua:75-84"
               ]
             }
@@ -856,9 +865,10 @@
               "outfit": null,
               "achievement": null,
               "reply": [
-                "Thank you for the poem. Tell Marina the date is arranged."
+                "Now you can recite the poem like an elven poet. Ask Marina for a date again on my behalf."
               ],
               "sources": [
+                "https://tibia.fandom.com/wiki/The_Shattered_Isles_Quest/Spoiler",
                 "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/ocelus.lua:88-99"
               ],
               "failure_reply": [
@@ -900,9 +910,10 @@
               "outfit": null,
               "achievement": null,
               "reply": [
-                "I will meet Ocelus. You may ride my sea turtles."
+                "What a poet! I'll go on a date with Ocelus and let Raymond go. You may ride my sea turtles to the Laguna Islands."
               ],
               "sources": [
+                "https://tibia.fandom.com/wiki/The_Shattered_Isles_Quest/Spoiler",
                 "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/marina.lua:81-87"
               ]
             }
@@ -991,10 +1002,11 @@
               "outfit": null,
               "achievement": null,
               "reply": [
-                "Take Sebastian’s boat to Nargor and use a fire bug on the catapult lever."
+                "Take Sebastian's boat to Nargor. Use a fire bug on the lever on the left of the harbour catapult, then report back to me."
               ],
               "sources": [
                 "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/raymond_striker.lua:83-96",
+                "https://tibia.fandom.com/wiki/The_Shattered_Isles_Quest/Spoiler",
                 "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/sebastian.lua:58-74"
               ],
               "requires": [
@@ -1333,9 +1345,10 @@
               "outfit": null,
               "achievement": null,
               "reply": [
-                "Find out what proof Klaus wants of my death."
+                "Klaus, the tavern keeper, wants me dead. Ask him for a mission and report back to me with the proof he demands."
               ],
               "sources": [
+                "https://tibia.fandom.com/wiki/The_Shattered_Isles_Quest/Spoiler",
                 "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/raymond_striker.lua:109-120"
               ],
               "requires": [
