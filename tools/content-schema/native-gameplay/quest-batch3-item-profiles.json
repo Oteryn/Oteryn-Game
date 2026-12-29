@@ -339,11 +339,11 @@
     },
     {
       "path": "content/items/definitions/items-32500-32999.json",
-      "sha256": "438e1c385e255543554e3ab6d94444287a9ff8f2f640aaaef1c165da677f855a"
+      "sha256": "4614ce8509b0be582024e29b3def6b181cda6609a28c108315c0eff5ae6dd2b0"
     },
     {
       "path": "content/items/definitions/items-33000-33499.json",
-      "sha256": "386327e9e89ac4d917bdeab6a949ad110f34ccfe60e3cb92b655d23b670bb172"
+      "sha256": "f82025e2e37e8d8d09f196fb180257378d49d1ad881145e8dbbf1ba93e1f4ce9"
     }
   ],
   "binding_input": {
