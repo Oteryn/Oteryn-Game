@@ -3,13 +3,15 @@ use super::*;
 use oteryn_client_ui::{lfmt, localization::tr};
 use oteryn_client_ui_bevy as source;
 
-const CATEGORIES: [&str; 5] = [
+const CATEGORIES: [&str; 6] = [
     "Player Guide",
     "Major Updates",
     "Client Features",
     "Useful Info",
     "Support",
+    "News",
 ];
+const NEWS: usize = 5;
 const ARTICLES: &[(usize, &str, &str)] = &[
     (
         1,
@@ -97,6 +99,10 @@ impl State {
                 self.read |= 1 << topic;
             }
         }
+    }
+    /// The operator's published news in place of an article of the guide.
+    pub(super) fn shows_news(&self) -> bool {
+        self.category == NEWS
     }
     pub(super) fn text(&self, panel: &oteryn_client_ui::tutorial_notices::NoticePanel) -> String {
         if self.category > 0 {

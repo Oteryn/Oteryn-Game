@@ -7,6 +7,7 @@ pub struct MiscellaneousPreferences {
     pub interface_theme: super::InterfaceTheme,
     pub character_sort_column: u8,
     pub character_sort_descending: bool,
+    pub show_character_emblems: bool,
     pub stay_logged_in: bool,
     pub remember_device: bool,
     pub quick_login: bool,
@@ -21,11 +22,13 @@ impl Default for MiscellaneousPreferences {
             interface_theme: super::InterfaceTheme::default(),
             character_sort_column: 0,
             character_sort_descending: false,
+            show_character_emblems: false,
             stay_logged_in: false,
             remember_device: false,
             quick_login: false,
             startup_engine: None,
-            confirm_logout: true,
+            // OTClient's logout key logs out at once; its button asks.
+            confirm_logout: false,
             confirm_exit: true,
         }
     }
@@ -68,7 +71,7 @@ impl MiscellaneousPreferences {
         }
         let options: Self = serde_json::from_slice(&bytes)
             .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))?;
-        if options.character_sort_column > 2 {
+        if options.character_sort_column > 4 {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
                 "Invalid character sort column",
@@ -91,6 +94,7 @@ impl MiscellaneousPreferences {
             interface_theme,
             character_sort_column,
             character_sort_descending,
+            show_character_emblems,
             stay_logged_in,
             remember_device,
             quick_login,
@@ -106,6 +110,9 @@ impl MiscellaneousPreferences {
         }
         if before.character_sort_descending != character_sort_descending {
             active.character_sort_descending = character_sort_descending;
+        }
+        if before.show_character_emblems != show_character_emblems {
+            active.show_character_emblems = show_character_emblems;
         }
         if before.stay_logged_in != stay_logged_in {
             active.stay_logged_in = stay_logged_in;

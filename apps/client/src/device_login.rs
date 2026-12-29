@@ -104,6 +104,13 @@ impl DeviceLogin {
         self
     }
 
+    /// Whether this run holds a sign-in. A credential that is in use right now counts as none.
+    #[cfg(bevy_shell)]
+    pub(crate) fn holds_session(&self) -> bool {
+        self.state
+            .try_lock()
+            .is_ok_and(|state| state.session.is_some())
+    }
     pub async fn begin(
         &self,
         client: &NativeLoginClient,

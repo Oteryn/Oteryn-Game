@@ -33,11 +33,11 @@ fn server_info_quest_reply_reaches_bevy_rows_and_search() -> Result {
     outbox.bevy_server_info_result(&query, &result(reply.encode().ok_or("encode")?));
     assert!(link.quest_select_mission(73, 1));
     let panel = link.quest_panel();
-    let projection = model::quests(&panel, 0, false);
+    let projection = model::quests(&panel, false);
     assert_eq!(projection.rows[0].label, "Rat Investigation");
     let mut panel = panel;
     panel.set_list_options("Investigation", Default::default());
-    assert_eq!(model::quests(&panel, 0, false).rows.len(), 1);
+    assert_eq!(model::quests(&panel, false).rows.len(), 1);
     assert!(projection.detail.contains("Return to the island guide."));
     Ok(())
 }
@@ -88,7 +88,6 @@ fn server_info_spell_reply_reaches_bevy_detail_and_cooldown_bar() -> Result {
         &Default::default(),
         &panel,
         Some(7),
-        0,
     )
     .detail;
     assert!(detail.contains("Heals the caster."));
@@ -102,7 +101,6 @@ fn server_info_spell_reply_reaches_bevy_detail_and_cooldown_bar() -> Result {
             &Default::default(),
             &panel,
             Some(7),
-            0,
         )
         .detail;
         assert!(detail.contains("Heals the caster."));
@@ -171,7 +169,7 @@ fn server_info_unsolicited_quest_revision_refreshes_titles_once() -> Result {
             .ok_or("encode")?,
         ),
     );
-    let projection = model::quests(&link.quest_panel(), 0, false);
+    let projection = model::quests(&link.quest_panel(), false);
     assert!(
         projection
             .rows
@@ -294,7 +292,7 @@ async fn quest_title_refresh() -> WireResult {
 
     let link = &host.play.as_ref().ok_or("play")?.link;
     assert_eq!(
-        model::quests(&link.quest_panel(), 0, false).rows[0].label,
+        model::quests(&link.quest_panel(), false).rows[0].label,
         title
     );
     link.quest_set_open(true);

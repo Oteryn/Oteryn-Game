@@ -2,7 +2,7 @@
 use super::{Client, TestResult};
 use crate::bevy_shell::{
     game_ui::{modal::ModalGuard, viewport::WorldViewport},
-    input::{ChatComposer, route_other},
+    input::{ChatComposer, belongs_to_window, route_other},
     owner::HostOwner,
     primary_button::TakesEnter,
 };
@@ -120,7 +120,10 @@ fn route_key(
         .get()
         .and_then(|entity| editors.get(entity).ok())
         .map(|composer| composer.is_some());
-    let blocked = !guard.allows_focus(None);
+    if belongs_to_window(&guard, &event, editor) {
+        return;
+    }
+    let blocked = guard.locks_input();
     route_other(&mut owner, &focus, &takes_enter, event, blocked, editor);
 }
 

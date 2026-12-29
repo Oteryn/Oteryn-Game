@@ -577,7 +577,7 @@ fn taskshop_requires_confirmation_at_displayed_price() -> Result<(), Box<dyn std
 }
 
 #[test]
-fn preference_search_filters_choices_after_submission() -> Result<(), Box<dyn std::error::Error>> {
+fn preference_search_filters_choices_while_typing() -> Result<(), Box<dyn std::error::Error>> {
     let mut p = panel();
     p.weekly.as_mut().ok_or("reply")?.bounty.lists = vec![ListSlot {
         unlocked: true,
@@ -593,7 +593,7 @@ fn preference_search_filters_choices_after_submission() -> Result<(), Box<dyn st
     app.world_mut()
         .entity_mut(entity)
         .insert(bevy::text::EditableText::new("RAT"));
-    extra_click(&mut app, |k| matches!(k, Kind::Search))?;
+    app.update();
     let rows: Vec<_> = app
         .world_mut()
         .query::<&Text>()
@@ -669,7 +669,7 @@ fn soulseal_filters_combine_name_and_difficulty() -> Result<(), Box<dyn std::err
     app.world_mut()
         .entity_mut(field)
         .insert(bevy::text::EditableText::new("DRAG"));
-    extra_click(&mut app, |k| matches!(k, Kind::Search))?;
+    app.update();
     let fights = |app: &mut App| {
         app.world_mut()
             .query::<&Text>()
@@ -679,7 +679,8 @@ fn soulseal_filters_combine_name_and_difficulty() -> Result<(), Box<dyn std::err
             .collect::<Vec<_>>()
     };
     assert_eq!(fights(&mut app), ["Dragon · 3 stars · 40 Soulseals"]);
-    extra_click(&mut app, |k| matches!(k, Kind::Category))?;
+    extra_click(&mut app, |k| matches!(k, Kind::Open(Choices::Category)))?;
+    extra_click(&mut app, |k| matches!(k, Kind::Category(Some(0))))?;
     assert!(fights(&mut app).is_empty());
     Ok(())
 }
@@ -720,7 +721,7 @@ fn soulseal_search_follows_the_server_cursor_past_nonmatching_entries()
     app.world_mut()
         .entity_mut(field)
         .insert(bevy::text::EditableText::new("Dragon"));
-    extra_click(&mut app, |k| matches!(k, Kind::Search))?;
+    app.update();
     let crate::combat_input::PlayCommand::Feature(command) = commands.try_recv()? else {
         return Err("missing next page".into());
     };

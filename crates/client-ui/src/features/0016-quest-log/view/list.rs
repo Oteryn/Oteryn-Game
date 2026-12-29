@@ -1,11 +1,11 @@
 use super::{QuestListEntry, QuestLogQuery, QuestPanel};
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum QuestSort {
-    #[default]
     NumberAscending,
     NumberDescending,
     ActiveFirst,
     CompletedFirst,
+    #[default]
     Alphabetical,
     ReverseAlphabetical,
 }
@@ -23,9 +23,9 @@ impl QuestSort {
             1 => Self::NumberDescending,
             2 => Self::ActiveFirst,
             3 => Self::CompletedFirst,
-            4 => Self::Alphabetical,
+            0 => Self::NumberAscending,
             5 => Self::ReverseAlphabetical,
-            _ => Self::NumberAscending,
+            _ => Self::Alphabetical,
         }
     }
     pub const fn selection(self) -> usize {
@@ -82,8 +82,13 @@ pub fn quest_rows(panel: &QuestPanel) -> Vec<&QuestListEntry> {
         }
         QuestSort::NumberAscending => rows.sort_by_key(|q| q.quest_index),
         QuestSort::NumberDescending => rows.sort_by_key(|q| std::cmp::Reverse(q.quest_index)),
-        QuestSort::ActiveFirst => rows.sort_by_key(|q| (q.completed, q.quest_index)),
-        QuestSort::CompletedFirst => rows.sort_by_key(|q| (!q.completed, q.quest_index)),
+        QuestSort::ActiveFirst | QuestSort::CompletedFirst => {
+            let last = panel.list_sort == QuestSort::ActiveFirst;
+            rows.sort_by_cached_key(|q| {
+                let title = panel.title(q.quest_index).to_lowercase();
+                (q.completed == last, title, q.quest_index)
+            });
+        }
     }
     if !panel.pinned.is_empty() {
         let ranks: std::collections::BTreeMap<_, _> = panel

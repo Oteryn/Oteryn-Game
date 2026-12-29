@@ -14,7 +14,7 @@ const PARTS: usize = 4;
 const AFTER: usize = 5;
 
 /// The window an entry opens, where another entry shares it; `None` opens nothing by itself.
-fn window_of(id: &'static str) -> Option<&'static str> {
+pub(super) fn window_of(id: &'static str) -> Option<&'static str> {
     match id {
         // The guide pages are tabs of the Compendium, the kill counts one of the analysers.
         "tibia.player_guide" => Some("shell.notices"),
@@ -58,7 +58,7 @@ fn form_open(link: &PlayLink, title: &str) -> bool {
 }
 
 /// The named windows on the screen.
-fn layers(app: &mut App) -> Vec<&'static str> {
+pub(super) fn layers(app: &mut App) -> Vec<&'static str> {
     let world = app.world_mut();
     world
         .query::<(&WindowLayer, &InheritedVisibility, &Node)>()
@@ -137,6 +137,10 @@ pub(super) fn windows(app: &mut App) -> BTreeMap<&'static str, bool> {
         ("memorial", link.appearance_panel().memorial.open),
         ("minimap", preferences.panel_visible("minimap")),
         ("outfit", link.appearance_panel().open),
+        (
+            "tibia.task_tracker",
+            owner.task_tracker == Some(owner.generation()),
+        ),
         ("premium", form_open(link, "Oteryn Premium overview")),
         ("prey", link.prey_panel().open),
         ("private", form_open(link, "Private channels")),
@@ -183,7 +187,7 @@ pub(super) fn windows(app: &mut App) -> BTreeMap<&'static str, bool> {
 }
 
 /// The entries whose window is not as it was before.
-fn changed(app: &mut App, before: &BTreeMap<&'static str, bool>) -> Vec<&'static str> {
+pub(super) fn changed(app: &mut App, before: &BTreeMap<&'static str, bool>) -> Vec<&'static str> {
     windows(app)
         .into_iter()
         .filter(|(id, open)| before.get(id) != Some(open))
@@ -288,7 +292,7 @@ fn every_button_opens_and_closes_its_own_window_part_4_of_4() -> TestResult {
 }
 
 #[test]
-fn a_dimmed_dialog_fences_the_buttons_of_the_other_windows() -> TestResult {
+fn the_buttons_of_the_other_windows_work_beside_the_bug_report() -> TestResult {
     scenario(|| {
         let mut client = Client::new(SIZES[1], |owner, _| {
             owner.settings.preferences.toolbar_order = Some(vec!["bug".into(), "forge".into()]);
@@ -307,10 +311,10 @@ fn a_dimmed_dialog_fences_the_buttons_of_the_other_windows() -> TestResult {
         for _ in 0..AFTER {
             client.app.update();
         }
-        assert_eq!(changed(&mut client.app, &before), ["bug", "forge"]);
+        assert_eq!(changed(&mut client.app, &before), ["bug"]);
         client.player_click_at(bug)?;
-        client.wait("only the report to close", |app| {
-            changed(app, &before) == ["forge"]
+        client.wait("the report to close too", |app| {
+            changed(app, &before).is_empty()
         })
     })
 }

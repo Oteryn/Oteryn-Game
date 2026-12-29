@@ -52,10 +52,15 @@ fn normalized_npc_shortcut_reaches_current_floor_actor_and_respects_blocked_moda
     };
     host.route_input(std::slice::from_ref(&key), true);
     assert!(commands.try_recv().is_err());
-    host.open_graphics();
+    let dialog = {
+        let play = host.play.as_ref().ok_or("play")?;
+        play.link.bevy_server_modal_fixture()
+    };
     host.route_input(std::slice::from_ref(&key), false);
     assert!(commands.try_recv().is_err());
-    host.cancel();
+    drop(dialog);
+    // The options are an ordinary window: the shortcut works beside them.
+    host.open_graphics();
     host.route_input(&[key], false);
     let PlayCommand::NpcTalk(intent) = commands.try_recv()? else {
         return Err("NPC greeting missing".into());

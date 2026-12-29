@@ -1,9 +1,11 @@
 //! One hierarchy-derived UI fence shared by normalized input and native widget observers.
-use super::GameModal;
+use super::{GameModal, LocksInput};
+use crate::bevy_shell::ui::window_layout::WindowLayer;
 use bevy::{
     ecs::system::SystemParam,
     input_focus::InputFocus,
     prelude::*,
+    text::EditableText,
     ui::{ComputedStackIndex, UiStack, UiSystems},
 };
 use std::{
@@ -27,6 +29,8 @@ type Tree<'w, 's> = Query<
     ),
 >;
 
+type Modal = (Entity, Option<&'static WindowLayer>, Has<LocksInput>);
+
 /// Reads the currently visible modal hierarchy; it never owns gameplay or modal state.
 #[derive(SystemParam)]
 pub(in crate::bevy_shell) struct ModalGuard<'w, 's> {
@@ -35,7 +39,7 @@ pub(in crate::bevy_shell) struct ModalGuard<'w, 's> {
 }
 #[derive(SystemParam)]
 struct ModalTree<'w, 's> {
-    modals: Query<'w, 's, Entity, With<GameModal>>,
+    modals: Query<'w, 's, Modal, With<GameModal>>,
     tree: Tree<'w, 's>,
     stack: Option<Res<'w, UiStack>>,
 }
@@ -45,6 +49,7 @@ struct FrameModal(Mutex<Option<Snapshot>>);
 struct Snapshot {
     entity: Entity,
     layer: Layer,
+    locks: bool,
 }
 #[derive(Clone)]
 struct Layer {
@@ -54,7 +59,8 @@ struct Layer {
     depth: usize,
 }
 impl ModalGuard<'_, '_> {
-    /// A widget may act only inside the frontmost visible modal, when one exists.
+    /// While a locking modal is visible, a widget may act only inside the frontmost one. An
+    /// ordinary window fences only the windows behind it; the HUD and the world stay free.
     pub fn allows(&self, entity: Entity) -> bool {
         if !self.dom.visible(entity) {
             return false;
@@ -64,8 +70,30 @@ impl ModalGuard<'_, '_> {
         };
         // A closed/despawned cached top remains a fence until the frame ends.
         self.dom.layer(active.entity).is_some() && self.dom.allows(entity, &active)
+            || !self.locks_with(&active) && !self.dom.in_modal(entity)
     }
-    /// Unfocused global handlers cannot run through an active modal.
+    /// Whether a modal takes the whole input, as `lock()` does in OTClient. Without one the
+    /// player walks, uses hotkeys and clicks the map beside the open windows.
+    pub fn locks_input(&self) -> bool {
+        self.active().is_some_and(|active| self.locks_with(&active))
+    }
+    /// Whether any window or dialog is open: an unfocused Escape and Enter belong to it.
+    pub fn window_open(&self) -> bool {
+        self.active().is_some()
+    }
+    /// Whether the front window steps through its list with the arrow keys.
+    pub fn steps_list(&self) -> bool {
+        self.active().is_some_and(|active| {
+            self.dom
+                .modals
+                .get(active.entity)
+                .is_ok_and(|(_, window, _)| window.is_some_and(WindowLayer::steps_list))
+        })
+    }
+    fn locks_with(&self, active: &Snapshot) -> bool {
+        active.locks || self.dom.locked()
+    }
+    /// Unfocused global handlers cannot run through an open window or dialog.
     pub fn allows_focus(&self, entity: Option<Entity>) -> bool {
         match entity {
             Some(entity) => self.allows(entity),
@@ -104,6 +132,31 @@ impl ModalGuard<'_, '_> {
     }
 }
 impl ModalTree<'_, '_> {
+    fn locks(&self, entity: Entity) -> bool {
+        self.modals
+            .get(entity)
+            .is_ok_and(|(_, window, locks)| locks || window.is_none_or(|window| window.locks()))
+    }
+    fn locked(&self) -> bool {
+        self.modals
+            .iter()
+            .any(|(entity, ..)| self.locks(entity) && self.visible(entity))
+    }
+    /// Whether the entity belongs to a window or dialog, not to the HUD or the world.
+    fn in_modal(&self, entity: Entity) -> bool {
+        let mut next = Some(entity);
+        while let Some(current) = next {
+            if self.modals.contains(current) {
+                return true;
+            }
+            next = self
+                .tree
+                .get(current)
+                .ok()
+                .and_then(|(_, _, parent, _, _, _, _)| parent.map(ChildOf::parent));
+        }
+        false
+    }
     fn allows(&self, entity: Entity, active: &Snapshot) -> bool {
         if self.descends_from(entity, active.entity) {
             return true;
@@ -120,7 +173,13 @@ impl ModalTree<'_, '_> {
         let mut candidates = self
             .modals
             .iter()
-            .filter_map(|entity| self.layer(entity).map(|layer| Snapshot { entity, layer }))
+            .filter_map(|(entity, ..)| {
+                self.layer(entity).map(|layer| Snapshot {
+                    entity,
+                    layer,
+                    locks: self.locks(entity),
+                })
+            })
             .collect::<Vec<_>>();
         // Use one ordering for the entire candidate set. New nodes are not in UiStack
         // until PostUpdate; mixing painted and unpainted comparisons is not transitive.
@@ -239,14 +298,25 @@ pub(in crate::bevy_shell) fn install(app: &mut App) {
     app.init_resource::<InputFocus>()
         .init_resource::<FrameModal>()
         .add_systems(PostUpdate, finish_frame.after(UiSystems::Stack));
+    super::window_focus::install(app);
 }
-fn finish_frame(dom: ModalTree, frame: Res<FrameModal>, mut focus: ResMut<InputFocus>) {
+fn finish_frame(
+    dom: ModalTree,
+    frame: Res<FrameModal>,
+    editors: Query<(), With<EditableText>>,
+    mut focus: ResMut<InputFocus>,
+) {
     let actual = dom.frontmost();
     if let Some(entity) = focus.get()
         && (!dom.visible(entity)
-            || actual
-                .as_ref()
-                .is_some_and(|active| !dom.allows(entity, active)))
+            || actual.as_ref().is_some_and(|active| {
+                !dom.allows(entity, active)
+                        // The chat keeps the typed text beside an ordinary window.
+                        && (active.locks
+                            || dom.locked()
+                            || dom.in_modal(entity)
+                            || !editors.contains(entity))
+            }))
     {
         focus.clear();
     }

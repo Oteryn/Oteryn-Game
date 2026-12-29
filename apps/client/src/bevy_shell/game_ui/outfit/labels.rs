@@ -90,7 +90,6 @@ pub(super) fn caption(label: &str) -> &str {
         "Update preset" => "Aktualizuj zestaw",
         "Rename preset" => "Zmień nazwę zestawu",
         "Delete preset" => "Usuń zestaw",
-        "Save familiar" => "Zapisz towarzysza",
         "Reload familiars" => "Odśwież towarzyszy",
         "Saving familiar…" => "Zapisywanie towarzysza…",
         "Loading owned familiars…" => "Wczytywanie towarzyszy…",

@@ -185,6 +185,7 @@ fn project(
     let root = commands
         .spawn((
             GameModal,
+            crate::bevy_shell::ui::window_layout::WindowLayer("rule_violation"),
             GlobalZIndex(170),
             TabGroup {
                 order: 5,

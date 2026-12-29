@@ -137,7 +137,7 @@ fn gap_0577_quest_mission_tracking() -> Result<(), Error> {
         assert_eq!(decode_wire_envelope(&ack)?.liveness_ack(1)?.probe_id, 1);
         assert_eq!(panel(&host)?.state.log.tracked, log.tracked);
         assert!(
-            model::quests(&panel(&host)?, 0, false)
+            model::quests(&panel(&host)?, false)
                 .status
                 .contains("Waiting for server confirmation")
         );
@@ -147,7 +147,7 @@ fn gap_0577_quest_mission_tracking() -> Result<(), Error> {
         wait_for(&host, |panel| panel.state.revision == Some(1)).await?;
         let confirmed_panel = panel(&host)?;
         assert_eq!(confirmed_panel.state.log.tracked, log.tracked);
-        let view = model::quests(&confirmed_panel, 0, false);
+        let view = model::quests(&confirmed_panel, false);
         assert!(view.tracker.contains("Mission 1: Objective 1"));
         assert!(view.tracker.contains("Mission 2: Objective 2"));
         assert_eq!(
@@ -186,7 +186,7 @@ fn gap_0577_quest_mission_tracking() -> Result<(), Error> {
         let confirmed_panel = panel(&host)?;
         assert_eq!(confirmed_panel.state.log.tracked, log.tracked);
         assert_eq!(
-            model::quests(&confirmed_panel, 0, false).status,
+            model::quests(&confirmed_panel, false).status,
             "Quest request refused; refresh the list"
         );
 

@@ -374,8 +374,10 @@ fn sidebar_toggles_raised_bosstiary_closed() -> TestResult {
             .as_ref()
             .map(|play| play.link.analyser_panel().kills)
     };
-    activate(&mut app, reset);
     assert_eq!(kills(&app), Some(23));
+    // The sidebar works beside the open bestiary.
+    activate(&mut app, reset);
+    assert_eq!(kills(&app), Some(0));
     activate(&mut app, button);
     settle(&mut app);
     assert!(!open(&app));
@@ -392,8 +394,6 @@ fn sidebar_toggles_raised_bosstiary_closed() -> TestResult {
         .ok_or("bestiary close")?;
     activate(&mut app, close);
     assert!(front(&app).is_none());
-    activate(&mut app, reset);
-    assert_eq!(kills(&app), Some(0));
     Ok(())
 }
 

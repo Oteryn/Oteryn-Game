@@ -110,6 +110,11 @@ pub(super) fn activate(
             }
             return;
         }
+        Choice::Sort(column) => {
+            // `project` compares the saved order with the list and reorders it.
+            sort::press(&mut owner, column);
+            return;
+        }
         Choice::Account => Some(SelectionAction::AccountServices),
         Choice::Create => Some(SelectionAction::Create),
         Choice::Refresh => Some(SelectionAction::Refresh),

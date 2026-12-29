@@ -1,4 +1,5 @@
-//! Bug reports over the retained report owner and its reviewed-draft flow.
+//! Bug reports over the retained report owner: a text and Send, with the category, the position,
+//! the build details and a review of the exact report behind Details.
 use super::{GameModal, modal::ModalGuard};
 use crate::bevy_shell::{owner::HostOwner, ui::Skins, window_drag::DraggableDialog};
 use bevy::{
@@ -24,6 +25,7 @@ struct Action {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Kind {
     Category(usize),
+    Details,
     Review,
     Send,
     Close,
@@ -32,6 +34,7 @@ struct Widgets {
     root: Entity,
     fields: [Entity; 3],
     categories: [Entity; 4],
+    details: Entity,
     review: Entity,
     send: Entity,
     preview: Entity,
@@ -42,6 +45,8 @@ struct State {
     generation: u64,
     widgets: Option<Widgets>,
     pending: Option<Entity>,
+    /// A report is on its way; its acceptance closes the window.
+    sent: bool,
 }
 pub(super) fn install(app: &mut App) {
     app.init_resource::<State>()
@@ -135,6 +140,22 @@ fn finish(
     actions: Query<&Action>,
     mut texts: Query<&mut Text>,
 ) {
+    if state.sent {
+        let panel = owner
+            .play
+            .as_ref()
+            .filter(|_| state.generation == owner.generation())
+            .map(|play| (&play.link, play.link.player_report_panel()));
+        state.sent = panel.as_ref().is_some_and(|(_, panel)| panel.pending);
+        if let Some((link, panel)) = panel
+            && !panel.pending
+            && panel.feedback == tr!("Report accepted")
+        {
+            link.bug_report_sent();
+            state.pending = None;
+            return;
+        }
+    }
     let Some(widgets) = &state.widgets else {
         return;
     };
@@ -168,11 +189,29 @@ fn finish(
     }
     let panel = play.link.player_report_panel();
     let ready = valid && panel.selected && !panel.pending && !panel.bug.fields[1].trim().is_empty();
+    let mut sent = false;
     if committed && !owner.modal_active() {
         let requested = match action {
             Some(Kind::Category(category)) if panel.selected && !panel.pending => Some(category),
             Some(Kind::Review) if ready => Some(4),
-            Some(Kind::Send) if ready && panel.bug.reviewed.is_some() => Some(5),
+            Some(Kind::Send) if ready => {
+                play.link.bug_report_send();
+                sent = true;
+                None
+            }
+            Some(Kind::Details) => {
+                commands
+                    .entity(widgets.details)
+                    .entry::<Node>()
+                    .and_modify(|mut node| {
+                        node.display = if node.display == Display::None {
+                            Display::Flex
+                        } else {
+                            Display::None
+                        };
+                    });
+                None
+            }
             _ => None,
         };
         if let Some(requested) = requested {
@@ -191,11 +230,7 @@ fn finish(
         disabled(&mut commands, entity, panel.pending);
     }
     disabled(&mut commands, widgets.review, !ready);
-    disabled(
-        &mut commands,
-        widgets.send,
-        !ready || panel.bug.reviewed.is_none(),
-    );
+    disabled(&mut commands, widgets.send, !ready || panel.pending);
     if let Ok(mut text) = texts.get_mut(widgets.preview) {
         text.0 = panel.bug.preview;
     }
@@ -204,12 +239,11 @@ fn finish(
             tr!("Reports are unavailable in this session").into()
         } else if panel.pending {
             tr!("Waiting for the server").into()
-        } else if panel.feedback == tr!("Report accepted") && !panel.summary.is_empty() {
-            "Bug report sent.".into()
         } else {
             panel.feedback
         };
     }
+    state.sent |= sent;
     if committed {
         state.pending = None;
     }
@@ -225,6 +259,7 @@ fn build(commands: &mut Commands, skins: &Skins, generation: u64, model: &Panel)
     let root = commands
         .spawn((
             GameModal,
+            crate::bevy_shell::ui::window_layout::WindowLayer("bug_report"),
             GlobalZIndex(160),
             Node {
                 position_type: PositionType::Absolute,
@@ -278,17 +313,7 @@ fn build(commands: &mut Commands, skins: &Skins, generation: u64, model: &Panel)
         "Other issue",
     ]
     .map(oteryn_client_ui::localization::tr);
-    let categories = std::array::from_fn(|category| {
-        button(
-            commands,
-            skins,
-            panel,
-            generation,
-            Kind::Category(category),
-            categories[category],
-        )
-    });
-    let fields = std::array::from_fn(|index| {
+    let field = |commands: &mut Commands, panel: Entity, index: usize| {
         label(
             commands,
             skins,
@@ -325,18 +350,44 @@ fn build(commands: &mut Commands, skins: &Skins, generation: u64, model: &Panel)
             .id();
         commands.entity(panel).add_child(field);
         field
-    });
-    let preview = label(commands, skins, panel, &model.bug.preview);
+    };
+    let comment = field(commands, panel, 1);
     let feedback = label(commands, skins, panel, &model.feedback);
+    let send = button(commands, skins, panel, generation, Kind::Send, tr!("Send"));
+    button(commands, skins, panel, generation, Kind::Details, "Details");
+    let details = commands
+        .spawn(Node {
+            display: Display::None,
+            width: percent(100.),
+            flex_shrink: 0.,
+            flex_direction: FlexDirection::Column,
+            row_gap: px(6.),
+            ..default()
+        })
+        .id();
+    commands.entity(panel).add_child(details);
+    let categories = std::array::from_fn(|category| {
+        button(
+            commands,
+            skins,
+            details,
+            generation,
+            Kind::Category(category),
+            categories[category],
+        )
+    });
+    let position = field(commands, details, 0);
+    let build = field(commands, details, 2);
+    let fields = [position, comment, build];
+    let preview = label(commands, skins, details, &model.bug.preview);
     let review = button(
         commands,
         skins,
-        panel,
+        details,
         generation,
         Kind::Review,
         tr!("Review report"),
     );
-    let send = button(commands, skins, panel, generation, Kind::Send, tr!("Send"));
     button(
         commands,
         skins,
@@ -349,6 +400,7 @@ fn build(commands: &mut Commands, skins: &Skins, generation: u64, model: &Panel)
         root,
         fields,
         categories,
+        details,
         review,
         send,
         preview,

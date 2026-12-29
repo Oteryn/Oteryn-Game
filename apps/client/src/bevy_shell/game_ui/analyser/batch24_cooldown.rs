@@ -12,12 +12,13 @@ const NOW: u64 = 1_700_000_000_000;
 /// Long enough to be seen running, short enough to end inside one wait of the client.
 const COOLDOWN: u64 = 2_500;
 
+const READY: &str = "No Cooldown";
+
 /// What the tracker shows behind the boss's name.
 fn cooldown(app: &mut App) -> String {
-    report(app)
-        .unwrap_or_default()
-        .lines()
-        .find_map(|line| line.strip_prefix("Faceless Bane: ").map(str::to_owned))
+    bosses(app)
+        .into_iter()
+        .find_map(|(name, time)| (name == "Faceless Bane").then_some(time))
         .unwrap_or_default()
 }
 
@@ -86,13 +87,13 @@ fn a_boss_cooldown_runs_down_to_ready_and_a_refused_refresh_keeps_it() -> TestRe
 
         client.wait("the running cooldown", |app| !cooldown(app).is_empty())?;
         let first = cooldown(&mut client.app);
-        assert!(!first.starts_with("Ready"), "ready at once: {first}");
+        assert!(!first.starts_with(READY), "ready at once: {first}");
         client.wait("a shorter cooldown", |app| {
             let now = cooldown(app);
-            now != first && !now.starts_with("Ready")
+            now != first && !now.starts_with(READY)
         })?;
         client.wait("the end of the cooldown", |app| {
-            cooldown(app).starts_with("Ready")
+            cooldown(app).starts_with(READY)
         })?;
 
         // The sidebar's wheel brings the tracker up, the wheel over the tracker its button.
@@ -103,7 +104,7 @@ fn a_boss_cooldown_runs_down_to_ready_and_a_refused_refresh_keeps_it() -> TestRe
         client.wait("the refusal", |app| {
             report(app).is_ok_and(|text| text.contains("The server refused the boss status query"))
         })?;
-        assert!(cooldown(&mut client.app).starts_with("Ready"));
+        assert!(cooldown(&mut client.app).starts_with(READY));
         Ok(())
     })
 }

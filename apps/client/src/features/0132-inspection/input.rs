@@ -1,5 +1,7 @@
 #[path = "input/catalogue.rs"]
 pub(in crate::play) mod catalogue;
+#[path = "input/names.rs"]
+pub(in crate::play) mod names;
 #[path = "input/related.rs"]
 mod related;
 use crate::play::{PlayLink, mailbox::lock};

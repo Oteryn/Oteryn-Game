@@ -68,10 +68,15 @@ fn canonical_party_shortcut_reaches_query_and_preserves_modal_input_fence() -> R
     };
     owner.route_input(std::slice::from_ref(&key), true);
     assert!(commands.try_recv().is_err());
-    owner.open_graphics();
+    let dialog = {
+        let play = owner.play.as_ref().ok_or("play")?;
+        play.link.bevy_server_modal_fixture()
+    };
     owner.route_input(std::slice::from_ref(&key), false);
     assert!(commands.try_recv().is_err());
-    owner.cancel();
+    drop(dialog);
+    // The options are an ordinary window: the shortcut works beside them.
+    owner.open_graphics();
     owner.route_input(&[key], false);
     let Some(command) = outbox.fixture_party_command(commands.try_recv()?) else {
         return Err("party query missing".into());

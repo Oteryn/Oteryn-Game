@@ -62,6 +62,7 @@ pub(super) fn edit(panel: &mut Panel, kind: &Kind) -> bool {
         | Kind::PresetsTab
         | Kind::Bars
         | Kind::MountTab(_)
+        | Kind::FamiliarTab
         | Kind::ColourPart(_)
         | Kind::Riding => false,
     }
@@ -97,9 +98,17 @@ pub(super) fn activate(
         state.dirty = true;
         return;
     }
+    if matches!(action.kind, Kind::FamiliarTab) {
+        state.familiar_tab = true;
+        state.mount_tab = false;
+        state.presets_tab = false;
+        state.dirty = true;
+        return;
+    }
     if let Kind::MountTab(mounts) = &action.kind {
-        if state.presets_tab {
+        if state.presets_tab || state.familiar_tab {
             state.presets_tab = false;
+            state.familiar_tab = false;
             state.dirty = true;
         }
         if state.mount_tab != *mounts {
@@ -195,10 +204,6 @@ pub(super) fn cancel(link: &crate::play::PlayLink) {
 }
 
 pub(super) fn send(link: &crate::play::PlayLink, kind: &Kind) {
-    if matches!(kind, Kind::Riding) {
-        link.mount_request();
-        return;
-    }
     let mut panel = link.appearance_panel();
     if panel.pending {
         return;

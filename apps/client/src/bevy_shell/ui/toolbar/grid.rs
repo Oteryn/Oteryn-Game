@@ -38,6 +38,7 @@ pub(in crate::bevy_shell) const DEFAULT: &[&str] = &[
     "tibia.quest_tracker",
     "shell.unjustified_points",
     "prey",
+    "tibia.prey_widget",
     "tibia.kill_tracker",
     "rewards",
     "shell.analysers",
@@ -49,6 +50,7 @@ pub(in crate::bevy_shell) const DEFAULT: &[&str] = &[
     "proficiency",
     "forge",
     "shell.social",
+    "tibia.task_tracker",
     "tasks",
 ];
 /// A Tibia control button with no toolbar entry, opening the Oteryn view that serves it.
@@ -69,6 +71,8 @@ pub(in crate::bevy_shell) enum Extra {
     BossSlots,
     /// The Account Friends form (features/0043-vip/account.rs).
     Friends,
+    /// The progress of the bounty, weekly and prey tasks (game_ui/task_tracker.rs).
+    TaskTracker,
 }
 impl Extra {
     pub(in crate::bevy_shell) fn id(self) -> &'static str {
@@ -97,6 +101,7 @@ pub(in crate::bevy_shell) const EXTRA: &[(&str, &str, Extra)] = &[
     ("tibia.lens_help", "Lens Help", Extra::LensHelp),
     ("tibia.player_guide", "Player Guide", Extra::PlayerGuide),
     ("tibia.prey_widget", "Prey Widget", Extra::PreyWidget),
+    ("tibia.task_tracker", "Task Tracker", Extra::TaskTracker),
 ];
 /// Entries that sit in the fixed columns instead of the grid.
 const FIXED: &[&str] = &["shell.options", "store"];
@@ -538,6 +543,10 @@ fn open_extra(
                         .prey_request(oteryn_client_ui::prey::Intent::Refresh);
                 }
             }
+        }
+        Extra::TaskTracker => {
+            let generation = owner.generation();
+            owner.task_tracker = (owner.task_tracker != Some(generation)).then_some(generation);
         }
         Extra::BossSlots => {
             if !owner.settings.preferences.panel_visible("bosstiary") {

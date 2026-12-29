@@ -2,7 +2,7 @@ use super::*;
 use crate::play::feature_0287_actor_spell_catalog::view::{
     SPELLBOOK_GROUPS, SPELLBOOK_VOCATIONS, SpellbookFilter,
 };
-use oteryn_client_ui::quest_log::{self, QuestLogQuery, QuestSort};
+use oteryn_client_ui::quest_log::{self, QuestLogQuery};
 
 #[derive(Default)]
 pub(super) struct Values {
@@ -126,23 +126,7 @@ pub(super) fn perform(
         Kind::Previous | Kind::Next => {
             let next = matches!(action.kind, Kind::Next);
             if action.key.tab == Tab::Quests {
-                let Some((shown, pages)) = state.displayed_quest_page else {
-                    return false;
-                };
-                if state.quest_page.min(pages - 1) != shown {
-                    return false;
-                }
-                let last = model::visible_quests(&quest, state.hide_completed)
-                    .count()
-                    .div_ceil(model::QUEST_PAGE_SIZE)
-                    .saturating_sub(1);
-                let target = if next {
-                    shown.saturating_add(1)
-                } else {
-                    shown.saturating_sub(1)
-                };
-                state.quest_page = target.min(last);
-                return true;
+                return false;
             }
             if book.selected {
                 return state.displayed_spellbook_page.as_ref().is_some_and(
@@ -166,38 +150,25 @@ pub(super) fn perform(
                 {
                     return false;
                 }
-                state.quest_page = 0;
-                state.displayed_quest_page = None;
             }
             Kind::ShowHidden => {
                 link.quest_toggle_hidden_filter();
-                state.quest_page = 0;
-                state.displayed_quest_page = None;
             }
             Kind::Completed => {
                 state.hide_completed = !state.hide_completed;
-                state.quest_page = 0;
-                state.displayed_quest_page = None;
             }
             Kind::Refresh => return link.quest_request(&QuestLogQuery::ListOnly),
-            Kind::Search | Kind::Sort => {
+            Kind::Search | Kind::SortBy(_) => {
                 if values.search.len() > 512 || values.search.contains('\0') {
                     state.validation_error = Some(ValidationError::SearchTooLong);
                     return false;
                 }
-                let sort = if matches!(action.kind, Kind::Sort) {
-                    QuestSort::from_selection(
-                        ((quest.list_sort.selection() + 1) % quest_log::QUEST_SORT_LABELS.len())
-                            as isize,
-                    )
+                let sort = if let Kind::SortBy(sort) = action.kind {
+                    sort
                 } else {
                     quest.list_sort
                 };
-                if quest.list_search != values.search || quest.list_sort != sort {
-                    state.displayed_quest_page = None;
-                }
                 link.quest_list_options(&values.search, sort);
-                state.quest_page = 0;
             }
             _ => return false,
         }

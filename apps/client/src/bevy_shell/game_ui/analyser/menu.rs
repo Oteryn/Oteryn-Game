@@ -57,6 +57,17 @@ fn rows(tool: Tool, panel: &Panel, expanded: bool) -> Vec<(Item, Option<Action>)
             ));
         }
     }
+    if tool == Tool::Bosses {
+        for (label, name) in [("Sort by cooldown", false), ("Sort by name", true)] {
+            list.push((
+                Item::check(
+                    labels::translate(label),
+                    panel.display.boss_name_order == name,
+                ),
+                Some(Action::Config(ConfigKind::BossOrder(name))),
+            ));
+        }
+    }
     let session = match tool {
         Tool::Input => Some(panel.display.input_session),
         Tool::Impact => Some(panel.display.impact_session),
@@ -80,6 +91,12 @@ fn rows(tool: Tool, panel: &Panel, expanded: bool) -> Vec<(Item, Option<Action>)
         Item::entry(labels::translate("Copy report")),
         Some(Action::Config(ConfigKind::Copy)),
     ));
+    if tool == Tool::Hunting {
+        list.push((
+            Item::entry(labels::translate("Save hunt report")),
+            Some(Action::Config(ConfigKind::Save(false))),
+        ));
+    }
     if tool == Tool::Party {
         list.push((
             Item::entry(labels::translate("Copy settlement instructions")),

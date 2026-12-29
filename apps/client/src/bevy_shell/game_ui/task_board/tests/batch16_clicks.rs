@@ -1,7 +1,11 @@
 //! The Task Board opened and clicked over a real session: bounties, the shop, the talisman
 //! and the Soulseal fights.
 use crate::bevy_shell::{
-    click_harness::{SIZES, TestResult, player_keys::button_captioned, scenario},
+    click_harness::{
+        SIZES, TestResult,
+        player_keys::{PlayerKey, button_captioned},
+        scenario,
+    },
     game_ui::live_client_tests::Live,
 };
 use bevy::prelude::*;
@@ -12,6 +16,7 @@ use oteryn_client_ui::task_board::task_board::{
 };
 
 mod batch32_elite;
+mod questions;
 
 /// The query of the whole board: action, selection and an empty race.
 const REFRESH: [u8; 6] = [8, 4, 16, 0, 26, 0];
@@ -187,6 +192,8 @@ fn the_second_bounty_is_taken_and_its_reward_claimed_when_done() -> TestResult {
             live.shows("Active: cyclops: 75/75 | Silver | Completed")?;
 
             press(&mut live, "Claim reward")?;
+            live.shows("Claim reward for completing the bounty task?")?;
+            live.client.player_key(PlayerKey::ENTER)?;
             let claim = [8, 9, 16, 0, 26, 0];
             let id = live.asks_for("the reward", COMMAND_TYPE_TASK_BOARD, &claim)?;
             // The claim pays twelve points and a token and draws three new offers.

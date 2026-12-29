@@ -713,10 +713,15 @@ fn cardinal_keypad_routes_through_gameplay_focus_gates() -> TestResult {
             modifiers: Modifiers::NONE,
             repeat: false,
         };
-        host.open_graphics();
+        let dialog = {
+            let play = host.play.as_ref().ok_or("play")?;
+            play.link.bevy_server_modal_fixture()
+        };
         host.route_input(std::slice::from_ref(&key), false);
         assert_eq!(host.play.as_mut().ok_or("play")?.view.next_step(), None);
-        host.cancel();
+        drop(dialog);
+        // The options are an ordinary window: the player's keys work beside them.
+        host.open_graphics();
         host.route_input(&[key], false);
         assert_eq!(
             host.play.as_mut().ok_or("play")?.view.next_step(),
@@ -741,10 +746,15 @@ fn nearby_loot_shortcut_dispatches_without_opening_panel() -> TestResult {
         modifiers: Modifiers::one(Modifier::Alt),
         repeat: false,
     };
-    host.open_graphics();
+    let dialog = {
+        let play = host.play.as_ref().ok_or("play")?;
+        play.link.bevy_server_modal_fixture()
+    };
     host.route_input(std::slice::from_ref(&event), false);
     assert!(commands.try_recv().is_err());
-    host.cancel();
+    drop(dialog);
+    // The options are an ordinary window: the player's keys work beside them.
+    host.open_graphics();
     host.route_input(&[event], false);
     let crate::combat_input::PlayCommand::ServerMechanic(command) = commands.try_recv()? else {
         return Err("loot command missing".into());

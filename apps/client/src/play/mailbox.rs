@@ -319,6 +319,7 @@ pub(super) struct Mailbox {
     /// The shared frontend's reviewed hireling configuration purchase, awaiting its Confirm press.
     pub(super) hireling_review:
         Option<crate::play::feature_0250_hireling_management::input::configuration::Review>,
+    pub(super) item_names: crate::play::feature_0132_inspection::input::names::ItemNames,
     pub(super) market: oteryn_client_ui::market::MarketPanel,
     pub(super) market_shortcut: oteryn_client_ui::market::details::OpenBook,
     pub(super) market_shutdown: bool,

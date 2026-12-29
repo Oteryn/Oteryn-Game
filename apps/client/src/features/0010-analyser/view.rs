@@ -14,7 +14,11 @@ impl PlayLink {
     ) -> (String, oteryn_client_ui::boss_encounter::BossEncounterPanel) {
         let mailbox = lock(&self.mailbox);
         (
-            panel_text(&mailbox, oteryn_client_ui::analyser::Tool::Bosses),
+            oteryn_client_ui::analyser::bosses::window_text(
+                &mailbox.analyser,
+                &mailbox.boss_encounter,
+                &mailbox.boss_rewards,
+            ),
             mailbox.boss_encounter.clone(),
         )
     }

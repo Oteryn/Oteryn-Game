@@ -329,6 +329,10 @@ pub(super) struct Widgets {
     pub text: String,
     pub boss_rows: Option<Entity>,
     pub boss_links: Vec<(String, String)>,
+    /// The text behind each boss and what it shows.
+    pub boss_times: Vec<(Entity, String)>,
+    pub tracked_rows: Option<Entity>,
+    pub tracked: Vec<(u32, String, u64)>,
     pub needs_cooldowns: bool,
     pub tracker_filter: Option<Entity>,
 }
@@ -544,18 +548,24 @@ pub(super) fn build(
             TextColor(Color::srgb_u8(217, 217, 210)),
         ))
         .id();
+    let mut list = |shown: bool| {
+        shown.then(|| {
+            let rows = commands
+                .spawn(Node {
+                    width: percent(100.),
+                    flex_shrink: 0.,
+                    flex_direction: FlexDirection::Column,
+                    ..default()
+                })
+                .id();
+            commands.entity(scroll).add_child(rows);
+            rows
+        })
+    };
+    let boss_rows = list(tool == Tool::Bosses);
+    let tracked_rows = list(tool == Tool::LootTracker);
     commands.entity(scroll).add_child(report);
     commands.entity(panel).add_child(scroll);
-    let boss_rows = (tool == Tool::Bosses).then(|| {
-        let rows = commands
-            .spawn(Node {
-                flex_direction: FlexDirection::Column,
-                ..default()
-            })
-            .id();
-        commands.entity(scroll).add_child(rows);
-        rows
-    });
     let tracker_filter =
         (tool == Tool::LootTracker).then(|| tracker::build(commands, skins, panel, generation));
     let goal = matches!(tool, Tool::Xp | Tool::Hunting | Tool::Session);
@@ -643,7 +653,12 @@ pub(super) fn build(
             commands.entity(group).add_children(&[label, field]);
             commands.entity(inputs).add_child(group);
         }
-        commands.entity(panel).add_child(inputs);
+        if tool == Tool::Bosses {
+            // The search stands above the rows that it filters.
+            commands.entity(panel).insert_children(0, &[inputs]);
+        } else {
+            commands.entity(panel).add_child(inputs);
+        }
         let actions = commands
             .spawn(Node {
                 flex_wrap: FlexWrap::Wrap,
@@ -699,7 +714,6 @@ pub(super) fn build(
         }
         if tool == Tool::Bosses {
             controls.extend([
-                (ConfigKind::BossSearch, "Search bosses"),
                 (ConfigKind::BossOrder(true), "Sort by name"),
                 (ConfigKind::BossOrder(false), "Sort by cooldown"),
             ]);
@@ -827,7 +841,10 @@ pub(super) fn build(
         report,
         text: String::new(),
         boss_links: Vec::new(),
+        boss_times: Vec::new(),
         boss_rows,
+        tracked_rows,
+        tracked: Vec::new(),
         needs_cooldowns: tool == Tool::Bosses,
         tracker_filter,
     }

@@ -361,7 +361,7 @@ fn tibia_control_buttons_open_their_oteryn_windows() -> TestResult {
     let path = fixture.path().join("extra-controls.json");
     let _ = std::fs::remove_file(&path);
     let mut app = playing_app(path.clone())?;
-    // Also exercise the two optional controls that are outside the starter grid.
+    // Also exercise the optional control that is outside the starter grid.
     {
         let mut owner = app.world_mut().non_send_mut::<HostOwner>();
         let mut prefs = owner.settings.preferences.clone();
@@ -369,7 +369,7 @@ fn tibia_control_buttons_open_their_oteryn_windows() -> TestResult {
             .iter()
             .map(|id| (*id).to_owned())
             .collect();
-        order.extend(["tibia.prey_widget".to_owned(), "tibia.friends".to_owned()]);
+        order.push("tibia.friends".to_owned());
         prefs.toolbar_order = Some(order);
         owner.settings.apply(prefs);
     }

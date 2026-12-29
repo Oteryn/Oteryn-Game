@@ -371,6 +371,7 @@ fn build_window(commands: &mut Commands, skin: &Skins, title: &str) -> (Entity, 
     let root = commands
         .spawn((
             GameModal,
+            crate::bevy_shell::ui::window_layout::WindowLayer("feature_form"),
             GlobalZIndex(165),
             TabGroup {
                 order: 3,

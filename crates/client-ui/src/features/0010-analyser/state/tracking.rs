@@ -396,6 +396,22 @@ pub(super) fn record(
         expires_at: tracked.then(|| now.saturating_add(TRACKED_DROP_LIFETIME)),
     });
 }
+/// The tracked items with their names and the confirmed quantity of this hunt.
+#[must_use]
+pub fn tracked_rows(panel: &Panel) -> Vec<(u32, String, u64)> {
+    let loot = panel
+        .reports
+        .get(super::Tool::LootTracker.key())
+        .map_or(&panel.loot, |report| &report.loot);
+    panel
+        .loot_tracked
+        .iter()
+        .map(|&item| {
+            let name = super::view::item_name(panel, item);
+            (item, name, loot.get(&item).map_or(0, |row| row.count))
+        })
+        .collect()
+}
 pub fn text(panel: &Panel, now: Duration) -> String {
     let seconds = now.as_secs();
     let mut text = lfmt!(

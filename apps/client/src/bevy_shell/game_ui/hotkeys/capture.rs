@@ -1,5 +1,6 @@
 //! Physical key capture uses the same chord spelling as the preference dispatcher.
 use super::*;
+use crate::bevy_shell::{game_ui::LocksInput, ui::window_layout::WindowLayer};
 use bevy::input::keyboard::KeyboardInput;
 
 fn chord(key: KeyCode, held: &ButtonInput<KeyCode>) -> Option<String> {
@@ -108,5 +109,31 @@ pub(super) fn capture(
         };
         editor.capturing = false;
         break;
+    }
+}
+
+/// While a chord is captured, its window takes the whole input, as the key windows of OTClient
+/// grab the keyboard (`client_options/keybins.lua:188`): the captured key does nothing else.
+pub(super) fn lock_input(
+    mut commands: Commands,
+    editors: Query<(Entity, &Editor)>,
+    parents: Query<&ChildOf>,
+    windows: Query<(Entity, Has<LocksInput>), With<WindowLayer>>,
+) {
+    let capturing = editors
+        .iter()
+        .find(|(_, editor)| editor.capturing)
+        .and_then(|(entity, _)| {
+            parents
+                .iter_ancestors(entity)
+                .find(|ancestor| windows.contains(*ancestor))
+        });
+    for (window, locked) in &windows {
+        let wanted = capturing == Some(window);
+        if wanted && !locked {
+            commands.entity(window).try_insert(LocksInput);
+        } else if locked && !wanted {
+            commands.entity(window).remove::<LocksInput>();
+        }
     }
 }

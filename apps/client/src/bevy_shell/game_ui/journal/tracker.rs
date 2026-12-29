@@ -1,4 +1,5 @@
 use super::*;
+use bevy::picking::{events::PointerClick, pointer::PointerButton};
 use oteryn_client_ui::quest_log::QuestLine;
 
 #[derive(Component)]
@@ -32,9 +33,29 @@ struct Windows {
 }
 pub(super) fn install(app: &mut App) {
     app.init_resource::<Windows>()
-        .add_systems(Update, (automate, project).chain());
+        .add_systems(Update, (remember, automate, project).chain());
 }
 
+/// The tracker opens again with its settings at the next login of the character.
+fn remember(owner: NonSend<HostOwner>, mut last: Local<Option<(u64, Option<(bool, bool, bool)>)>>) {
+    let Some(play) = &owner.play else {
+        *last = None;
+        return;
+    };
+    let generation = owner.generation();
+    if last.is_none_or(|(old, _)| old != generation) {
+        if let Some((true, auto_add, auto_remove)) = owner.recall("quest_tracker") {
+            play.link.quest_restore_tracker(auto_add, auto_remove);
+        }
+        *last = Some((generation, Some(play.link.quest_tracker_settings())));
+        return;
+    }
+    let settings = Some(play.link.quest_tracker_settings());
+    if *last != Some((generation, settings)) {
+        *last = Some((generation, settings));
+        owner.remember("quest_tracker", &settings);
+    }
+}
 fn automate(owner: NonSend<HostOwner>, clock: Option<Res<Time<Real>>>) {
     if let Some(play) = &owner.play {
         let now = clock
@@ -47,6 +68,7 @@ fn project(
     mut commands: Commands,
     #[cfg(feature = "live-ui")] preview: Option<Res<crate::bevy_shell::hud_preview::Preview>>,
     owner: NonSend<HostOwner>,
+    sidebar: Option<Res<super::super::Sidebar>>,
     skins: Res<Skins>,
     mut windows: ResMut<Windows>,
     roots: Query<(Entity, &Window)>,
@@ -119,8 +141,6 @@ fn project(
             let entity = commands
                 .spawn((
                     Window { index, generation },
-                    crate::bevy_shell::window_drag::DraggableDialog,
-                    GlobalZIndex(110),
                     BackgroundColor(Color::srgb_u8(65, 65, 65)),
                     crate::bevy_shell::game_ui::install::dialog_frame(skins.frame.clone()),
                     Node {
@@ -140,19 +160,35 @@ fn project(
                         ..default()
                     },
                 ))
+                .observe(window_menu)
                 .id();
             #[cfg(feature = "live-ui")]
-            if preview.is_some() {
+            let offline = preview.is_some();
+            #[cfg(not(feature = "live-ui"))]
+            let offline = false;
+            #[cfg(feature = "live-ui")]
+            if offline {
+                commands.entity(entity).try_insert((
+                    super::super::hud_panes::PreviewTracker,
+                    Name::new(format!("quest.tracker.{index}")),
+                ));
+            }
+            // The first tracker stands in the sidebar; the ones added to it float.
+            let dock = sidebar
+                .as_ref()
+                .filter(|_| index == 0 && !offline)
+                .map(|sidebar| sidebar.right_widgets);
+            if let Some(dock) = dock {
+                commands.entity(dock).add_child(entity);
+            }
+            if dock.is_none() && !offline {
+                commands.entity(entity).try_insert((
+                    crate::bevy_shell::window_drag::DraggableDialog,
+                    GlobalZIndex(110),
+                ));
+            } else {
                 commands
                     .entity(entity)
-                    .remove::<(
-                        crate::bevy_shell::window_drag::DraggableDialog,
-                        GlobalZIndex,
-                    )>()
-                    .try_insert((
-                        super::super::hud_panes::PreviewTracker,
-                        Name::new(format!("quest.tracker.{index}")),
-                    ))
                     .entry::<Node>()
                     .and_modify(|mut node| {
                         node.position_type = PositionType::Relative;
@@ -255,6 +291,11 @@ fn project(
                 },
             ));
             commands.entity(entity).add_child(text);
+            if let Control::Mission(quest, mission) = kind {
+                commands
+                    .entity(entity)
+                    .observe(mission_menu(generation, quest, mission));
+            }
             commands
                 .entity(if mission { body } else { actions })
                 .add_child(entity);
@@ -331,6 +372,11 @@ fn project(
                 if !mission.text.is_empty() {
                     let description = commands
                         .spawn(source::text(&mission.text, small_font()))
+                        .observe(mission_menu(
+                            generation,
+                            line.quest_index,
+                            mission.mission_index,
+                        ))
                         .id();
                     commands.entity(description).try_insert((
                         TextLayout::default(),
@@ -344,6 +390,78 @@ fn project(
                 }
             }
         }
+    }
+}
+/// What the entries of the trackers' menus need to act and to open.
+#[derive(bevy::ecs::system::SystemParam)]
+struct Menu<'w, 's> {
+    owner: NonSend<'w, HostOwner>,
+    guard: ModalGuard<'w, 's>,
+    skins: Res<'w, Skins>,
+    scale: Option<Res<'w, UiScale>>,
+    commands: Commands<'w, 's>,
+}
+impl Menu<'_, '_> {
+    fn open(&mut self, event: &On<PointerClick>, labels: &[&str]) -> Vec<Entity> {
+        if event.button != PointerButton::Secondary
+            || self.owner.modal_active()
+            || !self.guard.allows(event.entity)
+        {
+            return Vec::new();
+        }
+        super::super::row_menu::open(
+            &mut self.commands,
+            &self.skins,
+            self.scale.as_deref(),
+            event.pointer.location().position,
+            self.owner.generation(),
+            labels,
+        )
+    }
+}
+/// The right button on a mission: take it out of the tracker.
+fn mission_menu(
+    generation: u64,
+    quest: u32,
+    mission: u32,
+) -> impl Fn(On<PointerClick>, Menu) + Send + Sync + 'static {
+    move |mut event, mut menu| {
+        for entry in menu.open(&event, &[labels::caption("Remove")]) {
+            event.propagate(false);
+            menu.commands.entity(entry).observe(
+                move |_: On<Activate>, owner: NonSend<HostOwner>| {
+                    if owner.generation() == generation
+                        && let Some(play) = &owner.play
+                    {
+                        play.link.quest_untrack(quest, mission);
+                    }
+                },
+            );
+        }
+    }
+}
+/// The right button elsewhere on the tracker: all of it, or what is completed.
+fn window_menu(event: On<PointerClick>, windows: Query<&Window>, mut menu: Menu) {
+    let Ok(generation) = windows.get(event.entity).map(|window| window.generation) else {
+        return;
+    };
+    let entries = menu.open(
+        &event,
+        &[
+            labels::caption("Remove all quests"),
+            labels::caption("Remove completed quests"),
+        ],
+    );
+    for (entry, completed) in entries.into_iter().zip([false, true]) {
+        menu.commands
+            .entity(entry)
+            .observe(move |_: On<Activate>, owner: NonSend<HostOwner>| {
+                if owner.generation() == generation
+                    && let Some(play) = &owner.play
+                {
+                    play.link.quest_clean_tracker(completed);
+                }
+            });
     }
 }
 fn activate(

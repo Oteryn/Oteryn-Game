@@ -64,7 +64,8 @@ fn window_close_confirmation_can_be_cancelled_through_its_real_button() -> TestR
     assert_eq!(app.world().non_send::<HostOwner>().phase, Phase::Offline);
     assert_eq!(exits(&mut app), 0);
     let no = button(&mut app, false)?;
-    assert_eq!(app.world().resource::<InputFocus>().get(), Some(no));
+    let yes = button(&mut app, true)?;
+    assert_eq!(app.world().resource::<InputFocus>().get(), Some(yes));
     app.world_mut().trigger(Activate { entity: no });
     app.update();
     assert_eq!(

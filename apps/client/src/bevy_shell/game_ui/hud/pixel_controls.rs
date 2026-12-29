@@ -49,6 +49,7 @@ pub(super) fn symbol(key: &str) -> Option<[u8; 7]> {
         "control-action-bars" => [0, 127, 85, 127, 85, 127, 0],
         "control-wheel" => [28, 42, 73, 127, 73, 42, 28],
         "control-task-board" => [28, 127, 65, 93, 65, 93, 127],
+        "control-task-tracker" => [127, 65, 77, 65, 125, 65, 127],
         "control-prey" => [8, 42, 73, 0, 28, 62, 54],
         "control-prey-widget" => [8, 28, 42, 119, 42, 28, 8],
         "control-bestiary-tracker" => [0, 54, 127, 73, 127, 42, 0],

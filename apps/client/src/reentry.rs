@@ -149,6 +149,24 @@ impl Reentry {
         self.request_entry(true)
     }
 
+    /// Opens the character list with the sign-in that this run holds, after a session that did
+    /// not end with a logout. Without one it starts nothing, and it never opens the browser.
+    #[cfg(bevy_shell)]
+    pub(crate) fn return_to_characters(&mut self) -> bool {
+        let Some(config) = &mut self.client.native_login else {
+            return false;
+        };
+        if !config.device_sessions.holds_session() {
+            return false;
+        }
+        config.reconnect_only = true;
+        let started = self.request_picker();
+        if let Some(config) = &mut self.client.native_login {
+            config.reconnect_only = false;
+        }
+        started
+    }
+
     pub(crate) fn prepare_attempt(
         mut config: crate::NativeLoginConfig,
         require_character_picker: bool,

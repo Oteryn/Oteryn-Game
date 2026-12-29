@@ -13,7 +13,7 @@ use oteryn_client_ui::prey::{Intent, PreyPanel, creature_label};
 use oteryn_client_ui_bevy as source;
 use std::time::{Duration, Instant};
 mod catalogue;
-mod portraits;
+pub(super) mod portraits;
 #[cfg(test)]
 mod tests;
 mod tracker;
@@ -34,10 +34,10 @@ enum Kind {
     ChooseAny(u8),
     ConfirmAny(Intent),
     Choose(u8, u8),
+    /// Sends the creature chosen from the whole list.
+    Pick(u8),
     Offer(usize),
 }
-#[derive(Component)]
-struct Wildcard(u8);
 #[derive(Component)]
 struct FreeReroll(u64);
 #[derive(Component)]
@@ -95,6 +95,7 @@ type Seen = (
     Option<(u8, u8)>,
     Option<RerollPrice>,
     bool,
+    Option<u8>,
 );
 #[derive(Resource, Default)]
 struct State {
@@ -103,24 +104,38 @@ struct State {
     confirmation: Option<u8>,
     wildcard: Option<Intent>,
     candidate: Option<(u8, u8)>,
+    /// The slot whose place shows the list of every creature.
+    picker: Option<u8>,
+    picked: Option<&'static str>,
+    search: String,
+}
+impl State {
+    fn close_picker(&mut self) -> bool {
+        self.picked = None;
+        self.search.clear();
+        self.picker.take().is_some()
+    }
 }
 pub(super) fn install(app: &mut App) {
     portraits::install(app);
-    app.add_systems(Update, catalogue::project.after(project))
-        .init_resource::<tracker::Tracker>()
-        .add_systems(Update, tracker::project)
-        .init_resource::<State>()
-        .insert_resource(RerollClock(Box::new(Instant::now)))
-        .add_systems(
-            Update,
-            (
-                escape.after(crate::bevy_shell::input::route),
-                project,
-                refresh_rerolls,
-                view::hover_details,
-            )
-                .chain(),
-        );
+    app.add_systems(
+        Update,
+        (catalogue::project, catalogue::mark).chain().after(project),
+    )
+    .init_resource::<tracker::Tracker>()
+    .add_systems(Update, tracker::project)
+    .init_resource::<State>()
+    .insert_resource(RerollClock(Box::new(Instant::now)))
+    .add_systems(
+        Update,
+        (
+            escape.after(crate::bevy_shell::input::route),
+            project,
+            refresh_rerolls,
+            view::hover_details,
+        )
+            .chain(),
+    );
 }
 fn escape(
     owner: NonSend<HostOwner>,
@@ -143,6 +158,7 @@ fn escape(
     if let Some(play) = &owner.play {
         let pending = state.confirmation.take().is_some()
             | state.wildcard.take().is_some()
+            | state.close_picker()
             | play.link.prey_cancel_offer();
         if !pending {
             play.link.prey_set_open(false);
@@ -208,6 +224,7 @@ fn affordable(panel: &PreyPanel, kind: &Kind) -> bool {
         Kind::Send(Intent::BonusReroll { .. } | Intent::SetOption { option: 1, .. })
         | Kind::ConfirmAny(Intent::BonusReroll { .. } | Intent::SetOption { option: 1, .. }) => 1,
         Kind::ChooseAny(_)
+        | Kind::Pick(_)
         | Kind::ConfirmAny(Intent::SelectAny { .. })
         | Kind::Send(Intent::SetOption { option: 2, .. })
         | Kind::ConfirmAny(Intent::SetOption { option: 2, .. }) => 5,
@@ -257,7 +274,6 @@ fn reroll_time(free_at: u64, server_time: Option<Duration>) -> String {
 fn activate(
     event: On<Activate>,
     actions: Query<&Action>,
-    fields: Query<(&Wildcard, &EditableText)>,
     mut tracker: ResMut<tracker::Tracker>,
     owner: NonSend<HostOwner>,
     (mut state, clock): (ResMut<State>, Res<RerollClock>),
@@ -301,68 +317,39 @@ fn activate(
             state.wildcard = None;
         }
         Kind::ChooseAny(slot) => {
-            let Some((_, text)) = fields.iter().find(|(field, _)| field.0 == slot) else {
-                return;
-            };
-            if super::super::pending_text::editing(text) {
-                return;
-            }
-            let entered = text.value().to_string();
-            if entered.trim().is_empty() {
-                return;
-            }
-            let creature = action
-                .panel
-                .confirmed
-                .iter()
-                .flat_map(|reply| &reply.slots)
-                .flat_map(|slot| slot.creatures.iter().chain(std::iter::once(&slot.selected)))
-                .chain(
-                    action
-                        .panel
-                        .offered_today
-                        .iter()
-                        .map(|offer| &offer.creature),
-                )
-                .find(|key| {
-                    key.eq_ignore_ascii_case(entered.trim())
-                        || creature_label(key).eq_ignore_ascii_case(entered.trim())
-                })
-                .cloned()
-                .unwrap_or_else(|| {
-                    let name = entered.trim();
-                    if name.starts_with("oteryn:") {
-                        name.to_owned()
-                    } else {
-                        let slug = name
-                            .to_ascii_lowercase()
-                            .split(|c: char| !c.is_ascii_alphanumeric())
-                            .filter(|part| !part.is_empty())
-                            .collect::<Vec<_>>()
-                            .join("_");
-                        format!("oteryn:creature.{slug}")
-                    }
-                });
-            let request = oteryn_client_ui::prey::prey::Request::SelectAny {
-                slot,
-                creature: creature.clone(),
-            };
             if action.panel.slot(slot).is_none_or(|slot| slot.state != 1)
                 || !action.panel.unlocked(slot)
                 || action.panel.pending.is_some()
-                || oteryn_client_ui::prey::prey::encode_request(&request).is_err()
             {
                 return;
             }
             state.confirmation = None;
-            state.wildcard = Some(Intent::SelectAny { slot, creature });
+            state.candidate = None;
+            state.wildcard = Some(Intent::SelectAny {
+                slot,
+                creature: String::new(),
+            });
+        }
+        Kind::Pick(slot) => {
+            if state.picker == Some(slot)
+                && action.panel.pending.is_none()
+                && let Some(creature) = state.picked
+            {
+                state.close_picker();
+                play.link.prey_request(Intent::SelectAny {
+                    slot,
+                    creature: creature.to_owned(),
+                });
+            }
         }
         Kind::ConfirmAny(ref expected) => {
-            if matches!(expected, Intent::SelectAny { slot, .. } if action.panel.slot(*slot).is_some_and(|slot| slot.state == 1))
+            if let Intent::SelectAny { slot, .. } = expected
+                && action.panel.slot(*slot).is_some_and(|slot| slot.state == 1)
                 && state.wildcard.as_ref() == Some(expected)
-                && let Some(intent) = state.wildcard.take()
             {
-                play.link.prey_request(intent);
+                state.wildcard = None;
+                state.close_picker();
+                state.picker = Some(*slot);
             } else if state.wildcard.as_ref() == Some(expected)
                 && matches!(
                     expected,
@@ -374,11 +361,8 @@ fn activate(
             }
         }
         Kind::Choose(slot, index) => {
-            if state.candidate == Some((slot, index))
-                && state.wildcard == Some(Intent::Select { slot })
-            {
+            if state.candidate == Some((slot, index)) {
                 state.candidate = None;
-                state.wildcard = None;
                 play.link.prey_select(slot, index);
             }
         }
@@ -402,7 +386,7 @@ fn activate(
                 && action.panel.pending.is_none()
             {
                 state.candidate = Some((slot, index));
-                state.wildcard = Some(Intent::Select { slot });
+                state.wildcard = None;
                 state.confirmation = None;
             }
         }

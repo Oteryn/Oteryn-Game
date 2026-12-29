@@ -133,6 +133,7 @@ pub(in crate::bevy_shell) fn project_manager(
     let root = commands
         .spawn((
             GameModal,
+            crate::bevy_shell::ui::window_layout::WindowLayer("manage_shortcuts"),
             GlobalZIndex(110),
             TabGroup {
                 order: 2,

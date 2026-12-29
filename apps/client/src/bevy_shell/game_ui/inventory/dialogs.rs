@@ -261,7 +261,7 @@ pub(super) fn context(
                 height: percent(100.),
                 ..default()
             },
-            GlobalZIndex(80),
+            GlobalZIndex(148),
         ))
         .add_children(&[opened.scrim, opened.root]);
     commands

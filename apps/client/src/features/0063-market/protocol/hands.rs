@@ -70,6 +70,7 @@ impl Outbox {
             return;
         };
         self.npc_weight_result(definition, result);
+        self.item_name_result(definition, result);
         let mut mailbox = lock(&self.0);
         let panel = &mut mailbox.market;
         if panel.hand_pending != Some(definition) {

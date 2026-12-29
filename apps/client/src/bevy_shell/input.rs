@@ -59,12 +59,12 @@ pub(super) fn route(
         input.physical_pointer = None;
         return;
     }
-    let modal = !ui.guard.allows_focus(None);
+    let modal = ui.guard.locks_input();
     let mut editing = focus.get().is_some_and(|e| editors.contains(e));
     let composer = focus
         .get()
         .is_some_and(|entity| editors.get(entity).is_ok_and(|marker| marker.is_some()));
-    if (modal || owner.modal_active() || !input.adapter.focused())
+    if (modal || owner.input_locked() || !input.adapter.focused())
         && let Some(play) = &mut owner.play
     {
         play.view.cancel_touch_controls();
@@ -72,7 +72,7 @@ pub(super) fn route(
     for event in raw.read() {
         if let winit::event::WindowEvent::Touch(touch) = &event.event {
             if !modal
-                && !owner.modal_active()
+                && !owner.input_locked()
                 && input.adapter.focused()
                 && let Some(play) = &mut owner.play
             {
@@ -129,7 +129,7 @@ pub(super) fn route(
                 .map(|position| Vec2::new(position.x().get() as f32, position.y().get() as f32));
             // Pointer ownership decides whether a mouse gesture may leave an editor.
             // Active item drops keep this broad permission even outside the world.
-            let allowed = input.adapter.focused() && !modal && !owner.modal_active();
+            let allowed = input.adapter.focused() && !modal && !owner.input_locked();
             let consumed = capture.before(&owner, *ui.viewport, physical, &event, allowed);
             let world_owned =
                 physical.is_some_and(|point| ui.hits.allows_world_start(ui.regions.world, point));
@@ -204,10 +204,37 @@ pub(super) fn route(
                         input.physical_pointer = None;
                     }
                     let editor = editing.then_some(composer);
+                    if belongs_to_window(&ui.guard, &event, editor) {
+                        continue;
+                    }
                     route_other(&mut owner, &focus, &ui.takes_enter, event, blocked, editor);
                 }
             }
         }
+    }
+}
+/// Escape closes the front window, Enter confirms it unless the chat sends its text, and the
+/// arrows step through its list: none of them may act in the game as well.
+pub(super) fn belongs_to_window(
+    guard: &ModalGuard,
+    event: &NormalizedInputEvent,
+    editor: Option<bool>,
+) -> bool {
+    use oteryn_input_actions::{ButtonState, Modifiers};
+    let NormalizedInputEvent::Key {
+        code,
+        state: ButtonState::Pressed,
+        modifiers,
+        ..
+    } = event
+    else {
+        return false;
+    };
+    match code.get() {
+        41 => guard.window_open(),
+        40 | 88 => editor != Some(true) && guard.window_open(),
+        81 | 82 => *modifiers == Modifiers::NONE && guard.steps_list(),
+        _ => false,
     }
 }
 /// Routes every event that is not the pointer's.
@@ -246,7 +273,7 @@ pub(super) fn route_keyboard(
     if !blocked
         && editor != Some(false)
         && owner.play.is_some()
-        && !owner.modal_active()
+        && !owner.input_locked()
         && matches!(&event, NormalizedInputEvent::Key { code, modifiers, state: oteryn_input_actions::ButtonState::Pressed, repeat: false }
             if code.get() == 55 && *modifiers == oteryn_input_actions::Modifiers::one(Modifier::Control))
     {

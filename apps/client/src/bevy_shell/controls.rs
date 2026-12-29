@@ -123,7 +123,7 @@ impl HostOwner {
     /// unless the keyboard is lost too (window unfocused or a modal in front).
     pub(super) fn lose_pointer(&mut self, keyboard_lost: bool) {
         let reset = [NormalizedInputEvent::DeviceLost];
-        if keyboard_lost || self.modal_active() {
+        if keyboard_lost || self.input_locked() {
             self.route_input(&reset, true);
             return;
         }
@@ -150,7 +150,7 @@ impl HostOwner {
             .is_some_and(|p| p.link.preference_chat_open());
         // Every reset reaches every stateful router, including releases suppressed by a modal.
         let reset = [NormalizedInputEvent::DeviceLost];
-        let events = if blocked || self.modal_active() {
+        let events = if blocked || self.input_locked() {
             &reset[..]
         } else {
             events
@@ -183,7 +183,7 @@ impl HostOwner {
             self.open_graphics();
             return;
         }
-        if blocked || self.modal_active() {
+        if blocked || self.input_locked() {
             if let Some(play) = &mut self.play {
                 let _ = play.view.world_pointer_input(&play.link, &reset);
                 play.view.clear_bar_pointer(&play.link);
@@ -400,7 +400,8 @@ impl HostOwner {
             play.view.cast(spell);
         }
         if crate::input::logout_key(&routed) {
-            // A stalled logout opens the dialog, which offers the local disconnect.
+            // Without the player's own option the key does not ask. A stalled logout opens the
+            // dialog, which offers the local disconnect.
             if self.settings.preferences.miscellaneous.confirm_logout
                 || play
                     .link

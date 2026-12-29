@@ -151,7 +151,7 @@ fn entries(panel: &TaskBoardPanel, tab: Tab, confirm: bool) -> Vec<Entry> {
             entry(
                 &mut rows,
                 format!("Task Difficulty: {}", model::difficulty_name(b.difficulty)),
-                None,
+                Some(Kind::Open(Choices::Difficulty)),
             );
             for (i, (name, _)) in model::DIFFICULTIES.iter().enumerate() {
                 entry(&mut rows, *name, Some(Kind::Difficulty(i as u8)));

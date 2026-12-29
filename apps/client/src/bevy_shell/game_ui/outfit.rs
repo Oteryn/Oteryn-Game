@@ -10,6 +10,7 @@ use oteryn_client_ui_bevy as source;
 mod animation;
 mod familiar;
 mod gallery;
+mod kept;
 mod layout;
 mod presets;
 mod search;
@@ -36,6 +37,7 @@ enum Kind {
     Colour(usize, usize),
     ColourPart(usize),
     MountTab(bool),
+    FamiliarTab,
     PresetsTab,
     Bars,
     Mount(String),
@@ -54,6 +56,7 @@ struct State {
     search: String,
     colour_part: usize,
     mount_tab: bool,
+    familiar_tab: bool,
     presets_tab: bool,
     show_bars: bool,
     levels: [u8; 2],
@@ -71,7 +74,7 @@ pub(super) fn install(app: &mut App) {
         .init_resource::<State>()
         .add_systems(
             Update,
-            (search::update, project, animation::animate).chain(),
+            (search::update, project, kept::remember, animation::animate).chain(),
         );
 }
 fn outfits(panel: &Panel) -> Vec<&str> {
@@ -99,7 +102,7 @@ fn button(
         _ => label,
     };
     let width = match &kind {
-        Kind::MountTab(_) | Kind::PresetsTab => percent(100.),
+        Kind::MountTab(_) | Kind::FamiliarTab | Kind::PresetsTab => percent(100.),
         Kind::ColourPart(3) => px(81.),
         Kind::ColourPart(_) => px(80.),
         Kind::Ok => px(55.),
@@ -108,7 +111,7 @@ fn button(
         _ => percent(100.),
     };
     let height = match &kind {
-        Kind::Ok | Kind::Close | Kind::MountTab(_) | Kind::PresetsTab => 20.,
+        Kind::Ok | Kind::Close | Kind::MountTab(_) | Kind::FamiliarTab | Kind::PresetsTab => 20.,
         Kind::ColourPart(_) => 25.,
         _ => 22.,
     };
@@ -134,6 +137,21 @@ fn button(
     commands.entity(entity).add_child(caption);
     commands.entity(parent).add_child(entity);
     entity
+}
+/// Puts the creature before the name of its row.
+fn picture(commands: &mut Commands, row: Entity, look: Option<u32>) {
+    let Some(look) = look else { return };
+    super::prey::portraits::attach_look(commands, row, look, 36.);
+    commands.entity(row).entry::<Node>().and_modify(|mut node| {
+        node.height = px(40.);
+        node.justify_content = JustifyContent::FlexStart;
+        node.column_gap = px(6.);
+        node.padding = UiRect::horizontal(px(4.));
+    });
+}
+fn outfit_look(panel: &Panel, key: &str) -> Option<u32> {
+    let outfits = &panel.catalogue.as_ref()?.outfits;
+    outfits.iter().find(|o| o.key == key).map(|o| o.look_type)
 }
 fn mark_selected(commands: &mut Commands, entity: Entity) {
     commands
@@ -214,6 +232,7 @@ fn project(
     }
     if state.rendered.is_none() && play.link.appearance_panel().open {
         restore_draft(&play.link);
+        kept::restore(&owner, &play.link, &mut state);
     }
     let panel = play.link.appearance_panel();
     if !panel.open {
@@ -461,6 +480,8 @@ fn project(
             "outfit",
             if state.presets_tab {
                 5
+            } else if state.familiar_tab {
+                6
             } else if state.mount_tab {
                 4
             } else {
@@ -474,11 +495,11 @@ fn project(
         &mut commands,
         appearance,
         Node {
-            height: px(86.),
+            height: px(if state.familiar.enabled { 90. } else { 86. }),
             flex_shrink: 0.,
             flex_direction: FlexDirection::Column,
-            row_gap: px(2.),
-            padding: px(4.).all(),
+            row_gap: px(if state.familiar.enabled { 1. } else { 2. }),
+            padding: px(if state.familiar.enabled { 3. } else { 4. }).all(),
             ..default()
         },
     );
@@ -494,6 +515,7 @@ fn project(
     } else {
         appearance_name(&panel.fields[2])
     };
+    let current_familiar = state.familiar.chosen().unwrap_or_else(|| "-".into());
     for (kind, label, value, active) in [
         (
             Kind::PresetsTab,
@@ -505,7 +527,7 @@ fn project(
             Kind::MountTab(false),
             "Outfit",
             current_outfit.as_str(),
-            !state.presets_tab && !state.mount_tab,
+            !state.presets_tab && !state.mount_tab && !state.familiar_tab,
         ),
         (
             Kind::MountTab(true),
@@ -513,7 +535,16 @@ fn project(
             current_mount.as_str(),
             !state.presets_tab && state.mount_tab,
         ),
+        (
+            Kind::FamiliarTab,
+            "Familiar",
+            current_familiar.as_str(),
+            !state.presets_tab && state.familiar_tab,
+        ),
     ] {
+        if matches!(kind, Kind::FamiliarTab) && !state.familiar.enabled {
+            continue;
+        }
         // The tab label and selected value are distinct. Riding has its own checkbox.
         let id = button(&mut commands, &skin, tabs, generation, kind, caption(label));
         commands.entity(id).entry::<Node>().and_modify(|mut node| {
@@ -545,7 +576,7 @@ fn project(
             mark_selected(&mut commands, id);
         }
     }
-    if !state.mount_tab && !state.presets_tab {
+    if !state.mount_tab && !state.presets_tab && !state.familiar_tab {
         for key in outfits(&panel).into_iter().filter(|key| {
             search::matches(key, &state.search)
                 || labels[*key]
@@ -561,6 +592,7 @@ fn project(
                 Kind::Outfit(key.into()),
                 name,
             );
+            picture(&mut commands, option, outfit_look(&panel, key));
             if panel.fields[0] == key {
                 mark_selected(&mut commands, option);
             }
@@ -685,6 +717,12 @@ fn project(
             riding.is_some(),
         );
         if state.mount_tab && !state.presets_tab {
+            let looks = state
+                .artwork
+                .as_ref()
+                .and_then(|art| art.mounts.clone())
+                .or_else(|| state.metadata.clone())
+                .filter(|m| m.digest == catalogue.context.cosmetics_digest);
             for key in catalogue
                 .mounts
                 .iter()
@@ -698,6 +736,8 @@ fn project(
                     Kind::Mount(key.clone()),
                     &appearance_name(key),
                 );
+                let look = looks.as_ref().and_then(|m| m.mounts.get(key).copied());
+                picture(&mut commands, option, look);
                 if &panel.fields[2] == key {
                     mark_selected(&mut commands, option);
                 }
@@ -708,15 +748,17 @@ fn project(
         state.metadata = art.mounts.clone();
     }
     if !state.presets_tab {
-        heading(&mut commands, &skin, catalogue_area, "Familiar");
-        familiar::build(
-            &mut commands,
-            &skin,
-            catalogue_area,
-            generation,
-            &state.familiar,
-            &state.search,
-        );
+        if state.familiar_tab {
+            heading(&mut commands, &skin, catalogue_area, "Familiar");
+            familiar::build(
+                &mut commands,
+                &skin,
+                catalogue_area,
+                generation,
+                &state.familiar,
+                &state.search,
+            );
+        }
         gallery::build(
             &mut commands,
             &skin,
@@ -731,8 +773,8 @@ fn project(
         &mut commands,
         &skin,
         catalogue_area,
-        generation,
         &owner,
+        &panel,
         state.preset.as_deref(),
         retained_name,
     );

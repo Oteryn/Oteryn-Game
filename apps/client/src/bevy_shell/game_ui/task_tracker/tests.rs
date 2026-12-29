@@ -79,6 +79,7 @@ fn fixture() -> Result<
         view: PlayView::new(oteryn_renderer::TileCoord::new(100, 100), 7, &[])?,
         link,
     });
+    owner.task_tracker = Some(owner.generation());
     let mut app = App::new();
     app.insert_non_send(owner)
         .insert_resource(Time::<()>::default())
@@ -255,11 +256,13 @@ fn task_tracker_prey_uses_server_hunting_time_and_capability_gates() -> TestResu
     let first = content(
         &TaskBoardPanel::default(),
         &panel,
+        &BTreeMap::new(),
         Some(Duration::from_secs(1000)),
     );
     let later = content(
         &TaskBoardPanel::default(),
         &panel,
+        &BTreeMap::new(),
         Some(Duration::from_secs(1030)),
     );
     assert!(first.contains("Free reroll in 00:01:00"));
@@ -268,6 +271,7 @@ fn task_tracker_prey_uses_server_hunting_time_and_capability_gates() -> TestResu
         !content(
             &TaskBoardPanel::default(),
             &panel,
+            &BTreeMap::new(),
             Some(Duration::from_secs(1060))
         )
         .contains("Free reroll in")
@@ -380,5 +384,42 @@ fn s6fu1_open_prey_button_queues_first_read_during_admission() -> TestResult {
         commands.try_recv()?,
         PlayCommand::Prey(oteryn_client_ui::prey::prey::Request::Query)
     ));
+    Ok(())
+}
+
+#[test]
+fn a_closed_task_tracker_stays_closed_for_its_character() -> TestResult {
+    fn enter(app: &mut App, character: u8) {
+        let mut owner = app.world_mut().non_send_mut::<HostOwner>();
+        owner.enter_character(Some([character; 16]));
+        for _ in 0..2 {
+            app.update();
+        }
+    }
+    let shown = |app: &mut App| text(app).contains("Task tracker");
+    let (mut app, _outbox, _commands) = fixture()?;
+    enter(&mut app, 1);
+    assert!(!shown(&mut app), "a tracker nobody opened");
+    {
+        let mut owner = app.world_mut().non_send_mut::<HostOwner>();
+        owner.task_tracker = Some(owner.generation());
+    }
+    app.update();
+    assert!(shown(&mut app));
+    enter(&mut app, 2);
+    assert!(!shown(&mut app), "the tracker of another character");
+    enter(&mut app, 1);
+    assert!(shown(&mut app));
+    let close = app
+        .world_mut()
+        .query::<(Entity, &TrackerControl)>()
+        .iter(app.world())
+        .find_map(|(entity, control)| (control.kind == Destination::Close).then_some(entity))
+        .ok_or("close button")?;
+    app.world_mut().trigger(Activate { entity: close });
+    app.update();
+    assert!(!shown(&mut app));
+    enter(&mut app, 1);
+    assert!(!shown(&mut app));
     Ok(())
 }

@@ -44,6 +44,7 @@ pub(super) fn project(
         .spawn((
             dialog.clone(),
             GameModal,
+            crate::bevy_shell::ui::window_layout::WindowLayer("weekly_results"),
             GlobalZIndex(160),
             Node {
                 position_type: PositionType::Absolute,

@@ -42,7 +42,7 @@ fn arrow(edit: &TextEdit) -> bool {
 }
 
 /// With the chat on, the keyboard belongs to the message field unless a window or another
-/// text field took it: a click on the map or on a button does not take it away.
+/// text field has it: a click on the map or on a button does not take it away.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn hold_focus(
     owner: NonSend<HostOwner>,
@@ -65,9 +65,16 @@ pub(super) fn hold_focus(
     });
     if !on
         || state.generation != Some(owner.generation())
-        || owner.modal_active()
-        || !guard.allows_focus(None)
+        || owner.input_locked()
+        || guard.locks_input()
     {
+        keys.clear();
+        return;
+    }
+    let released = buttons.is_some_and(|buttons| buttons.just_released(MouseButton::Left));
+    // An open window keeps its own Enter and arrows; a click on the map beside it, which leaves
+    // nothing focused, gives the keyboard back to the message field.
+    if (owner.modal_active() || guard.window_open()) && !(released && focus.get().is_none()) {
         keys.clear();
         return;
     }
@@ -91,7 +98,6 @@ pub(super) fn hold_focus(
             typed.extend(text.chars().filter(|letter| !letter.is_control()));
         }
     }
-    let released = buttons.is_some_and(|buttons| buttons.just_released(MouseButton::Left));
     let take = match focus.get() {
         None => {
             typed.clear();

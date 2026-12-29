@@ -107,6 +107,7 @@ async fn exchange(
         assert!(!text.contains("Reward resets in about 20 min"), "{text}");
         click(app, Kind::Collect).map_err(|err| err.to_string())?;
         click_caption(app, "Collect remotely (1 token)").map_err(|err| err.to_string())?;
+        click_caption(app, "OK").map_err(|err| err.to_string())?;
     } else {
         assert!(!texts(app).contains("Collect remotely"));
         click(app, Kind::Collect).map_err(|err| err.to_string())?;

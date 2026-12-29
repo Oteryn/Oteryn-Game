@@ -246,10 +246,21 @@ fn retry_offer(
     }
 }
 
+/// The player's hotkey preset named after the vocation comes with the choice.
+fn select_preset(owner: &mut HostOwner, vocation: &str) {
+    let mut preferences = owner.settings.preferences.clone();
+    if preferences.hotkey_contexts.presets.contains_key(vocation)
+        && preferences.hotkey_contexts.selected != vocation
+        && preferences.select_hotkey_profile(vocation).is_ok()
+    {
+        owner.settings.apply(preferences);
+    }
+}
+
 fn activate(
     event: On<Activate>,
     buttons: Query<&Choice>,
-    owner: NonSend<HostOwner>,
+    mut owner: NonSendMut<HostOwner>,
     guard: ModalGuard,
     mut state: ResMut<State>,
 ) {
@@ -262,7 +273,13 @@ fn activate(
     {
         if choice.confirming {
             if state.preview.take() == Some(choice.id) {
+                let panel = play.link.tutorial_vocation_panel();
                 play.link.tutorial_vocation_request(Some(choice.id));
+                if let Some((_, name)) =
+                    choices(&panel).into_iter().find(|(id, _)| *id == choice.id)
+                {
+                    select_preset(&mut owner, name);
+                }
             }
         } else {
             state.preview = Some(choice.id);
@@ -440,6 +457,9 @@ mod tests {
     #[test]
     fn offered_choice_survives_poll_interval() -> Result<(), Box<dyn std::error::Error>> {
         let mut owner = HostOwner::new(None)?;
+        let hotkeys = &mut owner.settings.preferences;
+        hotkeys.add_hotkey_profile("Paladin")?;
+        hotkeys.select_hotkey_profile("Default")?;
         let (link, mut rx, outbox) = crate::play::play_channel();
         outbox.bevy_tutorial_vocation_initialize();
         owner.play = Some(crate::bevy_shell::owner::ActivePlay {
@@ -525,6 +545,11 @@ mod tests {
             return Err("vocation command".into());
         };
         assert_eq!(command.payload, [4]);
+        let owner = app.world().non_send::<HostOwner>();
+        assert_eq!(
+            owner.settings.preferences.hotkey_contexts.selected, "Paladin",
+            "the preset named after the vocation comes with it"
+        );
         Ok(())
     }
 }

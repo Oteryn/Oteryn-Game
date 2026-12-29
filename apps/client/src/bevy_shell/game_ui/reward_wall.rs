@@ -66,7 +66,10 @@ fn update_clock(
 enum Kind {
     Close,
     Collect,
+    /// Asks before a token is spent; `Spend` is the answer.
     CollectRemotely,
+    Spend,
+    KeepToken,
     History,
     Help(Help),
     Offers(&'static str),
@@ -98,6 +101,8 @@ struct State {
     rendered_help: Option<Help>,
     preview: Option<u8>,
     rendered_preview: Option<u8>,
+    asking: bool,
+    rendered_asking: bool,
     rendered_polish: bool,
 }
 pub(super) fn install(app: &mut App) {
@@ -157,6 +162,7 @@ fn project(
         && state.history == state.rendered_history
         && state.help == state.rendered_help
         && state.preview == state.rendered_preview
+        && state.asking == state.rendered_asking
         && state.rendered_polish == polish
     {
         return;
@@ -181,6 +187,12 @@ fn project(
     {
         state.preview = None;
     }
+    if state.generation != owner.generation()
+        || panel.as_ref().is_none_or(|p| !p.remote_claim_available())
+    {
+        state.asking = false;
+    }
+    state.rendered_asking = state.asking;
     state.rendered_polish = polish;
     state.rendered_preview = state.preview;
     state.generation = owner.generation();
@@ -198,7 +210,7 @@ fn project(
             panel,
             state.history,
             state.help,
-            state.preview,
+            (state.preview, state.asking),
             Control {
                 generation: state.generation,
                 revision,
@@ -223,6 +235,24 @@ fn perform(owner: &HostOwner, state: &mut State, control: Control) {
     }
     match control.kind {
         Kind::Close => play.link.daily_reward_close(),
+        // The tile of today collects the reward; every other one only shows it.
+        Kind::Preview(day) if !preview_only(expected, Some(day)) && collectable(expected) => {
+            state.preview = None;
+            if !play.view.gameplay_input_blocked(&play.link) {
+                play.link
+                    .daily_reward_request_bound(expected, Intent::Claim);
+            }
+        }
+        Kind::Preview(day)
+            if !preview_only(expected, Some(day))
+                && expected.selected
+                && !expected.pending
+                && expected.remote_claim_available() =>
+        {
+            state.preview = None;
+            state.asking = true;
+        }
+        Kind::KeepToken => state.asking = false,
         Kind::Preview(day) => {
             if !state.history
                 && state.help.is_none()
@@ -247,7 +277,7 @@ fn perform(owner: &HostOwner, state: &mut State, control: Control) {
                 play.link.daily_reward_close();
             }
         }
-        Kind::Refresh | Kind::Collect | Kind::CollectRemotely => {
+        Kind::Refresh | Kind::Collect | Kind::CollectRemotely | Kind::Spend => {
             if (control.kind != Kind::Refresh && preview_only(expected, state.preview))
                 || play.view.gameplay_input_blocked(&play.link)
             {
@@ -255,7 +285,14 @@ fn perform(owner: &HostOwner, state: &mut State, control: Control) {
             }
             let intent = match control.kind {
                 Kind::Collect if collectable(expected) => Intent::Claim,
-                Kind::CollectRemotely if expected.remote_claim_available() => Intent::RemoteClaim,
+                Kind::CollectRemotely if expected.remote_claim_available() => {
+                    state.asking = true;
+                    return;
+                }
+                Kind::Spend if state.asking && expected.remote_claim_available() => {
+                    state.asking = false;
+                    Intent::RemoteClaim
+                }
                 Kind::Refresh => Intent::Refresh,
                 _ => return,
             };
@@ -298,7 +335,11 @@ fn keyboard(
         let control = Control {
             generation: state.generation,
             revision: state.revision,
-            kind: Kind::Close,
+            kind: if state.asking {
+                Kind::KeepToken
+            } else {
+                Kind::Close
+            },
         };
         perform(&owner, &mut state, control);
     }

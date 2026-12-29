@@ -24,7 +24,7 @@ pub(super) fn request(
     if matches!(
         action.kind,
         Kind::Search
-            | Kind::Sort
+            | Kind::SortBy(_)
             | Kind::Refresh
             | Kind::MyVocation
             | Kind::Vocation

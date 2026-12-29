@@ -20,6 +20,9 @@ use tokio::sync::mpsc::UnboundedSender;
 mod bosses;
 #[path = "input/party_import.rs"]
 mod party_import;
+#[cfg(bevy_shell)]
+#[path = "input/remembered.rs"]
+mod remembered;
 impl PlayLink {
     pub fn analyser_close(&self) {
         let mut mailbox = lock(&self.mailbox);

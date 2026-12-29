@@ -162,6 +162,7 @@ pub(super) fn project(
         return;
     }
     background.0 = Color::srgba(0., 0., 0., 0.45);
+    let mut confirm = None;
     let window = commands
         .spawn((
             bevy::ui_widgets::ScrollArea,
@@ -208,7 +209,8 @@ pub(super) fn project(
             ))
             .id();
         commands.entity(window).add_child(text);
-        button(
+        // Enter logs out and Escape cancels.
+        confirm = Some(button(
             &mut commands,
             &skin,
             window,
@@ -219,7 +221,7 @@ pub(super) fn project(
             } else {
                 Choice::Logout
             },
-        );
+        ));
     }
     let cancel = button(
         &mut commands,
@@ -229,7 +231,7 @@ pub(super) fn project(
         tr!("Cancel"),
         Choice::Cancel,
     );
-    focus.set(cancel, FocusCause::Navigated);
+    focus.set(confirm.unwrap_or(cancel), FocusCause::Navigated);
 }
 
 /// A click outside the popup closes it without choosing.

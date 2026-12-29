@@ -54,7 +54,31 @@ fn click(app: &mut App, label: &str, button: PointerButton) -> TestResult {
         duration: std::time::Duration::ZERO,
         count: 1,
     });
+    app.world_mut().flush();
+    if button == PointerButton::Secondary && label.starts_with("Item") {
+        choose(app, "Show in Market")?;
+    }
     Ok(())
+}
+
+/// Chooses a line of the row's menu.
+fn choose(app: &mut App, caption: &str) -> TestResult {
+    let world = app.world_mut();
+    let text = world
+        .query::<(Entity, &Text)>()
+        .iter(world)
+        .find_map(|(entity, text)| (text.0 == caption).then_some(entity))
+        .ok_or("menu line")?;
+    let mut line = Some(text);
+    while let Some(entity) = line {
+        if world.get::<bevy::ui_widgets::Button>(entity).is_some() {
+            world.trigger(Activate { entity });
+            world.flush();
+            return Ok(());
+        }
+        line = world.get::<ChildOf>(entity).map(ChildOf::parent);
+    }
+    Err("menu button".into())
 }
 
 #[test]

@@ -16,6 +16,7 @@ use super::{
     super::{owner::HostOwner, ui::Skins},
     GameModal,
     modal::ModalGuard,
+    window_focus::{DefaultButton, KeepFocus},
 };
 use bevy::{prelude::*, ui_widgets::Activate};
 use oteryn_client_ui::task_board::{
@@ -31,6 +32,12 @@ enum Tab {
     Talisman,
     Preferences,
     Soulseals,
+}
+/// The one list of choices that hangs open under its button.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Choices {
+    Category,
+    Difficulty,
 }
 #[derive(Clone)]
 enum Kind {
@@ -51,9 +58,11 @@ enum Kind {
     Deliver(u8),
     ConfirmDeliver,
     Start(u8),
-    Search,
     Store,
-    Category,
+    Open(Choices),
+    Category(Option<u8>),
+    /// The creature list whose choices are shown.
+    List(u8),
     Buy(u16),
     ConfirmShop(u16),
     UpgradeTalisman(u8),
@@ -61,6 +70,7 @@ enum Kind {
 struct Entry {
     text: String,
     action: Option<Kind>,
+    /// The delivered item, named by its number until the server has told its name.
     delivery_market: Option<u32>,
 }
 fn entry(rows: &mut Vec<Entry>, text: impl Into<String>, action: Option<Kind>) {
@@ -153,6 +163,9 @@ struct State {
     confirm: bool,
     search: String,
     category: Option<u8>,
+    choices: Option<Choices>,
+    list: u8,
+    names: std::collections::BTreeMap<u32, String>,
     fight_cursor: u16,
     restart_fights: bool,
     shop_selection: Option<u16>,
@@ -163,10 +176,24 @@ struct State {
     revision: u64,
     dirty: bool,
 }
+impl State {
+    /// Answers an open question with No.
+    fn refuse(&mut self) -> bool {
+        let open = std::mem::take(&mut self.confirm)
+            | self.shop_selection.take().is_some()
+            | self.delivery.take().is_some()
+            | self.extra.take().is_some();
+        self.dirty |= open;
+        open
+    }
+}
 pub(super) fn install(app: &mut App) {
     app.init_resource::<State>()
         .init_resource::<super::market::shortcut::ShortcutFocus>()
-        .add_systems(Update, (keyboard, project, weekly_results::project).chain());
+        .add_systems(
+            Update,
+            (keyboard, extras::search, project, weekly_results::project).chain(),
+        );
 }
 fn project(
     mut commands: Commands,
@@ -182,6 +209,29 @@ fn project(
         .as_ref()
         .map(|p| p.link.task_board_panel())
         .filter(|panel| panel.open);
+    let names = owner
+        .play
+        .as_ref()
+        .filter(|_| {
+            panel
+                .as_ref()
+                .is_some_and(|panel| panel.daily_bounty_selected)
+        })
+        .zip(panel.as_ref().and_then(|panel| panel.weekly.as_ref()))
+        .map(|(play, reply)| {
+            let items: Vec<_> = reply
+                .weekly
+                .deliveries
+                .iter()
+                .map(|task| task.item)
+                .collect();
+            play.link.item_names(&items)
+        })
+        .unwrap_or_default();
+    if state.names != names {
+        state.names = names;
+        state.dirty = true;
+    }
     if state.seen == panel && !generation_changed && !state.dirty {
         return;
     }
@@ -194,7 +244,10 @@ fn project(
         commands.entity(root).despawn();
     }
     if generation_changed || panel.is_none() {
-        *state = State::default();
+        *state = State {
+            names: std::mem::take(&mut state.names),
+            ..default()
+        };
     }
     if state.seen.is_none() && panel.as_ref().is_some_and(|p| p.open_weekly) {
         state.tab = Tab::Weekly;
@@ -309,8 +362,7 @@ fn project(
         );
     }
     extras::shop_confirmation(&mut commands, &skins, frame, &state, panel);
-    let link = owner.play.as_ref().map(|play| &play.link);
-    extras::delivery_confirmation(&mut commands, &skins, frame, &state, link);
+    extras::delivery_confirmation(&mut commands, &skins, frame, &state);
     widget(
         &mut commands,
         &skins,
@@ -327,16 +379,26 @@ fn project(
         draft.as_deref().unwrap_or(&state.search),
     );
     let rows = if matches!(state.tab, Tab::Preferences | Tab::Soulseals) {
-        extras::filtered(panel, state.tab, &state.search, state.category)
+        extras::filtered(panel, state.tab, &state.search, state.category, state.list)
     } else {
-        entries(panel, state.tab, state.confirm)
+        let mut rows = entries(panel, state.tab, state.confirm);
+        rows.retain(|row| {
+            state.choices == Some(Choices::Difficulty)
+                || !matches!(row.action, Some(Kind::Difficulty(_)))
+        });
+        rows
     };
     let feedback = panel.feedback().filter(|feedback| {
         !rows
             .iter()
             .any(|row| row.action.is_none() && row.text == *feedback)
     });
-    for row in rows {
+    for mut row in rows {
+        if let Some(id) = row.delivery_market
+            && let Some(name) = state.names.get(&id)
+        {
+            row.text = row.text.replacen(&format!("Item {id}"), name, 1);
+        }
         let entity = widget(
             &mut commands,
             &skins,
@@ -381,6 +443,13 @@ fn widget(
     kind: Option<Kind>,
 ) -> Entity {
     let entity = if let Some(kind) = kind {
+        let answers = matches!(
+            kind,
+            Kind::ConfirmExtra(_)
+                | Kind::ConfirmReroll
+                | Kind::ConfirmDeliver
+                | Kind::ConfirmShop(_)
+        );
         let button = commands
             .spawn((
                 source::button(skins.buttons.clone(), 580.),
@@ -404,6 +473,9 @@ fn widget(
             .spawn(source::button_caption(text, skins.font.clone()))
             .id();
         commands.entity(button).add_child(caption);
+        if answers {
+            commands.entity(button).try_insert(DefaultButton);
+        }
         button
     } else {
         commands
@@ -417,7 +489,6 @@ fn widget(
 fn activate(
     event: On<Activate>,
     actions: Query<&Action>,
-    fields: Query<&bevy::text::EditableText, With<SearchField>>,
     owner: NonSend<HostOwner>,
     mut state: ResMut<State>,
     guard: ModalGuard,
@@ -462,22 +533,22 @@ fn activate(
         Kind::Store => {
             play.link.task_board_store(&panel);
         }
-        Kind::Search => {
-            if let Ok(field) = fields.single() {
-                state.search = field.value().to_string();
-                extras::restart_filter(&play.link, &panel, &mut state);
-                state.dirty = true;
-            }
+        Kind::Open(choices) => {
+            state.choices = (state.choices != Some(choices)).then_some(choices);
+            state.dirty = true;
         }
-        Kind::Category => {
-            if let Ok(field) = fields.single() {
-                state.search = field.value().to_string();
-            }
-            state.category = match state.category {
-                None => Some(0),
-                Some(n) if n < 5 => Some(n + 1),
-                _ => None,
-            };
+        Kind::List(slot) => {
+            state.extra = None;
+            state.list = slot;
+            state.dirty = true;
+        }
+        Kind::Claim => {
+            state.extra = completed(&panel).then_some(extras::Action::Claim);
+            state.dirty = true;
+        }
+        Kind::Category(category) => {
+            state.choices = None;
+            state.category = category;
             extras::restart_filter(&play.link, &panel, &mut state);
             state.dirty = true;
         }
@@ -536,6 +607,7 @@ fn activate(
         }
         _ => {
             state.extra = None;
+            state.choices = None;
             if let Some(intent) = intent(&panel, &mut state.confirm, &action.kind) {
                 play.link.task_board_full_request(intent);
             }
@@ -549,6 +621,7 @@ fn keyboard(
     roots: Query<Entity, With<Root>>,
     results: Query<(Entity, &weekly_results::Dialog)>,
     owner: NonSend<HostOwner>,
+    mut state: ResMut<State>,
     guard: ModalGuard,
 ) {
     for event in events.read() {
@@ -562,6 +635,7 @@ fn keyboard(
             {
                 dialog.dismiss(&owner);
             } else if roots.iter().any(|root| guard.allows(root))
+                && !state.refuse()
                 && let Some(play) = &owner.play
             {
                 play.link.task_board_set_open(false);

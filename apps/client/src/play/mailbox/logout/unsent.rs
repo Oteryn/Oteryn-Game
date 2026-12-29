@@ -130,6 +130,7 @@ impl Mailbox {
                 self.quest.pending_query = None;
                 self.quest.pending_missions = None;
                 self.quest.mission_removals.clear();
+                self.quest.clear_wishes();
                 self.quest.tracker.command_dropped();
             }
             PlayCommand::Exiva(_) => {

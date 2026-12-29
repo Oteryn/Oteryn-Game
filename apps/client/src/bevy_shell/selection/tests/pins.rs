@@ -73,12 +73,18 @@ fn picker(owner: HostOwner) -> TestResult<(App, Entity)> {
 
 /// The login picker over the settings saved at `path`, with its character list open.
 fn login(path: PathBuf) -> TestResult<(App, Entity, thread::JoinHandle<SelectionAction>)> {
+    login_with(path, roster(12))
+}
+
+fn login_with(
+    path: PathBuf,
+    rows: Vec<CharacterRow>,
+) -> TestResult<(App, Entity, thread::JoinHandle<SelectionAction>)> {
     let (bridge, callback) = SelectionBridge::new();
     let mut owner = HostOwner::new(Some(path))?;
     owner.selection = bridge;
     let (mut app, window) = picker(owner)?;
-    let worker =
-        thread::spawn(move || callback(&roster(12), "character-0", CancellationToken::new()));
+    let worker = thread::spawn(move || callback(&rows, "character-0", CancellationToken::new()));
     let deadline = Instant::now() + Duration::from_secs(3);
     while !waiting(&app) && Instant::now() < deadline {
         app.update();
@@ -121,7 +127,10 @@ fn shown(app: &mut App) -> Vec<usize> {
 }
 
 fn pin_at(app: &mut App, index: usize) -> TestResult<Vec2> {
-    let id = format!("selection.pin.{index}");
+    control_at(app, format!("selection.pin.{index}"))
+}
+
+fn control_at(app: &mut App, id: String) -> TestResult<Vec2> {
     Ok(app
         .world_mut()
         .query::<(&PickerControl, &UiGlobalTransform)>()
@@ -152,6 +161,10 @@ fn hover(app: &mut App, window: Entity, position: Vec2) -> TestResult {
 
 fn click_pin(app: &mut App, window: Entity, index: usize) -> TestResult {
     let position = pin_at(app, index)?;
+    click(app, window, position)
+}
+
+fn click(app: &mut App, window: Entity, position: Vec2) -> TestResult {
     hover(app, window, position)?;
     for action in [
         PointerAction::Press(PointerButton::Primary),
@@ -229,6 +242,90 @@ fn a_pinned_character_leads_the_list_and_stays_there_after_a_restart() -> TestRe
     click_pin(&mut app, window, 2)?;
     assert_eq!(shown(&mut app), [3, 0, 1, 2, 4, 5, 6, 7, 8, 9, 10, 11]);
     cancel(&mut app, worker)
+}
+
+/// The marked column with its direction, as the heading shows it.
+fn arrow_name(app: &mut App) -> Option<String> {
+    app.world_mut()
+        .query::<&Name>()
+        .iter(app.world())
+        .find(|name| name.starts_with("selection.sort."))
+        .map(|name| name.as_str().to_owned())
+}
+
+#[test]
+fn a_press_on_a_heading_sorts_the_list_and_a_second_one_turns_it() -> TestResult {
+    let folder = tempfile::tempdir()?;
+    let path = folder.path().join("preferences.json");
+    let rows = || {
+        let mut rows = roster(4);
+        for (row, level) in rows.iter_mut().zip([Some(30), Some(10), Some(20), None]) {
+            row.character.level = level;
+        }
+        rows[1].character.vocation = Some("Druid".into());
+        rows[3].character.vocation = Some("Knight".into());
+        rows
+    };
+    let (mut app, window, worker) = login_with(path.clone(), rows())?;
+    click_pin(&mut app, window, 2)?;
+    assert_eq!(shown(&mut app), [2, 0, 1, 3]);
+    let press = |app: &mut App, column: u8| -> TestResult {
+        let at = control_at(app, format!("selection.sort.{column}"))?;
+        click(app, window, at)
+    };
+    // The vocation keeps the pinned character first; equal rows follow the name.
+    press(&mut app, 4)?;
+    assert_eq!(shown(&mut app), [2, 0, 1, 3]);
+    press(&mut app, 4)?;
+    assert_eq!(shown(&mut app), [2, 3, 1, 0]);
+    // Another heading starts ascending; the level mixes the pinned character in.
+    press(&mut app, 3)?;
+    assert_eq!(shown(&mut app), [3, 1, 2, 0]);
+    assert_eq!(
+        arrow_name(&mut app).as_deref(),
+        Some("selection.sort.ascending")
+    );
+    press(&mut app, 3)?;
+    assert_eq!(shown(&mut app), [0, 2, 1, 3]);
+    assert_eq!(
+        arrow_name(&mut app).as_deref(),
+        Some("selection.sort.descending")
+    );
+    assert!(waiting(&app), "a heading must not enter the game");
+    cancel(&mut app, worker)?;
+    drop(app);
+
+    let (mut app, _, worker) = login_with(path, rows())?;
+    assert_eq!(shown(&mut app), [0, 2, 1, 3]);
+    cancel(&mut app, worker)
+}
+
+#[test]
+fn the_emblem_choice_is_back_after_a_restart() -> TestResult {
+    let folder = tempfile::tempdir()?;
+    let path = folder.path().join("preferences.json");
+    for wanted in [true, false] {
+        let (mut app, _, worker) = login(path.clone())?;
+        assert_eq!(app.world().resource::<PickerState>().outfits, !wanted);
+        let source = app
+            .world_mut()
+            .query::<(Entity, &PickerControl)>()
+            .iter(app.world())
+            .find_map(|(entity, control)| {
+                (control.id == "selection.show_outfits").then_some(entity)
+            })
+            .ok_or("emblem choice")?;
+        app.world_mut()
+            .trigger(bevy::ui_widgets::ValueChange::<bool> {
+                source,
+                value: wanted,
+                is_final: true,
+            });
+        settle(&mut app);
+        assert_eq!(app.world().resource::<PickerState>().outfits, wanted);
+        cancel(&mut app, worker)?;
+    }
+    Ok(())
 }
 
 #[test]

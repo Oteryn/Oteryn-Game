@@ -67,6 +67,7 @@ impl Mailbox {
         self.quest.pending_query = None;
         self.quest.pending_missions = None;
         self.quest.mission_removals.clear();
+        self.quest.clear_wishes();
         self.animus.pending = Default::default();
         self.arena.request_dropped();
         self.boss_capture = Default::default();
@@ -212,6 +213,7 @@ impl Mailbox {
         self.task_board.soulseals_open = false;
         self.npc_shop.finish_request();
         self.npc_shop.live.weight_pending = None;
+        self.item_names.pending = None;
         self.npc_shop.live.weights.clear();
         self.dialogue.pending = false;
         self.prey.pending = Default::default();

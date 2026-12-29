@@ -16,13 +16,13 @@ fn miscellaneous_apply_restores_confirmation_from_the_selected_sidecar() -> Test
     let temp = Temp::new()?;
     let mut state = SettingsState::new(Some(temp.preferences()));
     let mut p = state.preferences.clone();
-    p.miscellaneous.confirm_logout = false;
+    p.miscellaneous.confirm_logout = true;
     state.apply(p);
-    assert!(!state.preferences.miscellaneous.confirm_logout);
+    assert!(state.preferences.miscellaneous.confirm_logout);
     assert_eq!(state.feedback, "Applied and saved");
     let restored = SettingsState::new(Some(temp.preferences()));
     assert!(
-        !restored.preferences.miscellaneous.confirm_logout,
+        restored.preferences.miscellaneous.confirm_logout,
         "accepted confirmation must survive restart"
     );
     assert_eq!(
@@ -37,7 +37,7 @@ fn miscellaneous_sidecar_failure_is_reported_and_an_unchanged_retry_persists() -
     std::fs::create_dir(temp.sidecar())?;
     let mut state = SettingsState::new(Some(temp.preferences()));
     let mut p = state.preferences.clone();
-    p.miscellaneous.confirm_logout = false;
+    p.miscellaneous.confirm_logout = true;
     p.graphics.fullscreen = true;
     state.apply(p.clone());
     assert_eq!(
@@ -61,7 +61,7 @@ fn miscellaneous_sidecar_failure_is_reported_and_an_unchanged_retry_persists() -
     state.apply(p);
     assert_eq!(state.feedback, "Applied and saved");
     assert!(
-        !SettingsState::new(Some(temp.preferences()))
+        SettingsState::new(Some(temp.preferences()))
             .preferences
             .miscellaneous
             .confirm_logout
@@ -76,9 +76,9 @@ fn miscellaneous_main_failure_does_not_mutate_the_existing_sidecar() -> TestResu
     let before = std::fs::read(temp.sidecar())?;
     let mut state = SettingsState::new(Some(temp.preferences()));
     let mut p = state.preferences.clone();
-    p.miscellaneous.confirm_logout = false;
+    p.miscellaneous.confirm_logout = true;
     state.apply(p);
-    assert!(!state.preferences.miscellaneous.confirm_logout);
+    assert!(state.preferences.miscellaneous.confirm_logout);
     assert!(
         state
             .feedback
@@ -98,7 +98,7 @@ fn miscellaneous_invalid_preferences_write_neither_file() -> TestResult {
     let sidecar = std::fs::read(temp.sidecar())?;
     let before = state.preferences.clone();
     let mut invalid = before.clone();
-    invalid.miscellaneous.confirm_logout = false;
+    invalid.miscellaneous.confirm_logout = true;
     invalid.ui_scale = 999;
     state.apply(invalid);
     assert_eq!(state.preferences, before);
@@ -160,6 +160,7 @@ fn portable_import_then_apply_preserves_session_options() -> TestResult {
         startup_engine: None,
         character_sort_column: 2,
         character_sort_descending: true,
+        show_character_emblems: true,
         stay_logged_in: true,
         remember_device: true,
         quick_login: true,
@@ -194,7 +195,7 @@ fn independent_settings_saves_preserve_disjoint_preferences_and_session_options(
     let mut second = SettingsState::new(Some(temp.preferences()));
     let mut edited = first.preferences.clone();
     edited.audio.master_volume = 35;
-    edited.miscellaneous.confirm_logout = false;
+    edited.miscellaneous.confirm_logout = true;
     first.apply(edited);
     let mut edited = second.preferences.clone();
     edited.ui_scale = 125;
@@ -203,7 +204,7 @@ fn independent_settings_saves_preserve_disjoint_preferences_and_session_options(
     let restored = SettingsState::new(Some(temp.preferences()));
     assert_eq!(restored.preferences.ui_scale, 125);
     assert_eq!(restored.preferences.audio.master_volume, 35);
-    assert!(!restored.preferences.miscellaneous.confirm_logout);
+    assert!(restored.preferences.miscellaneous.confirm_logout);
     assert!(!restored.preferences.miscellaneous.confirm_exit);
     Ok(())
 }

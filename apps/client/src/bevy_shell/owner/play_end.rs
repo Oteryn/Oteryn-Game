@@ -80,8 +80,24 @@ impl HostOwner {
             })
         {
             self.phase = Phase::Entering;
-        } else if !self.login.visible {
+            return;
+        }
+        if !self.login.visible {
             self.login.show();
+        }
+        // The reference client shows its character list after any end of the game. Here only a
+        // sign-in that this run still holds can open it; the list is an ordinary entry, so its
+        // Cancel forgets the sign-in as always.
+        let options = self.settings.preferences.miscellaneous;
+        if returns_to_characters(end)
+            && options.stay_logged_in
+            && self.entry.as_mut().is_some_and(|entry| {
+                entry.set_session_options(options);
+                entry.return_to_characters()
+            })
+        {
+            self.phase = Phase::Entering;
+            self.login.form.start_reconnect(self.status.clone());
         }
     }
 
@@ -142,6 +158,21 @@ impl HostOwner {
             self.status = format!("Offline — {}", self.login.form.message());
             self.login.form.feedback(self.status.clone());
         }
+    }
+}
+
+/// Whether another character can still enter: not after a refused sign-in or an old client.
+fn returns_to_characters(end: PlayEnd) -> bool {
+    use oteryn_platform_client::native_login::PublicClass;
+    match end {
+        PlayEnd::LoggedOut => false,
+        PlayEnd::LogoutUnconfirmed => true,
+        PlayEnd::Ended(class) => matches!(
+            class,
+            PublicClass::SessionUnavailable
+                | PublicClass::TemporarilyUnavailable
+                | PublicClass::CharacterAlreadyActive
+        ),
     }
 }
 

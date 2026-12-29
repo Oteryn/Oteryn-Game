@@ -32,7 +32,7 @@ fn basic_options_navigate_without_changing_preferences() {
 fn miscellaneous_sign_out_and_confirmation_defaults_reach_the_settings_owner() {
     let mut state=crate::play::SettingsState::new(None);
     assert!(state.preferences.miscellaneous.confirm_exit);
-    assert!(state.preferences.miscellaneous.confirm_logout);
+    assert!(!state.preferences.miscellaneous.confirm_logout);
     assert!(!state.preferences.miscellaneous.remember_device);
     state.request_native_sign_out();assert!(state.take_native_sign_out());assert!(!state.take_native_sign_out());
 }

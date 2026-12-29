@@ -24,7 +24,20 @@ pub(super) fn project(
     contents: Query<Entity, With<Contents>>,
     mut seen: Local<Option<(u64, Language, Vec<Slot>)>>,
     mut body: Local<Option<Entity>>,
+    mut restored: Local<Option<u64>>,
 ) {
+    let generation = owner.play.as_ref().map(|_| owner.generation());
+    if *restored != generation {
+        *restored = generation;
+        if let Some(play) = &owner.play
+            && owner.recall("prey_tracker") == Some(true)
+        {
+            tracker.visible = generation;
+            play.link.prey_request(Intent::Refresh);
+        }
+    } else if generation.is_some() && tracker.is_changed() {
+        owner.remember("prey_tracker", &(tracker.visible == generation));
+    }
     #[cfg(feature = "live-ui")]
     let offline = preview.is_some();
     #[cfg(not(feature = "live-ui"))]
@@ -36,7 +49,9 @@ pub(super) fn project(
         .map(|play| play.link.prey_panel())
         .filter(|p| p.selected || offline)
     else {
-        tracker.visible = None;
+        if tracker.visible.is_some() && tracker.visible != generation {
+            tracker.visible = None;
+        }
         *seen = None;
         *body = None;
         for entity in &contents {
@@ -135,6 +150,7 @@ fn render_slot(commands: &mut Commands, skins: &Skins, parent: Entity, slot: &Sl
         .spawn((
             ChildOf(parent),
             Name::new(format!("prey.tracker.slot.{}", slot.slot)),
+            bevy::ui_widgets::Button,
             Node {
                 width: percent(100.),
                 min_height: px(30.),
@@ -145,6 +161,7 @@ fn render_slot(commands: &mut Commands, skins: &Skins, parent: Entity, slot: &Sl
             },
             BackgroundColor(Color::srgb_u8(65, 65, 65)),
         ))
+        .observe(open_prey)
         .id();
     let text = if slot.state == 2 {
         portraits::attach_sized(commands, line, &slot.selected, 26.);
@@ -174,6 +191,16 @@ fn render_slot(commands: &mut Commands, skins: &Skins, parent: Entity, slot: &Sl
             ..default()
         },
     ));
+}
+
+/// A click on a slot opens the Prey window.
+fn open_prey(event: On<Activate>, owner: NonSend<HostOwner>, guard: ModalGuard) {
+    if owner.modal_active() || !guard.allows(event.entity) {
+        return;
+    }
+    if let Some(play) = &owner.play {
+        play.link.open_prey();
+    }
 }
 
 #[cfg(all(test, feature = "live-ui"))]

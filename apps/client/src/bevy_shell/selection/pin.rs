@@ -20,7 +20,7 @@ pub(super) fn offered<'a>(
     (!preview && !request.training_only()).then_some(preferences.pinned_characters.as_slice())
 }
 
-/// The rows in the chosen sort order, pinned characters first in that same order.
+/// The rows in the chosen sort order, pinned characters first except in the order by level.
 pub(super) fn roster_order(
     request: &SelectionRequest,
     preferences: &ReferencePreferences,
@@ -31,18 +31,27 @@ pub(super) fn roster_order(
     if preview {
         return order;
     }
+    let column = preferences.miscellaneous.character_sort_column;
     order.sort_by_cached_key(|&index| {
         let row = &request.rows[index];
-        match preferences.miscellaneous.character_sort_column {
-            1 => (u8::from(!row.available), String::new()),
-            2 => (0, row.world_name.to_lowercase()),
-            _ => (0, row.character.name.to_lowercase()),
-        }
+        let name = row.character.name.to_lowercase();
+        let world = row.world_name.to_lowercase();
+        let vocation = row.character.vocation.as_deref().unwrap_or_default();
+        let (number, text) = match column {
+            1 => (u32::from(!row.available), String::new()),
+            2 => (0, world.clone()),
+            3 => (row.character.level.unwrap_or_default(), String::new()),
+            4 => (0, vocation.to_lowercase()),
+            _ => (0, String::new()),
+        };
+        // Equal rows follow the name, then the world.
+        (number, text, name, world)
     });
     if preferences.miscellaneous.character_sort_descending {
         order.reverse();
     }
-    if let Some(pins) = pins {
+    // The level order mixes the pinned characters in.
+    if let Some(pins) = pins.filter(|_| column != 3) {
         order.sort_by_key(|&index| !pins.contains(&request.rows[index].character.character_id));
     }
     order

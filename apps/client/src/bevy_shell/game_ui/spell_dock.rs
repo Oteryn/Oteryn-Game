@@ -10,7 +10,7 @@ use bevy::{
     input_focus::{InputFocus, tab_navigation::TabIndex},
     prelude::*,
     text::{EditableText, TextCursorStyle},
-    ui_widgets::{Activate, TextInput},
+    ui_widgets::{Activate, Button, ScrollArea, TextInput},
 };
 use oteryn_client_ui::localization::tr;
 use oteryn_client_ui_bevy as source;
@@ -28,7 +28,7 @@ enum Action {
     Close,
     Minimise,
     Clear,
-    Move(bool),
+    Pick(usize),
     Level,
     More,
     Journal,
@@ -56,11 +56,19 @@ impl Dock {
                 generation: Some(owner.generation()),
                 ..default()
             };
+            ask_vocation(&play.link);
             let book = play.link.spellbook_state();
             if book.selected && book.pending.is_none() && !book.open {
                 play.link.spellbook_request(book.filter, 0);
             }
         }
+    }
+}
+/// Both lists start with the spells of the player's own vocation.
+fn ask_vocation(link: &crate::play::PlayLink) {
+    let (vocation, pending) = link.own_hud_vocation();
+    if vocation.is_none() && !pending {
+        link.request_hud_stamina();
     }
 }
 pub(super) fn install(app: &mut App) {
@@ -97,19 +105,10 @@ fn activate(
             dock.level_only = !dock.level_only;
             dock.index = 0;
         }
-        Action::Move(next) => {
-            dock.index = if *next {
-                dock.index.saturating_add(1)
-            } else {
-                dock.index.saturating_sub(1)
-            }
-        }
+        Action::Pick(index) => dock.index = *index,
         Action::More => {
             if let Some(play) = owner.play.as_ref() {
-                let (vocation, pending) = play.link.own_hud_vocation();
-                if vocation.is_none() && !pending {
-                    play.link.request_hud_stamina();
-                }
+                ask_vocation(&play.link);
                 dock.expanded = Some(full::Browser::new(
                     dock.level_only,
                     &dock.search,
@@ -277,8 +276,8 @@ fn spawn(c: &mut Commands, s: &Skins, parent: Entity, minimised: bool) {
         body,
         Node {
             width: percent(100.),
-            // Reserve the selection, filter, title and nine detail lines during loading.
-            min_height: px(36. + 18. + 18. + 9. * 14.),
+            // Reserve the list, filter, title and nine detail lines during loading.
+            min_height: px(LISTED + 18. + 18. + 9. * 14.),
             flex_direction: FlexDirection::Column,
             ..default()
         },
@@ -300,11 +299,14 @@ fn spawn(c: &mut Commands, s: &Skins, parent: Entity, minimised: bool) {
 }
 #[derive(Component)]
 struct Body;
+/// The height of the list in the dock: four spells.
+const LISTED: f32 = 4. * 36.;
+/// A line of a spell list: the spell, its name, its words and its picture.
+type Entry = (u32, String, String, Option<u8>);
 #[derive(Clone, PartialEq, Default)]
 struct Card {
+    rows: Vec<Entry>,
     title: String,
-    words: String,
-    icon: Option<u8>,
     fields: Vec<(&'static str, String)>,
     position: usize,
     count: usize,
@@ -357,11 +359,83 @@ fn matches_search(name: &str, words: &str, needle: &str) -> bool {
 fn level_allowed(level: u32, actor: Option<u32>, enabled: bool) -> bool {
     !enabled || actor.is_none_or(|current| level <= current)
 }
+fn listed(entry: &SpellCatalogEntry) -> Entry {
+    (
+        entry.cast_index,
+        entry.name.clone(),
+        entry.words.clone(),
+        crate::spell::catalogue_icon_cell(entry),
+    )
+}
+/// Draws one line of a spell list; the caller makes it a button.
+fn entry_row(
+    c: &mut Commands,
+    s: &Skins,
+    assets: &AssetServer,
+    list: Entity,
+    index: usize,
+    (_, name, words, icon): &Entry,
+    selected: bool,
+) -> Entity {
+    let row = container(
+        c,
+        list,
+        Node {
+            height: px(36.),
+            width: percent(100.),
+            flex_shrink: 0.,
+            align_items: AlignItems::Center,
+            padding: UiRect::horizontal(px(3.)),
+            column_gap: px(5.),
+            overflow: Overflow::clip(),
+            ..default()
+        },
+        if index.is_multiple_of(2) { 47 } else { 54 },
+    );
+    if selected {
+        c.entity(row).try_insert((
+            bevy::ui::Checked,
+            BackgroundColor(Color::srgb_u8(76, 92, 111)),
+        ));
+    }
+    if let Some(cell) = icon {
+        let image = c
+            .spawn((
+                spell_art::image(assets, *cell),
+                Pickable::IGNORE,
+                Node {
+                    width: px(32.),
+                    height: px(32.),
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ))
+            .id();
+        c.entity(row).add_child(image);
+    }
+    let lines = c
+        .spawn((
+            Pickable::IGNORE,
+            Node {
+                flex_direction: FlexDirection::Column,
+                min_width: px(0.),
+                ..default()
+            },
+        ))
+        .id();
+    c.entity(row).add_child(lines);
+    let title = label(c, s, lines, name);
+    if selected {
+        c.entity(title).try_insert(TextColor(Color::WHITE));
+    }
+    let formula = label(c, s, lines, words);
+    c.entity(formula)
+        .try_insert(TextColor(Color::srgb_u8(217, 202, 161)));
+    row
+}
 fn card(entry: &SpellCatalogEntry) -> Card {
     let mut row = Card {
         title: entry.name.clone(),
-        words: entry.words.clone(),
-        icon: crate::spell::catalogue_icon_cell(entry),
         ..default()
     };
     if !entry.words.is_empty() {
@@ -403,67 +477,35 @@ fn card(entry: &SpellCatalogEntry) -> Card {
 }
 fn paint(c: &mut Commands, s: &Skins, assets: &AssetServer, parent: Entity, shown: &Card) {
     c.entity(parent).despawn_children();
-    let top = container(
+    let list = container(
         c,
         parent,
         Node {
             width: percent(100.),
-            height: px(36.),
-            padding: UiRect::horizontal(px(2.)),
-            align_items: AlignItems::Center,
-            column_gap: px(4.),
-            ..default()
-        },
-        83,
-    );
-    if let Some(cell) = shown.icon {
-        let icon = c
-            .spawn((
-                spell_art::image(assets, cell),
-                Node {
-                    width: px(32.),
-                    height: px(32.),
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            ))
-            .id();
-        c.entity(top).add_child(icon);
-    }
-    let summary = container(
-        c,
-        top,
-        Node {
-            flex_grow: 1.,
-            min_width: px(0.),
-            overflow: Overflow::clip(),
-            flex_direction: FlexDirection::Column,
-            ..default()
-        },
-        83,
-    );
-    let name = label(c, s, summary, &shown.title);
-    c.entity(name).try_insert(TextColor(Color::WHITE));
-    let words = label(c, s, summary, &shown.words);
-    c.entity(words)
-        .try_insert(TextColor(Color::srgb_u8(217, 202, 161)));
-    let arrows = container(
-        c,
-        top,
-        Node {
-            flex_direction: FlexDirection::Column,
+            height: px(LISTED),
             flex_shrink: 0.,
+            flex_direction: FlexDirection::Column,
+            overflow: Overflow::scroll_y(),
             ..default()
         },
-        41,
+        36,
     );
-    let prev = button(c, s, arrows, "^", Action::Move(false), 15., 18.);
-    let next = button(c, s, arrows, "v", Action::Move(true), 15., 18.);
-    if shown.position <= 1 {
-        c.entity(prev).try_insert(bevy::ui::InteractionDisabled);
+    c.entity(list)
+        .try_insert((ScrollArea, super::install::RememberScroll("spell-dock", 0)));
+    if shown.rows.is_empty() {
+        label(c, s, list, &shown.title);
     }
-    if shown.position >= shown.count {
-        c.entity(next).try_insert(bevy::ui::InteractionDisabled);
+    for (index, entry) in shown.rows.iter().enumerate() {
+        let row = entry_row(
+            c,
+            s,
+            assets,
+            list,
+            index,
+            entry,
+            index + 1 == shown.position,
+        );
+        c.entity(row).try_insert((Button, Action::Pick(index)));
     }
     let filters = container(
         c,
@@ -631,8 +673,10 @@ fn project(
         .filter(|e| catalogue.selected && matches_search(&e.name, &e.words, &needle))
         .collect();
     if entries.is_empty() {
+        let own = play.link.own_hud_vocation().0;
         entries.extend(
             book.visible_entries()
+                .filter(|(_, e)| full::learnable(e.vocations, own))
                 .map(|(_, e)| &e.spell)
                 .filter(|e| matches_search(&e.name, &e.words, &needle)),
         );
@@ -685,6 +729,7 @@ fn project(
             ..default()
         }
     };
+    shown.rows = entries.iter().map(|entry| listed(entry)).collect();
     shown.count = entries.len();
     shown.position = if entries.is_empty() {
         0

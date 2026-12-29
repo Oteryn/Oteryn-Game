@@ -15,7 +15,7 @@ pub(super) enum Action {
 #[derive(Default)]
 pub(super) struct Gallery {
     pub(super) all: bool,
-    title_visible: bool,
+    pub(super) title_visible: bool,
     title: Option<&'static str>,
     model: GalleryModel,
     opening: Option<u64>,
@@ -274,7 +274,9 @@ impl State {
         self.preset = None;
         self.preset_riding = None;
         self.mount_tab = false;
+        self.familiar_tab = false;
         self.presets_tab = false;
+        self.show_bars = false;
         self.playback = Default::default();
         self.rendered = None;
     }
@@ -556,6 +558,8 @@ mod tests {
         use oteryn_protocol_oteryn::appearance::familiar::{self, Choice, View};
 
         let (mut app, outbox, mut peer, task) = familiar_editor().await?;
+        click(&mut app, "Familiar")?;
+        app.update();
         assert!(visible(&mut app, "Loading owned familiars…"));
         let mut view = View {
             root_revision: 4,
@@ -569,7 +573,7 @@ mod tests {
         wait_for_caption(&mut app, "forest-familiar").await;
         click(&mut app, "forest-familiar")?;
         app.update();
-        click(&mut app, "Save familiar")?;
+        click(&mut app, "OK")?;
         view.root_revision += 1;
         view.selected = Some(Choice {
             key: view.choices[0].key.clone(),
@@ -599,6 +603,8 @@ mod tests {
             "outfit closed"
         );
         open_familiar_editor(&mut app, &outbox);
+        click(&mut app, "Familiar")?;
+        app.update();
         assert!(
             visible(&mut app, "Loading owned familiars…"),
             "reopening issues a fresh query"
@@ -608,6 +614,7 @@ mod tests {
         task.abort();
 
         let (mut app, _, mut peer, task) = familiar_editor().await?;
+        click(&mut app, "Familiar")?;
         familiar_exchange(&mut peer, familiar::QUERY, &[], &view).await?;
         wait_for_caption(&mut app, "forest-familiar (saved)").await;
         task.abort();

@@ -18,14 +18,15 @@ pub(super) fn build(
     commands: &mut Commands,
     skin: &Skins,
     root: Entity,
-    generation: u64,
     owner: &HostOwner,
+    panel: &Panel,
     selected: Option<&str>,
     retained: Option<Entity>,
 ) {
+    let generation = owner.generation();
     let presets = &owner.settings.preferences.outfit_presets;
-    for name in presets.keys() {
-        button(
+    for (name, (fields, _)) in presets {
+        let row = button(
             commands,
             skin,
             root,
@@ -33,6 +34,7 @@ pub(super) fn build(
             Kind::Preset(Control::Apply(name.clone())),
             name,
         );
+        picture(commands, row, outfit_look(panel, &fields[0]));
     }
     button(
         commands,
@@ -84,7 +86,7 @@ pub(super) fn build(
 
 pub(super) fn activate(owner: &mut HostOwner, state: &mut State, action: &Control, input: String) {
     let Some(play) = &owner.play else { return };
-    let mut panel = play.link.appearance_panel();
+    let panel = play.link.appearance_panel();
     if !panel.open || panel.pending || !panel.selected {
         return;
     }
@@ -96,19 +98,12 @@ pub(super) fn activate(owner: &mut HostOwner, state: &mut State, action: &Contro
     );
     match action {
         Control::Apply(name) => {
-            let Some((fields, riding)) = presets.get(name) else {
+            let Some(saved) = presets.get(name) else {
                 return;
             };
-            let expected = panel.clone();
-            panel.fields[..4].clone_from_slice(fields);
-            if panel.preview().is_none() || !edit(&mut panel, &Kind::Mount(fields[2].clone())) {
+            if !apply(&play.link, state, name, saved) {
                 return;
             }
-            if !play.link.appearance_preset(&expected, fields) {
-                return;
-            }
-            state.preset_riding = riding.map(|value| value && !fields[2].is_empty());
-            state.preset = Some(name.clone());
         }
         Control::Create => {
             if presets.len() >= 64 || panel.preview().is_none() {
@@ -164,18 +159,48 @@ pub(super) fn activate(owner: &mut HostOwner, state: &mut State, action: &Contro
     state.dirty = true;
 }
 
-pub(super) fn send_selection(link: &crate::play::PlayLink, kind: &Kind, state: &mut State) {
-    if matches!(kind, Kind::Riding)
-        && let Some(riding) = &mut state.preset_riding
+/// Puts a saved preset into the draft.
+pub(super) fn apply(
+    link: &crate::play::PlayLink,
+    state: &mut State,
+    name: &str,
+    (fields, riding): &([String; 4], Option<bool>),
+) -> bool {
+    let mut panel = link.appearance_panel();
+    let expected = panel.clone();
+    panel.fields[..4].clone_from_slice(fields);
+    if panel.preview().is_none()
+        || !edit(&mut panel, &Kind::Mount(fields[2].clone()))
+        || !link.appearance_preset(&expected, fields)
     {
-        *riding = !*riding;
-        state.dirty = true;
+        return false;
+    }
+    state.preset_riding = riding.map(|value| value && !fields[2].is_empty());
+    state.preset = Some(name.to_owned());
+    true
+}
+
+/// Sends the outfit; the wish to ride goes out once the server has taken it.
+pub(super) fn accept(link: &crate::play::PlayLink, riding: Option<bool>) {
+    match riding {
+        Some(riding) => {
+            link.appearance_accept_preset(riding);
+        }
+        None => send(link, &Kind::Ok),
+    }
+}
+
+pub(super) fn send_selection(link: &crate::play::PlayLink, kind: &Kind, state: &mut State) {
+    // The box only marks the wish; OK mounts or dismounts.
+    if matches!(kind, Kind::Riding) {
+        if let Some(riding) = state.preset_riding.or_else(|| link.riding()) {
+            state.preset_riding = Some(!riding);
+            state.dirty = true;
+        }
         return;
     }
-    if matches!(kind, Kind::Ok)
-        && let Some(riding) = state.preset_riding
-    {
-        link.appearance_accept_preset(riding);
+    if matches!(kind, Kind::Ok) {
+        state.confirm(link);
         return;
     }
     send(link, kind);

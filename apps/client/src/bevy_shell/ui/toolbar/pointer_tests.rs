@@ -5,7 +5,7 @@ use super::{
 };
 use crate::{
     bevy_shell::{
-        click_harness::{Client, SIZES, TestResult, scenario},
+        click_harness::{Client, SIZES, TestResult, player_keys::PlayerKey, scenario},
         gameplay_dialogs::Reply,
         owner::HostOwner,
         ui::window_layout::WindowLayer,
@@ -18,6 +18,7 @@ mod batch13_scale;
 mod batch26_default_keys;
 mod batch26_every_button;
 mod batch33_manage;
+mod beside_windows;
 
 /// The fixed column's buttons, always beside the configurable grid.
 const FIXED: [&str; 4] = ["Store", "Options", "Logout", "Manage"];
@@ -116,6 +117,41 @@ fn logout_click_and_confirmation_click_queue_the_logout() -> TestResult {
             client.command("logout", |command| {
                 (command == PlayCommand::Logout).then_some(())
             })?;
+        }
+        Ok(())
+    })
+}
+
+/// OTClient `gameinterface.lua:248`: the key logs out at once, and in the button's question
+/// Enter is Yes and Escape is No.
+#[test]
+fn the_logout_key_does_not_ask_and_enter_confirms_the_button() -> TestResult {
+    scenario(|| {
+        let logout = |command: PlayCommand| (command == PlayCommand::Logout).then_some(());
+        for chord in ["CTRL+L", "CTRL+Q"] {
+            let mut client = Client::new(SIZES[0], |_, _| Ok(()))?;
+            client.press_chord(chord)?;
+            client.command("logout", logout)?;
+            assert!(!client.app.world().non_send::<HostOwner>().dialogs.active());
+        }
+        let mut client = Client::new(SIZES[0], |_, _| Ok(()))?;
+        for (key, confirms) in [(PlayerKey::ESCAPE, false), (PlayerKey::ENTER, true)] {
+            client.click("Logout", |app| find(app, "Logout"))?;
+            client.wait("the question", |app| {
+                app.world().non_send::<HostOwner>().dialogs.active()
+            })?;
+            client.app.update();
+            client.player_key(key)?;
+            client.wait("the closed question", |app| {
+                !app.world().non_send::<HostOwner>().dialogs.active()
+            })?;
+            if confirms {
+                client.command("logout", logout)?;
+            } else {
+                while let Ok(command) = client.commands.try_recv() {
+                    assert_ne!(command, PlayCommand::Logout, "Escape logged out");
+                }
+            }
         }
         Ok(())
     })

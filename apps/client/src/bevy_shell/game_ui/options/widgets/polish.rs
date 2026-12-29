@@ -274,6 +274,8 @@ pub(crate) fn caption(source: &'static str) -> &'static str {
         "Character List Sort Column" => "Sortuj listę postaci według",
         "Character" => "Postać",
         "Status" => "Stan",
+        "Level" => "Poziom",
+        "Vocation" => "Profesja",
         "Reverse Character List Sort Order" => "Odwróć kolejność listy postaci",
         "Confirm Store Purchases" => "Potwierdzaj zakupy w sklepie",
         "Stay logged in during this client session" => "Pozostań zalogowany podczas tej sesji",

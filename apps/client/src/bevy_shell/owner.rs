@@ -3,6 +3,7 @@ mod device_sign_out;
 mod local_saves;
 mod play_end;
 mod reconnect;
+mod remembered;
 #[cfg(test)]
 pub(crate) use play_end::offline_training_logout_status;
 mod options_draft;
@@ -76,6 +77,7 @@ pub(super) struct HostOwner {
     retired_minimaps: Vec<crate::play::MinimapSaves>,
     pub settings: SettingsState,
     preferences_path: Option<PathBuf>,
+    remembered: remembered::Remembered,
     draft: Option<Draft>,
     web_link: Option<(
         oteryn_foundation::CancellationToken,
@@ -86,11 +88,13 @@ pub(super) struct HostOwner {
     /// The toolbar asked for the boss slots while another boss request was pending.
     pub(in crate::bevy_shell) boss_slots_due: bool,
     pub(in crate::bevy_shell) boss_tab: BossTab,
+    /// The session that shows the task tracker in the sidebar.
+    pub(in crate::bevy_shell) task_tracker: Option<u64>,
     scope: Scope,
     pub phase: Phase,
     reconnect: reconnect::Schedule,
     pub status: String,
-    bulletin: crate::bulletin::Browser,
+    pub(super) bulletin: crate::bulletin::Browser,
     pub(super) login: super::login::LoginState,
     pub(super) selection: super::selection::SelectionBridge,
     selector: crate::character_selection::CharacterSelector,
@@ -103,6 +107,16 @@ pub(super) struct HostOwner {
     pub(super) hotkey_options: u64,
 }
 impl HostOwner {
+    /// The news of the latest admission with the events of today and tomorrow.
+    pub(in crate::bevy_shell) fn news_text(&self) -> String {
+        use oteryn_client_ui::localization::{Language, current};
+        let now = std::time::SystemTime::now();
+        if current() == Language::Pl {
+            self.bulletin.admission_news_pl(now)
+        } else {
+            self.bulletin.admission_news(now)
+        }
+    }
     /// Window layouts are saved beside the client preferences file.
     pub(in crate::bevy_shell) fn window_layouts_path(&self) -> Option<PathBuf> {
         self.preferences_path
@@ -133,12 +147,14 @@ impl HostOwner {
             retired_minimaps: Vec::new(),
             settings: SettingsState::new(path.clone()),
             preferences_path: path,
+            remembered: Default::default(),
             draft: None,
             web_link: None,
             forget_intent: None,
             device_sign_out: None,
             boss_slots_due: false,
             boss_tab: BossTab::Catalogue,
+            task_tracker: None,
             scope: Scope {
                 character: None,
                 generation: 0,
@@ -267,8 +283,12 @@ impl HostOwner {
     }
 
     pub fn modal_active(&self) -> bool {
-        self.draft.is_some()
-            || self.forget_intent.is_some()
+        self.draft.is_some() || self.input_locked()
+    }
+    /// What takes the whole input. The open options are an ordinary window: the player walks
+    /// and uses hotkeys beside them, but no other owner dialog opens over the draft.
+    pub fn input_locked(&self) -> bool {
+        self.forget_intent.is_some()
             || self.login_dialog_visible()
             || self.login.bulletin.visible
             || self.selection.pending().is_some()

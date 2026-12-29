@@ -118,6 +118,35 @@ fn report(app: &mut App) -> Result<String, Box<dyn std::error::Error>> {
         })
         .ok_or("selected analyser report".into())
 }
+/// The boss rows from top to bottom: the name and what stands behind it.
+fn bosses(app: &mut App) -> Vec<(String, String)> {
+    let world = app.world_mut();
+    let Some(list) = world
+        .query_filtered::<&ChildOf, With<boss_rows::BossLink>>()
+        .iter(world)
+        .next()
+        .map(ChildOf::parent)
+    else {
+        return Vec::new();
+    };
+    let children = |entity| {
+        world
+            .get::<Children>(entity)
+            .into_iter()
+            .flat_map(|children| children.iter())
+    };
+    children(list)
+        .map(|row| {
+            let mut texts = children(row)
+                .filter_map(|text| world.get::<Text>(text))
+                .map(|text| text.0.clone());
+            (
+                texts.next().unwrap_or_default(),
+                texts.next().unwrap_or_default(),
+            )
+        })
+        .collect()
+}
 fn fields(tool: Tool, expected: &[&str]) -> TestResult {
     let (mut app, _outbox) = app()?;
     select(&mut app, tool)?;
@@ -171,7 +200,7 @@ tool_test!(
     "Valued loot: 77",
     "Loot value/h:",
     "Unpriced items: 3",
-    "Item 202: 3"
+    "Item #202: 3"
 );
 tool_test!(
     analyser_supply_fields,
@@ -179,7 +208,7 @@ tool_test!(
     "Supplies used: 2",
     "Supply cost:",
     "Supply cost/h:",
-    "Item 203: 2"
+    "Item #203: 2"
 );
 tool_test!(
     analyser_damage_fields,
@@ -565,6 +594,8 @@ fn boss_tracker_query_controls_reach_retained_owner() -> TestResult {
 mod batch17_hour;
 #[path = "batch24_cooldown.rs"]
 mod batch24_cooldown;
+#[path = "remembered_tests.rs"]
+mod remembered;
 
 #[path = "boss_presentation_tests.rs"]
 mod boss_presentation;

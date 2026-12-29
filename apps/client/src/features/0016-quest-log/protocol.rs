@@ -42,6 +42,7 @@ impl Outbox {
         panel.tracker_selection = None;
         panel.pending_missions = None;
         panel.mission_removals.clear();
+        panel.clear_wishes();
         if matches!(
             &state.log.view,
             Some(oteryn_client_runtime::quest_log::QuestLogView::List(_))
@@ -352,9 +353,11 @@ pub(in crate::play) fn reduce(
             panel.pending_missions = None;
             panel.mission_removals.clear();
         }
-        if panel.pending_missions.as_ref().is_some_and(|expected| {
-            panel.confirmed_missions().eq(expected.iter().copied())
-        }) {
+        if panel
+            .pending_missions
+            .as_ref()
+            .is_some_and(|expected| panel.confirmed_missions().eq(expected.iter().copied()))
+        {
             panel.pending_missions = None;
             panel.mission_removals.clear();
         } else if !panel.mission_removals.is_empty() {

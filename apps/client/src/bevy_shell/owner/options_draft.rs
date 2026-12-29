@@ -72,6 +72,12 @@ impl HostOwner {
                 "Wait for the options transfer to finish before applying edits.".into();
             return;
         }
+        // The player plays on beside the open options: a hotkey may have changed a preference.
+        if self.draft.as_ref().is_some_and(|draft| {
+            draft.baseline != self.settings.preferences && draft.values.validate().is_ok()
+        }) {
+            self.rebase_transferred_preferences();
+        }
         let Some(draft) = self.draft.take() else {
             return;
         };

@@ -1,4 +1,4 @@
-//! Explored-world overview. Ctrl+Alt+Z opens at the player; arrows pan.
+//! Explored-world overview. Ctrl+Alt+Z opens at the player; Alt with the arrows pans it.
 use super::super::{owner::HostOwner, ui::Skins};
 use crate::play::feature_local_minimap::state::Marker;
 use bevy::prelude::*;
@@ -137,6 +137,8 @@ fn project(
         state.rendered = None;
         return;
     }
+    // Plain arrows walk; with Alt they move the map, as on the minimap.
+    let foreground = foreground && keys.any_pressed([KeyCode::AltLeft, KeyCode::AltRight]);
     let step = 16 / state.scale.max(1);
     if foreground && keys.pressed(KeyCode::ArrowLeft) {
         state.x = state.x.saturating_sub(step);
@@ -205,7 +207,7 @@ fn project(
         .id();
     let title = commands
         .spawn(source::text(
-            format!("Satellite — floor {} — arrows pan", state.floor),
+            format!("Satellite — floor {} — Alt+arrows pan", state.floor),
             source::font(skins.font.clone(), false),
         ))
         .id();

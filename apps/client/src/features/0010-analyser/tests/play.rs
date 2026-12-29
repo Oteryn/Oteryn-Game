@@ -655,12 +655,12 @@ fn loot_rate_expires_confirmed_receipts_at_one_hour_and_resets_independently()
     let hour = std::time::Duration::from_hours(1).as_secs();
     clock(hour);
     assert!(link.analyser_text().contains("Loot value/h: 170\r\n"));
-    assert!(link.analyser_text().contains("Item 1: 2 | 2/h"));
+    assert!(link.analyser_text().contains("Loot item: 2 | 2/h"));
     clock(hour + 1);
     assert!(link.analyser_text().contains("Loot value/h: 50\r\n"));
     assert!(link.analyser_text().contains("Gold: 30 | Looted items: 1"));
     assert!(link.analyser_text().contains("Valued loot: 50"));
-    assert!(link.analyser_text().contains("Item 1: 1 | 1/h"));
+    assert!(link.analyser_text().contains("Loot item: 1 | 1/h"));
     clock(hour + 2);
     assert!(link.analyser_text().contains("Loot value/h: 0\r\n"));
     receipt(3, 15);

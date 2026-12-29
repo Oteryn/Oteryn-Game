@@ -6,13 +6,14 @@ use oteryn_session::familiar::{Change, View};
 #[derive(Clone)]
 pub(super) enum Control {
     Pick(String),
-    Save,
     Reload,
 }
 
 #[derive(Default)]
 pub(super) struct Editor {
-    enabled: bool,
+    pub(super) enabled: bool,
+    /// OK was pressed: the outfit follows once the server has answered the familiar.
+    confirming: bool,
     requested: bool,
     pending: bool,
     view: Option<View>,
@@ -21,6 +22,22 @@ pub(super) struct Editor {
 }
 
 impl State {
+    /// OK: a changed familiar is saved first, because both writes share one revision.
+    pub(super) fn confirm(&mut self, link: &PlayLink) {
+        if self.familiar.confirming {
+            return;
+        }
+        if let Some(change) = self.familiar.change()
+            && link.familiar_request(Some(change))
+        {
+            self.familiar.pending = true;
+            self.familiar.confirming = true;
+            self.dirty = true;
+            return;
+        }
+        presets::accept(link, self.preset_riding);
+    }
+
     pub(super) fn refresh_familiar(&mut self, link: &PlayLink) {
         let enabled = link.familiar_selected();
         if !enabled {
@@ -42,8 +59,12 @@ impl State {
             && let Some(reply) = link.familiar_reply()
         {
             self.familiar.pending = false;
+            let confirming = std::mem::take(&mut self.familiar.confirming);
             match reply {
                 Ok(view) => {
+                    if confirming {
+                        presets::accept(link, self.preset_riding);
+                    }
                     let look = view.selected.as_ref().map(|choice| choice.look_type);
                     self.familiar.draft = view.selected.as_ref().map(|choice| choice.key.clone());
                     self.familiar.view = Some(view);
@@ -67,6 +88,10 @@ impl State {
 }
 
 impl Editor {
+    /// The name in the window's familiar row.
+    pub(super) fn chosen(&self) -> Option<String> {
+        self.draft.as_deref().map(appearance_name)
+    }
     fn change(&self) -> Option<Change> {
         let view = self.view.as_ref()?;
         let key = self.draft.as_ref()?;
@@ -101,11 +126,6 @@ pub(super) fn activate(control: &Control, link: &PlayLink, state: &mut State) {
             let look = choice.look_type;
             editor.draft = Some(key.clone());
             state.preview_familiar(Some(look));
-        }
-        Control::Save => {
-            if let Some(change) = editor.change() {
-                editor.pending = link.familiar_request(Some(change));
-            }
         }
         Control::Reload => {
             editor.requested = false;
@@ -159,7 +179,7 @@ pub(super) fn build(
             } else {
                 appearance_name(&choice.key)
             };
-            button(
+            let row = button(
                 commands,
                 skin,
                 root,
@@ -167,16 +187,7 @@ pub(super) fn build(
                 Kind::Familiar(Control::Pick(choice.key.clone())),
                 &label,
             );
-        }
-        if !editor.pending && editor.change().is_some() {
-            button(
-                commands,
-                skin,
-                root,
-                generation,
-                Kind::Familiar(Control::Save),
-                "Save familiar",
-            );
+            picture(commands, row, Some(choice.look_type));
         }
     } else if editor.error.is_some() {
         button(

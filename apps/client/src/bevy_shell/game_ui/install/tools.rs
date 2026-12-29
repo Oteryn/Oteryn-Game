@@ -59,6 +59,7 @@ pub(super) fn project_tools(
         commands
             .spawn((
                 super::super::GameModal,
+                crate::bevy_shell::ui::window_layout::WindowLayer("container_tools"),
                 GlobalZIndex(155),
                 Name::new(request.tool.title()),
                 bevy::ui_widgets::ScrollArea,

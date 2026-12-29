@@ -4,6 +4,7 @@ mod characters_view;
 mod pin;
 mod realm_view;
 mod route;
+mod sort;
 mod welcome;
 use route::{Entry, Stage};
 mod training;
@@ -53,6 +54,8 @@ enum Choice {
     Cancel,
     /// Keeps this row's character at the top of the list, or releases it.
     Pin(usize),
+    /// Sorts the list by this column, or turns its order around.
+    Sort(u8),
 }
 #[derive(Component)]
 struct Target {
@@ -81,6 +84,8 @@ pub(super) struct PickerState {
     marked: Vec<(usize, Option<usize>)>,
     /// Pinned character ids as last applied; `None` while this request offers no pins.
     pinned: Option<Vec<String>>,
+    /// The column and the direction as last applied.
+    sort: (u8, bool),
 }
 #[derive(Resource)]
 pub(super) struct Skin {
@@ -256,6 +261,8 @@ pub(super) fn project(
     };
     let preview = owner.selection.preview_active();
     let pins = pin::offered(request, &owner.settings.preferences, preview);
+    let saved = owner.settings.preferences.miscellaneous;
+    let sort = (saved.character_sort_column, saved.character_sort_descending);
     if state.request != Some(request.id) {
         let outfits = state.outfits;
         let preferences = &owner.settings.preferences;
@@ -269,6 +276,7 @@ pub(super) fn project(
                 .or_else(|| order.iter().copied().find(|&i| request.rows[i].available)),
             sorted: order,
             pinned: pins.map(<[String]>::to_vec),
+            sort,
             outfits,
             reveal_selection: true,
             ..PickerState::default()
@@ -312,15 +320,21 @@ pub(super) fn project(
             }
         }
     }
-    // A pin press, or the saved settings arriving late, reorders the open list.
-    if state.pinned.as_deref() != pins {
+    // A pin or heading press, or the saved settings arriving late, reorders the open list.
+    if state.pinned.as_deref() != pins || state.sort != sort {
         state.sorted = pin::roster_order(request, &owner.settings.preferences, preview, pins);
         state.pinned = pins.map(<[String]>::to_vec);
+        state.sort = sort;
         if state.route.stage == Stage::Characters {
             state.list_rows(&request.rows);
         }
         state.reveal_selection = true;
         state.last_click = None;
+        state.revision = state.revision.wrapping_add(1);
+    }
+    if state.outfits != saved.show_character_emblems {
+        state.outfits = saved.show_character_emblems;
+        state.reveal_selection = true;
         state.revision = state.revision.wrapping_add(1);
     }
     for (mut cell, mut text) in &mut pings {
@@ -505,12 +519,16 @@ fn toggle_outfits(
     event: On<bevy::ui_widgets::ValueChange<bool>>,
     toggles: Query<&OutfitToggle>,
     guard: ModalGuard,
+    mut owner: NonSendMut<HostOwner>,
     mut state: ResMut<PickerState>,
 ) {
     if guard.allows(event.source)
         && let Ok(toggle) = toggles.get(event.source)
         && state.request == Some(toggle.0)
     {
+        let mut preferences = owner.settings.preferences.clone();
+        preferences.miscellaneous.show_character_emblems = event.value;
+        owner.settings.apply(preferences);
         state.outfits = event.value;
         state.reveal_selection = true;
         state.revision = state.revision.wrapping_add(1);
@@ -532,6 +550,7 @@ fn tag_button(commands: &mut Commands, entity: Entity, request: u64, choice: Cho
         Choice::Create => "selection.create".into(),
         Choice::Cancel => "selection.cancel".into(),
         Choice::Pin(index) => format!("selection.pin.{index}"),
+        Choice::Sort(column) => format!("selection.sort.{column}"),
     };
     commands
         .entity(entity)

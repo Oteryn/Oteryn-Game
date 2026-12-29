@@ -29,10 +29,12 @@ fn cooldown_tracker_resolves_catalogue_names_in_native_rows() -> TestResult {
         .map_err(|error| format!("{error:?}"))?,
     );
     app.update();
-    let text = report(&mut app)?;
-    assert!(text.contains("Catalogue Champion: Ready"));
-    assert!(text.contains("Unknown Champion: Ready"));
-    click_caption(&mut app, "Bosstiary: Catalogue Champion")?;
+    let ready = |name: &str| (name.to_owned(), "No Cooldown".to_owned());
+    let rows = bosses(&mut app);
+    assert!(rows.contains(&ready("Catalogue Champion")), "{rows:?}");
+    assert!(rows.contains(&ready("Unknown Champion")), "{rows:?}");
+    assert!(!report(&mut app)?.contains("Catalogue Champion"));
+    click_caption(&mut app, "Catalogue Champion")?;
     let cmd = boss_command(&mut app, 133)?;
     let query = wire::catalogue::Query::decode(&cmd.payload).ok_or("catalogue query")?;
     assert_eq!(query.search, "Catalogue Champion");
@@ -240,10 +242,7 @@ fn follow_cooldown_link(cached_name: Option<&str>) -> TestResult {
             .boss_visibility_toggle(true, 1);
     }
     app.update();
-    click_caption(
-        &mut app,
-        &format!("Bosstiary: {}", cached_name.unwrap_or("Target")),
-    )?;
+    click_caption(&mut app, cached_name.unwrap_or("Target"))?;
     let query = Query::decode(&boss_command(&mut app, 133)?.payload).ok_or("first query")?;
     assert_eq!(query.after, 0);
     assert_eq!(
@@ -299,13 +298,12 @@ fn follow_cooldown_link(cached_name: Option<&str>) -> TestResult {
 fn a_boss_cooldown_counts_down_without_another_refresh() -> TestResult {
     use oteryn_client_runtime::boss_encounter as wire;
     fn remaining(app: &mut App) -> Result<u64, Box<dyn std::error::Error>> {
-        Ok(report(app)?
-            .lines()
-            .find_map(|line| {
-                line.strip_prefix("Catalogue Champion: ")?
-                    .strip_suffix(" ms remaining")
+        Ok(bosses(app)
+            .iter()
+            .find_map(|(name, time)| {
+                (name == "Catalogue Champion").then(|| time.strip_suffix('s'))?
             })
-            .ok_or("cooldown line")?
+            .ok_or("cooldown row")?
             .parse()?)
     }
     let (mut app, outbox) = app()?;
@@ -320,7 +318,7 @@ fn a_boss_cooldown_counts_down_without_another_refresh() -> TestResult {
             100,
             &[wire::BossCooldownEntry {
                 boss_key: "oteryn:boss.known".into(),
-                available_at_unix_ms: 3_600_100,
+                available_at_unix_ms: 60_100,
             }],
             false,
         )
@@ -328,12 +326,12 @@ fn a_boss_cooldown_counts_down_without_another_refresh() -> TestResult {
     );
     app.update();
     let first = remaining(&mut app)?;
-    assert!(first <= 3_600_000);
+    assert!((50..=60).contains(&first));
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
     while remaining(&mut app)? >= first {
         assert!(
             std::time::Instant::now() < deadline,
-            "the shown cooldown stands still at {first} ms"
+            "the shown cooldown stands still at {first} s"
         );
         std::thread::yield_now();
         app.update();

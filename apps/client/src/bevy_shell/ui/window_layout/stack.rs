@@ -19,6 +19,20 @@ pub(in crate::bevy_shell) const BAND: (i32, i32) = (110, 139);
 #[require(GlobalZIndex)]
 pub(in crate::bevy_shell) struct WindowLayer(pub &'static str);
 
+impl WindowLayer {
+    /// The windows that OTClient opens with `lock()`: `game_market/t_market.lua:165` and
+    /// `game_stash/game_stash.lua:388`. The player walks and uses hotkeys beside every other
+    /// window.
+    pub(in crate::bevy_shell) fn locks(&self) -> bool {
+        matches!(self.0, "market" | "stash")
+    }
+    /// The windows that bind Up and Down themselves: OTClient `game_console/console.lua:2052`
+    /// and `game_spelllist/spelllist.lua:166`.
+    pub(in crate::bevy_shell) fn steps_list(&self) -> bool {
+        matches!(self.0, "channels" | "spell_list")
+    }
+}
+
 /// A window overlay lets the pointer through to the windows and the world behind it.
 const THROUGH: Pickable = Pickable {
     should_block_lower: false,

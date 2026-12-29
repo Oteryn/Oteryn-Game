@@ -392,6 +392,8 @@ pub(in crate::bevy_shell) fn shortcut_label(label: &str) -> &str {
         "Forge" => "Kuźnia",
         "Social" => "Społeczność",
         "Task Board" => "Tablica zadań",
+        "Task Tracker" => "Postęp zadań",
+        "Prey Widget" => "Postęp zdobyczy",
         "Manage Buttons — changes are saved immediately" => "Skróty — automatyczny zapis zmian",
         "Up" => "W górę",
         "Down" => "W dół",

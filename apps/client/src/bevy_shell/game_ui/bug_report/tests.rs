@@ -76,10 +76,6 @@ fn bug_report_send_calls_flow() -> Result {
     app.world_mut().trigger(Activate { entity: category });
     app.update();
     edit(&mut app, 1, "Opening the map closes the client")?;
-    let review = action(&mut app, Kind::Review)?;
-    app.world_mut().trigger(Activate { entity: review });
-    app.update();
-    assert!(commands.try_recv().is_err());
     let send = action(&mut app, Kind::Send)?;
     assert!(
         app.world()
@@ -127,12 +123,20 @@ fn bug_report_send_calls_flow() -> Result {
         },
     );
     app.update();
-    assert!(
-        app.world_mut()
-            .query::<&Text>()
-            .iter(app.world())
-            .any(|t| t.0 == "Bug report sent.")
-    );
+    app.update();
+    let link = &app
+        .world()
+        .non_send::<HostOwner>()
+        .play
+        .as_ref()
+        .ok_or("play")?
+        .link;
+    assert!(!link.player_report_panel().bug.open);
+    let notices = link.take_window_notices();
+    assert!(notices.iter().any(|n| n.text == "Bug report sent."));
+    // The next report starts empty, as `show` of game_bugreport does.
+    link.bug_report_open();
+    assert_eq!(link.player_report_panel().bug.fields[1], "");
     Ok(())
 }
 #[test]
@@ -153,7 +157,7 @@ fn bug_report_empty_text_disabled() -> Result {
     Ok(())
 }
 #[test]
-fn bug_report_edits_require_new_review_and_close_clears_focus() -> Result {
+fn bug_report_sends_the_edited_text_and_close_clears_focus() -> Result {
     let (mut app, mut commands, _) = fixture()?;
     let category = action(&mut app, Kind::Category(3))?;
     app.world_mut().trigger(Activate { entity: category });
@@ -164,14 +168,14 @@ fn bug_report_edits_require_new_review_and_close_clears_focus() -> Result {
     app.update();
     edit(&mut app, 1, "The depot window closes after walking")?;
     let send = action(&mut app, Kind::Send)?;
-    assert!(
-        app.world()
-            .get::<bevy::ui::InteractionDisabled>(send)
-            .is_some()
-    );
     app.world_mut().trigger(Activate { entity: send });
     app.update();
-    assert!(commands.try_recv().is_err());
+    let PlayCommand::Feature(command) = commands.try_recv()? else {
+        return Err("missing report".into());
+    };
+    let request =
+        wire::decode_player_report_request(&command.payload).map_err(|e| format!("{e:?}"))?;
+    assert_eq!(request.comment, "The depot window closes after walking");
     let field = app
         .world_mut()
         .query_filtered::<Entity, With<Field>>()
@@ -206,6 +210,9 @@ fn bug_report_edits_require_new_review_and_close_clears_focus() -> Result {
 #[test]
 fn bug_report_map_coordinates_and_refusal_reach_window() -> Result {
     let (mut app, mut commands, outbox) = fixture()?;
+    let category = action(&mut app, Kind::Category(0))?;
+    app.world_mut().trigger(Activate { entity: category });
+    app.update();
     edit(&mut app, 0, "100,200,7")?;
     edit(&mut app, 1, "This tile cannot be reached")?;
     let review = action(&mut app, Kind::Review)?;
@@ -276,9 +283,18 @@ fn bug_report_deferred_edits_cannot_send_reviewed_old_text() -> Result {
     let send = action(&mut app, Kind::Send)?;
     app.world_mut().trigger(Activate { entity: send });
     app.update();
-    assert!(commands.try_recv().is_err());
-    edit(&mut app, 1, "The map closes unexpectedly")?;
-    assert!(commands.try_recv().is_err());
+    // Send waits for the queued letters and then carries the whole text.
+    let mut sent = commands.try_recv().ok();
+    if sent.is_none() {
+        edit(&mut app, 1, "The map closes unexpectedly")?;
+        sent = commands.try_recv().ok();
+    }
+    let Some(PlayCommand::Feature(command)) = sent else {
+        return Err("missing report".into());
+    };
+    let request =
+        wire::decode_player_report_request(&command.payload).map_err(|e| format!("{e:?}"))?;
+    assert_eq!(request.comment, "The map closes unexpectedly");
     Ok(())
 }
 #[test]
@@ -304,7 +320,10 @@ fn bug_report_ctrl_z_respects_input_fences() -> Result {
             .bug
             .open
     );
-    owner.open_graphics();
+    let dialog = {
+        let play = owner.play.as_ref().ok_or("play")?;
+        play.link.bevy_server_modal_fixture()
+    };
     owner.route_input(std::slice::from_ref(&key), false);
     assert!(
         !owner
@@ -316,7 +335,9 @@ fn bug_report_ctrl_z_respects_input_fences() -> Result {
             .bug
             .open
     );
-    owner.cancel();
+    drop(dialog);
+    // The options are an ordinary window: the shortcut works beside them.
+    owner.open_graphics();
     owner.route_input(&[key], false);
     assert!(
         owner
