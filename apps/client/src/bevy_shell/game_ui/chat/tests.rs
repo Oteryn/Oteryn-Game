@@ -927,6 +927,8 @@ mod batch10_console;
 mod batch12_channels;
 #[path = "tests/batch15_clipboard.rs"]
 mod batch15_clipboard;
+#[path = "tests/batch20_message_menu.rs"]
+mod batch20_message_menu;
 mod batch18_log_and_tabs;
 #[path = "tests/batch9_channels.rs"]
 mod batch9_channels;
