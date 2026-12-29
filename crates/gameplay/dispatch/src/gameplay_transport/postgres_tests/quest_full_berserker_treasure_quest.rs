@@ -1,19 +1,21 @@
+use super::explorer_brooch_journey_fixtures::{claims, open_edron_orc_cave, walk_to};
 use super::fixture::{Harness, debug, id, run};
 use super::kill_reward_e2e_fixtures::scenario_thread;
-use super::l6_world_pickups_fixtures::{NativeCrop, native_crop};
 use super::m39_bone_journey_fixtures::{stage, use_at};
-use super::quest_world_callbacks_fixtures::{callback, local, wire};
+use super::quest_world_callbacks_fixtures::{callback, local};
 use super::questpc7_native_deaths_fixtures::{lethal_creature, prepare_native_hunter};
+use super::source_map_walk_fixtures::tile;
 use super::{Dependencies, TestResult, prepare_current_session};
 use crate::content::channel_content_pin::ChannelContentPin;
 use crate::foundation::{ChannelRuntimeV1, NodeId};
+use crate::gameplay_transport::capabilities::SelectedCapabilities;
 use crate::gameplay_transport::connection::FirstEntryOutcome;
+use crate::gameplay_transport::connection::FreshAdmissionAuthority;
 use crate::gameplay_transport::item_ref_admission::NativeItemWeights;
 use oteryn_gameplay_quests::quest::{death_objectives, world_callbacks::Position};
 use oteryn_protocol_oteryn::world_object::UseDisposition;
 use oteryn_protocol_oteryn::world_spatial::{
-    COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT, StepDirection, StepDisposition, decode_step_result,
-    encode_step_intent,
+    CAPABILITY_DIAGONAL_MOVEMENT_V1, CAPABILITY_PACED_MOVEMENT_V1,
 };
 
 const NAME: &str = "berserker-treasure";
@@ -40,10 +42,6 @@ fn berserker_treasure_full_journey() -> TestResult {
 
 async fn play(h: &Harness) -> TestResult {
     let entry_key = "m01b/berserker-treasure/s1/white_pearls";
-    let region = include_bytes!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../../content/world/placements/region-z11-x129-y124.b3"
-    ));
     let objective = death_objectives::load()?
         .iter()
         .find(|rule| rule.key == format!("oteryn:quest-death/{NAME}"))
@@ -52,9 +50,11 @@ async fn play(h: &Harness) -> TestResult {
         .selector
         .position
         .ok_or("hunt entry tile")?;
+    // Surface tile west of Edron Orc Cave's open ramp, as in Shaman Treasure.
     let at = Position {
-        x: entry.x - 1,
-        ..entry
+        x: 33172,
+        y: 31900,
+        floor: -7,
     };
     prepare_current_session(h).await?;
     let seal = h.recovery.seal_current().map_err(debug)?;
@@ -72,15 +72,11 @@ async fn play(h: &Harness) -> TestResult {
     let generation = controller.active().ok_or("generation")?;
     let native = generation.native_gameplay().ok_or("native")?;
     let catalogue = super::quest_container_chests_fixtures::embedded_catalogue()?;
-    let world = native_crop(
+    let world = super::source_world_crop::node_regions(
+        tile(33120, 31884, entry.floor),
+        tile(entry.x + 2, 31940, at.floor),
+        tile(at.x, at.y, at.floor),
         native,
-        NativeCrop {
-            bytes: region,
-            region: ((-entry.floor).try_into()?, entry.x / 256, entry.y / 256),
-            bounds: (entry.x - 3, entry.y - 3, entry.x + 3, entry.y + 2),
-            start: (at.x, at.y),
-            expected: Vec::new(),
-        },
     )?;
     let cells = world
         .movement_cells(activated.qualified_room().movement_cells())
@@ -233,9 +229,45 @@ async fn play(h: &Harness) -> TestResult {
         .await?)
     };
 
+    admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+        owner.offered_capabilities(),
+        &[
+            4,
+            6,
+            11,
+            CAPABILITY_PACED_MOVEMENT_V1,
+            15,
+            18,
+            CAPABILITY_DIAGONAL_MOVEMENT_V1,
+        ],
+    )
+    .ok_or("cave movement capabilities")?;
+    assert!(
+        owner
+            .session_premium_gate(admitted.game_session_id)
+            .await
+            .premium_current()
+    );
+    // The shared cave lever removes the stone on floor 8. Follow the southern
+    // crossing and eastern pit in the retained x129-y124 map region.
+    walk_to(&mut owner, &mut admitted, tile(33173, 31900, -8)).await?;
+    open_edron_orc_cave(&mut owner, &mut admitted).await?;
+    for landing in [
+        tile(33164, 31932, -9),
+        tile(33153, 31930, -10),
+        tile(33165, 31930, -11),
+    ] {
+        walk_to(&mut owner, &mut admitted, landing).await?;
+        assert_eq!(stage(h, &objective.stage).await?, None);
+    }
+    let west = Position {
+        x: entry.x - 1,
+        ..entry
+    };
+    walk_to(&mut owner, &mut admitted, tile(west.x, west.y, west.floor)).await?;
     // A death in the correct room before STEP must earn no credit.
     for count in 0..=objective.required {
-        let spawn = if count == 0 { local(entry) } else { start };
+        let spawn = local(if count == 0 { entry } else { west });
         let target = {
             let mut runtime = owner.runtime.lock().await;
             let policy = runtime
@@ -273,24 +305,18 @@ async fn play(h: &Harness) -> TestResult {
         }
         assert_eq!(stage(h, &objective.counter).await?, None);
         assert_eq!(stage(h, &objective.stage).await?, None);
-        let command = admitted.continuity.next_command_id;
-        let result = wire(
-            &owner,
+        walk_to(
+            &mut owner,
             &mut admitted,
-            command,
-            COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
-            encode_step_intent(StepDirection::East),
+            tile(entry.x, entry.y, entry.floor),
         )
         .await?;
-        assert_eq!(
-            decode_step_result(&result).map_err(debug)?,
-            StepDisposition::Moved
-        );
         assert_eq!(
             stage(h, &objective.stage).await?,
             Some(objective.stage_value)
         );
     }
+    claims(h, &admitted, &[], 0).await?;
     assert_eq!(
         use_at(&mut owner, &mut admitted, treasure).await?.0,
         UseDisposition::Committed
@@ -300,6 +326,7 @@ async fn play(h: &Harness) -> TestResult {
         use_at(&mut owner, &mut admitted, treasure).await?.0,
         UseDisposition::NothingToUse
     );
+    claims(h, &admitted, &[&chest.claim], 0).await?;
     let bag = h
         .root
         .read_character_backpack(&authority, fence.character_id)
@@ -319,11 +346,15 @@ async fn play(h: &Harness) -> TestResult {
     .fetch_all(&h.pool)
     .await?;
     assert_eq!(receipts, [entry.item.item_instance_id.to_vec()]);
-    let rewards: Vec<(String,i64)> = sqlx::query_as(
-                    "SELECT i.definition_production_key,i.quantity
-                     FROM game_item_nested_entries e JOIN game_item_instances i USING(item_instance_id)
-                     WHERE e.parent_item_instance_id=encode($1,'hex')::uuid ORDER BY e.placement_ordinal",
-                ).bind(entry.item.item_instance_id.as_slice()).fetch_all(&h.pool).await?;
+    let rewards: Vec<(String, i64)> = sqlx::query_as(
+        "SELECT i.definition_production_key,i.quantity
+         FROM game_item_nested_entries e JOIN game_item_instances i USING(item_instance_id)
+         WHERE e.parent_item_instance_id=encode($1,'hex')::uuid
+         ORDER BY e.placement_ordinal",
+    )
+    .bind(entry.item.item_instance_id.as_slice())
+    .fetch_all(&h.pool)
+    .await?;
     assert_eq!(
         rewards,
         chest
