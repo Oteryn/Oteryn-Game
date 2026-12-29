@@ -478,6 +478,7 @@ pub(super) async fn consume_reward_inputs(
     fence: CurrentCharacterGameplayFence,
     request: &super::quest_state::QuestTransitionRequest,
     callback: &oteryn_gameplay_quests::quest::reward_callbacks::RewardCallback,
+    plan: &serde_json::Value,
     carried_use: Option<&super::reward_claim_mint::QuestCarriedUse>,
     selected_fish: Option<[u8; 16]>,
 ) -> Result<bool, DurabilityError> {
@@ -651,7 +652,7 @@ pub(super) async fn consume_reward_inputs(
     if remaining.values().any(|(n, _)| *n != 0) {
         return Ok(false);
     }
-    reward_inputs::apply(tx, fence, request, callback, carried_use, &inputs).await
+    reward_inputs::apply(tx, fence, request, plan, carried_use, &inputs).await
 }
 
 #[allow(
