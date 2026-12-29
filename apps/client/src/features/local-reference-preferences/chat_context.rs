@@ -210,8 +210,9 @@ impl SettingsState {
                 }
                 Some(_) => {}
             }
+            self.chat_keys_walk = mailbox.chat.selected && !mailbox.chat.console.can_send();
             // Chat On and an Auto input holding the focus use the chatOn hotkey set.
-            console.can_send()
+            mailbox.chat.console.can_send()
         };
         if let Some((room, open)) = room_change {
             if open {

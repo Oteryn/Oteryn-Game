@@ -349,7 +349,7 @@ pub(super) fn rows(page: Page) -> &'static [Row] {
 }
 // Quick access uses the very same adapters and validation as advanced pages.
 const BASIC: [Row; 22] = [
-    controls::ROWS[6],
+    controls::ROWS[5],
     miscellaneous::GAMEPLAY[0],
     miscellaneous::GAMEPLAY[5],
     miscellaneous::GAMEPLAY[6],

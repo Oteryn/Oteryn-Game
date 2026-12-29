@@ -67,6 +67,8 @@ pub struct SettingsState {
     session_baseline: std::sync::Arc<std::sync::Mutex<super::MiscellaneousPreferences>>,
     input: PreferenceInput,
     control_input: super::controls::ControlInput,
+    /// The chat is there and switched off: the letters walk and turn.
+    chat_keys_walk: bool,
     control_epoch: std::time::Instant,
     pub preferences: ReferencePreferences,
     pub feedback: String,

@@ -70,9 +70,6 @@ pub(crate) fn caption(source: &'static str) -> &'static str {
         "Mouse Preset" => "Ustawienia myszy",
         "Right-handed" => "Dla praworęcznych",
         "Left-handed" => "Dla leworęcznych",
-        "Movement Keys" => "Klawisze ruchu",
-        "Arrow keys" => "Strzałki",
-        "Arrow keys and WASD" => "Strzałki i WASD",
         "Rotation Modifier" => "Klawisz obrotu",
         "Keyboard Delay (ms)" => "Opóźnienie klawiatury (ms)",
         "Use default keyboard delay" => "Domyślne opóźnienie klawiatury",
@@ -368,7 +365,7 @@ fn polish_options_keep_english_as_source() {
     localization::with_language(Language::Pl, || {
         assert_eq!(caption("Controls"), "Sterowanie");
         assert_eq!(caption("Show in Fullscreen"), "Tryb pełnoekranowy");
-        assert_eq!(caption("Arrow keys"), "Strzałki");
+        assert_eq!(caption("Rotation Modifier"), "Klawisz obrotu");
     });
     localization::with_language(Language::En, || assert_eq!(caption("Controls"), "Controls"));
 }

@@ -101,6 +101,11 @@ impl ControlInput {
                                 4 => KeyCode::ARROW_LEFT,
                                 22 => KeyCode::ARROW_DOWN,
                                 7 => KeyCode::ARROW_RIGHT,
+                                // Q, E, Z and C walk as the keypad's corners do.
+                                20 if *modifiers == Modifiers::NONE => keypad(95, *code),
+                                8 if *modifiers == Modifiers::NONE => keypad(97, *code),
+                                29 if *modifiers == Modifiers::NONE => keypad(89, *code),
+                                6 if *modifiers == Modifiers::NONE => keypad(91, *code),
                                 _ => *code,
                             }
                         } else {
@@ -216,6 +221,10 @@ impl super::ReferencePreferences {
         }
         .into();
     }
+}
+
+fn keypad(code: u16, pressed: KeyCode) -> KeyCode {
+    KeyCode::new(code).unwrap_or(pressed)
 }
 
 pub(super) fn swap_button(button: MouseButton) -> MouseButton {

@@ -1,7 +1,7 @@
 use super::*;
-use crate::play::{MousePreset, MovementKeys, RotationModifier};
+use crate::play::{MousePreset, RotationModifier};
 
-pub(super) const ROWS: [Row; 8] = [
+pub(super) const ROWS: [Row; 7] = [
     Row {
         id: "controls.mouse",
         label: "Mouse Preset",
@@ -17,21 +17,6 @@ pub(super) const ROWS: [Row; 8] = [
                     MousePreset::Standard
                 };
                 p.swap_mouse_buttons = false;
-            },
-        },
-    },
-    Row {
-        id: "controls.movement",
-        label: "Movement Keys",
-        editor: Editor::Choice {
-            values: &["Arrow keys", "Arrow keys and WASD"],
-            read: |p| usize::from(p.controls.movement == MovementKeys::ArrowsAndWasd),
-            write: |p, v| {
-                p.controls.movement = if v == 1 {
-                    MovementKeys::ArrowsAndWasd
-                } else {
-                    MovementKeys::Arrows
-                }
             },
         },
     },

@@ -149,7 +149,7 @@ fn loaded_hotkey_profile_preserves_manual_routes_in_live_chat_context()
 
 #[test]
 fn docked_chat_mode_controls_the_real_wasd_route() -> Result<(), Box<dyn std::error::Error>> {
-    use crate::play::{MovementKeys, SettingsState};
+    use crate::play::SettingsState;
     use oteryn_client_ui::chat::{ComposerMode, Mode};
     use oteryn_input_actions::{ButtonState, KeyCode, Modifiers, NormalizedInputEvent};
     let (link, mut commands, _outbox) = play_channel();
@@ -159,9 +159,6 @@ fn docked_chat_mode_controls_the_real_wasd_route() -> Result<(), Box<dyn std::er
         mailbox.chat.selected = true;
     }
     let mut settings = SettingsState::new(None);
-    let mut p = settings.preferences.clone();
-    p.controls.movement = MovementKeys::ArrowsAndWasd;
-    settings.apply(p);
     let code = KeyCode::new(26)?;
     let gesture =
         [ButtonState::Pressed, ButtonState::Released].map(|state| NormalizedInputEvent::Key {
@@ -211,6 +208,39 @@ fn docked_chat_mode_controls_the_real_wasd_route() -> Result<(), Box<dyn std::er
         "an open docked pane with chat Off is not a text-input context"
     );
     assert_eq!(first(&mut settings), Some(KeyCode::ARROW_UP));
+    let control = Modifiers::one(oteryn_input_actions::Modifier::Control);
+    // Q, E, Z and C walk to the corners; Ctrl turns with W, A, S and D alone.
+    for (letter, modifiers, wanted) in [
+        (20, Modifiers::NONE, 95),
+        (8, Modifiers::NONE, 97),
+        (29, Modifiers::NONE, 89),
+        (6, Modifiers::NONE, 91),
+        (7, control, 79),
+        (6, control, 6),
+    ] {
+        let stroke = [ButtonState::Pressed, ButtonState::Released].map(|state| {
+            KeyCode::new(letter).map(|code| NormalizedInputEvent::Key {
+                code,
+                state,
+                modifiers,
+                repeat: false,
+            })
+        });
+        let [press, release] = stroke;
+        let routed = settings.control_events_at(
+            &[press?, release?],
+            link.preference_chat_open(),
+            std::time::Duration::ZERO,
+        );
+        assert_eq!(routed.len(), 2);
+        for event in routed {
+            assert!(
+                matches!(event, NormalizedInputEvent::Key { code, modifiers: held, .. }
+                    if code.get() == wanted && held == modifiers),
+                "letter {letter}"
+            );
+        }
+    }
     link.chat_set_mode(ComposerMode::Temporary);
     assert_eq!(first(&mut settings), Some(code));
     link.chat_text("one temporary message".into());

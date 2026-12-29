@@ -43,8 +43,8 @@ fn walks_north(client: &mut Client) -> TestResult {
 /// Chat off: W walks, `open` turns the chat on, Enter sends the line and the chat stays on until
 /// Escape; then W walks again.
 fn a_message_while_walking(open: PlayerKey) -> TestResult {
-    let mut client = Client::new(SIZES[0], |owner, outbox| {
-        owner.settings.preferences.controls.movement = crate::play::MovementKeys::ArrowsAndWasd;
+    let mut client = Client::new(SIZES[0], |_, outbox| {
+        outbox.bevy_target_walk_selected();
         bevy_chat_fixture(outbox, ChatRoomSet::default(), Vec::new());
         Ok(())
     })?;
@@ -58,6 +58,14 @@ fn a_message_while_walking(open: PlayerKey) -> TestResult {
     client.wait("the chat off", |app| mode(app) == Some(ComposerMode::Off))?;
     walks_north(&mut client)?;
     client.outbox.bevy_step_moved(100, 99, 7);
+    // Ctrl with a walking key turns, as in the reference; it opens no window.
+    client.press_chord("CTRL+D")?;
+    let turn = client.command("turn", |command| match command {
+        PlayCommand::ServerMechanic(turn) if turn.capability == 64 => Some(turn.payload),
+        _ => None,
+    })?;
+    assert_eq!(turn, [26, 2, 8, 2]);
+    assert_eq!(typed(&mut client)?, "");
 
     client.drain();
     client.player_key(open)?;

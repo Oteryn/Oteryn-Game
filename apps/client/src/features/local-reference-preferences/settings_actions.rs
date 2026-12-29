@@ -274,6 +274,7 @@ impl SettingsState {
             chat_context: None,
             help_report_pending: false,
             control_input: super::super::controls::ControlInput::default(),
+            chat_keys_walk: false,
             control_epoch: std::time::Instant::now(),
             #[cfg(bevy_shell)]
             remember_epoch: Default::default(),
@@ -350,6 +351,10 @@ impl SettingsState {
                 "SHIFT" => super::super::RotationModifier::Shift,
                 _ => super::super::RotationModifier::Control,
             };
+        }
+        // OTClient binds these keys whenever its chat goes off (console.lua, `switchChat`).
+        if self.chat_keys_walk {
+            controls.movement = super::super::MovementKeys::ArrowsAndWasd;
         }
         controls.keyboard_delay_ms = if controls.default_delay {
             0

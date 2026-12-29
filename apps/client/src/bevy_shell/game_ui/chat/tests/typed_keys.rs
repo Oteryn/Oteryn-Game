@@ -10,7 +10,7 @@ use crate::{
     },
     combat_input::{CombatCommand, PlayCommand},
     input::StepDir,
-    play::{MovementKeys, feature_0007_chat::protocol::bevy_chat_fixture},
+    play::feature_0007_chat::protocol::bevy_chat_fixture,
 };
 use bevy::{
     input::keyboard::{Key, KeyboardInput},
@@ -92,9 +92,8 @@ fn typed(app: &mut App) -> Option<String> {
 fn wasd_in_the_chat_input_is_text_and_f1_still_casts() -> TestResult {
     scenario(|| {
         for size in SIZES {
-            let mut client = Client::new(size, |owner, outbox| {
+            let mut client = Client::new(size, |_, outbox| {
                 bevy_chat_fixture(outbox, ChatRoomSet::default(), Vec::new());
-                owner.settings.preferences.controls.movement = MovementKeys::ArrowsAndWasd;
                 Ok(())
             })?;
             // Chat Auto: the keys walk until the player clicks into the input.
