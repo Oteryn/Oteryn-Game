@@ -90,11 +90,11 @@
           "stages": [
             {
               "value": 10,
-              "text": "Read the crystal plinth, open the sealed door, and inspect both sizes of apparatus. Report your findings to Sharai."
+              "text": "Read the crystal plinth, open the sealed door, and inspect a large apparatus. Report to Javala, or inspect a small apparatus too and report to Sharai."
             },
             {
               "value": 11,
-              "text": "Sharai sent you to Niral in Oskayaat to learn how to seal the moonsilver."
+              "text": "You were sent to Niral in Oskayaat to learn how to seal the moonsilver."
             }
           ]
         },
@@ -130,7 +130,7 @@
           "stages": [
             {
               "value": 14,
-              "text": "Take an empty crystal flask from the wreck. Equip the Moon Mirror in your Extra slot before collecting blue lava at the Oskayaat volcano."
+              "text": "Take an empty crystal flask from the wreck. Equip the Moon Mirror in your Extra slot before collecting blue lava at the Oskayaat volcano at night."
             },
             {
               "value": 15,
@@ -190,7 +190,7 @@
             },
             {
               "value": 20,
-              "text": "Follow the north corridor to the rope spot, then return to Nilavarna."
+              "text": "Follow the north corridor to the rope spot, then return to Saraki or Nilavarna."
             }
           ]
         },
@@ -202,11 +202,11 @@
           "stages": [
             {
               "value": 20,
-              "text": "Tell Nilavarna in Marapur that the moonsilver is sealed."
+              "text": "Tell Saraki or Nilavarna in Marapur that the moonsilver is sealed."
             },
             {
               "value": 21,
-              "text": "Nilavarna awarded you a Skewered Fish and Amati’s Echo."
+              "text": "You received a Skewered Fish and Amati’s Echo."
             }
           ]
         }

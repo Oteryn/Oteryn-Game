@@ -2530,7 +2530,59 @@
                   "floor": -5
                 }
               }
-            }
+            },
+            "alternatives": [
+              {
+                "key": "oteryn:quest-reward/authored-shards/javala-laboratory-report",
+                "quest": "oteryn:quest.authored.shards_of_a_broken_moon_quest",
+                "npc": "oteryn:npc.javala",
+                "keywords": [
+                  "moon"
+                ],
+                "topic": 0,
+                "next_topic": 0,
+                "storage": [
+                  {
+                    "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/story",
+                    "minimum": 10,
+                    "maximum": 10,
+                    "set": 11
+                  },
+                  {
+                    "track": "oteryn:quest-progress/authored/shards-of-a-broken-moon/large-apparatus",
+                    "minimum": 1,
+                    "maximum": 1,
+                    "set": 1,
+                    "preserve": true
+                  }
+                ],
+                "take": [],
+                "give": null,
+                "outfit": null,
+                "achievement": null,
+                "requires_premium": true,
+                "reply": [
+                  "The machines are too dangerous to break. Find Niral in Oskayaat and ask how to seal the shard’s energy."
+                ],
+                "sources": [
+                  "https://tibia.fandom.com/wiki/Shards_of_a_Broken_Moon_Quest/Spoiler#Mission_3:_Investigating_the_Asuri",
+                  "https://tibia.fandom.com/wiki/Shards_of_a_Broken_Moon_Quest/Spoiler#Mission_4:_Talk_to_Niral",
+                  "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/javala.lua:55-74"
+                ],
+                "npc_area": {
+                  "minimum": {
+                    "x": 33889,
+                    "y": 32654,
+                    "floor": -8
+                  },
+                  "maximum": {
+                    "x": 33889,
+                    "y": 32654,
+                    "floor": -8
+                  }
+                }
+              }
+            ]
           }
         },
         {
@@ -2829,10 +2881,11 @@
               "achievement": null,
               "requires_premium": true,
               "reply": [
-                "Take an empty crystal flask to the volcano. Equip your Moon Mirror to reach the blue lava and bring it to me to bless."
+                "Search the pile of flasks at the shipwreck in southwest Oskayaat. At night, equip your Moon Mirror and fill the empty crystal flask at the eastern volcano. Bring me the blue lava to bless."
               ],
               "sources": [
                 "https://www.tibiawiki.com.br/index.php?curid=67381&oldid=448231",
+                "https://tibia.fandom.com/wiki/Shards_of_a_Broken_Moon_Quest/Spoiler#Mission_4:_Talk_to_Niral",
                 "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/niral.lua:75-84"
               ],
               "npc_area": {
