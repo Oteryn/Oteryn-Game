@@ -530,6 +530,81 @@
       "success_message": "You safely passed the gap but your bridge collapsed behind you."
     },
     {
+      "key": "oteryn:quest-callback/batch3/the_hidden_city_of_beregar/repair-tunnel",
+      "quest": "oteryn:quest.the_hidden_city_of_beregar_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32617,
+          "y": 31513,
+          "floor": -9
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 4407,
+        "ordinal": 0
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_4/the_hidden_city_of_beregar/ore_wagon",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 0,
+          "read_only": false,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i7785",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": 1272,
+        "reusable": false,
+        "selected_instance": true
+      },
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "https://tibia.fandom.com/wiki/The_Hidden_City_of_Beregar_Quest/Spoiler#Second_Wagon",
+        "https://tibia.fandom.com/wiki/Tunnelling_Guide_(Book)",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/tools/bricklayer_kit.lua:3-16",
+        "Use the exposed wall footing and rail as reversible placements at the two donor build positions. The guide reserves wood and nails for the gap."
+      ],
+      "requires_world_admission": true,
+      "effects": {
+        "scene": {
+          "open": [
+            {
+              "position": {
+                "x": 32617,
+                "y": 31514,
+                "floor": -9
+              },
+              "remove": 7122,
+              "create": 1624,
+              "passable": true
+            }
+          ],
+          "close": []
+        }
+      },
+      "world_requirements": [
+        {
+          "position": {
+            "x": 32619,
+            "y": 31514,
+            "floor": -9
+          },
+          "appearance": 5709
+        }
+      ]
+    },
+    {
       "key": "oteryn:quest-callback/batch3/the_hidden_city_of_beregar/clear-rubble",
       "quest": "oteryn:quest.the_hidden_city_of_beregar_quest",
       "trigger": "use",
@@ -568,10 +643,9 @@
         "selected_instance": true
       },
       "return_on_failure": false,
-      "failure_message": null,
+      "failure_message": "You can't remove this pile since it's currently holding up the tunnel.",
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/lib/register_actions.lua:784-794",
-        "Use the retained rubble where the native map has no intact arch or wall."
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/lib/register_actions.lua:784-794"
       ],
       "requires_world_admission": true,
       "effects": {
@@ -580,7 +654,25 @@
           "close": [],
           "remove_self": true
         }
-      }
+      },
+      "world_requirements": [
+        {
+          "position": {
+            "x": 32617,
+            "y": 31513,
+            "floor": -9
+          },
+          "appearance": 1272
+        },
+        {
+          "position": {
+            "x": 32617,
+            "y": 31514,
+            "floor": -9
+          },
+          "appearance": 1624
+        }
+      ]
     },
     {
       "key": "oteryn:quest-callback/batch3/the_hidden_city_of_beregar/wagon-rubble-crossing",
@@ -642,12 +734,43 @@
               "remove": null,
               "create": 5709,
               "passable": false
+            },
+            {
+              "position": {
+                "x": 32617,
+                "y": 31513,
+                "floor": -9
+              },
+              "remove": 1272,
+              "create": 4407,
+              "passable": true
+            },
+            {
+              "position": {
+                "x": 32617,
+                "y": 31514,
+                "floor": -9
+              },
+              "remove": 1624,
+              "create": 7122,
+              "passable": true
             }
           ],
           "close": []
         }
       },
-      "success_message": "You safely passed the tunnel."
+      "success_message": "You safely passed the tunnel.",
+      "world_requirements": [
+        {
+          "position": {
+            "x": 32619,
+            "y": 31514,
+            "floor": -9
+          },
+          "appearance": 5709,
+          "hidden": true
+        }
+      ]
     },
     {
       "key": "oteryn:quest-callback/batch3/the_hidden_city_of_beregar/wagon-bridge-east",

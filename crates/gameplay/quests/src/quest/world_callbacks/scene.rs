@@ -315,7 +315,21 @@ pub(super) fn valid_scene(callback: &Callback, scene: &SceneEdits) -> bool {
         && (fenced || callback.teleport.is_none())
         && (callback.offerings.is_empty() || offering_scene || ground_conversion)
         && callback.item_on_target.as_ref().is_none_or(|tool| {
-            fenced && tool.selected_instance && tool.reusable && !tool.target_remove
+            // A consumed tool must leave a changed source and reserve every
+            // remote replacement before the selected instance is debited.
+            fenced
+                && tool.selected_instance
+                && !tool.target_remove
+                && (tool.reusable
+                    || (tool.count == 1
+                        && tool.replacement.is_none()
+                        && tool.target_replacement.is_some()
+                        && tool.ingredients.is_empty()
+                        && !scene.remove_self
+                        && scene
+                            .open
+                            .iter()
+                            .all(|edit| edit.remove.is_some() && edit.create.is_some())))
         })
         && callback.native_rule.is_none()
         && callback.experience.is_none()
