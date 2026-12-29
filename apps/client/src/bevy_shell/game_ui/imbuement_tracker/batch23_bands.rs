@@ -127,7 +127,7 @@ fn an_imbuement_that_falls_under_an_hour_changes_its_colour_band() -> TestResult
                 "59 minutes are red, not {red:?}"
             );
 
-            let query = encode_request(&Request::Item(helmet.handle))
+            let query = encode_request(Request::Item(helmet.handle))
                 .map_err(|error| format!("{error:?}"))?;
             let sent = live.sent(COMMAND_TYPE_INSPECTION);
             assert!(

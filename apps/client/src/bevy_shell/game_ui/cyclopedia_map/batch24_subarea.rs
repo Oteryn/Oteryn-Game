@@ -1,9 +1,6 @@
 //! The map goes to the sub-area that the player picked, in the whole client.
 use super::*;
-use crate::{
-    bevy_shell::click_harness::{Client, SIZES, TestResult, scenario},
-    combat_input::PlayCommand,
-};
+use crate::bevy_shell::click_harness::{Client, SIZES, TestResult, scenario};
 use oteryn_client_runtime::{
     cyclopedia_map::geometry as wire,
     raw_feature::{CommandStatus, FeatureCommand, GatedCommandResult},
