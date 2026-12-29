@@ -12,10 +12,10 @@ use bevy::ui::{CalculatedClip, UiGlobalTransform};
 use oteryn_session::test_support::wire::{DomainSnapshot, chat, vip, vip_presence};
 use std::time::{Duration, Instant};
 
-const ALICE: u64 = 1;
-const BOB: u64 = 2;
+pub(super) const ALICE: u64 = 1;
+pub(super) const BOB: u64 = 2;
 
-fn list(entries: &[&str]) -> String {
+pub(super) fn list(entries: &[&str]) -> String {
     format!(
         r#"{{"consent_revision":0,"consents":[],"entries":[{}],"groups":[{{"group":1,"name":"Friends"}}],"next_entry":0,"shown":null}}"#,
         entries.join(",")
@@ -23,7 +23,7 @@ fn list(entries: &[&str]) -> String {
 }
 
 /// A contact as the server lists it before any change.
-fn plain(entry: u64, name: &str) -> String {
+pub(super) fn plain(entry: u64, name: &str) -> String {
     format!(
         r#"{{"confirmed":true,"description":"","entry":{entry},"groups":[],"icon":0,"name":"{name}","notify":true}}"#
     )
@@ -54,7 +54,7 @@ fn answer(server: &mut Server, id: u64, revision: u64, view: &str) -> TestResult
 }
 
 /// The client in the game with the VIP list open.
-fn vip_list(size: [u32; 2], view: &str) -> TestResult<Live> {
+pub(super) fn vip_list(size: [u32; 2], view: &str) -> TestResult<Live> {
     let rooms = chat::encode_chat_rooms(chat::ChatRoomSet::default());
     let (play, server) = Server::admit(
         &[
@@ -144,7 +144,7 @@ fn arrow(app: &App, name: &str) -> Option<Entity> {
 }
 
 /// Clicks the arrows of the widget until the middle of the control shows in it.
-fn reveal(
+pub(super) fn reveal(
     client: &mut Client,
     what: &str,
     find: impl Fn(&mut App) -> Option<Entity>,

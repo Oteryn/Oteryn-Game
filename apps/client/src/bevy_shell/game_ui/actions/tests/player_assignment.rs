@@ -22,7 +22,7 @@ use oteryn_session::{
 const POTION: u64 = 8;
 const BACKPACK: u64 = 50;
 
-fn show_bar(owner: &HostOwner) -> TestResult<&PlayLink> {
+pub(super) fn show_bar(owner: &HostOwner) -> TestResult<&PlayLink> {
     let link = &owner.play.as_ref().ok_or("play")?.link;
     assert!(link.bar_gesture(BarGesture::Configure {
         bar: 0,
@@ -33,7 +33,7 @@ fn show_bar(owner: &HostOwner) -> TestResult<&PlayLink> {
     Ok(link)
 }
 
-fn spells(outbox: &Outbox) -> TestResult {
+pub(super) fn spells(outbox: &Outbox) -> TestResult {
     let entries = [
         (71, "Light Healing", "exura"),
         (72, "Haste", "utani hur"),
