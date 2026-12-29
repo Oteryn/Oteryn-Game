@@ -16,8 +16,8 @@ use std::time::{Duration, Instant};
 use tokio::sync::mpsc::UnboundedReceiver;
 
 mod checks;
-pub(in crate::bevy_shell) mod player_input;
 mod player_input;
+pub(in crate::bevy_shell) mod player_keys;
 mod pointer;
 mod tests;
 mod world;

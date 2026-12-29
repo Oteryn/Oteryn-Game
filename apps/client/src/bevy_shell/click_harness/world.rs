@@ -12,7 +12,7 @@ use winit::keyboard::ModifiersState;
 
 impl Client {
     /// Right clicks the centre of a tile in view while the modifiers are held.
-    pub fn right_click_tile(&mut self, tile: TileCoord, held: ModifiersState) -> TestResult {
+    pub fn right_click_tile_held(&mut self, tile: TileCoord, held: ModifiersState) -> TestResult {
         let point = self.tile_centre(tile)?;
         self.hold_modifiers(held);
         self.move_to(point)?;

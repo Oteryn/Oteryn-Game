@@ -3,7 +3,7 @@
 use super::super::{AlertText, LoginControl, LoginField};
 use crate::{
     bevy_shell::{
-        click_harness::{Client, SIZES, TestResult, player_input::button_captioned, scenario},
+        click_harness::{Client, SIZES, TestResult, player_keys::button_captioned, scenario},
         owner::{HostOwner, Phase},
         selection::PickerControl,
     },

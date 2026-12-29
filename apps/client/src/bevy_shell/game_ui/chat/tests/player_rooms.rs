@@ -1,7 +1,7 @@
 //! The player opens, uses and leaves a public channel, over the whole client.
 use super::super::{Action, Control, Field, commands::Tab};
 use crate::{
-    bevy_shell::click_harness::{Client, SIZES, TestResult, player_input::PlayerKey, scenario},
+    bevy_shell::click_harness::{Client, SIZES, TestResult, player_keys::PlayerKey, scenario},
     combat_input::PlayCommand,
     play::feature_0007_chat::protocol::bevy_chat_fixture,
 };

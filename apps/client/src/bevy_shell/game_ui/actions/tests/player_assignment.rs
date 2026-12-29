@@ -3,7 +3,7 @@ use super::*;
 use crate::{
     bevy_shell::click_harness::{
         Client, SIZES, TestResult,
-        player_input::{PlayerKey, button_captioned, creature},
+        player_keys::{PlayerKey, button_captioned, creature},
         scenario,
     },
     combat_input::{CombatCommand, PlayCommand},

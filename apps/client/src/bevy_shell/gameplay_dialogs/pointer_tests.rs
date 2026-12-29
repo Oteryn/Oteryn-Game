@@ -195,7 +195,7 @@ fn entry(app: &mut App, caption: &str) -> Option<Entity> {
 /// Opens the menu over the friend, clicks the entry and waits until the menu is gone.
 fn choose(client: &mut Client, held: ModifiersState, caption: &str) -> TestResult {
     client.drain();
-    client.right_click_tile(FRIEND_TILE, held)?;
+    client.right_click_tile_held(FRIEND_TILE, held)?;
     client.click(caption, |app| entry(app, caption))?;
     client.wait("the menu closed", |app| {
         let world = app.world_mut();

@@ -1,7 +1,7 @@
 //! The player withdraws from a chosen box and page, over the whole client.
 use super::*;
 use crate::bevy_shell::click_harness::{
-    Client, SIZES, TestResult, player_input::button_captioned, scenario,
+    Client, SIZES, TestResult, player_keys::button_captioned, scenario,
 };
 use oteryn_client_runtime::depot::DepotEntry;
 use oteryn_session::DepotIntent;
