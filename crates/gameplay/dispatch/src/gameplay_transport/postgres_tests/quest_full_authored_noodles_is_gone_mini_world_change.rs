@@ -8,7 +8,7 @@ use crate::foundation::{ChannelContentPin, CharacterLease, MovementFacing, NpcPl
 use crate::gameplay_transport::connection::{FreshAdmissionAuthority, UseCommand};
 use crate::gameplay_transport::item_view::ItemKey;
 use crate::gameplay_transport::npc_talk::NpcTalkBook;
-use oteryn_gameplay_world_change::escort::{EscortState, KING, NOODLES_NPC, ROAMING, SETTLEMENT};
+use oteryn_gameplay_world_change::escort::{KING, NOODLES_NPC, ROAMING, SETTLEMENT};
 use oteryn_protocol_oteryn::npc_service::{NpcIntentDisposition, NpcTalkIntent};
 use oteryn_protocol_oteryn::world_object::{UseDisposition, UseIntent, UseTarget};
 use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
@@ -181,7 +181,18 @@ fn scenario() -> TestResult {
             .await?
             .ok_or("saved day")?;
         assert!(!day.dog_lady);
-        assert_eq!(day.noodles_state, Some(EscortState::Available));
+        let actions = || async {
+            sqlx::query_as::<_, (bool, sqlx::types::Uuid)>(
+                "SELECT returned, character_id FROM game_world_change_escort_actions
+                 WHERE world_id=$1 AND reset_epoch=$2::text::numeric ORDER BY returned",
+            )
+            .bind(uuid)
+            .bind(epoch.to_string())
+            .fetch_all(&h.pool)
+            .await
+        };
+        let character = sqlx::types::Uuid::from_bytes(*fence.character_id.as_bytes());
+        assert!(actions().await?.is_empty());
         assert!(
             ROAMING
                 .get(usize::from(day.noodles_anchor.ok_or("roaming dog")?))
@@ -206,14 +217,12 @@ fn scenario() -> TestResult {
         let callbacks = oteryn_gameplay_quests::quest::reward_callbacks::resolved_callbacks(
             owner.quest_catalogue.as_deref().ok_or("catalogue")?,
         )?;
-        let track = callbacks
+        let track = &callbacks
             .iter()
             .find(|row| row.key == COLLAR)
             .and_then(|row| row.storage.first())
             .ok_or("phase")?
-            .track
-            .clone();
-        let track = &track;
+            .track;
         let pool = &h.pool;
         let phase = |key: &'static str| async move {
             sqlx::query_scalar::<_, i64>(
@@ -291,14 +300,7 @@ fn scenario() -> TestResult {
             .ok_or("selected collar")?;
         assert_eq!(claim.disposition, UseDisposition::Committed);
         assert_eq!(phase(CLAIM).await?, [2]);
-        assert_eq!(
-            h.root
-                .world_changes(world, epoch)
-                .await?
-                .ok_or("escort day")?
-                .noodles_state,
-            Some(EscortState::Following(*fence.character_id.as_bytes()))
-        );
+        assert_eq!(actions().await?, [(false, character)]);
         assert!(phase(RETURN).await?.is_empty());
         assert_eq!(experience().await?, before_xp);
         let returned = owner.npc_talk(deps.actor, command(6), talk("reward")).await;
@@ -316,13 +318,7 @@ fn scenario() -> TestResult {
             NpcIntentDisposition::Ok | NpcIntentDisposition::Rejected
         ));
         assert_eq!(phase(RETURN).await?, [3]);
-        let actions: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM game_world_change_escort_actions WHERE world_id=$1",
-        )
-        .bind(uuid)
-        .fetch_one(&h.pool)
-        .await?;
-        assert_eq!(actions, 2);
+        assert_eq!(actions().await?, [(false, character), (true, character)]);
         let retained: bool = sqlx::query_scalar(
             "SELECT EXISTS(SELECT 1 FROM game_item_instances WHERE item_instance_id=$1 AND lifecycle=1)",
         ).bind(item).fetch_one(&h.pool).await?;
@@ -341,7 +337,6 @@ fn scenario() -> TestResult {
             .world_changes(world, epoch)
             .await?
             .ok_or("return day")?;
-        assert_eq!(returned_day.noodles_state, Some(EscortState::Returned));
         assert!(!returned_day.dog_lady);
         sqlx::query(
             "UPDATE game_world_reset_active SET reset_epoch=$2::text::numeric WHERE world_id=$1",
