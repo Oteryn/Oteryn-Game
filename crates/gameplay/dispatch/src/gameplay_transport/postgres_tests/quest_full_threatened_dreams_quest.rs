@@ -123,6 +123,20 @@ fn scenario(configured_admin: &str) -> TestResult {
         west(portal.position),
         exit.teleport.ok_or("return")?,
     ];
+    // Spread the hunt across clear tiles so corpses do not stack on the boss portal.
+    let hunting_ground = |n: u16| Position {
+        x: home.x - 40 + 2 * (n % 16),
+        y: home.y + n / 16,
+        ..home
+    };
+    let facts: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../../content/quests/mechanic-facts/threatened-dreams.json"
+    ))?;
+    let total = facts["nightmare_target"].as_u64().ok_or("kill objective")?;
+    for n in 0..u16::try_from(total)? {
+        let tile = hunting_ground(n);
+        tiles.extend([west(tile), tile]);
+    }
     for feather in &feathers {
         let site = feather.selector.position.ok_or("feather position")?;
         tiles.extend([site, south(site)]);
@@ -551,17 +565,23 @@ fn scenario(configured_admin: &str) -> TestResult {
                 .await?;
             relocate(&owner, actor, session, home).await?;
             say!(maelyrra, "hi", "mission", "yes");
-            let facts: serde_json::Value = serde_json::from_str(include_str!(
-                "../../../../../../content/quests/mechanic-facts/threatened-dreams.json"
-            ))?;
             let phase = facts["nightmare"].as_str().ok_or("hunt track")?;
             assert_eq!(progress(&owner, &admitted, &authority, phase).await?, 1);
-            let total = facts["nightmare_target"].as_u64().ok_or("kill objective")?;
             let monsters = [
                 "oteryn:creature.enfeebled_silencer",
                 "oteryn:creature.weakened_frazzlemaw",
             ];
             for n in 0..total {
+                relocate(
+                    &owner,
+                    actor,
+                    session,
+                    west(hunting_ground(u16::try_from(n)?)),
+                )
+                .await?;
+                if n % 25 == 0 {
+                    eprintln!("Nightmare hunt {n}/{total}");
+                }
                 super::creature_death_fixtures::death(
                     &owner,
                     &admitted,
@@ -570,6 +590,7 @@ fn scenario(configured_admin: &str) -> TestResult {
                 )
                 .await?;
             }
+            relocate(&owner, actor, session, home).await?;
             for counter in quest::NIGHTMARE_KILL_COUNTS {
                 assert_eq!(
                     progress(&owner, &admitted, &authority, counter).await?,
