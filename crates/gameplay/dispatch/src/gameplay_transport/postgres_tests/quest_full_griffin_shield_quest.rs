@@ -1,5 +1,5 @@
 //! Fandom Maze of Lost Souls entrance and Griffin Shield Quest/Spoiler.
-//! A free character brings a shovel and rope. Skip long walks between caves and
+//! A free character brings a shovel. Skip long walks between caves and
 //! through the maze, never the level gate. Demona itself is beyond the loot.
 use super::{
     Dependencies, TestResult,
@@ -153,20 +153,18 @@ async fn play(h: &Harness) -> TestResult {
     let session = admitted.game_session_id;
     let actor = admitted.runtime_actor.ok_or("actor")?;
     let fence = admitted.item_fence.ok_or("items")?;
-    for (index, id) in [3457, 3003].into_iter().enumerate() {
-        input_item(
-            &owner,
-            fence,
-            &Offering {
-                position: pile,
-                item: format!("oteryn:item.tibia.i{id}"),
-                count: 1,
-            },
-            90000 + u64::try_from(index)?,
-            true,
-        )
-        .await?;
-    }
+    input_item(
+        &owner,
+        fence,
+        &Offering {
+            position: pile,
+            item: "oteryn:item.tibia.i3457".into(),
+            count: 1,
+        },
+        90000,
+        true,
+    )
+    .await?;
     level(&owner, &mut admitted, minimum - 1).await?;
     assert_eq!(
         use_tool_at(&mut owner, &mut admitted, pile, 0, 3457).await?,
@@ -182,7 +180,7 @@ async fn play(h: &Harness) -> TestResult {
     );
     // Second cave hole, then the hidden hole by the middle tree.
     walk_to(&mut owner, &mut admitted, p(32480, 31721, 9), 0).await?;
-    let spot = Position {
+    let ladder = Position {
         x: switch.x - 2,
         y: switch.y - 1,
         ..switch
@@ -192,14 +190,14 @@ async fn play(h: &Harness) -> TestResult {
         actor,
         session,
         Position {
-            floor: spot.floor + 1,
-            y: spot.y + 1,
-            ..spot
+            floor: ladder.floor + 1,
+            y: ladder.y + 1,
+            ..ladder
         },
     )
     .await?;
     expect_step(&mut owner, &mut admitted, North, StepDisposition::Moved).await?;
-    assert_eq!(at(&owner, &admitted).await?, spot);
+    assert_eq!(at(&owner, &admitted).await?, ladder);
     walk_to(&mut owner, &mut admitted, switch, 1).await?;
     // Already right on the source map. Turn left and right again.
     for expected in lever.lever.ok_or("switch states")? {
@@ -221,12 +219,12 @@ async fn play(h: &Harness) -> TestResult {
                 .any(|e| e.facts.appearance_id == expected)
         );
     }
-    walk_to(&mut owner, &mut admitted, spot, 1).await?;
+    walk_to(&mut owner, &mut admitted, ladder, 1).await?;
     assert_eq!(
-        use_tool_at(&mut owner, &mut admitted, spot, 1, 3003).await?,
+        use_object(&mut owner, &mut admitted, ladder, 1).await?,
         UseDisposition::Committed
     );
-    assert_eq!(at(&owner, &admitted).await?.floor, spot.floor + 1);
+    assert_eq!(at(&owner, &admitted).await?.floor, ladder.floor + 1);
     // The base map already has an open hole at Fandom 126.227,123.145.
     relocate(&owner, actor, session, p(32483, 31632, 9)).await?;
     expect_step(&mut owner, &mut admitted, South, StepDisposition::Moved).await?;
