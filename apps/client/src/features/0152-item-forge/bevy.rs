@@ -14,8 +14,8 @@ pub(crate) enum ForgeControl {
     Effects,
     Operation(Operation),
     Convergence,
-    First(u64),
-    Second(u64),
+    /// The kept or upgraded item and the consumed one; 0 leaves a place empty.
+    Choose(u64, u64),
     Boost,
     Protect,
     Quote,
@@ -24,7 +24,6 @@ pub(crate) enum ForgeControl {
     Refresh,
     Next,
     Convert(Operation),
-    Confirm(u64),
     Dismiss(u64),
 }
 
@@ -98,12 +97,7 @@ impl PlayLink {
                 }
                 Action::Effects
             }
-            ForgeControl::CurrentDust => {
-                if panel.resource_dialog.confirming() {
-                    return false;
-                }
-                Action::CurrentDust
-            }
+            ForgeControl::CurrentDust => Action::CurrentDust,
             ForgeControl::Operation(operation) => {
                 if !panel.editing() || !operation.requires_pair() {
                     return false;
@@ -130,8 +124,7 @@ impl PlayLink {
                 panel.protect = false;
                 Action::Operation(operation)
             }
-            ForgeControl::First(id) => Action::First(id),
-            ForgeControl::Second(id) => Action::Second(id),
+            ForgeControl::Choose(first, second) => return panel.choose_pair(first, second),
             ForgeControl::Boost => Action::Cores {
                 boost: !panel.boost,
                 protect: panel.protect,
@@ -156,8 +149,17 @@ impl PlayLink {
             ForgeControl::Refresh => Action::Refresh,
             ForgeControl::Next => Action::Next,
             ForgeControl::Convert(operation) => Action::Legacy(operation),
-            ForgeControl::Confirm(serial) => Action::ConfirmResource(serial),
-            ForgeControl::Dismiss(serial) => Action::DismissResource(serial),
+            ForgeControl::Dismiss(serial) => {
+                // OTClient's `closeResultCallback` empties both places of the closed attempt.
+                if panel.resource_dialog.serial == serial && panel.forged() {
+                    panel.first_item = 0;
+                    panel.second_item = 0;
+                    panel.boost = false;
+                    panel.protect = false;
+                    panel.preview.quote = None;
+                }
+                Action::DismissResource(serial)
+            }
         };
         controller::activate(&mut mailbox, &self.commands, action);
         true

@@ -149,7 +149,7 @@ pub fn decode(bytes: &[u8]) -> Option<Reply> {
         Some(Reply::Result(receipt(&v)?))
     }
 }
-pub(in crate::item_forge) fn reason_text(reason: &str) -> &'static str {
+pub fn reason_text(reason: &str) -> &'static str {
     use oteryn_client_runtime::cui3::item_forge::RefusalReason;
     let reason = match reason {
         "INSUFFICIENT_DUST" => RefusalReason::InsufficientDust,

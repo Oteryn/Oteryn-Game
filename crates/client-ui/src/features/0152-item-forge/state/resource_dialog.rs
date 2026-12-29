@@ -1,10 +1,6 @@
-//! One reviewed resource intent and decoded server result; no paid request is retried here.
+//! The decoded server result the player has not closed; no paid request is retried here.
 use super::{ItemForgePanel, reply};
-use oteryn_client_runtime::{
-    cui3::item_forge::{Operation, Request},
-    forge_preview as wire,
-};
-use std::time::{Duration, Instant};
+use oteryn_client_runtime::{cui3::item_forge::Operation, forge_preview as wire};
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Content {
     Effects(wire::Effects),
@@ -12,10 +8,6 @@ pub enum Content {
         receipt: reply::Receipt,
         target: Option<wire::Effects>,
         donor: Option<wire::Effects>,
-    },
-    Confirm {
-        operation: Operation,
-        quote: Option<wire::ResourceQuote>,
     },
     Result(reply::Reply),
     Message(String),
@@ -25,22 +17,12 @@ pub struct ResourceDialog {
     pub serial: u64,
     pub content: Option<Content>,
     pub native_open: bool,
-    pub expires: Option<Instant>,
 }
 impl ResourceDialog {
-    pub fn confirming(&self) -> bool {
-        matches!(self.content, Some(Content::Confirm { .. }))
-    }
     pub fn reset(&mut self) {
         self.serial = self.serial.saturating_add(1);
         self.content = None;
         self.native_open = false;
-        self.expires = None;
-    }
-    pub fn offer(&mut self, operation: Operation, quote: Option<wire::ResourceQuote>) {
-        self.reset();
-        self.expires = Some(Instant::now() + Duration::from_secs(15));
-        self.content = Some(Content::Confirm { operation, quote });
     }
     pub fn result(&mut self, reply: reply::Reply) {
         self.reset();
@@ -67,31 +49,6 @@ pub fn operation_name(operation: Operation) -> &'static str {
         Operation::Transfer => "Transfer item tier",
         Operation::ConvergenceTransfer => "Convergence transfer",
     }
-}
-pub fn confirmation_text(operation: Operation, quote: Option<wire::ResourceQuote>) -> String {
-    let Some(q) = quote else {
-        return format!(
-            "{}?\nThis server does not provide a cost preview. Confirm to request this operation with its current rules.",
-            operation_name(operation)
-        );
-    };
-    let b = q.before;
-    let mut text = format!(
-        "{}?\n\nDust: {} → {}\nDust limit: {} → {}",
-        operation_name(operation),
-        b.dust,
-        q.after_dust,
-        b.dust_limit,
-        q.after_limit
-    );
-    if q.full_resources {
-        text.push_str(&format!(
-            "\nSlivers: {} → {}\nCores: {} → {}",
-            b.slivers, q.after_slivers, b.cores, q.after_cores
-        ));
-    }
-    text.push_str("\n\nThe server checks your current resources when applying the operation.");
-    text
 }
 fn receipt_text(receipt: &reply::Receipt) -> String {
     if !wire::resource_operation(receipt.operation) {
@@ -140,7 +97,6 @@ pub fn dialog_text(content: &Content, row: usize) -> String {
             target,
             donor,
         } => super::exaltation::result_text(receipt, target.as_ref(), donor.as_ref()),
-        Content::Confirm { operation, quote } => confirmation_text(*operation, *quote),
         Content::Message(message) => message.clone(),
         Content::Result(reply::Reply::CurrentDust { dust, limit }) => {
             format!("Current dust: {dust} / {limit}")
@@ -153,47 +109,9 @@ pub fn dialog_text(content: &Content, row: usize) -> String {
     }
 }
 impl ItemForgePanel {
-    pub fn confirm_resource(&mut self, serial: u64, occurrence: [u8; 16]) -> Option<Request> {
-        if !self.selected
-            || self.pending
-            || self.retry.is_some()
-            || self.preview.pending.is_some()
-            || self.resource_dialog.serial != serial
-        {
-            return None;
-        }
-        if self
-            .resource_dialog
-            .expires
-            .is_none_or(|at| at <= Instant::now())
-        {
-            self.resource_dialog
-                .message("This resource review expired. Choose the operation again to refresh it.");
-            return None;
-        }
-        let Some(Content::Confirm { operation, quote }) = self.resource_dialog.content.clone()
-        else {
-            return None;
-        };
-        if !wire::resource_operation(operation)
-            || quote.is_some_and(|q| q.operation != operation)
-            || occurrence[6] >> 4 != 7
-            || occurrence[8] & 192 != 128
-        {
-            return None;
-        }
-        let request = Request {
-            operation,
-            occurrence,
-            first_item: None,
-            second_item: None,
-            boost: false,
-            protect: false,
-            history_limit: 0,
-        };
-        request.encode()?;
-        self.resource_dialog.reset();
-        Some(request)
+    /// Whether a forge attempt was carried out and its result not yet closed.
+    pub fn forged(&self) -> bool {
+        matches!(&self.resource_dialog.content, Some(Content::Exaltation { receipt, .. }) if receipt.applied)
     }
 }
 #[cfg(test)]

@@ -1,4 +1,4 @@
-//! Actual production loop: a resource button reads, explicit confirmation writes181 once.
+//! Actual production loop: a click on a conversion writes 181 once, without a review.
 use crate::{
     combat_input::{CombatCommand, CombatReport},
     play::{
@@ -10,7 +10,6 @@ use crate::{
 };
 use oteryn_client_runtime::{
     cui3::item_forge::{Operation, Request},
-    forge_preview as wire,
     raw_feature::{CommandStatus, FeatureCommand, GatedCommandResult},
     server_mechanic::{ServerMechanicCommand, ServerMechanicResponse},
 };
@@ -38,38 +37,8 @@ impl Stepper for Peer {
     fn server_mechanic_selected(&self, c: u32) -> bool {
         c == 152
     }
-    async fn feature(&mut self, c: &FeatureCommand) -> Result<GatedCommandResult, SessionError> {
-        assert_eq!((c.capability, c.kind), (152, 6116));
-        let request = wire::Request::decode(&c.payload).ok_or(SessionError::SessionUnusable)?;
-        assert_eq!(
-            request.selection,
-            wire::Selection::Resource(Operation::DustToSlivers)
-        );
-        let before = wire::Resources {
-            dust: 100,
-            dust_limit: 100,
-            ..Default::default()
-        };
-        let quote = wire::ResourceQuote {
-            operation: Operation::DustToSlivers,
-            full_resources: true,
-            before,
-            after_dust: 40,
-            after_limit: 100,
-            after_slivers: 3,
-            after_cores: 0,
-        };
-        Ok(GatedCommandResult {
-            command_id: 1,
-            status: CommandStatus::Accepted,
-            server_sequence: 1,
-            payload: wire::Reply {
-                nonce: request.nonce,
-                payload: wire::Payload::Resource(quote),
-            }
-            .encode()
-            .ok_or(SessionError::SessionUnusable)?,
-        })
+    async fn feature(&mut self, _: &FeatureCommand) -> Result<GatedCommandResult, SessionError> {
+        Err(SessionError::SessionUnusable)
     }
     async fn server_mechanic(
         &mut self,
@@ -129,8 +98,8 @@ async fn wait(
     Ok(())
 }
 #[test]
-fn forge_resource_actual_session_requires_confirm_and_displays_receipt_history() -> Result<(), Error>
-{
+fn forge_resource_actual_session_converts_at_the_click_and_displays_receipt_history()
+-> Result<(), Error> {
     std::thread::Builder::new()
         .stack_size(64 << 20)
         .spawn(|| {
@@ -144,22 +113,8 @@ fn forge_resource_actual_session_requires_confirm_and_displays_receipt_history()
                 wait(&link, |p| p.selected && p.preview.selected).await?;
                 let action = |a| activate(&mut lock(&link.mailbox), &link.commands, a);
                 action(Action::Legacy(Operation::DustToSlivers));
-                wait(&link, |p| p.resource_dialog.confirming()).await?;
-                assert_eq!(count.load(Ordering::SeqCst), 0);
-                let serial = link.item_forge_panel().resource_dialog.serial;
-                let content = link
-                    .item_forge_panel()
-                    .resource_dialog
-                    .content
-                    .ok_or("confirmation")?;
-                assert!(dialog_text(&content, 0).contains("100 → 40"));
-                action(Action::DismissResource(serial));
-                assert_eq!(count.load(Ordering::SeqCst), 0);
+                // The second click finds the first one under way.
                 action(Action::Legacy(Operation::DustToSlivers));
-                wait(&link, |p| p.resource_dialog.confirming()).await?;
-                let serial = link.item_forge_panel().resource_dialog.serial;
-                action(Action::ConfirmResource(serial));
-                action(Action::ConfirmResource(serial));
                 wait(&link, |p| {
                     matches!(
                         p.resource_dialog.content,
@@ -179,7 +134,9 @@ fn forge_resource_actual_session_requires_confirm_and_displays_receipt_history()
                     )
                     .contains("Created: 3 slivers")
                 );
-                action(Action::ConfirmResource(serial));
+                let serial = link.item_forge_panel().resource_dialog.serial;
+                action(Action::DismissResource(serial));
+                assert!(link.item_forge_panel().resource_dialog.content.is_none());
                 assert_eq!(count.load(Ordering::SeqCst), 1);
                 action(Action::Legacy(Operation::QueryHistory));
                 wait(&link, |p| {

@@ -54,15 +54,14 @@ fn an_unresolved_retry_still_allows_switching_tabs() -> Result<(), Error> {
     p.retry = Some(attempt(Operation::Fusion));
     let (mut app, _commands, _) = fixture(p)?;
     for tab in [Tab::Transfer, Tab::Fusion, Tab::History] {
-        click(&mut app, Kind::Tab(tab))?;
+        open(&mut app, tab)?;
         assert_eq!(app.world().resource::<State>().tab, tab);
     }
     Ok(())
 }
 
 #[test]
-fn a_tab_switched_during_a_confirmation_takes_the_operation_after_dismissing() -> Result<(), Error>
-{
+fn a_tab_switched_during_an_attempt_takes_the_operation_after_its_answer() -> Result<(), Error> {
     for (operation, other, wanted) in [
         (Operation::Fusion, Tab::Transfer, Operation::Transfer),
         (Operation::Transfer, Tab::Fusion, Operation::Fusion),
@@ -71,13 +70,14 @@ fn a_tab_switched_during_a_confirmation_takes_the_operation_after_dismissing() -
         p.open = true;
         p.operation = operation;
         p.preview.quote = None;
-        p.resource_dialog.offer(Operation::DustToSlivers, None);
-        let serial = p.resource_dialog.serial;
-        let (mut app, _commands, _) = fixture(p)?;
-        click(&mut app, Kind::Tab(other))?;
+        p.pending = true;
+        let (mut app, _commands, outbox) = fixture(p)?;
+        open(&mut app, other)?;
         assert_eq!(app.world().resource::<State>().tab, other);
         assert_eq!(current(&app)?.operation, operation);
-        click(&mut app, Kind::Dismiss(serial))?;
+        let mut answered = current(&app)?;
+        answered.pending = false;
+        outbox.bevy_forge_test_panel(answered);
         app.update();
         assert_eq!(current(&app)?.operation, wanted);
         assert_eq!(app.world().resource::<State>().tab, other);
@@ -95,7 +95,7 @@ fn history_opened_during_an_item_read_is_queried_after_it() -> Result<(), Error>
     });
     let (mut app, mut commands, outbox) = fixture(p)?;
     while commands.try_recv().is_ok() {}
-    click(&mut app, Kind::Tab(Tab::History))?;
+    open(&mut app, Tab::History)?;
     assert!(commands.try_recv().is_err());
     let mut answered = current(&app)?;
     answered.preview.pending = None;

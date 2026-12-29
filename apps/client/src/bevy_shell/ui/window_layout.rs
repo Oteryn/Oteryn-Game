@@ -80,7 +80,7 @@ pub(in crate::bevy_shell) const WINDOWS: &[(&str, Geometry)] = &[
     ("cyclopedia_items", panel(otui::CYCLOPEDIA, [580., 430.])),
     ("cyclopedia_map", panel(otui::CYCLOPEDIA, [490., 300.])),
     ("depot", geometry(640., None, [450., 300.])),
-    ("forge", geometry(760., None, [530., 300.])),
+    ("forge", geometry(481., None, [481., 300.])),
     ("highscores", panel(otui::HIGHSCORES, [698., 430.])),
     ("houses", panel(otui::CYCLOPEDIA, [480., 420.])),
     ("imbuing", panel(otui::IMBUING, [530., 300.])),

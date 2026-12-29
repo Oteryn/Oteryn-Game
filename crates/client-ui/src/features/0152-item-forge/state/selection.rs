@@ -48,7 +48,7 @@ impl ItemForgePanel {
         })
     }
     pub fn editing(&self) -> bool {
-        self.selected && !self.pending && self.retry.is_none() && !self.resource_dialog.confirming()
+        self.selected && !self.pending && self.retry.is_none()
     }
     pub fn choose_operation(&mut self, operation: Operation) -> bool {
         if !self.editing() || !operation.requires_pair() {
@@ -60,7 +60,7 @@ impl ItemForgePanel {
             self.boost = false;
             self.protect = false;
         }
-        self.preview.invalidate();
+        self.rechoose();
         true
     }
     pub fn choose_item(&mut self, first: bool, handle: u64) -> bool {
@@ -85,13 +85,37 @@ impl ItemForgePanel {
         self.preview.invalidate();
         true
     }
+    /// Both places at once; 0 leaves one empty.
+    pub fn choose_pair(&mut self, first: u64, second: u64) -> bool {
+        let known = |handle: u64| {
+            handle == 0
+                || self
+                    .preview
+                    .item(handle)
+                    .is_some_and(|item| !item.container)
+        };
+        if !self.editing() || (first == second && first != 0) || !known(first) || !known(second) {
+            return false;
+        }
+        self.first_item = first;
+        self.second_item = second;
+        self.rechoose();
+        true
+    }
+    /// A new choice ends the old message and quote. An item read it ends with it is asked for
+    /// again.
+    fn rechoose(&mut self) {
+        self.feedback = None;
+        self.preview.refresh |= self.preview.pending.is_some() && self.preview.page.is_none();
+        self.preview.invalidate();
+    }
     pub fn choose_cores(&mut self, boost: bool, protect: bool) -> bool {
         if !self.editing() || self.operation != Operation::Fusion {
             return false;
         }
         self.boost = boost;
         self.protect = protect;
-        self.preview.invalidate();
+        self.rechoose();
         true
     }
     pub fn verified_quote(&self) -> bool {
@@ -152,9 +176,6 @@ impl ItemForgePanel {
             .any(|entry| entry.handle.get() == self.second_item)
         {
             self.second_item = 0;
-        }
-        if self.resource_dialog.confirming() {
-            self.resource_dialog.reset();
         }
         self.tier_effects.clear();
         self.preview.live = live;
