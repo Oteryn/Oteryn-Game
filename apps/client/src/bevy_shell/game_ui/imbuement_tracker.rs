@@ -1,4 +1,6 @@
 //! Independent, nonmodal equipped-item tracker, backed by admitted inspection replies.
+#[cfg(test)]
+mod batch23_bands;
 mod dock;
 #[cfg(test)]
 mod tests;
