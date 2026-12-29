@@ -804,7 +804,7 @@ pub(super) async fn apply<H: NpcHost>(
     intent: NpcTalkIntent,
     step: Step,
 ) -> NpcTalkOutcome {
-    let rejected = || NpcTalkOutcome::only(NpcIntentDisposition::Rejected);
+    let rejected = crate::gameplay_transport::npc_command::refused_talk;
     let unknown = || NpcTalkOutcome {
         unknown: true,
         ..rejected()
@@ -1274,7 +1274,7 @@ pub async fn resume<H: NpcHost>(
             }
             NpcTalkOutcome::only(NpcIntentDisposition::Ok)
         } else {
-            NpcTalkOutcome::only(NpcIntentDisposition::Rejected)
+            crate::gameplay_transport::npc_command::refused_talk()
         });
     }
     Some(match result {
@@ -1327,7 +1327,7 @@ pub async fn resume<H: NpcHost>(
         }
         Ok(None) => {
             install(admission, command.game_session_id, None);
-            NpcTalkOutcome::only(NpcIntentDisposition::Rejected)
+            crate::gameplay_transport::npc_command::refused_talk()
         }
         Err(_) => NpcTalkOutcome {
             unknown: true,

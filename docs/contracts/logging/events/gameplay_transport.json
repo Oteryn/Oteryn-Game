@@ -601,6 +601,16 @@
       "note": "A cast, an item or equipment move or a stash action was answered with a plain rejection. Reason names the guard that refused it; one line for each refused attempt."
     },
     {
+      "event": "command_stream_refused",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "command_id"
+      ],
+      "codes": [],
+      "note": "A joined session could not take its command stream back: another connection still holds it, or the next command number does not match."
+    },
+    {
       "event": "command_unavailable",
       "level": "warn",
       "span": false,
@@ -1183,6 +1193,16 @@
       "note": "Join appearance preparation refused with a classified observation outcome."
     },
     {
+      "event": "join_map_refused",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "outcome"
+      ],
+      "codes": [],
+      "note": "The world map of a join snapshot could not be built; the connection ends. Names the reason."
+    },
+    {
       "event": "join_preparation_refused",
       "level": "warn",
       "span": false,
@@ -1257,6 +1277,16 @@
       ],
       "codes": [],
       "note": "Registered by #3679 when the logging scan stopped skipping production code after a test-only item. Kill reward drain deferred at a stage, or at the source line of the settlement step whose holder stayed busy for the whole refresh turn; holder_wait, no_holder, turn_over and holder_queue_full name the end of a refresh that keeps the kill queue's holder place; corpse_pinned says whether the corpse projection is still pinned."
+    },
+    {
+      "event": "kill_settlement_retry",
+      "level": "info",
+      "span": false,
+      "fields": [
+        "at"
+      ],
+      "codes": [],
+      "note": "A kill settlement did not reach a final result and runs again. Names the source line."
     },
     {
       "event": "kooldown_aid_live_effect_deferred",
@@ -1444,6 +1474,37 @@
       ],
       "codes": [],
       "note": "The composed quest offers of the NPCs were refused, so none of them is open; names the bad row or limit. No player identity."
+    },
+    {
+      "event": "npc_start_refused",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "key",
+        "reason"
+      ],
+      "codes": [],
+      "note": "A quest start of a classic NPC dialogue was refused at commit; names the transition and the refusal. No player identity."
+    },
+    {
+      "event": "npc_talk_refused",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "at"
+      ],
+      "codes": [],
+      "note": "A talk to an NPC ended without an answer; names the source line that ended it. No player identity."
+    },
+    {
+      "event": "npc_talk_unverified",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "stage"
+      ],
+      "codes": [],
+      "note": "The facts an NPC answers from could not be proven for a reason other than the database; names the read. No player identity."
     },
     {
       "event": "npc_trade_refused",

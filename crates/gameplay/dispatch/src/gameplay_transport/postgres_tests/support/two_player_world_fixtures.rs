@@ -186,7 +186,8 @@ fn scenario(
             1,
             1,
             "runtime-scope-assignment:1",
-            4,
+            // Creatures leave room for players to enter.
+            16,
             content_pin,
         )
         .map_err(debug)?;

@@ -1439,12 +1439,12 @@ impl super::DurabilityRoot {
                             &mut tx, permit, &record, &node, scope, generation,
                         )
                         .await
-                        .map_err(|_| super::DurabilityError::Unavailable)?;
+                        .map_err(|error| super::db::pass_refused(&error))?;
                     let view = refresh_world_party_presence_in_transaction(
                         &mut tx, root, &authority, presence,
                     )
                     .await
-                    .map_err(|_| super::DurabilityError::Unavailable)?;
+                    .map_err(|error| super::db::pass_refused(&error))?;
                     super::db::commit_semantic_transaction(tx, deadline).await?;
                     Ok(view)
                 })

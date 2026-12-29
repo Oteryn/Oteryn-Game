@@ -3745,6 +3745,27 @@ pub(super) async fn begin_sculpture_observation<'a>(
 
 /// PostgreSQL's smallest nonzero lock timeout also covers locks acquired inside
 /// security-definer functions and triggers, where callers cannot append NOWAIT.
+/// [`DurabilityError::Unavailable`] for a refusal inside a pass, whose cause goes to the log.
+#[track_caller]
+pub(super) fn pass_refused(cause: &dyn std::fmt::Debug) -> DurabilityError {
+    let at = std::panic::Location::caller();
+    let cause: String = format!("{cause:?}").chars().take(160).collect();
+    oteryn_error_codes::emit(
+        DIAGNOSTIC_PROCESS,
+        &oteryn_error_codes::Line::new(
+            oteryn_error_codes::Level::Warn,
+            "durability",
+            "pass_refused",
+        )
+        .field(
+            "at",
+            oteryn_error_codes::FieldValue::Owned(format!("{}:{}", at.file(), at.line())),
+        )
+        .field("cause", oteryn_error_codes::FieldValue::Owned(cause)),
+    );
+    DurabilityError::Unavailable
+}
+
 pub(super) async fn bound_periodic_lock_wait(
     tx: &mut Transaction<'_, Postgres>,
 ) -> Result<(), DurabilityError> {

@@ -164,6 +164,17 @@
       "note": "Durability holder usage diagnostics (NBDIAG-4, #3057)."
     },
     {
+      "event": "pass_refused",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "at",
+        "cause"
+      ],
+      "codes": [],
+      "note": "A pass ended without a write because a fact did not hold; at is the source line, cause the refusal."
+    },
+    {
       "event": "pass_slow",
       "level": "warn",
       "span": false,

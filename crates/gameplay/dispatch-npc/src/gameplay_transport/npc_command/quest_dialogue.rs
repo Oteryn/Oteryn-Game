@@ -390,7 +390,7 @@ pub(super) async fn apply<H: NpcHost>(
                 .publish_quest_topic(step.context.clone(), Some(topic));
         }
         if lines.is_empty() {
-            return NpcTalkOutcome::only(NpcIntentDisposition::Rejected);
+            return crate::gameplay_transport::npc_command::refused_talk();
         }
         let mut outcome = reply(
             admission.host.chat(),
@@ -448,7 +448,7 @@ async fn apply_step<H: NpcHost>(
     intent: NpcTalkIntent,
     mut step: Step,
 ) -> NpcTalkOutcome {
-    let rejected = || NpcTalkOutcome::only(NpcIntentDisposition::Rejected);
+    let rejected = crate::gameplay_transport::npc_command::refused_talk;
     let unknown = || NpcTalkOutcome {
         unknown: true,
         ..rejected()
@@ -1212,7 +1212,7 @@ async fn resume_pending<H: NpcHost>(
                 );
                 Some((
                     pending,
-                    NpcTalkOutcome::only(NpcIntentDisposition::Rejected),
+                    crate::gameplay_transport::npc_command::refused_talk(),
                 ))
             }
         }

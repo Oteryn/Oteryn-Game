@@ -126,7 +126,7 @@ pub(super) async fn talk<H: NpcHost>(
                 ))
             }
             Err(CharacterProgressionError::Unavailable(_)) => Some(held_bank_outcome()),
-            Err(_) => Some(NpcTalkOutcome::only(NpcIntentDisposition::Rejected)),
+            Err(_) => Some(crate::gameplay_transport::npc_command::refused_talk()),
         };
     }
 
@@ -158,7 +158,7 @@ pub(super) async fn talk<H: NpcHost>(
                 "bank_robbery_dialogue",
             ));
         }
-        Err(_) => return Some(NpcTalkOutcome::only(NpcIntentDisposition::Rejected)),
+        Err(_) => return Some(crate::gameplay_transport::npc_command::refused_talk()),
     };
     if state.phase.suspended() {
         admission
@@ -285,6 +285,6 @@ pub(super) async fn replay<H: NpcHost>(
         Ok(Ok(None)) => None,
         Err(error) => Some(refusal(error)),
         Ok(Err(CharacterProgressionError::Unavailable(_))) => Some(held_bank_outcome()),
-        Ok(Err(_)) => Some(NpcTalkOutcome::only(NpcIntentDisposition::Rejected)),
+        Ok(Err(_)) => Some(crate::gameplay_transport::npc_command::refused_talk()),
     }
 }

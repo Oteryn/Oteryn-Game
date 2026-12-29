@@ -532,6 +532,15 @@ impl<H: NpcHost> NpcOwner<'_, '_, '_, '_, H> {
                 .await
             {
                 Ok(Ok(fare)) => fare,
+                // Karith trades for a town he does not sail to yet: the quest line stands.
+                Ok(Err(TravelRefusal::UnavailableRoute))
+                    if ordinary
+                        .conversation
+                        .as_ref()
+                        .is_some_and(|said| !said.lines.is_empty()) =>
+                {
+                    return ordinary;
+                }
                 Ok(Err(cause)) => return refusal(intent, cause),
                 Err(_) => {
                     return npc_command::NpcTalkOutcome {

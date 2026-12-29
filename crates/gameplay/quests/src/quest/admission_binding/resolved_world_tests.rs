@@ -468,3 +468,28 @@ fn every_live_operation_keeps_the_tracks_that_world_callbacks_protect() -> Resul
     assert!(validate_resolved_world(catalogue, &alias, false, callbacks).is_err());
     Ok(())
 }
+
+/// Every start the classic dialogues commit stays reachable from the talk alone.
+#[test]
+fn classic_dialogue_starts_pass_without_a_world_occurrence() -> Result<(), String> {
+    let source = crate::quest::loader::load_embedded_quest_state("content-1")
+        .map_err(|error| format!("{error:?}"))?;
+    let catalogue = source.catalogue();
+    let callbacks = world_callbacks::resolved_callbacks(catalogue)?;
+    let refused: Vec<_> = catalogue
+        .transitions
+        .values()
+        .filter(|transition| {
+            transition
+                .key
+                .starts_with("oteryn:quest-transition/classic/")
+        })
+        .filter_map(|transition| {
+            validate_resolved_world(catalogue, transition, false, callbacks)
+                .err()
+                .map(|error| format!("{}: {error}", transition.key))
+        })
+        .collect();
+    assert_eq!(refused, Vec::<String>::new());
+    Ok(())
+}

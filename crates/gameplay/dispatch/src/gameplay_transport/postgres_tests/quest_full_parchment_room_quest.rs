@@ -119,6 +119,8 @@ fn parchment_room_pick_passage_trap_and_coffin() -> TestResult {
                 command_id,
                 item_fence: Some(fence),
             };
+            // This move skips the wire, so it must not use up a number of the wire commands.
+            const DIRECT_MOVE: u64 = 1_000_000;
             let actor = player.runtime_actor.ok_or("actor")?;
             walk_to(owner, &mut player, coffin, 1).await?;
             let resident = {
@@ -129,11 +131,10 @@ fn parchment_room_pick_passage_trap_and_coffin() -> TestResult {
             };
             assert_eq!(
                 owner
-                    .move_loop_item(actor, command(player.continuity.next_command_id), request)
+                    .move_loop_item(actor, command(DIRECT_MOVE), request)
                     .await,
                 LoopMoveResult::Committed
             );
-            player.continuity.next_command_id += 1;
             {
                 let runtime = owner.runtime.lock().await;
                 let mut spawned = Vec::new();
