@@ -318,46 +318,51 @@ pub(super) fn spawn_local_marker(
             },
         ))
         .id();
-    let (label, color) = if let Some(icon) = Marker::ICONS.get(usize::from(id)) {
-        const PIXEL: f32 = 2.;
-        let color = super::minimap::palette_color(icon.palette);
-        let preview = commands
-            .spawn((
-                ChildOf(row),
-                Pickable::IGNORE,
-                Node {
-                    width: px(4. * PIXEL),
-                    height: px(4. * PIXEL),
-                    flex_shrink: 0.,
-                    ..default()
-                },
-            ))
-            .id();
-        for (x, y) in icon.pixels() {
-            commands.spawn((
-                ChildOf(preview),
-                Pickable::IGNORE,
-                Node {
-                    position_type: PositionType::Absolute,
-                    left: px(x as f32 * PIXEL),
-                    top: px(y as f32 * PIXEL),
-                    width: px(PIXEL),
-                    height: px(PIXEL),
-                    ..default()
-                },
-                BackgroundColor(color),
-            ));
-        }
-        (label.to_owned(), color)
-    } else {
-        (format!("■ {label}"), Color::srgb(1., 0., 0.))
-    };
+    let (label, color) = marker_icon(commands, row, id).map_or_else(
+        || (format!("■ {label}"), Color::srgb(1., 0., 0.)),
+        |color| (label.to_owned(), color),
+    );
     commands
         .spawn((
             ChildOf(row),
             source::text(label, source::font(skins.font.clone(), false)),
         ))
         .try_insert(TextColor(color));
+}
+
+/// Draws the icon of a local mark, 8 px in both directions, and returns its colour.
+pub(super) fn marker_icon(commands: &mut Commands, parent: Entity, id: u8) -> Option<Color> {
+    const PIXEL: f32 = 2.;
+    let icon = Marker::ICONS.get(usize::from(id))?;
+    let color = super::minimap::palette_color(icon.palette);
+    let preview = commands
+        .spawn((
+            ChildOf(parent),
+            Pickable::IGNORE,
+            Node {
+                width: px(4. * PIXEL),
+                height: px(4. * PIXEL),
+                flex_shrink: 0.,
+                ..default()
+            },
+        ))
+        .id();
+    for (x, y) in icon.pixels() {
+        commands.spawn((
+            ChildOf(preview),
+            Pickable::IGNORE,
+            Node {
+                position_type: PositionType::Absolute,
+                left: px(x as f32 * PIXEL),
+                top: px(y as f32 * PIXEL),
+                width: px(PIXEL),
+                height: px(PIXEL),
+                ..default()
+            },
+            BackgroundColor(color),
+        ));
+    }
+    Some(color)
 }
 
 #[cfg(test)]

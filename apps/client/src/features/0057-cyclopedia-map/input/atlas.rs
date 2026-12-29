@@ -23,18 +23,36 @@ impl PlayLink {
     pub fn cyclopedia_atlas_action(&self, action: usize) {
         submit(&mut lock(&self.mailbox), &self.commands, action);
     }
+    /// Asks for the areas under `parent` after the cursor, 0 for the regions.
     #[cfg(bevy_shell)]
-    pub(crate) fn cyclopedia_atlas_page(&self, displayed: &Panel, next: bool) {
+    pub(crate) fn cyclopedia_atlas_areas(&self, parent: u32, after: u16) -> bool {
+        self.cyclopedia_atlas_browse(wire::Request { area: parent, floor: wire::AREA_LIST, after })
+    }
+    /// Asks for the tiles of an area on a floor; `cyclopedia_atlas_pump` loads the later pages.
+    #[cfg(bevy_shell)]
+    pub(crate) fn cyclopedia_atlas_footprint(&self, area: u32, floor: i8) -> bool {
+        self.cyclopedia_atlas_browse(wire::Request { area, floor, after: 0 })
+    }
+    /// False while another answer is on its way; nothing changes then.
+    #[cfg(bevy_shell)]
+    fn cyclopedia_atlas_browse(&self, request: wire::Request) -> bool {
         let mut mailbox = lock(&self.mailbox);
-        let live = &mailbox.properties.cyclopedia_map.geometry;
-        if !mailbox.world_input_blocked() && !mailbox.scope_initialize && !mailbox.activity_reset_commands
-            && live.open
-            && live.parent == displayed.geometry.parent
-            && live.after == displayed.geometry.after
-            && (!next || live.next_areas == displayed.geometry.next_areas)
-        {
-            submit(&mut mailbox, &self.commands, if next { 12 } else { 13 });
+        if mailbox.world_input_blocked() || mailbox.scope_initialize || mailbox.activity_reset_commands {
+            return false;
         }
+        let panel = &mut mailbox.properties.cyclopedia_map;
+        if !panel.selected || !panel.geometry.open || panel.pending || panel.speed_pending {
+            return false;
+        }
+        panel.geometry.auto_load = request.floor != wire::AREA_LIST;
+        if panel.geometry.auto_load {
+            panel.geometry.selected = Some(request.area);
+            panel.geometry.floor = request.floor;
+            panel.geometry.clear_geometry();
+            panel.geometry.auto_load = true;
+        }
+        send(&mut mailbox, &self.commands, request);
+        true
     }
 
     pub fn cyclopedia_atlas_pump(&self) {

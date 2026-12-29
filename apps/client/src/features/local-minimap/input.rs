@@ -23,19 +23,22 @@ impl PlayView {
                 map.position((x / f64::from(TILE_PX)) as i32, (y / f64::from(TILE_PX)) as i32)
             })
         };
-        if let Some((x, y, _)) = goal
-            && self.out_of_walk_range(x, y)
-        {
+        if let Some(goal) = goal {
+            self.map_walk(goal);
+        }
+        true
+    }
+
+    /// Walks to a tile or mark clicked on a map, which must be near enough and on this floor.
+    pub(crate) fn map_walk(&mut self, (x, y, floor): (i32, i32, i16)) {
+        if self.out_of_walk_range(x, y) {
             super::state::lock(&self.minimap).feedback = tr!("Destination is out of range.").into();
-        } else if let Some((x, y, floor)) = goal
-            && floor == self.floor
-        {
+        } else if floor == self.floor {
             let tile = oteryn_renderer::TileCoord::new(x, y);
             if tile != self.own {
                 self.walk_to(tile);
             }
         }
-        true
     }
 
     fn out_of_walk_range(&self, x: i32, y: i32) -> bool {

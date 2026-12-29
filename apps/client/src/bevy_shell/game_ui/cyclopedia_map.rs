@@ -1,809 +1,523 @@
-//! Capability-57 exploration: confirmed area/subarea footprints and visible POIs.
+//! The Map tab of the Cyclopedia (`tab/map/map.otui`): the marks and views on the left, the
+//! navigation rose with the floors, and the world map around the player. The exploration of the
+//! current subarea, which OTClient does not have, stands below the navigation.
 mod captions;
+mod drive;
+mod overlay;
+mod show;
 mod terrain;
-use super::modal::ModalGuard;
-use crate::bevy_shell::{
-    owner::{HostOwner, Phase},
-    ui::Skins,
-};
-use crate::play::feature_local_minimap::input::{AtlasFlag, AtlasFlagIcon};
-use bevy::{
-    prelude::*,
-    text::{EditableText, TextCursorStyle},
-    ui_widgets::{Activate, TextInput},
-};
-use oteryn_client_ui::cyclopedia_map::{
-    Intent, Panel, atlas_view, discovery_speed_tooltip, region_atlas_text,
-};
-use oteryn_client_ui::localization::{Language, current};
-use oteryn_client_ui_bevy as source;
-
-#[derive(Resource, Default)]
-struct State {
-    language: Language,
-    flags: Vec<AtlasFlag>,
-    hidden_flags: u8,
-    surface: bool,
-    chosen_surface: Option<bool>,
-    no_satellite: Option<([u16; 4], i8)>,
-    faded: u8,
-    generation: u64,
-    root: Option<Entity>,
-    controls: Option<Entity>,
-    snapshot: Option<Panel>,
-    serial: u64,
-    /// A pressed Donate button (its window serial), sent once the gold editor settled.
-    donate: Option<u64>,
-}
-#[derive(Component, Clone, Copy)]
-struct Action {
-    generation: u64,
-    serial: u64,
-    kind: Kind,
-}
-/// The donation gold the Donate button sends; the session keeps the last submitted amount.
-#[derive(Component)]
-struct Donation;
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Kind {
-    Flag(u8),
-    ShowFlags,
-    RaidWarnings,
-    Surface,
-    Opacity,
-    Atlas(usize),
-    Explore(Intent),
-    /// Cycles the floors present in the confirmed exploration result and region atlas.
-    Floor {
-        previous: bool,
+mod widgets;
+use super::parts::Amount;
+use super::{
+    super::{
+        owner::{HostOwner, Phase},
+        ui::Skins,
     },
-    Close,
+    modal::ModalGuard,
+};
+use bevy::{
+    input_focus::InputFocus,
+    picking::{
+        events::{PointerDrag, PointerDragEnd, PointerPress, PointerScroll},
+        pointer::PointerButton,
+    },
+    prelude::*,
+    ui::RelativeCursorPosition,
+    ui_widgets::{Activate, ValueChange},
+    window::PrimaryWindow,
+};
+use captions::caption;
+use oteryn_client_runtime::cyclopedia_map::geometry::{Area, Request};
+use oteryn_client_ui::{
+    cyclopedia_map::{Intent, Panel},
+    localization::{Language, current},
+};
+use oteryn_client_ui_bevy as source;
+use terrain::Sight;
+use widgets::{View, build};
+
+/// The last floor with a satellite view (`SEA_FLOOR`).
+const SEA: i8 = 7;
+/// The zoom of the opened map and its limits (`map.otui`).
+const ZOOM: i8 = 1;
+const ZOOMS: (i8, i8) = (-1, 5);
+/// The marks after the twenty icons of the player: a quest mark of the server and a noted one.
+const QUEST: u8 = 20;
+const PERSONAL: u8 = 21;
+const MARKS: u8 = 22;
+
+/// A button or check box of the tab.
+#[derive(Clone, Copy, Component, Debug, PartialEq, Eq)]
+enum Control {
+    Mark(u8),
+    ShowAll,
+    Surface,
+    Map,
+    Areas,
+    Rose(i32, i32),
+    Zoom(i8),
+    Floor(i8),
+    Explore(Intent),
+    Raids,
 }
 
-#[derive(Component)]
-struct AtlasViewport;
-
-fn atlas_pane(commands: &mut Commands, parent: Entity, mut node: Node) -> Entity {
-    node.overflow = Overflow::clip();
-    let frame = commands.spawn((ChildOf(parent), node)).id();
-    let area = commands
-        .spawn((
-            ChildOf(frame),
-            bevy::ui_widgets::ScrollArea,
-            ScrollPosition::default(),
-            Node {
-                width: percent(100.),
-                height: percent(100.),
-                padding: UiRect::right(px(18.)),
-                flex_direction: FlexDirection::Column,
-                row_gap: px(4.),
-                overflow: Overflow::scroll_y(),
-                ..default()
-            },
-        ))
-        .id();
-    super::hud_panes::scroll::spawn(commands, frame, None, area);
-    area
+#[derive(Resource)]
+struct State {
+    view: Option<View>,
+    /// The client's answers and refusals in this frame.
+    panel: Panel,
+    generation: u64,
+    language: Language,
+    /// Where the player stood in the last frame; the camera follows each step.
+    player: Option<(i32, i32, i16)>,
+    camera: (i32, i32),
+    floor: i8,
+    zoom: i8,
+    /// The camera and whether the pointer moved since the press.
+    grab: Option<(i32, i32)>,
+    dragged: bool,
+    /// The size of the map area.
+    size: UVec2,
+    marks: u32,
+    show_all: bool,
+    /// The chosen view, unknown until the map files tell whether there is a satellite view.
+    surface: Option<bool>,
+    /// The visibility of the floors below, in percent.
+    separator: u8,
+    /// Tint every known area, not only the chosen one.
+    areas: bool,
+    regions: Vec<Area>,
+    subareas: Vec<Area>,
+    region: Option<u32>,
+    subarea: Option<u32>,
+    /// The pages of area lists still to ask for: the parent, 0 for the regions, and the cursor.
+    lists: Vec<(u32, u16)>,
+    want_footprint: bool,
+    /// The atlas request on its way.
+    sent: Option<Request>,
+    /// Show the chosen area in the middle once its tiles are known.
+    centre: bool,
+    /// The exploration of the player's subarea has been asked for.
+    explored: bool,
+    /// The continuation of the area atlas asked for last.
+    atlas: Option<u32>,
+    /// A pressed Donate button waits these frames for the typed amount.
+    donate: Option<u8>,
+    gold: u32,
+    notice: &'static str,
 }
-
-// Keep the server projection in its native coordinates, including flags and markers.
-fn fit_canvas(
-    viewports: Query<(&ComputedNode, &Children), With<AtlasViewport>>,
-    mut transforms: Query<&mut UiTransform>,
-) {
-    for (node, children) in &viewports {
-        let size = node.size() * node.inverse_scale_factor();
-        let scale = (size.x / 640.).min(size.y / 480.).max(0.001);
-        for child in children.iter() {
-            if let Ok(mut transform) = transforms.get_mut(child)
-                && transform.scale != Vec2::splat(scale)
-            {
-                transform.scale = Vec2::splat(scale);
-            }
+impl Default for State {
+    fn default() -> Self {
+        Self {
+            view: None,
+            panel: Panel::default(),
+            generation: 0,
+            language: Language::default(),
+            player: None,
+            camera: (0, 0),
+            floor: SEA,
+            zoom: ZOOM,
+            grab: None,
+            dragged: false,
+            size: UVec2::ZERO,
+            marks: 0,
+            show_all: false,
+            surface: None,
+            separator: 100,
+            areas: false,
+            regions: Vec::new(),
+            subareas: Vec::new(),
+            region: None,
+            subarea: None,
+            lists: Vec::new(),
+            want_footprint: false,
+            sent: None,
+            centre: false,
+            explored: false,
+            atlas: None,
+            donate: None,
+            gold: 1,
+            notice: "",
         }
+    }
+}
+impl State {
+    fn sight(&self) -> Sight {
+        Sight {
+            centre: self.camera,
+            floor: self.floor,
+            zoom: self.zoom,
+            size: self.size,
+        }
+    }
+    fn look_at(&mut self, (x, y): (i32, i32)) {
+        self.camera = (x.clamp(0, 65535), y.clamp(0, 65535));
+    }
+    /// The area whose tiles are tinted: the chosen subarea or its region.
+    fn area(&self) -> Option<u32> {
+        self.subarea.or(self.region)
+    }
+    fn go_to_floor(&mut self, floor: i8) {
+        if self.floor != floor {
+            self.floor = floor;
+            self.want_footprint = self.area().is_some();
+        }
+    }
+    fn zoom_by(&mut self, step: i8) {
+        self.zoom = (self.zoom + step).clamp(ZOOMS.0, ZOOMS.1);
     }
 }
 
 pub(super) fn install(app: &mut App) {
-    app.add_systems(Update, fit_canvas);
-    app.add_message::<bevy::input::keyboard::KeyboardInput>()
-        .init_resource::<State>()
+    app.init_resource::<State>()
         .init_resource::<terrain::Cache>()
-        .add_systems(Update, (escape, project, terrain::project).chain())
-        .add_systems(PostUpdate, donate.after(bevy::text::EditableTextSystems));
+        .init_resource::<ButtonInput<KeyCode>>()
+        .init_resource::<InputFocus>()
+        .add_systems(
+            Update,
+            (
+                window,
+                keyboard,
+                follow,
+                drive::drive,
+                drive::donate,
+                terrain::paint,
+                overlay::tint,
+                overlay::marks,
+                overlay::place,
+                show::show,
+            )
+                .chain(),
+        );
 }
-fn escape(
-    mut events: MessageReader<bevy::input::keyboard::KeyboardInput>,
-    owner: NonSend<HostOwner>,
-    state: Res<State>,
-    guard: ModalGuard,
-) {
-    // Every message is read, so an earlier press cannot close the window later.
-    let pressed = events
-        .read()
-        .filter(|event| {
-            event.key_code == KeyCode::Escape
-                && event.state == bevy::input::ButtonState::Pressed
-                && !event.repeat
-        })
-        .count()
-        > 0;
-    if pressed
-        && !owner.modal_active()
-        && state.root.is_some_and(|root| guard.allows(root))
-        && let Some(play) = &owner.play
-    {
-        play.link.cyclopedia_atlas_close();
-    }
-}
-fn activate(
-    event: On<Activate>,
-    actions: Query<&Action>,
-    owner: NonSend<HostOwner>,
-    mut state: ResMut<State>,
-    guard: ModalGuard,
-) {
-    if !guard.allows(event.entity) || owner.modal_active() {
-        return;
-    }
-    let Ok(action) = actions.get(event.entity) else {
-        return;
-    };
-    let Some(play) = &owner.play else {
-        return;
-    };
-    if action.kind == Kind::Close && action.generation == owner.generation() {
-        // Pages that are still loading redraw the window; Close must not wait for them.
-        play.link.cyclopedia_atlas_close();
-        return;
-    }
-    let panel = play.link.cyclopedia_map_panel();
-    if action.generation != owner.generation()
-        || action.serial != state.serial
-        || !panel.geometry.open
-    {
-        return;
-    }
-    let Some(displayed) = &state.snapshot else {
-        return;
-    };
-    match action.kind {
-        Kind::Atlas(page @ (12 | 13)) => {
-            play.link.cyclopedia_atlas_page(displayed, page == 12);
-            return;
-        }
-        Kind::Explore(Intent::AtlasNext) => {
-            play.link.cyclopedia_map_atlas_next(displayed);
-            return;
-        }
-        _ => {}
-    }
-    if displayed != &panel {
-        return;
-    }
-    match action.kind {
-        Kind::Flag(index) => {
-            state.hidden_flags ^= 1 << index;
-            state.snapshot = None;
-        }
-        Kind::ShowFlags => {
-            state.hidden_flags = 0;
-            state.snapshot = None;
-        }
-        Kind::Surface => {
-            if panel.geometry.floor > 7
-                || panel.geometry.bounds.is_some_and(|bounds| {
-                    state.no_satellite == Some((bounds, panel.geometry.floor))
-                })
-            {
-                return;
-            }
-            state.chosen_surface = Some(!state.surface);
-            state.surface = !state.surface;
-            state.snapshot = None;
-        }
-        Kind::Opacity => {
-            if !state.surface || panel.geometry.floor >= 7 {
-                return;
-            }
-            state.faded = (state.faded + 25) % 125;
-            state.snapshot = None;
-        }
-        Kind::RaidWarnings => play.link.cyclopedia_raid_warnings_refresh(true),
-        Kind::Close => {}
-        Kind::Atlas(index) => play.link.cyclopedia_atlas_action(index),
-        Kind::Floor { previous } => play.link.cyclopedia_map_floor(previous),
-        Kind::Explore(Intent::Donate) => state.donate = Some(state.serial),
-        Kind::Explore(intent) => play.link.cyclopedia_map_request(intent),
-    }
-}
-/// Sends a pressed Donate once pending edits and a pending paste reached the gold editor.
-fn donate(
-    owner: NonSend<HostOwner>,
-    mut state: ResMut<State>,
-    guard: ModalGuard,
-    donation: Query<(Entity, &EditableText), With<Donation>>,
-) {
-    let Some(serial) = state.donate else {
-        return;
-    };
-    let Ok((field, gold)) = donation.single() else {
-        state.donate = None;
-        return;
-    };
-    if gold.pending_paste.is_some()
-        || gold
-            .pending_edits
-            .iter()
-            .any(bevy::text::TextEdit::is_destructive)
-    {
-        return;
-    }
-    let Some(play) = &owner.play else {
-        state.donate = None;
-        return;
-    };
-    let panel = play.link.cyclopedia_map_panel();
-    if serial != state.serial
-        || state.generation != owner.generation()
-        || owner.modal_active()
-        || !guard.allows(field)
-        || !panel.geometry.open
-    {
-        state.donate = None;
-        return;
-    }
-    // A map update since the press redraws the window first; the press waits for that redraw.
-    if state.snapshot.as_ref() != Some(&panel) {
-        return;
-    }
-    state.donate = None;
-    let gold = gold.value().to_string();
-    let gold = gold.trim();
-    if !oteryn_client_ui::modal_dialogs::TextEditor::accepts(gold, 64) {
-        return;
-    }
-    play.link.cyclopedia_map_edit(0, gold.to_owned());
-    play.link.cyclopedia_map_request(Intent::Donate);
-}
-fn label(commands: &mut Commands, skins: &Skins, parent: Entity, text: impl Into<String>) {
-    let child = commands
-        .spawn(source::text(
-            text.into(),
-            source::font(skins.font.clone(), false),
-        ))
-        .try_insert((
-            TextLayout::default(),
-            Node {
-                max_width: percent(100.),
-                flex_shrink: 0.,
-                ..default()
-            },
-        ))
-        .id();
-    commands.entity(parent).add_child(child);
-}
-fn remove_root(
-    state: &mut State,
-    commands: &mut Commands,
-    focus: &mut bevy::input_focus::InputFocus,
-    parents: &Query<&ChildOf>,
-) {
-    if let Some(root) = state.root.take() {
-        let mut current = focus.get();
-        while let Some(entity) = current {
-            if entity == root {
-                focus.clear();
-                break;
-            }
-            current = parents.get(entity).ok().map(ChildOf::parent);
-        }
-        commands.entity(root).despawn();
-    }
-}
-#[allow(clippy::too_many_arguments)] // Projection owns the retained map, donation editor, scroll and focus together.
-fn project(
+
+/// Opens and closes the window with the client's state. A new language builds it again.
+fn window(
     mut commands: Commands,
     owner: NonSend<HostOwner>,
-    (skins, terrain_cache): (Res<Skins>, Res<terrain::Cache>),
+    skins: Res<Skins>,
+    floors: Option<Res<super::art::MapStrips>>,
     mut state: ResMut<State>,
-    mut focus: ResMut<bevy::input_focus::InputFocus>,
+    mut focus: ResMut<InputFocus>,
     parents: Query<&ChildOf>,
-    donation: Query<&EditableText, With<Donation>>,
-    scroll: Query<&ScrollPosition>,
 ) {
+    let generation = owner.generation();
     let panel = owner
         .play
         .as_ref()
         .filter(|_| owner.phase == Phase::Playing)
-        .and_then(|play| {
-            play.link.cyclopedia_atlas_pump();
-            play.link.cyclopedia_raid_warnings_refresh(false);
-            play.link.cyclopedia_atlas_panel()
-        });
-    if state.generation != owner.generation() || panel.is_none() {
-        remove_root(&mut state, &mut commands, &mut focus, &parents);
-        state.snapshot = None;
-        state.controls = None;
-        state.donate = None;
-        state.flags.clear();
-        state.hidden_flags = 0;
-        state.surface = false;
-        state.chosen_surface = None;
-        state.no_satellite = None;
-        state.faded = 0;
-        state.generation = owner.generation();
+        .and_then(|play| play.link.cyclopedia_atlas_panel());
+    let open = panel.is_some();
+    let same = open && state.generation == generation;
+    if let Some(view) = &state.view
+        && !(same && state.language == current())
+    {
+        let overlay = view.overlay;
+        if focus
+            .get()
+            .is_some_and(|focused| parents.iter_ancestors(focused).any(|root| root == overlay))
+        {
+            focus.clear();
+        }
+        commands.entity(overlay).try_despawn();
+        state.view = None;
+        if !same {
+            *state = State::default();
+        }
     }
     let Some(panel) = panel else {
         return;
     };
-    let missing = panel
-        .geometry
-        .bounds
-        .is_some_and(|bounds| state.no_satellite == Some((bounds, panel.geometry.floor)));
-    if panel.geometry.floor > 7 || missing {
-        state.surface = false;
-    } else if panel.geometry.bounds.is_some() {
-        state.surface = state.chosen_surface.unwrap_or_else(|| {
-            terrain_cache.root.is_some() || std::env::var_os(crate::map::ASSET_DIR_ENV).is_some()
-        });
+    state.panel = panel;
+    if state.view.is_none() {
+        state.generation = generation;
+        state.language = current();
+        let strip = floors.and_then(|strips| strips.floors.clone());
+        state.view = Some(build(&mut commands, &skins, generation, strip, state.gold));
     }
-    let flags = panel
-        .geometry
-        .bounds
-        .and_then(|bounds| {
-            Some(
-                owner
-                    .play
-                    .as_ref()?
-                    .view
-                    .atlas_flags(bounds, panel.geometry.floor),
-            )
-        })
-        .unwrap_or_default();
-    if state.language == current()
-        && state.snapshot.as_ref() == Some(&panel)
-        && state.flags == flags
-    {
-        return;
-    }
-    // Let queued edits reach the old editor before preserving its draft and replacing it.
-    let gold = state.root.and_then(|_| donation.single().ok());
-    if gold.is_some_and(|gold| gold.pending_paste.is_some() || !gold.pending_edits.is_empty()) {
-        return;
-    }
-    state.flags = flags;
-    // The typed gold survives a redraw of the same window; only Donate submits it.
-    let draft = gold.map(|gold| gold.value().to_string());
-    remove_root(&mut state, &mut commands, &mut focus, &parents);
-    let pressed = state.donate == Some(state.serial);
-    state.serial = state.serial.wrapping_add(1);
-    // A Donate pressed in the replaced window stays armed for the redrawn one.
-    state.donate = pressed.then_some(state.serial);
-    use super::{cyclopedia_frame::frame, cyclopedia_navigation::Subject};
-    let shown = frame(
-        &mut commands,
-        &skins,
-        "cyclopedia_map",
-        owner.generation(),
-        (Subject::Map, None),
-    );
-    let (root, window) = (shown.overlay, shown.body);
-    let body = commands
-        .spawn((
-            ChildOf(window),
-            Node {
-                flex_grow: 1.,
-                flex_basis: px(0.),
-                min_height: px(0.),
-                column_gap: px(10.),
-                overflow: Overflow::clip(),
-                ..default()
-            },
-        ))
-        .id();
-    let controls = atlas_pane(
-        &mut commands,
-        body,
-        Node {
-            width: px(184.),
-            flex_shrink: 0.,
-            ..default()
-        },
-    );
-    if let Some(pos) = state.controls.and_then(|e| scroll.get(e).ok()) {
-        commands.entity(controls).try_insert(pos.clone());
-    }
-    state.controls = Some(controls);
-    let right = commands
-        .spawn((
-            ChildOf(body),
-            Node {
-                flex_direction: FlexDirection::Column,
-                flex_grow: 1.,
-                flex_basis: px(0.),
-                min_width: px(0.),
-                overflow: Overflow::clip(),
-                row_gap: px(4.),
-                ..default()
-            },
-        ))
-        .id();
-    let viewport = commands
-        .spawn((
-            ChildOf(right),
-            AtlasViewport,
-            Node {
-                width: percent(100.),
-                flex_basis: px(0.),
-                min_height: px(0.),
-                flex_grow: 1.,
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                overflow: Overflow::clip(),
-                ..default()
-            },
-            BackgroundColor(Color::BLACK),
-        ))
-        .id();
-    let details = atlas_pane(
-        &mut commands,
-        right,
-        Node {
-            height: if panel.geometry.bounds.is_some() {
-                px(78.)
-            } else {
-                percent(50.)
-            },
-            ..default()
-        },
-    );
-    let bar = commands
-        .spawn(Node {
-            flex_wrap: FlexWrap::Wrap,
-            flex_shrink: 0.,
-            column_gap: px(4.),
-            row_gap: px(3.),
-            width: percent(100.),
-            ..default()
-        })
-        .id();
-    commands.entity(controls).add_child(bar);
-    for (caption, kind) in [
-        (
-            if state.surface {
-                "Surface view"
-            } else {
-                "Map view"
-            },
-            Kind::Surface,
-        ),
-        (
-            [
-                "Background floors: 100%",
-                "Background floors: 75%",
-                "Background floors: 50%",
-                "Background floors: 25%",
-                "Background floors: 0%",
-            ][usize::from(state.faded / 25)],
-            Kind::Opacity,
-        ),
-        ("Red squares", Kind::Flag(0)),
-        ("Blue squares", Kind::Flag(1)),
-        ("Green squares", Kind::Flag(2)),
-        ("Yellow squares", Kind::Flag(3)),
-        ("Quest crosses", Kind::Flag(4)),
-        ("Personal crosses", Kind::Flag(5)),
-        ("Show all flags", Kind::ShowFlags),
-        ("Regions", Kind::Atlas(0)),
-        ("Previous area", Kind::Atlas(1)),
-        ("Next area", Kind::Atlas(2)),
-        ("Subareas", Kind::Atlas(3)),
-        ("Load footprint", Kind::Atlas(5)),
-        ("Previous floor", Kind::Atlas(7)),
-        ("Next floor", Kind::Atlas(6)),
-        ("Previous exploration floor", Kind::Floor { previous: true }),
-        ("Next exploration floor", Kind::Floor { previous: false }),
-        ("Previous page", Kind::Atlas(13)),
-        ("Next page", Kind::Atlas(12)),
-        ("Exploration status", Kind::Explore(Intent::Query)),
-        ("Start exploration", Kind::Explore(Intent::Start)),
-        ("Find POI", Kind::Explore(Intent::Find)),
-        ("Reset POIs", Kind::Explore(Intent::Shuffle)),
-        ("Donate", Kind::Explore(Intent::Donate)),
-        ("Region atlas", Kind::Explore(Intent::RegionAtlas)),
-        ("Next atlas page", Kind::Explore(Intent::AtlasNext)),
-        ("Raid warnings", Kind::RaidWarnings),
-        ("Close", Kind::Close),
-    ] {
-        if kind == Kind::RaidWarnings && !panel.raid_warnings.selected {
-            continue;
-        }
-        let button = commands
-            .spawn((
-                source::button(skins.buttons.clone(), 164.),
-                Action {
-                    generation: owner.generation(),
-                    serial: state.serial,
-                    kind,
-                },
-            ))
-            .try_insert(Node {
-                width: px(164.),
-                min_height: px(24.),
-                padding: UiRect::axes(px(3.), px(2.)),
-                border: UiRect::all(px(1.)),
-                flex_shrink: 0.,
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                ..default()
-            })
-            .observe(activate)
-            .id();
-        if kind != Kind::Close && (!panel.selected || panel.pending || panel.speed_pending)
-            || kind == Kind::RaidWarnings && panel.raid_warnings.pending
-            || kind == Kind::Surface && (panel.geometry.floor > 7 || missing)
-            || kind == Kind::Opacity && (!state.surface || panel.geometry.floor >= 7)
-        {
-            commands
-                .entity(button)
-                .try_insert(bevy::ui::InteractionDisabled);
-        }
-        commands
-            .spawn((
-                ChildOf(button),
-                source::text(
-                    captions::caption(caption),
-                    source::font(skins.font.clone(), false),
-                ),
-                source::ButtonCaption,
-                Node {
-                    max_width: percent(100.),
-                    ..default()
-                },
-            ))
-            .try_insert(TextLayout::justify(Justify::Center));
-        commands.entity(bar).add_child(button);
-    }
-    label(
-        &mut commands,
-        &skins,
-        controls,
-        captions::caption("Donation gold (1-10000000)"),
-    );
-    let mut gold = EditableText::new(draft.as_deref().unwrap_or(&panel.fields[0]));
-    gold.max_characters = Some(64);
-    gold.visible_lines = Some(1.);
-    let field = commands
-        .spawn((
-            Donation,
-            TextInput,
-            bevy::input_focus::tab_navigation::TabIndex(0),
-            gold,
-            source::font(skins.font.clone(), false),
-            TextColor(source::TEXT_COLOR),
-            TextLayout::default(),
-            TextCursorStyle::default(),
-            Node {
-                width: px(164.),
-                flex_shrink: 0.,
-                min_height: px(26.),
-                padding: px(4.).all(),
-                ..default()
-            },
-            BackgroundColor(Color::srgb(0.1, 0.1, 0.1)),
-        ))
-        .id();
-    commands.entity(controls).add_child(field);
-    label(
-        &mut commands,
-        &skins,
-        details,
-        if !panel.selected {
-            captions::caption("Unavailable in this session").to_owned()
-        } else if current() == Language::Pl {
-            captions::details(&panel)
-        } else {
-            format!(
-                "{}\n{}\n{}",
-                atlas_view::text(&panel),
-                region_atlas_text(&panel),
-                panel.feedback
-            )
-        },
-    );
-    if panel.selected && (panel.map.is_some() || panel.speed_unavailable) && !panel.speed_pending {
-        label(
-            &mut commands,
-            &skins,
-            details,
-            discovery_speed_tooltip(&panel),
-        );
-    }
-    if let Some(message) = panel.raid_warnings.feedback {
-        label(&mut commands, &skins, details, captions::feedback(message));
-    } else if let Some(warnings) = &panel.raid_warnings.confirmed {
-        let caption = if warnings.is_empty() {
-            "No active raid warnings"
-        } else {
-            "Raid warnings: orange for areas, red for subareas"
-        };
-        label(&mut commands, &skins, details, captions::caption(caption));
-    }
-    let drawing = atlas_view::project(&panel);
-    label(
-        &mut commands,
-        &skins,
-        details,
-        captions::map_heading(&panel, drawing.caption),
-    );
-    let canvas = commands
-        .spawn((
-            Node {
-                width: px(640.),
-                height: px(480.),
-                min_height: px(480.),
-                flex_shrink: 0.,
-                overflow: Overflow::clip(),
-                ..default()
-            },
-            BackgroundColor(Color::BLACK),
-        ))
-        .id();
-    commands.entity(viewport).add_child(canvas);
-    if let Some(bounds) = panel.geometry.bounds {
-        commands.spawn((
-            ChildOf(canvas),
-            terrain::Terrain {
-                bounds,
-                floor: panel.geometry.floor,
-                surface: state.surface,
-                opacity: 100 - state.faded,
-            },
-            Node {
-                position_type: PositionType::Absolute,
-                width: px(640.),
-                height: px(480.),
-                ..default()
-            },
-        ));
-    }
-    let colors = [
-        Color::srgb(0.25, 0.45, 0.3),
-        Color::srgb(0.4, 0.4, 0.6),
-        Color::srgb(0.6, 0.4, 0.3),
-        Color::srgb(0.3, 0.5, 0.6),
-        Color::srgb(0.6, 0.5, 0.3),
-        Color::srgb(0.5, 0.3, 0.5),
-    ];
-    for rect in drawing.rects {
-        use atlas_view::RaidWarningLayer;
-        let [x, y, w, h] = rect.bounds;
-        let (name, color) = match rect.warning {
-            Some(RaidWarningLayer::Area) => {
-                ("Area raid warning", Color::srgba(1., 0.5, 0.05, 0.60))
-            }
-            Some(RaidWarningLayer::Subarea) => {
-                ("Subarea raid warning", Color::srgba(0.95, 0.12, 0.08, 0.75))
-            }
-            None => (
-                "Cyclopedia footprint",
-                colors[usize::from(rect.color)].with_alpha(0.32),
-            ),
-        };
-        let cell = commands
-            .spawn((
-                Node {
-                    position_type: PositionType::Absolute,
-                    left: px(x as f32),
-                    top: px(y as f32),
-                    width: px(w as f32),
-                    height: px(h as f32),
-                    ..default()
-                },
-                Name::new(name),
-                BackgroundColor(color),
-            ))
-            .id();
-        commands.entity(canvas).add_child(cell);
-    }
-    if let Some([left, top, right, bottom]) = panel.geometry.bounds {
-        let (w, h) = (u32::from(right - left) + 1, u32::from(bottom - top) + 1);
-        let (num, den) = if w * 400 >= h * 600 {
-            (600, w)
-        } else {
-            (400, h)
-        };
-        let (ox, oy) = (
-            16 + (600 - w * num / den) / 2,
-            66 + (400 - h * num / den) / 2,
-        );
-        for (x, y, icon, name) in &state.flags {
-            let filter = flag_filter(*icon);
-            if state.hidden_flags & (1 << filter) != 0 {
-                continue;
-            }
-            let left = (ox + u32::from(x - left) * num / den) as f32;
-            let top = (oy + u32::from(y - top) * num / den) as f32;
-            spawn_flag(&mut commands, canvas, &skins, [left, top], *icon, name);
-        }
-    }
-    for [x, y] in drawing.points {
-        let point = commands
-            .spawn((
-                source::text("◆", source::font(skins.font.clone(), false)),
-                Node {
-                    position_type: PositionType::Absolute,
-                    left: px(x as f32),
-                    top: px(y as f32),
-                    ..default()
-                },
-            ))
-            .id();
-        commands
-            .entity(point)
-            .try_insert(TextColor(Color::srgb(1., 0.85, 0.1)));
-        commands.entity(canvas).add_child(point);
-    }
-    label(
-        &mut commands,
-        &skins,
-        details,
-        captions::caption(
-            "Yellow diamonds: server-visible POIs. Exploration status refers to your current location, independently of the selected area.",
-        ),
-    );
-    state.root = Some(root);
-    state.language = current();
-    state.snapshot = Some(panel);
-}
-fn spawn_flag(
-    commands: &mut Commands,
-    canvas: Entity,
-    skins: &Skins,
-    [left, top]: [f32; 2],
-    icon: AtlasFlagIcon,
-    name: &str,
-) {
-    let symbol = match icon {
-        AtlasFlagIcon::Local(id) => {
-            super::satellite_map::spawn_local_marker(
-                commands,
-                canvas,
-                skins,
-                [left, top],
-                id,
-                name,
-            );
-            return;
-        }
-        AtlasFlagIcon::Quest => "✚",
-        AtlasFlagIcon::Personal => "×",
-    };
-    commands
-        .spawn((
-            ChildOf(canvas),
-            source::text(
-                format!("{symbol} {name}"),
-                source::font(skins.font.clone(), false),
-            ),
-            Node {
-                position_type: PositionType::Absolute,
-                left: px(left),
-                top: px(top),
-                ..default()
-            },
-        ))
-        .try_insert(TextColor(Color::srgb(1., 0., 0.)));
 }
 
-fn flag_filter(icon: AtlasFlagIcon) -> u8 {
-    match icon {
-        AtlasFlagIcon::Quest => 4,
-        AtlasFlagIcon::Personal => 5,
-        AtlasFlagIcon::Local(id @ 0..=3) => id,
-        // The four legacy filters still group additional local icons under Tick.
-        AtlasFlagIcon::Local(_) => 0,
+fn keyboard(
+    keys: Res<ButtonInput<KeyCode>>,
+    owner: NonSend<HostOwner>,
+    state: Res<State>,
+    guard: ModalGuard,
+) {
+    if owner.phase == Phase::Playing
+        && !owner.modal_active()
+        && let Some(play) = &owner.play
+        && let Some(view) = &state.view
+        && guard.allows(view.overlay)
+        && keys.just_pressed(KeyCode::Escape)
+    {
+        play.link.cyclopedia_atlas_close();
+    }
+}
+
+/// The map opens at the player and goes along with each step, but not under a dragging hand
+/// (`onUpdateCameraPosition`).
+fn follow(
+    owner: NonSend<HostOwner>,
+    mut state: ResMut<State>,
+    cache: Res<terrain::Cache>,
+    nodes: Query<&ComputedNode>,
+) {
+    let (Some(view), Some(play)) = (state.view, &owner.play) else {
+        return;
+    };
+    if let Ok(node) = nodes.get(view.map) {
+        let size = (node.size() * node.inverse_scale_factor()).round();
+        let size = size.as_uvec2().min(UVec2::splat(2048));
+        if state.size != size {
+            state.size = size;
+        }
+    }
+    let player = play.view.satellite_player();
+    if state.player != Some(player) {
+        state.player = Some(player);
+        if !state.dragged {
+            state.look_at((player.0, player.1));
+        }
+        state.go_to_floor(player.2.clamp(0, 15) as i8);
+    }
+    // Below the ground and without satellite files only the Map View is left.
+    if let Some(satellite) = cache.satellite(state.floor)
+        && (state.surface.is_none() || !satellite && state.surface == Some(true))
+    {
+        state.surface = Some(satellite);
+    }
+}
+
+/// Whether a control of the tab may act now.
+fn ready(owner: &HostOwner, state: &State, guard: &ModalGuard, entity: Entity) -> bool {
+    owner.phase == Phase::Playing
+        && !owner.modal_active()
+        && state.view.is_some()
+        && state.generation == owner.generation()
+        && guard.allows(entity)
+}
+
+fn pressed(
+    event: On<Activate>,
+    controls: Query<&Control>,
+    owner: NonSend<HostOwner>,
+    mut state: ResMut<State>,
+    guard: ModalGuard,
+) {
+    if !ready(&owner, &state, &guard, event.entity) {
+        return;
+    }
+    let (Ok(control), Some(play)) = (controls.get(event.entity), &owner.play) else {
+        return;
+    };
+    match *control {
+        Control::Mark(id) => state.marks ^= 1 << id,
+        Control::Rose(x, y) => {
+            // `minimap:move`: one tile, or two when a pixel shows two.
+            let tiles = if state.zoom < 0 { 2 } else { 1 };
+            let (camera_x, camera_y) = state.camera;
+            state.look_at((camera_x + x * tiles, camera_y + y * tiles));
+        }
+        Control::Zoom(step) => state.zoom_by(step),
+        Control::Floor(step) => {
+            let floor = (state.floor + step).clamp(0, 15);
+            state.go_to_floor(floor);
+        }
+        Control::Explore(Intent::Donate) => state.donate = Some(1),
+        Control::Explore(intent) => play.link.cyclopedia_map_request(intent),
+        Control::Raids => play.link.cyclopedia_raid_warnings_refresh(true),
+        Control::ShowAll | Control::Surface | Control::Map | Control::Areas => {}
+    }
+}
+
+fn ticked(
+    event: On<ValueChange<bool>>,
+    controls: Query<&Control>,
+    owner: NonSend<HostOwner>,
+    mut state: ResMut<State>,
+    guard: ModalGuard,
+) {
+    if !ready(&owner, &state, &guard, event.source) {
+        return;
+    }
+    match controls.get(event.source) {
+        Ok(Control::ShowAll) => {
+            state.show_all = event.value;
+            state.marks = if event.value { (1 << MARKS) - 1 } else { 0 };
+        }
+        // Radio buttons: a click on the chosen one leaves it chosen.
+        Ok(Control::Surface) => state.surface = Some(true),
+        Ok(Control::Map) => state.surface = Some(false),
+        Ok(Control::Areas) => {
+            state.areas = event.value;
+            state.atlas = None;
+        }
+        _ => {}
+    }
+}
+
+fn separated(
+    event: On<ValueChange<f32>>,
+    owner: NonSend<HostOwner>,
+    mut state: ResMut<State>,
+    guard: ModalGuard,
+) {
+    if ready(&owner, &state, &guard, event.source) && event.value.is_finite() {
+        state.separator = event.value.round().clamp(0., 100.) as u8;
+    }
+}
+
+fn gold_changed(event: On<ValueChange<u32>>, mut state: ResMut<State>) {
+    state.gold = event.value;
+}
+
+/// The first entry of both combo boxes chooses nothing.
+fn region_chosen(
+    event: On<ValueChange<usize>>,
+    owner: NonSend<HostOwner>,
+    mut state: ResMut<State>,
+    guard: ModalGuard,
+) {
+    if !ready(&owner, &state, &guard, event.source) {
+        return;
+    }
+    let region = event
+        .value
+        .checked_sub(1)
+        .and_then(|index| state.regions.get(index))
+        .map(|area| area.id);
+    state.region = region;
+    state.subarea = None;
+    state.subareas.clear();
+    state.lists.retain(|(parent, _)| *parent == 0);
+    state.lists.extend(region.map(|region| (region, 0)));
+    state.choose();
+}
+
+fn subarea_chosen(
+    event: On<ValueChange<usize>>,
+    owner: NonSend<HostOwner>,
+    mut state: ResMut<State>,
+    guard: ModalGuard,
+) {
+    if !ready(&owner, &state, &guard, event.source) {
+        return;
+    }
+    state.subarea = event
+        .value
+        .checked_sub(1)
+        .and_then(|index| state.subareas.get(index))
+        .map(|area| area.id);
+    state.choose();
+}
+
+impl State {
+    /// Shows the chosen area, or the player again when nothing is chosen.
+    fn choose(&mut self) {
+        self.notice = "";
+        self.want_footprint = self.area().is_some();
+        self.centre = self.want_footprint;
+        if !self.want_footprint {
+            self.player = None;
+        }
+    }
+}
+
+fn grabbed(event: On<PointerPress>, mut state: ResMut<State>) {
+    if event.button == PointerButton::Primary {
+        state.grab = Some(state.camera);
+        state.dragged = false;
+        state.centre = false;
+    }
+}
+
+fn dragged(
+    event: On<PointerDrag>,
+    owner: NonSend<HostOwner>,
+    mut state: ResMut<State>,
+    guard: ModalGuard,
+    nodes: Query<&ComputedNode>,
+    windows: Query<&Window, With<PrimaryWindow>>,
+) {
+    if event.button != PointerButton::Primary || !ready(&owner, &state, &guard, event.entity) {
+        return;
+    }
+    let (Some(from), Ok(node)) = (state.grab, nodes.get(event.entity)) else {
+        return;
+    };
+    // The pointer counts pixels of the window, the map those of the scaled interface.
+    let factor = windows.single().map_or(1., Window::scale_factor) * node.inverse_scale_factor();
+    let tiles = event.distance.as_dvec2() * f64::from(factor) / state.sight().scale();
+    state.dragged = true;
+    state.look_at((
+        from.0 - tiles.x.round() as i32,
+        from.1 - tiles.y.round() as i32,
+    ));
+}
+
+fn released(event: On<PointerDragEnd>, mut state: ResMut<State>) {
+    if event.button == PointerButton::Primary {
+        state.grab = None;
+        state.dragged = false;
+    }
+}
+
+/// The wheel zooms; with Ctrl it changes the floor (`UIMinimap:onMouseWheel`).
+fn wheel(
+    mut event: On<PointerScroll>,
+    owner: NonSend<HostOwner>,
+    keys: Res<ButtonInput<KeyCode>>,
+    mut state: ResMut<State>,
+    guard: ModalGuard,
+) {
+    if event.y == 0. || !ready(&owner, &state, &guard, event.entity) {
+        return;
+    }
+    let up = event.y > 0.;
+    if keys.any_pressed([KeyCode::ControlLeft, KeyCode::ControlRight]) {
+        let floor = (state.floor + if up { 1 } else { -1 }).clamp(0, 15);
+        state.go_to_floor(floor);
+    } else {
+        state.zoom_by(if up { 1 } else { -1 });
+    }
+    event.propagate(false);
+}
+
+/// A click walks to the tile or mark; the right button edits the mark there.
+fn clicked(
+    event: On<PointerClick>,
+    mut owner: NonSendMut<HostOwner>,
+    state: Res<State>,
+    guard: ModalGuard,
+    maps: Query<&RelativeCursorPosition>,
+    flags: Query<&overlay::Flag>,
+) {
+    if state.dragged || !ready(&owner, &state, &guard, event.entity) {
+        return;
+    }
+    let under = maps.get(event.entity).ok().and_then(|map| map.normalized);
+    let flag = flags.get(event.original_event_target()).ok();
+    let Some((x, y)) = flag.map(|flag| flag.0).or_else(|| {
+        let point = (under? + Vec2::splat(0.5)) * state.size.as_vec2();
+        Some(state.sight().tile(point))
+    }) else {
+        return;
+    };
+    let at = (x, y, i16::from(state.floor));
+    let Some(play) = &mut owner.play else {
+        return;
+    };
+    if play.view.gameplay_input_blocked(&play.link) {
+        return;
+    }
+    match event.button {
+        PointerButton::Primary => play.view.map_walk(at),
+        PointerButton::Secondary => {
+            if let Some(binding) = play.view.minimap_marker_edit_binding(at) {
+                play.view.request_minimap_marker_edit(at, binding);
+            }
+        }
+        PointerButton::Middle => {}
     }
 }
 
