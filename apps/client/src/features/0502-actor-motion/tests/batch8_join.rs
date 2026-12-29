@@ -233,6 +233,12 @@ async fn send(peer: &mut DuplexStream, join: &Join, others: &[Remote]) -> TestRe
             &cooldowns,
         ));
     }
+    if join
+        .caps
+        .contains(&presentation::CAPABILITY_ITEM_EFFECTS_V1)
+    {
+        domains.push(domain(presentation::STATE_DOMAIN_ITEM_EFFECTS, 1, 1, &[]));
+    }
     domains.sort_unstable_by_key(|domain| domain.domain_id);
     for frame in wire::encode_single_chunk_snapshot(1, 1, 0, &domains)? {
         write_frame(peer, &frame).await?;
