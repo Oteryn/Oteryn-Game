@@ -3,9 +3,12 @@ use super::*;
 use crate::play::feature_local_minimap::view::MinimapNavigation;
 use oteryn_renderer::world::{MARKER_CELL, TARGET_CELL};
 
+/// The middle and the size of a quad.
+type Mark = ([f32; 2], [f32; 2]);
+
 impl Client {
     /// The middle and the size of every minimap quad with the picture of `cell`, in pixels.
-    fn batch21_marks(&self, cell: u16) -> Result<Vec<([f32; 2], [f32; 2])>, Failure> {
+    fn batch21_marks(&self, cell: u16) -> Result<Vec<Mark>, Failure> {
         let scene = self.view.scene();
         let uv = scene.atlas().uv_rect(cell)?;
         Ok(scene.sprites().instances()[scene.minimap_quad_range()]
