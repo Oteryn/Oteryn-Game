@@ -1618,7 +1618,7 @@
       "effects": [
         {
           "kind": "set_topic",
-          "value": 1
+          "value": 6
         }
       ],
       "sources": [

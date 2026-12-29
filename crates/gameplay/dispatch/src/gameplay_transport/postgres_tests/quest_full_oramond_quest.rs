@@ -324,8 +324,14 @@ async fn scenario(h: &Harness) -> TestResult {
     assert_eq!(carried(h, 21089).await?, 15);
     relocate(o, a, start).await?;
     // The Dark Trails séance is separate from the standalone vote.
-    say(o, a, barnabas, 210, &["hi", "mission"]).await?;
-    assert_eq!(track(h, &votes).await?, 3);
+    say(o, a, barnabas, 210, &["hi", "mission", "yes"]).await?;
+    assert_eq!(track(h, &votes).await?, 4);
+    assert_eq!(track(h, &powder).await?, -1);
+    assert_eq!(track(h, &pollen).await?, 0);
+    // Fandom requires personal harvests, not possession of the item.
+    assert_eq!(carried(h, 21089).await?, 15);
+    talk(o, a, barnabas, 213, "yes").await?;
+    assert_eq!(track(h, &votes).await?, 4);
     Ok(())
 }
 
