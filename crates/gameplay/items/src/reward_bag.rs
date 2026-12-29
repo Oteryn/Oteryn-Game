@@ -38,6 +38,14 @@ pub struct Reward {
     pub weight: u64,
 }
 
+impl Reward {
+    /// Inclusive source quantity bounds for this outcome.
+    #[must_use]
+    pub const fn quantity_bounds(&self) -> (u32, u32) {
+        (self.minimum, self.maximum)
+    }
+}
+
 fn one() -> u32 {
     1
 }
