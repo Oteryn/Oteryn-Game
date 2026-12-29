@@ -152,6 +152,7 @@ impl DurabilityRoot {
     /// an add past the wire bound, or a new Bestiary entry past its gameplay cap.
     /// A new Bestiary entry reconciles retired rows using `is_known` before counting slots.
     /// A refusal writes nothing.
+    #[allow(clippy::too_many_arguments)]
     pub async fn cyclopedia_tracker(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,
