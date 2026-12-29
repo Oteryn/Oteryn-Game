@@ -685,3 +685,69 @@ fn the_fullscreen_action_flips_the_saved_option() -> Result<(), Box<dyn std::err
     }));
     Ok(())
 }
+
+/// Every action of the table, and the three sound keys, can be given a key on the hotkey page.
+#[test]
+fn every_utility_action_and_sound_key_takes_a_first_and_a_second_key()
+-> Result<(), Box<dyn std::error::Error>> {
+    use crate::play::UtilityAction;
+    let bindings = crate::play::preference_bindings()?;
+    let row = |id: &str| bindings.iter().find(|row| row.id == id).ok_or("no row");
+    // F9 and F8 with Ctrl and Shift, which nothing holds by default.
+    let keys = [("CTRL+SHIFT+F9", 66), ("CTRL+SHIFT+F8", 65)];
+    for action in UtilityAction::ALL {
+        let row = row(action.binding_id())?;
+        let mut preferences = ReferencePreferences::default();
+        assert_eq!(
+            Some(preferences.binding_chord(row).to_owned()),
+            row.utility_default()
+        );
+        preferences.rebind(row.id, keys[0].0)?;
+        preferences.rebind_secondary(row.id, keys[1].0)?;
+        preferences.validate()?;
+        let text = serde_json::to_string(&preferences)?;
+        let mut settings = bare();
+        settings.preferences = serde_json::from_str(&text)?;
+        assert_eq!(settings.preferences.binding_chord(row), keys[0].0);
+        assert_eq!(
+            settings.preferences.binding_secondary(row),
+            Some(keys[1].0)
+        );
+        for (chord, code) in keys {
+            let _ = settings.input(&[press(code, true, true)]);
+            assert_eq!(
+                settings.take_custom_actions(),
+                [CustomAction::Utility { action }],
+                "{chord}"
+            );
+        }
+        // Its own first key is replaced, not added; an empty key takes it away.
+        assert_eq!(
+            preferences
+                .custom_hotkeys
+                .values()
+                .filter(|bound| **bound == CustomAction::Utility { action })
+                .count(),
+            1
+        );
+        preferences.rebind(row.id, "")?;
+        assert_eq!(preferences.binding_chord(row), "");
+        preferences.restore_utility_keys();
+        assert_eq!(
+            preferences.custom_hotkeys,
+            crate::play::default_custom_hotkeys()
+        );
+    }
+    for (id, chord) in [
+        ("audio-mute", "F10"),
+        ("audio-down", "F11"),
+        ("audio-up", "F12"),
+    ] {
+        let row = row(id)?;
+        let mut preferences = ReferencePreferences::default();
+        assert_eq!(preferences.binding_chord(row), chord);
+        preferences.rebind(id, keys[0].0)?;
+        assert_eq!(preferences.binding_chord(row), keys[0].0);
+    }
+    Ok(())
+}
