@@ -67,6 +67,8 @@ struct Item {
     elemental: i64,
     /// A blow needs no ammunition, so the page shows the weapon's own attack.
     melee: bool,
+    /// It replaces the bare fists. A quiver, a torch or a doll in a hand does not.
+    armed: bool,
     defense: i64,
     extra_defense: i64,
     armor: i64,
@@ -298,6 +300,7 @@ fn item(id: u32, semantics: &Value, uses: &BTreeMap<u32, &str>) -> Option<Item> 
         melee: at(semantics, &["weapon", "weapon_type"])
             .and_then(Value::as_str)
             .is_some_and(|kind| matches!(kind, "AXE" | "CLUB" | "FIST" | "SWORD")),
+        armed: at(semantics, &["weapon", "weapon_type"]).is_some(),
         defense: number(&["weapon", "defense"]),
         extra_defense: number(&["weapon", "extra_defense"]),
         armor: number(&["protection", "armor"]),
@@ -337,9 +340,10 @@ impl Item {
     /// What LOOK must show of the Item from one step away.
     fn look_parts(&self, count: u32) -> Vec<String> {
         let mut parts: Vec<String> = match &self.name {
-            // A stack is shown in the plural: every word keeps its stem.
+            // A stack is shown in the plural: every word keeps its stem ("teeth" keeps the "t").
             Some(name) if count > 1 => name
                 .split(' ')
+                .map(|word| word.strip_suffix("ooth").unwrap_or(word))
                 .map(|word| word.chars().take(word.chars().count().max(3) - 2).collect())
                 .collect(),
             name => name.iter().cloned().collect(),
@@ -367,6 +371,10 @@ impl Item {
             parts.push(format!(" {}.{:02} oz", weight / 100, weight % 100));
         }
         parts
+    }
+
+    fn for_none_only(&self) -> bool {
+        self.vocations.len() == 1 && self.vocations.contains("NONE")
     }
 
     fn count(&self) -> u32 {
@@ -1079,10 +1087,11 @@ async fn wear(
     let plain = readable(client).await?;
     let source = carried(client, key).ok_or("not carried")?.handle;
     let outcome = put(client, source, ItemMoveDestination::Equipment(slot)).await?;
-    if item.level > u64::from(LEVEL) {
+    // Items for a character without a vocation are refused to everyone who has one.
+    if item.level > u64::from(LEVEL) || item.for_none_only() {
         return full_row_a17::require(
             outcome == ItemMoveOutcome::RequirementNotMet,
-            ("level", item.level, outcome),
+            ("level", item.level, &item.vocations, outcome),
         );
     }
     full_row_a17::require(outcome == ItemMoveOutcome::Moved, (slot, outcome))?;
@@ -1124,11 +1133,11 @@ async fn wear(
     }
     if matches!(slot, EquipmentSlot::RightHand | EquipmentSlot::LeftHand) {
         let defence = item.defense + item.extra_defense;
-        // A quiver has no defence, so the one of the bare fists stays.
-        let seen = if defence == 0 {
-            added(Stat::DefenceEquipment)
-        } else {
+        // A weapon without defence takes the one of the bare fists away.
+        let seen = if item.armed || defence != 0 {
             shown(Stat::DefenceEquipment)
+        } else {
+            added(Stat::DefenceEquipment)
         };
         values.push((Stat::DefenceEquipment, seen, defence));
     }
@@ -1404,6 +1413,10 @@ mod tests {
         assert_eq!(items[&3100].regeneration[0], Some((6, 6_000)));
         assert!(items[&3086].invisible && items[&3086].duration != 0);
         assert!(items[&3088].mana_shield);
+        assert!(items[&2992].armed && !items[&2920].armed);
+        assert!(items[&12_669].for_none_only() && !items[&11_686].for_none_only());
+        let teeth = items[&10_311].look_parts(2);
+        assert!(teeth.iter().any(|part| part == "sabr"), "{teeth:?}");
         Ok(())
     }
 
