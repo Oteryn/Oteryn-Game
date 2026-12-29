@@ -165,7 +165,7 @@ fn parity_a_minimap_pointer_gestures_use_pointed_camera_position() -> TestResult
         duration: std::time::Duration::ZERO,
         count: 1,
     });
-    app.update();
+    choose_mark(&mut app)?;
     activate(&mut app, "Save mark")?;
     app.update();
     let owner = app.world().non_send::<HostOwner>();
@@ -252,7 +252,7 @@ fn secondary_minimap_cancel_does_not_persist_a_mark() -> TestResult {
         duration: std::time::Duration::ZERO,
         count: 1,
     });
-    app.update();
+    choose_mark(&mut app)?;
     activate(&mut app, "Cancel")?;
     let owner = app.world().non_send::<HostOwner>();
     let play = owner.play.as_ref().ok_or("play")?;
@@ -608,7 +608,7 @@ fn assert_marker_opened(app: &mut App, pixel: Vec2, label: &str, x: i32) -> Test
         duration: std::time::Duration::ZERO,
         count: 1,
     });
-    app.update();
+    choose_mark(app)?;
     let field = app
         .world_mut()
         .query::<&bevy::text::EditableText>()

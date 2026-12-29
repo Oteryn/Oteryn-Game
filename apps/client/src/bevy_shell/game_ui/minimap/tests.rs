@@ -18,6 +18,8 @@ mod batch33_mark_editor;
 mod drag_then_click;
 #[path = "tests/layer_knob.rs"]
 mod layer_knob;
+#[path = "tests/marker_menu.rs"]
+mod marker_menu;
 #[path = "tests/wheel_up.rs"]
 mod wheel_up;
 
@@ -496,8 +498,24 @@ fn open_marker_editor(app: &mut App) -> TestResult {
         duration: std::time::Duration::ZERO,
         count: 1,
     });
+    choose_mark(app)
+}
+
+/// Chooses the entry of the mark menu that opens the editor.
+fn choose_mark(app: &mut App) -> TestResult {
     app.update();
-    Ok(())
+    let texts: Vec<_> = app
+        .world_mut()
+        .query::<&Text>()
+        .iter(app.world())
+        .map(|text| text.0.clone())
+        .collect();
+    let caption = if texts.iter().any(|text| text == "Create mark") {
+        "Create mark"
+    } else {
+        "Edit mark"
+    };
+    activate(app, caption)
 }
 
 include!("marker_editor_tests.rs");
