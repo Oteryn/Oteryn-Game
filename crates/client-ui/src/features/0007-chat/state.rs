@@ -480,6 +480,11 @@ impl Console {
         }
     }
 
+    /// The kept NPC lines and how many lines arrived so far, repeated ones included.
+    pub fn npc_replies(&self) -> (u64, &[String]) {
+        (self.npc_serial, &self.npc_lines)
+    }
+
     /// Keep the NPC tab's lines: an empty update after the conversation closed keeps the
     /// last reply, a new conversation replaces it.
     pub fn sync_npc(&mut self, lines: &[String]) {

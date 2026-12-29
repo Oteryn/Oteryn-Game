@@ -9,6 +9,12 @@ use popup::context_caption as caption;
 #[derive(Resource, Default)]
 pub(super) struct OpenMenu(Option<(u64, Entity)>);
 
+impl OpenMenu {
+    pub(super) fn is_open(&self) -> bool {
+        self.0.is_some()
+    }
+}
+
 #[derive(SystemParam)]
 pub(super) struct Opener<'w, 's> {
     commands: Commands<'w, 's>,

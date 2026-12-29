@@ -17,6 +17,16 @@ fn reply(outbox: &crate::play::Outbox, lines: &[&str]) {
         },
     })]);
 }
+/// What the player reads in the conversation.
+pub(super) fn transcript_text(world: &World, transcript: Entity) -> String {
+    world
+        .get::<Children>(transcript)
+        .into_iter()
+        .flatten()
+        .filter_map(|child| world.get::<TextSpan>(*child))
+        .map(|span| span.0.as_str())
+        .collect()
+}
 #[test]
 fn normalized_npc_shortcut_reaches_current_floor_actor_and_respects_blocked_modal() -> Result {
     use oteryn_input_actions::{ButtonState, KeyCode, Modifier, Modifiers, NormalizedInputEvent};
@@ -122,13 +132,11 @@ fn actual_server_conversation_opens_the_single_floating_npc_window_without_shop(
             .display,
         Display::None
     );
-    assert_eq!(
-        app.world()
-            .get::<Text>(widgets.conversation.transcript)
-            .ok_or("transcript")?
-            .0,
-        "Welcome. Ask for {trade}."
-    );
+    // The keyword is shown without its braces, below the header of the conversation.
+    let transcript = transcript_text(app.world(), widgets.conversation.transcript);
+    let (header, words) = transcript.split_once('\n').ok_or("header")?;
+    assert!(header.ends_with("talking to NPC"), "{header}");
+    assert_eq!(words, "NPC says: Welcome. Ask for trade.");
     let mode = app
         .world_mut()
         .query::<(Entity, &conversation::Control)>()

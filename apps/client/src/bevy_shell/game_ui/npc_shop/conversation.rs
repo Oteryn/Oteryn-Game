@@ -3,6 +3,7 @@ use super::*;
 use bevy::{input::keyboard::KeyboardInput, input_focus::FocusCause};
 use oteryn_client_ui::npc_dialogue::DialoguePanel;
 use oteryn_session::EntityRef;
+mod history;
 mod submission;
 mod widgets;
 pub(super) use widgets::{Widgets, build};
@@ -33,10 +34,19 @@ pub(super) struct Ui {
     feedback: String,
     pending: Option<submission::Pending>,
     focus: Option<Entity>,
+    history: history::History,
 }
 pub(super) fn install(app: &mut App) {
     app.add_message::<KeyboardInput>()
-        .add_systems(Update, keyboard.before(super::project))
+        .add_systems(
+            Update,
+            (
+                keyboard.before(super::project),
+                escape
+                    .after(crate::bevy_shell::input::route)
+                    .before(super::menu::close),
+            ),
+        )
         .add_systems(
             PostUpdate,
             (
@@ -44,6 +54,32 @@ pub(super) fn install(app: &mut App) {
                 autofocus,
             ),
         );
+}
+/// Escape closes the window; an open menu of the shop takes the key first.
+fn escape(
+    owner: NonSend<HostOwner>,
+    guard: ModalGuard,
+    keys: Option<Res<ButtonInput<KeyCode>>>,
+    menu: Res<super::menu::OpenMenu>,
+    panels: Query<Entity, With<Panel>>,
+    mut state: ResMut<State>,
+) {
+    if !keys.is_some_and(|keys| keys.just_pressed(KeyCode::Escape))
+        || menu.is_open()
+        || owner.modal_active()
+        || !panels.iter().any(|panel| guard.allows(panel))
+    {
+        return;
+    }
+    if let Some(play) = &owner.play {
+        close(&play.link, &mut state);
+    }
+}
+pub(super) fn close(link: &crate::play::PlayLink, state: &mut State) {
+    state.sales.clear();
+    link.npc_dialogue_close();
+    state.selection = None;
+    state.conversation = Ui::default();
 }
 fn set_text(editor: &mut EditableText, value: &str) {
     editor.pending_edits.clear();
@@ -104,14 +140,10 @@ fn activate(
             };
             state.pending = None;
             state.conversation.pending = None;
-            let Some(play) = &owner.play else {
-                return;
-            };
-            if play.link.npc_dialogue_reply(actor, &control.lines, text) {
-                if let Ok(mut editor) = fields.get_mut(widgets.message) {
-                    set_text(&mut editor, "");
-                }
-                state.conversation.feedback.clear();
+            if history::say(&owner, &mut state, actor, &control.lines, text)
+                && let Ok(mut editor) = fields.get_mut(widgets.message)
+            {
+                set_text(&mut editor, "");
             }
         }
     }
@@ -164,6 +196,7 @@ pub(super) fn project(
     mut text: Query<&mut Text>,
     children: Query<&Children>,
     mut focus: ResMut<InputFocus>,
+    parents: Query<&ChildOf>,
 ) {
     let Some(root) = state.widgets else {
         state.conversation = Ui::default();
@@ -249,8 +282,16 @@ pub(super) fn project(
             target: dialogue.target,
             field: Some(widgets.message),
             focus: (enabled && visible).then_some(widgets.message),
+            // The last words stay after the NPC ended the conversation.
+            history: std::mem::take(&mut state.conversation.history),
             ..default()
         };
+        if let Some(actor) = dialogue.target {
+            state
+                .conversation
+                .history
+                .open(play, actor, &dialogue.lines);
+        }
         if let Ok(mut editor) = fields.get_mut(widgets.message) {
             set_text(&mut editor, "");
         }
@@ -292,14 +333,21 @@ pub(super) fn project(
         }
         state.conversation.keywords = words;
     }
-    if let Ok(mut caption) = text.get_mut(widgets.transcript) {
-        let value = if visible {
-            dialogue.text()
-        } else {
-            String::new()
-        };
-        if caption.0 != value {
-            caption.0 = value;
+    if visible
+        && state
+            .conversation
+            .history
+            .follow(&play.link, dialogue.feedback.as_deref())
+    {
+        state
+            .conversation
+            .history
+            .draw(&mut commands, &skins, widgets.transcript);
+        // The newest line is shown; the layout clamps the offset to the real end.
+        if let Ok(parent) = parents.get(widgets.transcript) {
+            commands
+                .entity(parent.parent())
+                .try_insert(bevy::ui::ScrollPosition(Vec2::new(0., 1_000_000.)));
         }
     }
     let progress = if !state.conversation.feedback.is_empty() {

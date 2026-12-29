@@ -80,12 +80,9 @@ pub(super) fn finish(
     if play.link.npc_chat_mode() == oteryn_client_ui::chat::ComposerMode::Off {
         return;
     }
-    if play
-        .link
-        .npc_dialogue_reply(pending.actor, &pending.lines, &editor.value().to_string())
-    {
+    let text = editor.value().to_string();
+    if history::say(&owner, &mut state, pending.actor, &pending.lines, &text) {
         set_text(&mut editor, "");
-        state.conversation.feedback.clear();
     } else {
         state.conversation.feedback =
             "This message cannot be sent in the current conversation.".into();
