@@ -313,15 +313,22 @@ const HEALTH_POTIONS: [u32; 3] = [239, 7643, 23375];
 /// The potions of one admission in ascending ids: the mana potion pays for the healing words.
 const POTIONS: [u32; 4] = [239, MANA_POTION, 7643, 23375];
 const MANA_POTION: u32 = 268;
-/// Strong armour: the first kit has four points in all.
+/// Knight armour against the fire, death and physical blows of the boss; it also raises the axe
+/// skill.
 const ARMOUR: [(u32, oteryn_protocol_oteryn::item_view::EquipmentSlot); 4] = [
-    (3364, oteryn_protocol_oteryn::item_view::EquipmentSlot::Legs),
-    (3365, oteryn_protocol_oteryn::item_view::EquipmentSlot::Head),
+    (4033, oteryn_protocol_oteryn::item_view::EquipmentSlot::Feet),
     (
-        3366,
+        39147,
         oteryn_protocol_oteryn::item_view::EquipmentSlot::Armor,
     ),
-    (4033, oteryn_protocol_oteryn::item_view::EquipmentSlot::Feet),
+    (
+        43876,
+        oteryn_protocol_oteryn::item_view::EquipmentSlot::Legs,
+    ),
+    (
+        53229,
+        oteryn_protocol_oteryn::item_view::EquipmentSlot::Head,
+    ),
 ];
 /// The attack spells leave this much mana for the healing words.
 const HEALING_MANA: u32 = 1_500;

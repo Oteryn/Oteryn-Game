@@ -607,7 +607,7 @@ pub(super) async fn prepare_w10_axe(
     .map_err(debug)?;
     let mut skills = before.skills();
     // SKILLS stores axe after fist, club and sword.
-    skills[3] = (120, 0);
+    skills[3] = (220, 0);
     let after = DurableBuildState::new("knight", before.magic(), skills).map_err(debug)?;
     if before == after {
         return Ok(());
