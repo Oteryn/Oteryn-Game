@@ -2,7 +2,7 @@
 use super::*;
 use crate::bevy_shell::game_ui::{cyclopedia::artwork::Portrait, outfit::preview::Assets};
 
-/// Race, name, class and look type, as Canary's monster files state them.
+/// Race, name, class and look type, as the creature records under `content/` state them.
 type Creature = (u16, &'static str, &'static str, u32);
 const PAGES: [&[Creature]; 3] = [
     &[(5, "Orc", "Humanoid", 5), (15, "Troll", "Humanoid", 15)],
