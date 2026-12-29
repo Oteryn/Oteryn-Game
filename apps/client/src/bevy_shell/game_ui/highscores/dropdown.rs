@@ -8,15 +8,8 @@ pub(super) enum Filter {
     Category,
     Vocation,
 }
-impl Filter {
-    fn width(self) -> f32 {
-        match self {
-            Self::World | Self::Protection => 240.,
-            // The two shortcut buttons share the same 240px slot with the selector.
-            Self::Category | Self::Vocation => 240. - 2. * (18. + 1.),
-        }
-    }
-}
+/// Each selector of the window is as wide as in the reference.
+const WIDTH: f32 = 240.;
 
 pub(super) fn selector(
     commands: &mut Commands,
@@ -27,33 +20,18 @@ pub(super) fn selector(
     filter: Filter,
     caption: &str,
 ) {
-    let (previous, next) = match filter {
-        Filter::World | Filter::Protection => (Kind::Refresh, Kind::Refresh),
-        Filter::Category => (Kind::PreviousCategory, Kind::Category),
-        Filter::Vocation => (Kind::PreviousVocation, Kind::Vocation),
-    };
-    let enabled = request_action(panel, next).is_some()
-        && (filter != Filter::Protection || !panel.battleye.is_empty());
-    let group = commands
-        .spawn(Node {
-            height: px(20.),
-            flex_shrink: 0.,
-            column_gap: px(1.),
-            ..default()
-        })
-        .id();
-    commands.entity(parent).add_child(group);
-    if previous != Kind::Refresh {
-        widgets::button(commands, skin, group, action, previous, "<", 18., enabled);
-    }
+    let enabled = panel.selected && (filter != Filter::Protection || !panel.battleye.is_empty());
     let anchor = commands
-        .spawn(Node {
-            width: px(filter.width()),
-            height: px(20.),
-            ..default()
-        })
+        .spawn((
+            ChildOf(parent),
+            Node {
+                width: px(WIDTH),
+                height: px(20.),
+                flex_shrink: 0.,
+                ..default()
+            },
+        ))
         .id();
-    commands.entity(group).add_child(anchor);
     let trigger = widgets::button(
         commands,
         skin,
@@ -61,7 +39,7 @@ pub(super) fn selector(
         action,
         Kind::Menu(filter),
         caption,
-        filter.width(),
+        WIDTH,
         enabled,
     );
     // Use the source button's text colour without depending on a Unicode symbol font.
@@ -82,9 +60,6 @@ pub(super) fn selector(
             .id();
         commands.entity(trigger).add_child(arrow);
     }
-    if next != Kind::Refresh {
-        widgets::button(commands, skin, group, action, next, ">", 18., enabled);
-    }
 }
 
 pub(super) fn open(
@@ -96,7 +71,7 @@ pub(super) fn open(
     panel: &HighscoresPanel,
     state: &State,
 ) -> Entity {
-    let menu_width = if filter == Filter::World { 382. } else { 240. };
+    let menu_width = if filter == Filter::World { 382. } else { WIDTH };
     // All popup entities belong to the anchor and vanish on a panel revision.
     let popup = commands
         .spawn((
@@ -105,7 +80,7 @@ pub(super) fn open(
             Node {
                 position_type: PositionType::Absolute,
                 top: percent(100.),
-                left: px(if filter == Filter::Category { -19. } else { 0. }),
+                left: px(0.),
                 width: px(menu_width),
                 ..default()
             },
@@ -220,11 +195,7 @@ pub(super) fn open(
                 for world in std::iter::once(None).chain(worlds.iter().map(|(id, _)| Some(*id))) {
                     option(
                         Kind::World(world),
-                        &format!(
-                            "{}: {}",
-                            local("World", "Świat"),
-                            model::world_label(world, worlds)
-                        ),
+                        &model::world_label(world, worlds),
                         panel.world == world,
                     );
                 }

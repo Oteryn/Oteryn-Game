@@ -114,5 +114,15 @@ pub enum Action {
     ShowMe,
     Next,
     Previous,
-    Filter { category: u32, vocation: u32 },
+    Filter {
+        category: u32,
+        vocation: u32,
+    },
+    /// Every filter of the window at once: the first page of a new list.
+    Submit {
+        world: Option<WorldId>,
+        world_type: Option<oteryn_client_runtime::highscores::catalogue::WorldType>,
+        category: u32,
+        vocation: u32,
+    },
 }

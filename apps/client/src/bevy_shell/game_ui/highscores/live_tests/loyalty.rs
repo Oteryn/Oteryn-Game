@@ -1,6 +1,6 @@
 mod world_type;
 
-use super::{activate_kind, click, highscores_app, settle};
+use super::{activate_kind, click, highscores_app, settle, submit};
 use crate::bevy_shell::{game_ui::highscores::*, owner::ActivePlay};
 use crate::play::{PlayView, play_channel, run_session};
 use oteryn_client_runtime::highscores::wire::{HighscoreRow, HighscoresQuery, HighscoresResult};
@@ -376,7 +376,7 @@ fn loyalty_v2_own_row_shows_account_representative() -> Result {
                     text.0 == "Account Hero" && color.0 == Color::srgb_u8(0x60, 0xf8, 0x60)
                 })
         );
-        click(app, Kind::Vocation)?;
+        submit(app, Kind::PickVocation(1))?;
         assert!(has_text(app, "Your account is not ranked in this list"));
         assert!(!has_action(app, Kind::Own));
         Ok(())
@@ -405,7 +405,7 @@ fn loyalty_v2_pages_stop_at_six() -> Result {
         assert!(has_text(app, "Page 6"));
         assert!(!has_action(app, Kind::Next));
         assert!(!has_action(app, Kind::Last));
-        click(app, Kind::Vocation)?;
+        submit(app, Kind::PickVocation(1))?;
         assert!(has_text(app, "Page 1"));
         assert!(!has_action(app, Kind::Next));
         Ok(())
@@ -428,11 +428,11 @@ fn loyalty_v2_vocation_filter_keeps_world_rank() -> Result {
             ),
         ],
         |app| {
-            click(app, Kind::Vocation)?;
-            for rank in ["51", "104"] {
+            submit(app, Kind::PickVocation(1))?;
+            for rank in ["51.", "104."] {
                 assert!(has_text(app, rank));
             }
-            assert!(!has_text(app, "1"));
+            assert!(!has_text(app, "1."));
             Ok(())
         },
     )?;
@@ -504,7 +504,7 @@ fn loyalty_v1_snapshot_expiry_keeps_manual_refresh() -> Result {
             app,
             "The highscores snapshot expired. Refresh to start again."
         ));
-        click(app, Kind::Refresh)?;
+        click(app, Kind::Submit)?;
         assert!(has_text(app, "Fresh Hero"));
         Ok(())
     })?;
@@ -558,7 +558,8 @@ fn highscores_wire_refusals(filtered: bool) -> Result {
                 .chain(refusals.map(|(code, _)| Some(code)))
                 .enumerate()
             {
-                if filtered && matches!(index, 0 | 3) {
+                // The World list is read once; Submit sends only its query.
+                if filtered && index == 0 {
                     let bytes = read_frame(&mut peer).await?;
                     let command = wire::decode_wire_envelope(&bytes)?.client_command(1)?;
                     assert_eq!(
@@ -642,8 +643,7 @@ fn highscores_wire_refusals(filtered: bool) -> Result {
                 } else {
                     let kind = match index {
                         0 => Kind::Next,
-                        3 if filtered => Kind::Vocation,
-                        _ => Kind::Refresh,
+                        _ => Kind::Submit,
                     };
                     activate_kind(app, kind)?;
                 }
