@@ -67,6 +67,7 @@ struct Hover(bool);
 struct State {
     generation: Option<u64>,
     snapshot: Option<Vec<String>>,
+    copies: Vec<Option<(u8, u8)>>,
     last_refresh: Option<Duration>,
     hover_since: Option<Duration>,
 }
@@ -365,17 +366,26 @@ fn project(
     }
     let blessings = character.blessings;
     let snapshot = blessings.holdings();
-    if new_session || state.snapshot.as_deref() != snapshot {
+    let copies: Vec<_> = BLESSINGS
+        .iter()
+        .map(|(key, ..)| blessings.copies(&format!("oteryn:blessing.{key}")))
+        .collect();
+    if new_session || state.snapshot.as_deref() != snapshot || state.copies != copies {
         commands.entity(panel.0).despawn_children();
         if let Some(keys) = snapshot {
-            for (key, short, _) in *BLESSINGS {
+            for ((key, short, _), copies) in BLESSINGS.iter().zip(&copies) {
                 let key = format!("oteryn:blessing.{key}");
+                // Held, and in brackets bought in the Store.
+                let short = copies.map_or_else(
+                    || (*short).to_owned(),
+                    |(held, store)| format!("{short} {held} ({store})"),
+                );
                 icon(
                     &mut commands,
                     &skins,
                     panel.0,
                     &key,
-                    short,
+                    &short,
                     keys.contains(&key),
                 );
             }
@@ -390,6 +400,7 @@ fn project(
             }
         }
         state.snapshot = snapshot.map(<[String]>::to_vec);
+        state.copies = copies;
     }
     let next = snapshot.map_or_else(
         || {

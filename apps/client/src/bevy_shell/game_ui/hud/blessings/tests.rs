@@ -132,13 +132,17 @@ fn run(check: impl FnOnce(&mut App) -> TestResult + Send + 'static) -> TestResul
         .map_err(|_| "blessings test thread failed")?
 }
 fn check_state(app: &mut App, active: bool) -> TestResult {
+    check_counted(app, [if active { "+ SS" } else { "- SS" }, "- TF"], active)
+}
+
+fn check_counted(app: &mut App, shown: [&str; 2], active: bool) -> TestResult {
     let world = app.world_mut();
     let mut query = world.query::<(&Name, &Text, &TextColor)>();
     let (_, text, color) = query
         .iter(world)
         .find(|(name, _, _)| name.as_str() == "oteryn:blessing.the_spiritual_shielding")
         .ok_or("blessing icon missing")?;
-    assert_eq!(text.0, if active { "+ SS" } else { "- SS" });
+    assert_eq!(text.0, shown[0]);
     assert_eq!(
         color.0,
         if active {
@@ -151,7 +155,7 @@ fn check_state(app: &mut App, active: bool) -> TestResult {
         .iter(world)
         .find(|(name, _, _)| name.as_str() == "oteryn:blessing.twist_of_fate")
         .ok_or("inactive blessing icon missing")?;
-    assert_eq!(inactive.0, "- TF");
+    assert_eq!(inactive.0, shown[1]);
     let (_, tooltip, _) = query
         .iter(world)
         .find(|(name, _, _)| name.as_str() == "Blessings tooltip")
@@ -717,7 +721,7 @@ fn blessings_hud_requires_fresh_ownership_after_refresh_refusals() -> TestResult
         ));
         app.update();
         if index < 2 {
-            check_state(&mut app, true)?;
+            check_counted(&mut app, ["+ SS 1 (1)", "- TF 0 (0)"], true)?;
         } else {
             let world = app.world_mut();
             let mut query = world.query::<(&Name, &Text)>();

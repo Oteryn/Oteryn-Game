@@ -45,6 +45,14 @@ impl BlessingsPanel {
             .or_else(|| self.ordinary_holdings().filter(|_| !self.ordinary_stale))
     }
 
+    /// How many of this blessing the character holds and has bought in the Store, when the
+    /// server says so.
+    pub fn copies(&self, key: &str) -> Option<(u8, u8)> {
+        let rows = &self.extended_holdings.as_ref()?.rows;
+        let row = rows.iter().find(|row| row.key == key);
+        Some(row.map_or((0, 0), |row| (u8::from(row.held), row.store_copies)))
+    }
+
     fn ordinary_holdings(&self) -> Option<&[String]> {
         self.details
             .as_ref()

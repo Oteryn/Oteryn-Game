@@ -135,8 +135,38 @@ impl PlayLink {
     pub fn bug_report_close(&self) {
         lock(&self.mailbox).properties.player_report.bug.open = false;
     }
+    /// Opens with an empty text and the category that needs no position; a report on its way
+    /// keeps its draft.
     pub fn bug_report_open(&self) {
-        lock(&self.mailbox).properties.player_report.bug.open = true;
+        let mut mailbox = lock(&self.mailbox);
+        let panel = &mut mailbox.properties.player_report;
+        if !panel.bug.open && !panel.pending {
+            panel.bug = oteryn_client_ui::player_report::BugDraft {
+                category: 3,
+                ..Default::default()
+            };
+            panel.feedback.clear();
+        }
+        panel.bug.open = true;
+    }
+    /// Sends the draft as it stands.
+    #[cfg(bevy_shell)]
+    pub(crate) fn bug_report_send(&self) {
+        let mut mailbox = lock(&self.mailbox);
+        activate(&mut mailbox, &self.commands, 4);
+        if mailbox.properties.player_report.bug.reviewed.is_some() {
+            activate(&mut mailbox, &self.commands, 5);
+        }
+    }
+    /// Closes the window of an accepted report and says so in the game window.
+    #[cfg(bevy_shell)]
+    pub(crate) fn bug_report_sent(&self) {
+        let mut mailbox = lock(&self.mailbox);
+        mailbox.properties.player_report.bug.open = false;
+        mailbox.window_notice(
+            crate::play::feature_local_text_messages::view::NoticeKind::System,
+            "Bug report sent.".into(),
+        );
     }
     pub fn bug_report_action(&self, action: usize) {
         activate(&mut lock(&self.mailbox), &self.commands, action);
