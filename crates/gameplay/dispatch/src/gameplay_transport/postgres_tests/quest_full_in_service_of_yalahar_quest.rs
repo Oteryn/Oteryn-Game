@@ -205,7 +205,8 @@ fn free_account_apprentice_password_and_research_notes() -> TestResult {
                         price.iter().any(|line| line.contains("250 gold")),
                         "{price:?}"
                     );
-                    assert_eq!(stage(h, password).await?, None);
+                    // The talk may store the unset track as 0; only 1 knows the password.
+                    assert_eq!(stage(h, password).await?.unwrap_or(0), 0);
                     let receipt = talk(owner, player, apprentice, 4, "yes").await?;
                     assert!(
                         receipt.iter().any(|line| line.contains("whizzkid")),
