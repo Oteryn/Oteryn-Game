@@ -10,6 +10,8 @@ use bevy::{
 };
 use std::time::Duration;
 
+mod batch22_overlay;
+
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 /// The diagnostics systems over a real host owner, a primary window and real time, without a
