@@ -152,6 +152,17 @@ fn speak(live: &mut Live, numbers: RangeInclusive<u64>) -> TestResult {
     Ok(())
 }
 
+fn limit_lines(live: &mut Live, limit: u16) {
+    live.client
+        .app
+        .world_mut()
+        .non_send_mut::<HostOwner>()
+        .settings
+        .preferences
+        .console
+        .line_limit = limit;
+}
+
 /// Waits until the console holds exactly these numbered lines.
 fn holds(live: &mut Live, numbers: RangeInclusive<u64>) -> TestResult {
     let expected: Vec<u64> = numbers.collect();
@@ -195,14 +206,7 @@ fn a_history_scrolled_back_stays_there_and_keeps_the_line_limit() -> TestResult 
     scenario(|| {
         for size in SIZES {
             let mut live = console(size)?;
-            live.client
-                .app
-                .world_mut()
-                .non_send_mut::<HostOwner>()
-                .settings
-                .preferences
-                .console
-                .line_limit = 40;
+            limit_lines(&mut live, 40);
             speak(&mut live, 1..=30)?;
             holds(&mut live, 1..=30)?;
             live.client.wait("the last line in view", |app| {
@@ -254,6 +258,27 @@ fn the_first_wheel_notch_after_a_new_line_scrolls_the_history_back() -> TestResu
             live.client.wait("the history scrolled back", |app| {
                 view(app).is_some_and(|(_, below)| below > 3.)
             })?;
+        }
+        Ok(())
+    })
+}
+
+/// OTClient's `consoleMaxLines` holds for every tab.
+#[test]
+fn the_server_log_keeps_the_line_limit() -> TestResult {
+    scenario(|| {
+        for size in SIZES {
+            let mut live = console(size)?;
+            limit_lines(&mut live, 40);
+            open(&mut live, &SERVER_LOG)?;
+            for (base, number) in (0..).zip(1..=50) {
+                send(
+                    &mut live,
+                    base,
+                    &ServerMessage::StatusText(format!("line {number}")),
+                )?;
+            }
+            holds(&mut live, 11..=50)?;
         }
         Ok(())
     })
