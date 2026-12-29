@@ -78,7 +78,7 @@ impl PlayView {
             if *repeat && !keypad_diagonal {
                 return !manual;
             }
-            self.cancel_target_move_input(link, manual);
+            self.cancel_target_move_input(link);
             // The step command cancels the server's route when keypad movement is routed.
             if keypad_diagonal {
                 return false;
@@ -126,7 +126,7 @@ impl PlayView {
         {
             return;
         }
-        self.cancel_target_move_input(link, false);
+        self.cancel_target_move_input(link);
         link.send_target_move(TargetMoveIntent::Turn(direction));
         self.steps.held.press(event, now);
         self.steps.turned_at = Some(now);
@@ -139,13 +139,12 @@ impl PlayView {
             .is_some_and(|(glide, start)| !glide.finished(now.saturating_duration_since(start)))
     }
 
-    fn cancel_target_move_input(&mut self, link: &PlayLink, manual: bool) {
+    fn cancel_target_move_input(&mut self, link: &PlayLink) {
         self.steps.wanted = None;
         oteryn_client_ui::target_move::cancel(&mut lock(&link.mailbox).target_walk);
         self.creature_drag.source = None;
-        self.inputs.retain(|input| {
-            !matches!(input, Input::TargetWalk(_)) && (manual || !matches!(input, Input::Attack(_)))
-        });
+        self.inputs
+            .retain(|input| !matches!(input, Input::TargetWalk(_)));
     }
 
     #[cfg(bevy_shell)]
@@ -173,7 +172,7 @@ impl PlayView {
         if self.gameplay_input_blocked(link) || !self.can_follow_context(link, target) {
             return false;
         }
-        self.cancel_target_move_input(link, false);
+        self.cancel_target_move_input(link);
         link.send_target_move(TargetMoveIntent::Follow(target))
     }
 
@@ -188,7 +187,7 @@ impl PlayView {
         {
             return false;
         }
-        self.cancel_target_move_input(link, false);
+        self.cancel_target_move_input(link);
         link.send_target_move(TargetMoveIntent::Stop)
     }
 }
@@ -196,6 +195,9 @@ impl PlayView {
 impl PlayView {
     pub(in crate::play) fn walk_to(&mut self, tile: TileCoord) {
         self.steps.wanted = None;
+        if tile == self.own() {
+            return;
+        }
         self.queue(Input::TargetWalk(ActorPosition {
             x: tile.x,
             y: tile.y,

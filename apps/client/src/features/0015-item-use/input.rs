@@ -91,7 +91,7 @@ impl PlayLink {
         rune: bool,
     ) -> bool {
         let mut mailbox = lock(shared);
-        if mailbox.inventory_shutdown || mailbox.logout_pending() || mailbox.world_context.pending {
+        if mailbox.inventory_shutdown || mailbox.logout_pending() || mailbox.scope_pending {
             return false;
         }
         if !mailbox.world_context.use_with {
@@ -155,7 +155,6 @@ impl PlayLink {
             return false;
         }
         mailbox.world_context.pending = true;
-        mailbox.use_with_pending = true;
         mailbox.world_context.set_feedback(
             tr!("Use with: waiting for server").into(),
             std::time::Instant::now(),
@@ -185,6 +184,12 @@ impl PlayView {
         let spell = self.cursor_spell.take().is_some();
         link.hireling_pick_cancel() || use_with || spell
     }
+    /// Whether a crosshair waits for the click.
+    #[cfg(bevy_shell)]
+    pub(crate) fn aiming(&self, link: &PlayLink) -> bool {
+        let mailbox = lock(&link.mailbox);
+        self.cursor_spell.is_some() || mailbox.world_context.armed() || mailbox.hireling_picking
+    }
     pub fn primary_click(
         &mut self,
         tile: TileCoord,
@@ -196,7 +201,7 @@ impl PlayView {
         Ok(())
     }
 
-    /// Consume a Battle List activation while item targeting is armed or awaiting its reply.
+    /// Consume a Battle List activation while item targeting is armed.
     #[cfg(bevy_shell)]
     pub(crate) fn battle_row_use_with(
         &self,
@@ -207,11 +212,6 @@ impl PlayView {
             return true;
         }
         let mut mailbox = lock(&link.mailbox);
-        if mailbox.world_context.pending
-            && (mailbox.use_with_pending || mailbox.world_context.targeting_action().is_some())
-        {
-            return true;
-        }
         let Some(action) = mailbox.world_context.targeting_action() else {
             return false;
         };
@@ -240,15 +240,6 @@ impl PlayView {
             return true;
         }
         let mut mailbox = lock(&link.mailbox);
-        if mailbox.world_context.pending
-            && (mailbox.use_with_pending || mailbox.world_context.targeting_action().is_some())
-        {
-            mailbox.world_context.set_feedback(
-                tr!("Use with: waiting for server").into(),
-                std::time::Instant::now(),
-            );
-            return true;
-        }
         let Some(action) = mailbox.world_context.targeting_action() else {
             return false;
         };

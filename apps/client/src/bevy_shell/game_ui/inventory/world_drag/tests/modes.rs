@@ -28,11 +28,11 @@ fn arm(owner: &mut HostOwner, cursor: bool) -> TestResult {
     Ok(())
 }
 #[test]
-fn normalized_cursor_spell_press_casts_without_arming_a_ground_drag() -> TestResult {
+fn normalized_cursor_spell_click_casts_without_arming_a_ground_drag() -> TestResult {
     priority_click(true)
 }
 #[test]
-fn normalized_use_with_press_sends_its_command_without_arming_a_ground_drag() -> TestResult {
+fn normalized_use_with_click_sends_its_command_without_arming_a_ground_drag() -> TestResult {
     priority_click(false)
 }
 fn priority_click(cursor: bool) -> TestResult {
@@ -90,18 +90,6 @@ fn priority_click(cursor: bool) -> TestResult {
     }
     route(&mut app, viewport, point, motion(point)?)?;
     route(&mut app, viewport, point, button(ButtonState::Pressed))?;
-    if cursor {
-        assert!(
-            !app.world()
-                .non_send::<HostOwner>()
-                .play
-                .as_ref()
-                .ok_or("play")?
-                .view
-                .combat_status()
-                .contains("Click a tile")
-        );
-    }
     let end = point + Vec2::X * 48.;
     route(&mut app, viewport, end, motion(end)?)?;
     current_pointer(&mut app, window, end, 1.);
@@ -118,6 +106,18 @@ fn priority_click(cursor: bool) -> TestResult {
         hit: HitData::new(Entity::PLACEHOLDER, 0., None, None),
     });
     route(&mut app, viewport, end, button(ButtonState::Released))?;
+    if cursor {
+        assert!(
+            !app.world()
+                .non_send::<HostOwner>()
+                .play
+                .as_ref()
+                .ok_or("play")?
+                .view
+                .combat_status()
+                .contains("Click a tile")
+        );
+    }
     let mut owner = app.world_mut().non_send_mut::<HostOwner>();
     let play = owner.play.as_mut().ok_or("play")?;
     play.view

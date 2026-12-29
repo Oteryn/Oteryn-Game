@@ -154,7 +154,6 @@ pub(super) struct Mailbox {
     #[cfg(any(bevy_shell, test))]
     pub(super) multi_training_offered: bool,
     pub(super) world_context: oteryn_client_ui::world_interaction::menu::State,
-    pub(super) use_with_pending: bool,
     pub(super) inventory: oteryn_client_ui::inventory::InventoryPanel,
     pub(super) inventory_shutdown: bool,
     pub(super) item_movement: oteryn_client_ui::inventory::movement::Movement,

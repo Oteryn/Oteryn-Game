@@ -380,7 +380,7 @@ fn minimap_rectangle_captures_clicks_before_world_selection() -> Result<(), Batc
     );
     assert_eq!(
         play.inputs.pop_front(),
-        Some(Input::Attack(creature.entity))
+        Some(Input::TargetWalk(creature.position))
     );
     Ok(())
 }

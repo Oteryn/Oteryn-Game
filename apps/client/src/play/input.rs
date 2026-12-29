@@ -1,6 +1,5 @@
 //! Chronological native play input queue.
 use super::{PlayView, StepDir};
-use oteryn_session::EntityRef;
 use std::{
     num::NonZeroU32,
     time::{Duration, Instant},
@@ -11,7 +10,6 @@ use std::{
 pub(super) enum Input {
     Cast(NonZeroU32),
     CastAt(NonZeroU32, oteryn_session::SpellTargetPosition),
-    Attack(EntityRef),
     TargetWalk(oteryn_session::ActorPosition),
 }
 

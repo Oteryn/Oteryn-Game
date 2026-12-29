@@ -23,6 +23,7 @@ mod batch15_chase;
 mod batch15_mount;
 mod batch31_touch;
 mod battle_keys;
+mod click_schemes;
 mod click_walk;
 mod crosshair;
 mod gestures;
@@ -144,7 +145,19 @@ fn fixture_with(
         window,
     })
 }
+/// A right click: the button goes down and up in one frame.
 fn mouse(app: &mut App, point: Vec2) {
+    mouse_down(app, point);
+    app.world_mut().write_message(RawWinitWindowEvent {
+        window_id: WindowId::dummy(),
+        event: WindowEvent::MouseInput {
+            device_id: DeviceId::dummy(),
+            state: ElementState::Released,
+            button: MouseButton::Right,
+        },
+    });
+}
+fn mouse_down(app: &mut App, point: Vec2) {
     app.world_mut().write_message(RawWinitWindowEvent {
         window_id: WindowId::dummy(),
         event: WindowEvent::CursorMoved {
@@ -706,7 +719,7 @@ fn bound_spell(
 fn a_release_over_a_panel_does_not_leave_the_mouse_in_the_next_chord() -> TestResult {
     // The right click loots: a context menu would block the key.
     let mut f = fixture_with(1., false, true, bound_spell)?;
-    mouse(&mut f.app, Vec2::splat(64.));
+    mouse_down(&mut f.app, Vec2::splat(64.));
     f.app.update();
     assert!(!f.app.world().non_send::<HostOwner>().modal_active());
     mouse_over_panel(&mut f)?;

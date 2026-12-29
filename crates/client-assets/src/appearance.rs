@@ -105,6 +105,8 @@ struct FlagsMsg {
     cumulative: Option<bool>,
     #[prost(bool, optional, tag = "12")]
     liquidpool: Option<bool>,
+    #[prost(bool, optional, tag = "18")]
+    take: Option<bool>,
     #[prost(bool, optional, tag = "19")]
     liquidcontainer: Option<bool>,
     #[prost(bool, optional, tag = "20")]
@@ -173,6 +175,8 @@ pub struct Appearance {
     pub multi_use: bool,
     pub usable: bool,
     pub container: bool,
+    /// The player can carry it.
+    pub pickupable: bool,
     pub rotate: bool,
     pub unpassable: bool,
     pub pattern_width: u32,
@@ -398,6 +402,7 @@ fn convert(id: u32, object: AppearanceMsg) -> Option<Appearance> {
         .contains(&Some(true)),
         unpassable: flags.unpass.unwrap_or(false),
         container: flags.container.unwrap_or(false),
+        pickupable: flags.take.unwrap_or(false),
         rotate: flags.rotate.unwrap_or(false),
         pattern_width: width,
         pattern_height: height,

@@ -49,11 +49,23 @@ impl GroundItem {
     }
 }
 
+/// The items of the player's own floor.
 pub(crate) fn map_targets(map: &WorldMapViewSnapshot) -> Vec<Targetable> {
+    targets(map, |floor| floor == map.header.origin.floor)
+}
+
+/// The items of the other floors that can be seen.
+pub(crate) fn other_floor_targets(map: &WorldMapViewSnapshot) -> Vec<Targetable> {
+    targets(map, |floor| {
+        floor != map.header.origin.floor && floor >= map.header.first_visible_floor
+    })
+}
+
+fn targets(map: &WorldMapViewSnapshot, wanted: impl Fn(i16) -> bool) -> Vec<Targetable> {
     map.tiles
         .iter()
         .filter(|tile| {
-            tile.position.floor == map.header.origin.floor
+            wanted(tile.position.floor)
                 && oteryn_session::world_map::in_window(map.header.origin, tile.position)
         })
         .flat_map(|tile| {

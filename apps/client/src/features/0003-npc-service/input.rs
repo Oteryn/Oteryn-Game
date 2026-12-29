@@ -30,6 +30,10 @@ impl PlayView {
                     && e.position.x == tile.x
                     && e.position.y == tile.y
             })
+            .or_else(|| {
+                let leaving = self.creature_leaving(tile)?;
+                self.entities.iter().find(|e| e.entity == leaving)
+            })
             .filter(|e| e.kind == EntityKind::Npc)
             .map(|e| e.entity)
     }

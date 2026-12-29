@@ -147,9 +147,9 @@ fn touch_hotbar_world_taps_equal_mouse_context_and_follow_keys()
         touch(&mut touched, &link, 2, Phase::Started, at);
         touch(&mut touched, &link, 2, Phase::Ended, at);
         match mode {
-            0 => mouse.primary_click(tile, &other)?,
+            0 => assert!(mouse.attack_toggle_click(tile, &other)),
             2 => {
-                mouse.scene.select_tile(tile)?;
+                mouse.scene.select_actor(tile)?;
                 mouse.target_move_input(
                     &other,
                     &[NormalizedInputEvent::Key {

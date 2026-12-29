@@ -16,11 +16,6 @@ impl Outbox {
         session: &mut impl Stepper,
         command: &Command,
     ) -> Result<(), oteryn_session::SessionError> {
-        lock(&self.0).use_with_pending = matches!(
-            command.action,
-            oteryn_client_runtime::world_interaction::Action::UseOn(_)
-                | oteryn_client_runtime::world_interaction::Action::UseDefinitionOn(_)
-        );
         if !matches!(
             command.action,
             oteryn_client_runtime::world_interaction::Action::Look
@@ -45,7 +40,6 @@ impl Outbox {
         }
         let mut mailbox = lock(&self.0);
         mailbox.world_context.pending = false;
-        mailbox.use_with_pending = false;
         // The ordinary use owns the result; refresh advisory multiaction data afterwards.
         mailbox.bar_actions.item_cooldowns.clear();
         match result {

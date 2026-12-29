@@ -111,14 +111,7 @@ impl PlayView {
     fn touch_tile(&mut self, link: &PlayLink, tile: TileCoord) -> Result<(), BatchError> {
         match self.touch.mode {
             Some(0) => {
-                if self
-                    .scene
-                    .target_at(tile)
-                    .and_then(|target| target.entity)
-                    .is_some()
-                {
-                    self.click(tile)?;
-                }
+                self.attack_toggle_click(tile, link);
             }
             Some(1 | 3) => {
                 if self.touch.mode == Some(3) && self.use_with_click(tile, link) {
@@ -137,7 +130,7 @@ impl PlayView {
                 }
             }
             Some(2) => {
-                self.scene.select_tile(tile)?;
+                self.scene.select_actor(tile)?;
                 // Reuse Ctrl+F including visibility, generation and negotiated-capability checks.
                 if let Ok(code) = KeyCode::new(9) {
                     self.target_move_input(

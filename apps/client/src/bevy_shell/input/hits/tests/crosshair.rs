@@ -107,6 +107,7 @@ fn escape_cancels(prepare: Prepare) -> TestResult {
     // Escape also stops walking; only the click is under test here.
     let _ = sent_at_once(&mut f);
     press(&mut f, TILE, MouseButton::Left)?;
+    release(&mut f, TILE, MouseButton::Left)?;
     assert_eq!(sent(&mut f)?, walk_to_tile());
     Ok(())
 }

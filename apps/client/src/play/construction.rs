@@ -72,6 +72,7 @@ impl PlayView {
             entities: Vec::new(),
             appearances: Vec::new(),
             ground_items: Vec::new(),
+            other_floor_items: Vec::new(),
             combat_line: None,
             action_line: None,
             logout_line: None,

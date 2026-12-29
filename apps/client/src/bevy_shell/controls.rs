@@ -7,7 +7,7 @@ use super::{
     owner::HostOwner,
     ui::{Control, toolbar::open_toolbar},
 };
-use crate::{input::MouseActions, spell::SpellHotkeys};
+use crate::{input::MouseActions, play::MouseScheme, spell::SpellHotkeys};
 use oteryn_input_actions::{InputError, Modifier, NormalizedInputEvent, RepeatPolicy};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum ContainerTool {
@@ -36,7 +36,7 @@ pub(super) struct ContainerToolRequest {
 pub(super) struct Controls {
     pub(super) highscores_generation: Option<u64>,
     mouse: MouseActions,
-    classic: classic::ClassicClicks,
+    plain: classic::PlainClicks,
     spells: SpellHotkeys,
     satellite: bool,
     container_tool: Option<ContainerToolRequest>,
@@ -72,7 +72,7 @@ impl Controls {
         Ok(Self {
             highscores_generation: None,
             mouse: MouseActions::new()?,
-            classic: Default::default(),
+            plain: Default::default(),
             spells: SpellHotkeys::with_repeat_policy(RepeatPolicy::Ignore)?,
             satellite: false,
             container_tool: None,
@@ -128,7 +128,7 @@ impl HostOwner {
             return;
         }
         let _ = self.controls.mouse.route(&reset);
-        self.controls.classic = Default::default();
+        self.controls.plain = Default::default();
         // A release over a panel is not routed: end the held mouse atoms of the chords too.
         let chat = self
             .play
@@ -176,7 +176,7 @@ impl HostOwner {
         }
         let (routed, open) = self.settings.input_in_context(&controls, chat);
         let mut clicks = self.controls.mouse.route(&routed);
-        let released = self.controls.classic.route(&routed);
+        let released = self.controls.plain.route(&routed);
         let spells = self.controls.spells.route(&routed);
         let custom = self.settings.take_custom_actions();
         if open {
@@ -413,34 +413,42 @@ impl HostOwner {
             }
             return;
         }
-        let suppress_primary = play
+        let scheme = self.settings.preferences.controls.scheme;
+        let classic = scheme == MouseScheme::Classic;
+        // A gesture that pushed a creature, or a click that the screen in front took.
+        let pushed = play
             .view
             .world_pointer_input(&play.link, &routed)
             .unwrap_or(true);
-        if self.controls.classic.both() {
-            // The release of the primary button must not attack or push.
+        if classic && self.controls.plain.both() {
+            // The release of the primary button must not push.
             play.view.cancel_creature_drag();
         }
         play.view.observe_bar_pointer(&play.link);
         let mut context = None;
-        let scheme = self.settings.preferences.controls.scheme;
-        if scheme == crate::play::MouseScheme::Classic {
-            clicks.retain(|click| {
-                let plain = click.shortcut.is_none();
-                if plain {
-                    self.controls.classic.press(click.secondary);
-                }
-                !plain
-            });
-        }
-        let look = released.as_ref().is_some_and(|release| release.both);
+        let aiming = play.view.aiming(&play.link);
+        clicks.retain(|click| {
+            let plain = click.shortcut.is_none() && !click.open;
+            if plain {
+                self.controls.plain.press(click.secondary, aiming);
+            }
+            !plain
+        });
+        // The button can go down and up in one batch.
+        let at_once = self
+            .controls
+            .plain
+            .route(classic::PlainClicks::after_press(&routed));
+        let released = released.or(at_once);
+        let look = classic && released.as_ref().is_some_and(|release| release.both);
+        let talk = classic || self.settings.preferences.controls.talk_on_right_click;
         clicks.extend(released.map(|release| release.click));
         for click in clicks {
             if (click.secondary || look) && play.view.secondary_click_cancels_targeting(&play.link)
             {
                 continue;
             }
-            let Some(tile) = play.view.click_tile(click.x, click.y) else {
+            let Some(mut tile) = play.view.click_tile(click.x, click.y) else {
                 continue;
             };
             // Classic looks with both buttons together, whichever goes up first.
@@ -448,11 +456,17 @@ impl HostOwner {
                 play.view.modifier_click(tile, &play.link, Modifier::Shift);
                 continue;
             }
-            // Classic uses Ctrl with either button for the menu. Keep Ctrl+secondary
-            // available when a loot preference takes over the unmodified secondary click.
+            if click.open {
+                play.view.open_click(tile, &play.link);
+                continue;
+            }
+            // Classic uses Ctrl with either button for the menu, and so does the smart left
+            // click on anything but a container. Keep Ctrl+secondary available when a loot
+            // preference takes over the unmodified secondary click.
             if click.shortcut == Some(Modifier::Control)
-                && (scheme == crate::play::MouseScheme::Classic
-                    || (click.secondary && play.view.secondary_click_reserved_for_loot()))
+                && (classic
+                    || scheme == MouseScheme::LeftSmart && !play.view.container_at(tile)
+                    || click.secondary && play.view.secondary_click_reserved_for_loot())
             {
                 if !play.view.gameplay_input_blocked(&play.link) {
                     context = Some(tile);
@@ -460,25 +474,38 @@ impl HostOwner {
                 }
                 continue;
             }
-            if (click.secondary || !suppress_primary)
-                && play
-                    .view
-                    .loot_click(&play.link, tile, click.secondary, click.shortcut)
-            {
-                continue;
-            }
-            if let Some(modifier) = click.shortcut {
-                play.view.modifier_click(tile, &play.link, modifier);
-                continue;
-            }
-            if suppress_primary && !click.secondary {
+            let plain = click.shortcut.is_none();
+            if plain && pushed && !click.secondary {
                 continue;
             }
             let direct = matches!(
                 (scheme, click.secondary),
-                (crate::play::MouseScheme::Classic, true)
-                    | (crate::play::MouseScheme::LeftSmart, false)
+                (MouseScheme::Classic, true) | (MouseScheme::LeftSmart, false)
             );
+            if plain
+                && direct
+                && !aiming
+                && let Some(standing) = play.view.pressed_creature()
+            {
+                tile = standing;
+            }
+            if plain && click.secondary && talk && play.view.greet_click(tile, &play.link) {
+                continue;
+            }
+            if play
+                .view
+                .loot_click(&play.link, tile, click.secondary, click.shortcut, scheme)
+            {
+                continue;
+            }
+            if let Some(modifier) = click.shortcut {
+                if modifier == Modifier::Control && scheme == MouseScheme::LeftSmart {
+                    play.view.open_click(tile, &play.link);
+                } else {
+                    play.view.modifier_click(tile, &play.link, modifier);
+                }
+                continue;
+            }
             if click.secondary && play.view.gameplay_secondary_click(&play.link) {
                 continue;
             }
@@ -536,7 +563,7 @@ impl HostOwner {
     /// A shared popup may consume the OS release; clear its retained pointer state.
     pub(super) fn pointer_context_closed(&mut self) {
         self.controls.mouse.context_closed();
-        self.controls.classic = Default::default();
+        self.controls.plain = Default::default();
     }
 }
 

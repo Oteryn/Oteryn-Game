@@ -105,9 +105,12 @@ fn native_follow_uses_the_selected_generation_and_decodes_the_reply()
     let mut view = view()?.with_entities(vec![entity])?;
     view.click(TileCoord::new(101, 200))?;
     assert!(
-        view.inputs.is_empty(),
-        "selecting a friendly player must not attack"
+        view.inputs
+            .iter()
+            .all(|input| matches!(input, crate::play::Input::TargetWalk(_))),
+        "clicking a friendly player must not attack"
     );
+    view.inputs.clear();
     let (link, mut commands, outbox) = play_channel();
     outbox.target_move_initialize(true);
     let event = NormalizedInputEvent::Key {

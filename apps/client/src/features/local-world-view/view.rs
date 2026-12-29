@@ -149,6 +149,8 @@ impl PlayView {
         let world = World::from_live_map(map)?;
         let mut next = self.clone();
         next.ground_items = super::super::feature_0004_item_view_move::state::map_targets(map);
+        next.other_floor_items =
+            super::super::feature_0004_item_view_move::state::other_floor_targets(map);
         // Incremental windows do not replace same-floor spatial observations.
         if next.floor != map.header.origin.floor {
             next.place(map.header.origin);
@@ -272,6 +274,7 @@ impl PlayView {
             self.in_flight = false;
             self.scene.clear_target()?;
             self.ground_items.clear();
+            self.other_floor_items.clear();
             self.entities.clear();
             self.appearances.clear();
             self.markers.clear();

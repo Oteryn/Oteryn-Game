@@ -18,6 +18,10 @@ pub struct GameplayPreferences {
 
 #[cfg(any(test, bevy_shell))]
 const RIGHT_CLICK_LOOT: u8 = 1;
+#[cfg(any(test, bevy_shell))]
+const SHIFT_CLICK_LOOT: u8 = 2;
+#[cfg(any(test, bevy_shell))]
+const LEFT_CLICK_LOOT: u8 = 3;
 
 impl Default for GameplayPreferences {
     fn default() -> Self {
@@ -58,20 +62,49 @@ impl PlayView {
         }
     }
 
+    /// The looting click on something that is no corpse: a container opens, and what can be
+    /// carried goes to the backpack unless a creature stands on it.
+    #[cfg(bevy_shell)]
+    fn loot_item(&self, link: &PlayLink, tile: oteryn_renderer::TileCoord, open: bool) -> bool {
+        if self.container_at(tile) {
+            return open && self.open_click(tile, link);
+        }
+        let creature = self
+            .scene
+            .target_at(tile)
+            .is_some_and(|target| target.kind == crate::input::TargetKind::Entity);
+        !creature && self.pick_up(tile, link)
+    }
+
     #[cfg(any(test, bevy_shell))]
     pub(crate) fn loot_click(
-        &self,
+        &mut self,
         link: &PlayLink,
         tile: oteryn_renderer::TileCoord,
         secondary: bool,
         shortcut: Option<oteryn_input_actions::Modifier>,
+        scheme: crate::play::MouseScheme,
     ) -> bool {
+        use crate::play::MouseScheme;
+        use oteryn_input_actions::Modifier;
+        let classic = scheme == MouseScheme::Classic;
+        let mode = match self.preferences().gameplay.loot_click {
+            // Classic controls loot with the right button until the player chooses another way.
+            0 if classic => RIGHT_CLICK_LOOT,
+            mode => mode,
+        };
+        // There Shift+right opens what a plain right click loots.
+        #[cfg(bevy_shell)]
+        if classic && mode == RIGHT_CLICK_LOOT && secondary && shortcut == Some(Modifier::Shift) {
+            return !self.gameplay_input_blocked(link) && self.item_click(tile, link, scheme);
+        }
         if !matches!(
-            (self.preferences().gameplay.loot_click, secondary, shortcut),
+            (mode, secondary, shortcut),
             (RIGHT_CLICK_LOOT, true, None)
-                | (2, true, Some(oteryn_input_actions::Modifier::Shift))
-                | (3, false, None)
-        ) {
+                | (SHIFT_CLICK_LOOT, true, Some(Modifier::Shift))
+                | (LEFT_CLICK_LOOT, false, None)
+        ) && (scheme, secondary, shortcut) != (MouseScheme::LeftSmart, false, None)
+        {
             return false;
         }
         if !self.quick_loot_available(link) {
@@ -91,6 +124,12 @@ impl PlayView {
                 && row.position.floor == self.floor
                 && row.kind == oteryn_session::EntityKind::Corpse
         }) else {
+            // Classic controls also pick up a thing with the click that loots; the smart left
+            // click does so when nothing else can be done with it.
+            #[cfg(bevy_shell)]
+            if classic && matches!(mode, SHIFT_CLICK_LOOT | LEFT_CLICK_LOOT) {
+                return self.loot_item(link, tile, mode == LEFT_CLICK_LOOT);
+            }
             return false;
         };
         use oteryn_client_ui::quick_loot::Action;
@@ -130,7 +169,6 @@ impl PlayView {
         let mailbox = crate::play::mailbox::lock(&link.mailbox);
         mailbox.discovery.loot.selected
             && !mailbox.world_context.armed()
-            && !mailbox.use_with_pending
             && !mailbox.hireling_picking
     }
 

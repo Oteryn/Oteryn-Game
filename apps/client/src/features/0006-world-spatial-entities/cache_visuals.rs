@@ -27,6 +27,17 @@ impl PresentationCache {
             None
         }
     }
+    #[cfg(bevy_shell)]
+    pub(super) fn item_pickupable(&self, id: u16) -> bool {
+        self.assets.as_ref().is_some_and(|assets| {
+            assets
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .index
+                .get(u32::from(id))
+                .is_some_and(|item| item.pickupable)
+        })
+    }
     pub(super) fn item_multi_use(&self, id: u16) -> bool {
         self.assets.as_ref().is_some_and(|assets| assets.lock().unwrap_or_else(PoisonError::into_inner).index.get(u32::from(id)).is_some_and(|a| a.multi_use))
     }

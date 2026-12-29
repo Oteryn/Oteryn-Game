@@ -27,7 +27,12 @@ fn walking(
     outbox.bevy_target_walk_selected();
     Ok(())
 }
-fn monster(_: &crate::play::Outbox, _: &crate::play::PlayLink, view: &mut PlayView) -> TestResult {
+fn monster(
+    outbox: &crate::play::Outbox,
+    _: &crate::play::PlayLink,
+    view: &mut PlayView,
+) -> TestResult {
+    outbox.bevy_target_walk_selected();
     place(view, actor(EntityKind::Creature, MONSTER.0, MONSTER.1))
 }
 fn attack() -> Vec<PlayCommand> {
@@ -49,13 +54,16 @@ fn a_left_click_on_a_ground_tile_starts_the_walk_to_that_tile() -> TestResult {
 }
 
 #[test]
-fn a_plain_left_click_on_a_monster_attacks_it_on_release() -> TestResult {
+fn a_plain_left_click_on_a_monster_walks_to_it_on_release() -> TestResult {
     let mut f = fixture_with(1., false, false, monster)?;
     press(&mut f, MONSTER, MouseButton::Left)?;
     let early = sent(&mut f)?;
     assert!(early.is_empty(), "the press can still push: {early:?}");
     release(&mut f, MONSTER, MouseButton::Left)?;
-    assert_eq!(sent(&mut f)?, attack());
+    assert_eq!(
+        sent(&mut f)?,
+        vec![PlayCommand::TargetWalk(position(MONSTER.0, MONSTER.1))]
+    );
     Ok(())
 }
 
@@ -109,12 +117,15 @@ fn gliding(
 }
 
 #[test]
-fn a_gliding_creature_is_picked_on_its_destination_tile() -> TestResult {
+fn a_gliding_creature_is_attacked_on_both_tiles_of_its_step() -> TestResult {
     let destination = (MONSTER.0 + 1, MONSTER.1);
-    let mut f = fixture_with(1., false, false, gliding)?;
-    press(&mut f, destination, MouseButton::Left)?;
-    release(&mut f, destination, MouseButton::Left)?;
-    assert_eq!(sent(&mut f)?, attack());
+    for tile in [destination, MONSTER] {
+        let mut f = fixture_with(1., false, false, gliding)?;
+        hold(&mut f, ModifiersState::ALT);
+        press(&mut f, tile, MouseButton::Left)?;
+        release(&mut f, tile, MouseButton::Left)?;
+        assert_eq!(sent(&mut f)?, attack(), "{tile:?}");
+    }
 
     let mut f = fixture_with(1., false, false, gliding)?;
     press(&mut f, MONSTER, MouseButton::Left)?;
@@ -122,7 +133,7 @@ fn a_gliding_creature_is_picked_on_its_destination_tile() -> TestResult {
     assert_eq!(
         sent(&mut f)?,
         vec![PlayCommand::TargetWalk(position(MONSTER.0, MONSTER.1))],
-        "the tile it left is plain ground"
+        "a plain click walks"
     );
     Ok(())
 }
@@ -177,14 +188,9 @@ fn a_direct_click_on_an_npc_greets_it() -> TestResult {
         let mut f = fixture_with(1., false, false, talkative)?;
         scheme(&mut f, preset);
         press(&mut f, MONSTER, which)?;
-        if preset == MouseScheme::Classic {
-            let early = sent_at_once(&mut f);
-            assert!(
-                early.is_empty(),
-                "the other button can still join: {early:?}"
-            );
-            release(&mut f, MONSTER, which)?;
-        }
+        let early = sent_at_once(&mut f);
+        assert!(early.is_empty(), "the press alone acted: {early:?}");
+        release(&mut f, MONSTER, which)?;
         assert_eq!(
             sent_at_once(&mut f),
             vec![PlayCommand::NpcTalk(NpcTalkIntent {

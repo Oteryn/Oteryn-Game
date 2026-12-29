@@ -19,15 +19,10 @@ fn targeting_click_sends_one_command_without_walking_or_attacking() -> Result<()
     assert!(
         matches!(commands.try_recv(), Ok(crate::combat_input::PlayCommand::WorldContext(command)) if command.action == Action::UseOn(std::num::NonZeroU64::MIN) && command.target == Target::Position(ActorPosition {x:98,y:200,floor:0}))
     );
-    // While pending, the real primary-click route must consume the click too.
-    view.primary_click(TileCoord::new(99, 200), &link)?;
-    assert!(view.inputs.is_empty());
-    assert!(commands.try_recv().is_err());
-    super::super::mailbox::lock(&link.mailbox)
-        .world_context
-        .pending = false;
+    // The use is over for the player: the next click walks, also before the answer.
     view.primary_click(TileCoord::new(99, 200), &link)?;
     assert!(matches!(view.inputs.front(), Some(Input::TargetWalk(_))));
+    assert!(commands.try_recv().is_err());
     Ok(())
 }
 
@@ -55,7 +50,7 @@ fn escape_cancels_only_active_targeting_and_shutdown_clears_it() {
 }
 
 #[test]
-fn pending_and_self_targets_preserve_targeting_and_send_nothing() -> Result<(), BatchError> {
+fn a_use_with_click_goes_out_before_the_answer_to_the_last_click() -> Result<(), BatchError> {
     let view = view()?;
     let (link, mut commands, outbox) = play_channel();
     outbox.targeting_initialize(true);
@@ -66,17 +61,12 @@ fn pending_and_self_targets_preserve_targeting_and_send_nothing() -> Result<(), 
         mailbox.world_context.pending = true;
     }
     assert!(view.use_with_click(TileCoord::new(98, 200), &link));
-    assert!(commands.try_recv().is_err());
-    assert_eq!(
-        super::super::mailbox::lock(&link.mailbox)
-            .world_context
-            .targeting,
-        Some(source)
-    );
-    assert!(
-        link.world_context_feedback()
-            .is_some_and(|text| text.contains("waiting"))
-    );
+    assert!(matches!(
+        commands.try_recv(),
+        Ok(crate::combat_input::PlayCommand::WorldContext(command))
+            if command.action == Action::UseOn(source)
+    ));
+    assert!(!link.use_with_armed());
     Ok(())
 }
 
@@ -386,7 +376,10 @@ fn pending_look_does_not_consume_primary_click() -> Result<(), BatchError> {
     };
     view = view.with_entities(vec![creature])?;
     view.primary_click(TileCoord::new(101, 200), &link)?;
-    assert_eq!(view.inputs.front(), Some(&Input::Attack(creature.entity)));
+    assert_eq!(
+        view.inputs.front(),
+        Some(&Input::TargetWalk(creature.position))
+    );
     Ok(())
 }
 

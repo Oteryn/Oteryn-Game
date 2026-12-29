@@ -24,7 +24,7 @@ fn dialogue_selection_requires_visible_npc_and_current_floor() -> Result<(), Bat
     let mut view = view()?.with_entities(vec![npc])?;
     view.click(TileCoord::new(101, 200))?;
     assert_eq!(view.selected_npc(), Some(npc.entity));
-    assert!(view.inputs.is_empty());
+    assert!(matches!(view.inputs.front(), Some(Input::TargetWalk(_))));
     let mut view = view.with_entities(vec![WorldSpatialEntity {
         kind: EntityKind::Creature,
         ..npc

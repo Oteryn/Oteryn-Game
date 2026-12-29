@@ -41,13 +41,23 @@ impl Scene {
         let Some(picked) = pick_target(tile, &self.visible) else {
             return Ok(None);
         };
-        if picked.kind == TargetKind::Object && picked.item.is_some() {
-            self.cycle_stack(tile)?;
-            return Ok(self.target);
-        }
+        self.stack_depth = 0;
         self.target = Some(picked);
         self.rebuild_sprites()?;
         Ok(Some(picked))
+    }
+
+    /// Selects the actor on `tile` for the keys that act on it. Without one, an item chosen
+    /// from a stack is given up, and so every action takes the top thing again.
+    pub(crate) fn select_actor(&mut self, tile: TileCoord) -> Result<(), BatchError> {
+        let actor =
+            pick_target(tile, &self.visible).filter(|picked| picked.kind == TargetKind::Entity);
+        if actor.is_none() && self.target.is_none_or(|target| target.item.is_none()) {
+            return Ok(());
+        }
+        self.stack_depth = 0;
+        self.target = actor;
+        self.rebuild_sprites()
     }
 
     /// Select the next observed item even when an actor occupies the same cell.

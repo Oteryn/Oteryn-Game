@@ -15,7 +15,7 @@ fn click_on_empty_ground_queues_a_server_target() -> Result<(), BatchError> {
     );
     // Target walking never generates a client step.
     assert_eq!(view.next_step(), None);
-    // A click on the marker selects it and sets no goal.
+    // Nor does a click on the marker.
     let mut other = self::view()?;
     other.click(TileCoord::new(102, 199))?;
     assert_eq!(other.next_step(), None);
@@ -23,7 +23,7 @@ fn click_on_empty_ground_queues_a_server_target() -> Result<(), BatchError> {
 }
 
 #[test]
-fn only_a_creature_click_queues_an_attack() -> Result<(), BatchError> {
+fn a_plain_click_on_an_actor_walks_to_it() -> Result<(), BatchError> {
     let actor = |kind, x, id: u8| WorldSpatialEntity {
         motion: None,
         display_name: None,
@@ -47,13 +47,26 @@ fn only_a_creature_click_queues_an_attack() -> Result<(), BatchError> {
     let mut view = view()?.with_entities(vec![creature, actor(EntityKind::Npc, 99, 2)])?;
     // Player and marker, the creature with its two health quads, and the NPC without a bar.
     assert_eq!(view.scene().sprites().len(), 2 + 3 + 1);
-    view.click(TileCoord::new(99, 200))?;
-    assert!(view.inputs.is_empty());
-    view.click(TileCoord::new(101, 200))?;
+    for x in [99, 101] {
+        view.click(TileCoord::new(x, 200))?;
+        assert_eq!(
+            view.inputs.iter().copied().collect::<Vec<_>>(),
+            vec![Input::TargetWalk(ActorPosition {
+                x,
+                y: 200,
+                floor: 0
+            })]
+        );
+    }
+    // The keys that act on an actor use the clicked one.
     assert_eq!(
-        view.inputs.iter().copied().collect::<Vec<_>>(),
-        vec![Input::Attack(creature.entity)]
+        view.scene().target().and_then(|target| target.entity),
+        Some(creature.entity)
     );
+    // OTClient sends nothing for the own tile.
+    view.inputs.clear();
+    view.click(view.own())?;
+    assert!(view.inputs.is_empty());
     Ok(())
 }
 
@@ -81,7 +94,7 @@ fn creature_click_dispatches_attack_and_reduces_the_report() -> Result<(), Batch
     };
     let mut view = view()?.with_entities(vec![entity])?;
     let (link, mut commands, outbox) = play_channel();
-    view.click(TileCoord::new(101, 200))?;
+    assert!(view.attack_toggle_click(TileCoord::new(101, 200), &link));
     assert_eq!(view.tick(&link), Ok(()));
     assert_eq!(
         commands.try_recv(),
@@ -359,8 +372,13 @@ fn world_context_npc_is_inspectable_without_becoming_attackable() -> Result<(), 
         .world_context(TileCoord::new(101, 200), &link)
         .ok_or(BatchError::InvalidView)?;
     assert_eq!(menu.target, Target::Creature(entity.entity));
+    assert!(!view.attack_toggle_click(TileCoord::new(101, 200), &link));
     view.click(TileCoord::new(101, 200))?;
-    assert!(view.inputs.is_empty());
+    assert!(
+        view.inputs
+            .iter()
+            .all(|input| matches!(input, Input::TargetWalk(_)))
+    );
     Ok(())
 }
 
@@ -541,8 +559,45 @@ fn control_click_cases(cases: &[(bool, bool, bool)]) -> Result<(), Box<dyn std::
             matches!(rx.try_recv()?,crate::combat_input::PlayCommand::WorldContext(cmd) if cmd.action==Action::Use && matches!(cmd.target,Target::Object(_)))
         );
         // `false` would send the click on to the plain left click, which walks away.
+        // Nor does a click before the answer: it goes out too.
         assert!(world.direct_click(at, &link, scheme));
+        assert!(matches!(
+            rx.try_recv()?,
+            crate::combat_input::PlayCommand::WorldContext(command)
+                if command.action == Action::Use
+        ));
         assert!(rx.try_recv().is_err());
+        // Such a thing has no handle to aim with: Ctrl+click only uses it.
+        assert!(world.modifier_click(at, &link, Modifier::Control));
+        assert!(!link.use_with_armed());
+        assert!(matches!(
+            rx.try_recv()?,
+            crate::combat_input::PlayCommand::WorldContext(command)
+                if command.action == Action::Use
+        ));
+
+        if scheme == crate::play::MouseScheme::LeftSmart {
+            // Nothing can be done with a plain thing but take one piece of it.
+            let plain = index
+                .iter()
+                .filter(|item| item.pickupable)
+                .filter_map(|item| u16::try_from(item.id).ok())
+                .find(|id| world.scene().smart_item_action(*id).is_none())
+                .ok_or("plain appearance")?;
+            map.tiles[0].items[0].appearance_id = plain;
+            map.tiles[0].items[0].origin =
+                oteryn_session::world_map::MapOrigin::Handle(std::num::NonZeroU64::MIN);
+            world.set_live_map(&map)?;
+            assert!(world.direct_click(at, &link, scheme));
+            let request = link
+                .fixture_item_move(&rx.try_recv()?)
+                .ok_or("item move")?;
+            assert_eq!(request.source, std::num::NonZeroU64::MIN);
+            assert_eq!(
+                request.destination,
+                oteryn_session::ItemMoveDestination::MainBackpack
+            );
+        }
     }
     for &(entity_item, multi_use, map_present) in cases {
         let mut view = view()?;
@@ -862,4 +917,12 @@ fn vanished_secret_chamber_blossom_requires_its_new_native_handle()
     ));
     assert!(commands.try_recv().is_err());
     Ok(())
+}
+
+#[cfg(bevy_shell)]
+impl PlayView {
+    /// Selects the actor on `tile` as a click on it does, without the walk.
+    pub(crate) fn bevy_select_actor(&mut self, tile: TileCoord) -> Result<(), BatchError> {
+        self.scene.select_actor(tile)
+    }
 }

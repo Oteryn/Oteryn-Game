@@ -186,20 +186,20 @@ fn assert_shifted_loot_click(handles_selected: bool) -> Result<(), Box<dyn std::
         },
     }]);
     play.tick(&link).map_err(|_| "tick")?;
-    assert!(!play.loot_click(&link, tile, true, None));
+    assert!(!play.loot_click(&link, tile, true, None, crate::play::MouseScheme::Regular));
     crate::play::mailbox::lock(&link.mailbox).hireling_picking = true;
     assert!(!play.loot_click(
         &link,
         tile,
         true,
-        Some(oteryn_input_actions::Modifier::Shift)
+        Some(oteryn_input_actions::Modifier::Shift), crate::play::MouseScheme::Regular
     ));
     crate::play::mailbox::lock(&link.mailbox).hireling_picking = false;
     assert!(play.loot_click(
         &link,
         tile,
         true,
-        Some(oteryn_input_actions::Modifier::Shift)
+        Some(oteryn_input_actions::Modifier::Shift), crate::play::MouseScheme::Regular
     ));
     let crate::combat_input::PlayCommand::ServerMechanic(command) = commands.try_recv()? else {
         return Err("loot command".into());
@@ -231,7 +231,7 @@ fn assert_shifted_loot_click(handles_selected: bool) -> Result<(), Box<dyn std::
         &link,
         tile,
         true,
-        Some(oteryn_input_actions::Modifier::Shift)
+        Some(oteryn_input_actions::Modifier::Shift), crate::play::MouseScheme::Regular
     ));
     assert!(commands.try_recv().is_err());
     Ok(())
@@ -269,7 +269,7 @@ fn loot_click_finds_the_corpse_under_a_creature() -> Result<(), Box<dyn std::err
     };
     outbox.entities(vec![row(1, EntityKind::Corpse), row(2, EntityKind::Creature)]);
     play.tick(&link).map_err(|_| "tick")?;
-    assert!(play.loot_click(&link, tile, true, Some(oteryn_input_actions::Modifier::Shift)));
+    assert!(play.loot_click(&link, tile, true, Some(oteryn_input_actions::Modifier::Shift), crate::play::MouseScheme::Regular));
     Ok(())
 }
 

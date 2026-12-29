@@ -155,6 +155,7 @@ fn native_drag_cancels_on_focus_loss_or_stale_target_and_decodes_refusal()
     assert!(commands.try_recv().is_err());
     let [x, y] = view.scene.view().tile_to_screen(TileCoord::new(102, 200));
     view.creature_drag.source = Some((TileCoord::new(101, 200), 0, Some(target)));
+    view.creature_drag.dragged = true;
     view.world_pointer_input(
         &link,
         &[

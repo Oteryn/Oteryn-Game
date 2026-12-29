@@ -279,13 +279,14 @@ fn echo_portal_click_walks_and_reward_remains_in_native_container()
         portal_quads,
         "walking does not erase the server map"
     );
-    // Ordinary handled items on the same tile remain selectable.
+    // Ordinary handled items do not swallow it either, and remain selectable.
     let mut ordinary = decoded.clone();
     ordinary.tiles[0].items[0].appearance_id = 42;
     play.inputs.clear();
     play.set_live_map(&ordinary)?;
     play.click(TileCoord::new(101, 200))?;
-    assert!(play.inputs.is_empty());
+    assert!(matches!(play.inputs.back(), Some(Input::TargetWalk(_))));
+    play.scene.cycle_stack(TileCoord::new(101, 200))?;
     assert!(
         play.scene()
             .target()

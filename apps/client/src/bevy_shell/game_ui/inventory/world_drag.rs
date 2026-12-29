@@ -53,7 +53,10 @@ fn same_binding(a: GroundItem, b: GroundItem) -> bool {
                 item: bi,
             },
         ) => {
-            a == b
+            // The window moves with every own step; the item stays the same one.
+            a.content_generation == b.content_generation
+                && a.bundle_digest == b.bundle_digest
+                && a.reset_epoch == b.reset_epoch
                 && ap == bp
                 && ai.definition == bi.definition
                 && ai.sub_type == bi.sub_type

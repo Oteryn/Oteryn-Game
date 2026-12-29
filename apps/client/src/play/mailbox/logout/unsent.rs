@@ -155,7 +155,6 @@ impl Mailbox {
                 }
             }
             PlayCommand::WorldContext(_) => {
-                self.use_with_pending = false;
                 if std::mem::take(&mut self.world_context.pending) {
                     self.world_context.set_feedback(text.into(), Instant::now());
                 }

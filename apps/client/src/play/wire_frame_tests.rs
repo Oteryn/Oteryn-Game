@@ -314,8 +314,8 @@ fn a_world_context_command_keeps_its_native_selection_and_carries_the_raw_frame(
 }
 
 #[test]
-fn definition_use_keeps_second_click_pending_until_reply() -> Result<(), Box<dyn std::error::Error>>
-{
+fn a_click_during_the_answer_to_a_definition_use_is_an_ordinary_one()
+-> Result<(), Box<dyn std::error::Error>> {
     let (link, mut commands, outbox) = play_channel();
     let view = crate::play::tests::view()?;
     let mut session = Recorder {
@@ -340,11 +340,15 @@ fn definition_use_keeps_second_click_pending_until_reply() -> Result<(), Box<dyn
             _ = &mut reply => panic!("test peer should yield before replying"),
             () = std::future::ready(()) => {}
         }
-        assert!(view.use_with_click(oteryn_renderer::TileCoord::new(101, 200), &link));
+        assert!(!view.use_with_click(oteryn_renderer::TileCoord::new(101, 200), &link));
         assert!(commands.try_recv().is_err());
         reply.await
     })??;
-    assert!(!crate::play::mailbox::lock(&link.mailbox).use_with_pending);
+    assert!(
+        !crate::play::mailbox::lock(&link.mailbox)
+            .world_context
+            .pending
+    );
     Ok(())
 }
 

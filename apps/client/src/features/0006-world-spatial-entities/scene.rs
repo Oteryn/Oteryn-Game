@@ -59,6 +59,10 @@ impl Scene {
     ) -> Option<oteryn_client_ui::world_interaction::menu::Action> {
         self.cache.smart_item_action(id)
     }
+    #[cfg(bevy_shell)]
+    pub(crate) fn item_pickupable(&self, id: u16) -> bool {
+        self.cache.item_pickupable(id)
+    }
     pub(crate) fn item_multi_use(&mut self, id: u16) -> bool {
         self.cache.begin(
             self.world.atlas(),

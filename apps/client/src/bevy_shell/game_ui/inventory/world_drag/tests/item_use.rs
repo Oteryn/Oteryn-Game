@@ -209,9 +209,9 @@ async fn play_item_use(fishing: bool) -> Result<(), peer::Error> {
             route(&mut app, viewport, point, motion(point)?).map_err(|e| e.to_string())?;
             route(&mut app, viewport, point, button(ButtonState::Pressed))
                 .map_err(|e| e.to_string())?;
-            assert!(!play_link(&app)?.use_with_armed());
             route(&mut app, viewport, point, button(ButtonState::Released))
                 .map_err(|e| e.to_string())?;
+            assert!(!play_link(&app)?.use_with_armed());
         }
         while play_link(&app)?
             .world_context_feedback()

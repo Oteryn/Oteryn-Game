@@ -331,6 +331,7 @@ impl PlayView {
         self.entities.clear();
         self.appearances.clear();
         self.ground_items.clear();
+        self.other_floor_items.clear();
         self.markers.clear();
         self.visuals.clear();
         self.sounds.clear();

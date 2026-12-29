@@ -857,7 +857,7 @@ fn recovery_logout_discards_world_input(input: WorldInput) -> Result {
         ])?;
         view.use_shared_frontend();
         if matches!(input, WorldInput::Follow) {
-            view.click(tile)?;
+            view.bevy_select_actor(tile)?;
         }
         app.world_mut()
             .non_send_mut::<HostOwner>()
@@ -893,8 +893,12 @@ fn recovery_logout_discards_world_input(input: WorldInput) -> Result {
                     false,
                 );
             }
-            WorldInput::Walk | WorldInput::Attack => {
+            WorldInput::Walk => {
                 owner.play.as_mut().ok_or("play")?.view.click(tile)?;
+            }
+            WorldInput::Attack => {
+                let play = owner.play.as_ref().ok_or("play")?;
+                assert!(!play.view.attack_toggle_click(tile, &play.link));
             }
         }
     }

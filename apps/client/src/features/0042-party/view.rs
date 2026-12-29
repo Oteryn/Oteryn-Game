@@ -202,11 +202,6 @@ impl crate::play::PlayView {
         use oteryn_client_runtime::world_interaction::Target;
 
         let mut mailbox = lock(&link.mailbox);
-        if mailbox.world_context.pending
-            && (mailbox.use_with_pending || mailbox.world_context.targeting_action().is_some())
-        {
-            return true;
-        }
         let Some(action) = mailbox.world_context.targeting_action() else {
             return false;
         };

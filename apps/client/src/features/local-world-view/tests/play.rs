@@ -401,7 +401,7 @@ fn floor_replacement_preserves_ground_item_targets_without_extra_glyphs() -> Res
     assert_eq!(view.map_center(), (101, 200, 8));
     // The map placeholder and player are drawn; item targets add no marker glyph.
     assert_eq!(view.scene().sprites().len(), 2);
-    view.click(TileCoord::new(102, 200))?;
+    view.scene.cycle_stack(TileCoord::new(102, 200))?;
     let selected = view.scene().target().and_then(|target| target.item);
     assert_eq!(selected.map(|item| item.floor()), Some(8));
     assert_eq!(selected.map(|item| item.quantity()), Some(7));
@@ -432,7 +432,7 @@ fn repeated_tile_selection_uses_the_lower_server_ordinal_and_revision() -> Resul
     let digest = map.header.bundle_digest;
     view.apply_pushed(&Pushed { map: Some(Box::new(map)), ..Pushed::default() })?;
     for (ordinal, revision) in [(2, 11), (1, 37), (2, 11)] {
-        view.click(at)?;
+        view.scene.cycle_stack(at)?;
         let Some(Target::Object(target)) = view.world_context_target_for(at, true) else {
             return Err(BatchError::InvalidView);
         };
@@ -458,11 +458,11 @@ fn stack_cycle_passes_identical_display_items_after_a_rebuild() -> Result<(), Ba
     tile.items.extend([coin, coin]);
     view.set_live_map(&map)?;
     for _ in 0..2 {
-        view.click(at)?;
+        view.scene.cycle_stack(at)?;
         assert!(view.world_context_target_for(at, true).is_none());
         view.rebuild()?;
     }
-    view.click(at)?;
+    view.scene.cycle_stack(at)?;
     assert!(matches!(view.world_context_target_for(at, true), Some(Target::Object(target)) if target.expected_revision == 37));
     Ok(())
 }

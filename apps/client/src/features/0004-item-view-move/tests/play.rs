@@ -17,7 +17,12 @@ fn live_ground_item_identity_reaches_click_and_is_removed_with_tile() -> Result<
         vec![map_event(map.header, map.tiles.clone(), vec![])],
     );
     view.apply_pushed(&pushed)?;
+    // A plain click walks onto the item; the stack click selects it.
     view.click(TileCoord::new(101, 200))?;
+    assert_eq!(view.scene().target(), None);
+    assert!(matches!(view.inputs.back(), Some(Input::TargetWalk(_))));
+    view.inputs.clear();
+    view.scene.cycle_stack(TileCoord::new(101, 200))?;
     let selected = view.scene().target().and_then(|target| target.item);
     assert_eq!(selected.map(|item| item.definition()), Some(1));
     assert_eq!(selected.map(|item| item.quantity()), Some(7));

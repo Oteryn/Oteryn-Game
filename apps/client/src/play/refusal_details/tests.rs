@@ -306,7 +306,8 @@ fn native_steps_replace_stop_and_follow_feedback_in_both_hud_layouts() -> Result
                 assert!(!view.compact_hud_status(None).contains("Movement accepted"));
                 assert!(view.hud_status().contains("The way is blocked."));
 
-                view.click(oteryn_renderer::TileCoord::new(101, 200))?;
+                view.scene
+                    .select_actor(oteryn_renderer::TileCoord::new(101, 200))?;
                 assert!(view.target_move_input(
                     &link,
                     &[NormalizedInputEvent::Key {

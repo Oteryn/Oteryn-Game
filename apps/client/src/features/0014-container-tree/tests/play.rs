@@ -23,7 +23,7 @@ fn ground_container_projection_uses_only_the_selected_live_handle()
     map.tiles[0].items[0].origin = MapOrigin::Handle(42.try_into()?);
     let mut play = view()?;
     play.set_live_map(&map)?;
-    play.click(TileCoord::new(101, 200))?;
+    play.scene.cycle_stack(TileCoord::new(101, 200))?;
     let (link, mut commands, outbox) = play_channel();
     outbox.container_initialize(Some(Default::default()));
     let key = oteryn_input_actions::NormalizedInputEvent::Key {
@@ -375,7 +375,7 @@ impl crate::play::PlayView {
         map.tiles[0].items[0].origin = oteryn_session::world_map::MapOrigin::Handle(handle);
         let mut play = view()?;
         play.set_live_map(&map)?;
-        play.click(TileCoord::new(101, 200))?;
+        play.scene.cycle_stack(TileCoord::new(101, 200))?;
         outbox.container_initialize(Some(Default::default()));
         Ok(play)
     }

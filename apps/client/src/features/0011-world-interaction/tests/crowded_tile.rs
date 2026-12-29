@@ -33,9 +33,10 @@ fn used(served: &mut Served, view: &mut PlayView, link: &PlayLink) -> Result<u8,
         })
         .map_err(debug)?;
         if sent == intent {
-            // No menu opens while the server works on the use.
-            served.tick_until("the use", view, link, |view| {
-                view.world_context(spot, link).is_some()
+            served.tick_until("the use", view, link, |_| {
+                !crate::play::mailbox::lock(&link.mailbox)
+                    .world_context
+                    .pending
             })?;
             return Ok(ordinal);
         }

@@ -1,4 +1,4 @@
-//! A primary-button gesture becomes a click on release or a creature push on another tile.
+//! A primary-button gesture that moves the pointer pushes a creature; any other one is a click.
 use crate::play::{PlayLink, PlayView, mailbox::lock};
 use oteryn_client_runtime::server_mechanic::ServerMechanicCommand;
 use oteryn_input_actions::{ButtonState, Modifiers, MouseButton, NormalizedInputEvent};
@@ -24,10 +24,29 @@ impl PlayView {
         }
         let mut consumed = false;
         for event in events {
+            if let NormalizedInputEvent::MouseButton {
+                button,
+                state: ButtonState::Pressed,
+                modifiers,
+            } = event
+                && *modifiers == Modifiers::NONE
+                && [MouseButton::PRIMARY, MouseButton::SECONDARY].contains(button)
+            {
+                if *button == MouseButton::PRIMARY {
+                    self.creature_drag.start = self.creature_drag.pointer;
+                    self.creature_drag.dragged = false;
+                }
+                self.creature_drag.pressed = self
+                    .creature_drag
+                    .pointer
+                    .and_then(|(x, y)| self.click_tile(x, y))
+                    .and_then(|tile| self.attack_target(tile, link))
+                    .map(|(target, _)| target);
+            }
             match event {
                 NormalizedInputEvent::PointerMoved { position, .. } => {
-                    self.creature_drag.pointer =
-                        Some((f64::from(position.x().get()), f64::from(position.y().get())));
+                    self.creature_drag
+                        .follow((f64::from(position.x().get()), f64::from(position.y().get())));
                 }
                 NormalizedInputEvent::FocusChanged { focused: false }
                 | NormalizedInputEvent::CaptureChanged { captured: false }
@@ -43,7 +62,6 @@ impl PlayView {
                         .and_then(|(x, y)| self.click_tile(x, y));
                     let mailbox = lock(&link.mailbox);
                     let blocked = mailbox.world_input_blocked()
-                        || mailbox.world_context.pending
                         || mailbox.world_context.armed()
                         || self.cursor_spell.is_some();
                     drop(mailbox);
@@ -70,13 +88,15 @@ impl PlayView {
                                     .map(|entity| entity.entity);
                                 target.map(|target| (tile, self.floor, Some(target)))
                             });
-                            consumed |= self.creature_drag.source.is_some();
                         }
                         ButtonState::Released => {
-                            let Some((source, floor, target)) = self.creature_drag.source.take()
-                            else {
+                            let Some((_, floor, target)) = self.creature_drag.source.take() else {
                                 continue;
                             };
+                            // The map scrolls under a still pointer: only a moved one drags.
+                            if !self.creature_drag.dragged {
+                                continue;
+                            }
                             consumed = true;
                             let Some(tile) = tile else {
                                 continue;
@@ -84,17 +104,14 @@ impl PlayView {
                             if floor != self.floor || *modifiers != Modifiers::NONE {
                                 continue;
                             }
-                            if source == tile {
-                                self.primary_click(tile, link)?;
-                            } else if let Some(target) = target {
+                            if let Some(target) = target {
+                                // It is pushed from where it stands now, not from where it stood
+                                // when the button went down.
                                 let valid = self.entities.iter().any(|entity| {
                                     entity.entity == target
-                                        && entity.position
-                                            == ActorPosition {
-                                                x: source.x,
-                                                y: source.y,
-                                                floor,
-                                            }
+                                        && entity.position.floor == floor
+                                        && TileCoord::new(entity.position.x, entity.position.y)
+                                            != tile
                                 });
                                 let (selected, stop_walk) = {
                                     let mailbox = lock(&link.mailbox);
@@ -117,11 +134,7 @@ impl PlayView {
                                     );
                                     self.steps.wanted = None;
                                     self.inputs.retain(|input| {
-                                        !matches!(
-                                            input,
-                                            crate::play::Input::Attack(_)
-                                                | crate::play::Input::TargetWalk(_)
-                                        )
+                                        !matches!(input, crate::play::Input::TargetWalk(_))
                                     });
                                     let intent = CreaturePushIntent {
                                         target,
@@ -156,6 +169,15 @@ impl PlayView {
 }
 
 impl PlayView {
+    /// Where the creature under the last pressed button stands now. The player and the creature
+    /// can have walked on before the button goes up.
+    #[cfg(bevy_shell)]
+    pub(crate) fn pressed_creature(&mut self) -> Option<TileCoord> {
+        let target = self.creature_drag.pressed.take()?;
+        self.context_creature_position(target)
+            .map(|position| TileCoord::new(position.x, position.y))
+    }
+
     /// The held primary button starts no attack or push when it goes up.
     #[cfg(bevy_shell)]
     pub(crate) fn cancel_creature_drag(&mut self) {
@@ -167,8 +189,8 @@ impl PlayView {
         for event in events {
             match event {
                 NormalizedInputEvent::PointerMoved { position, .. } => {
-                    self.creature_drag.pointer =
-                        Some((f64::from(position.x().get()), f64::from(position.y().get())))
+                    self.creature_drag
+                        .follow((f64::from(position.x().get()), f64::from(position.y().get())));
                 }
                 NormalizedInputEvent::FocusChanged { focused: false }
                 | NormalizedInputEvent::CaptureChanged { captured: false }

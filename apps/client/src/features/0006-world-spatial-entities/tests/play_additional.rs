@@ -53,7 +53,7 @@ fn skinning_decoded_stationary_corpse_updates_native_look_target()
     let mut play = view()?;
     play.tick(&link).map_err(|e| format!("{e:?}"))?;
     let tile = TileCoord::new(position.x, position.y);
-    play.click(tile)?;
+    play.scene.cycle_stack(tile)?;
     let current = play
         .scene()
         .target()
@@ -83,7 +83,7 @@ fn skinning_decoded_stationary_corpse_updates_native_look_target()
     assert_eq!(decoded.update[0].position, position);
     outbox.entities(decoded.update);
     play.tick(&link).map_err(|e| format!("{e:?}"))?;
-    play.click(tile)?;
+    play.scene.cycle_stack(tile)?;
     let current = play
         .scene()
         .target()

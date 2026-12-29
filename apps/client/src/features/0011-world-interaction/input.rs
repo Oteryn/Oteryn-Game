@@ -1,10 +1,8 @@
-use crate::input::Targetable;
-use crate::play::{Input, PlayView};
+use crate::play::PlayView;
 use oteryn_renderer::{BatchError, TileCoord};
 
 impl PlayView {
-    /// A click on `tile`: a drawn object or actor is selected, any other tile becomes the walk
-    /// goal.
+    /// A plain click on `tile` walks there, whatever lies or stands on it, as in OTClient.
     pub fn click(&mut self, tile: TileCoord) -> Result<(), BatchError> {
         if self.death.dead || crate::play::feature_0450_server_modal::view::active() {
             return Ok(());
@@ -12,29 +10,11 @@ impl PlayView {
         if self.cast_at_cursor(tile) {
             return Ok(());
         }
-        match self.scene.select_tile(tile)? {
-            None => self.walk_to(tile),
-            Some(Targetable {
-                entity: Some(target),
-                ..
-            }) => {
-                if self.entities.iter().any(|entity| {
-                    entity.entity == target && entity.kind == oteryn_session::EntityKind::Creature
-                }) {
-                    self.queue(Input::Attack(target));
-                }
-            }
-            Some(_) => {}
-        }
+        // The keys that follow or address an actor use the one clicked last.
+        self.scene.select_actor(tile)?;
+        self.walk_to(tile);
         Ok(())
     }
-}
-
-pub(in crate::play) fn send_attack(
-    link: &crate::play::PlayLink,
-    target: oteryn_session::EntityRef,
-) {
-    link.request_combat(crate::combat_input::CombatCommand::Attack(target));
 }
 
 use crate::play::{PlayLink, mailbox::lock};
@@ -49,9 +29,6 @@ impl PlayView {
     ) -> Option<Menu> {
         self.context_creature_position(target)?;
         let mailbox = lock(&link.mailbox);
-        if mailbox.world_context.pending {
-            return None;
-        }
         let menu = Menu::new(
             oteryn_client_runtime::world_interaction::Target::Creature(target),
             mailbox.world_context.look,
@@ -122,9 +99,6 @@ impl PlayView {
     ) -> Option<Menu> {
         let target = self.world_context_target_for(tile, prefer_item)?;
         let mailbox = lock(&link.mailbox);
-        if mailbox.world_context.pending {
-            return None;
-        }
         let mut menu = Menu::new(
             target,
             mailbox.world_context.look,
@@ -180,7 +154,7 @@ impl PlayView {
             }
         }
         let mut mailbox = lock(&link.mailbox);
-        if mailbox.logout_pending() || mailbox.world_context.pending {
+        if mailbox.logout_pending() || mailbox.scope_pending {
             return false;
         }
         let mut position = menu.tile.map(|tile| oteryn_session::ActorPosition {
@@ -272,9 +246,10 @@ impl PlayView {
             mailbox.world_context.rune_targeting = action == Action::UseRune;
             return true;
         }
-        if link
-            .commands
-            .send(crate::combat_input::PlayCommand::WorldContext(Command {
+        send_world_context(
+            &mut mailbox,
+            link,
+            Command {
                 target: menu.target.clone(),
                 action,
                 selection: position.map(|position| {
@@ -283,18 +258,32 @@ impl PlayView {
                         binding: menu.binding,
                     }
                 }),
-            }))
-            .is_err()
-        {
-            return false;
-        }
-        mailbox.world_context.pending = true;
-        mailbox
-            .world_context
-            .set_feedback(tr!("Waiting for server").into(), std::time::Instant::now());
-        true
+            },
+        )
     }
 }
+
+/// Every click is sent, also while the server answers the last one; the text of the last answer
+/// stays.
+fn send_world_context(
+    mailbox: &mut crate::play::mailbox::Mailbox,
+    link: &PlayLink,
+    command: Command,
+) -> bool {
+    if link
+        .commands
+        .send(crate::combat_input::PlayCommand::WorldContext(command))
+        .is_err()
+    {
+        return false;
+    }
+    mailbox.world_context.pending = true;
+    mailbox
+        .world_context
+        .set_feedback(tr!("Waiting for server").into(), std::time::Instant::now());
+    true
+}
+
 impl PlayLink {
     pub fn world_context_feedback(&self) -> Option<String> {
         lock(&self.mailbox)
@@ -321,18 +310,65 @@ impl PlayView {
         {
             return true;
         }
-        if let Some(npc) = self.npc_at(tile) {
-            return self
-                .own()
-                .x
-                .abs_diff(tile.x)
-                .max(self.own().y.abs_diff(tile.y))
-                <= 3
-                && self.greet_npc(link, npc);
-        }
-        if self.attack_toggle_click(tile, link) {
+        if self.greet_click(tile, link) {
             return true;
         }
+        if scheme == crate::play::MouseScheme::Classic && self.npc_at(tile).is_some() {
+            // Too far to talk to, and nobody attacks an NPC.
+            return true;
+        }
+        self.attack_toggle_click(tile, link) || self.item_click(tile, link, scheme)
+    }
+
+    /// Greets the NPC on `tile` when it is near enough to hear it.
+    #[cfg(bevy_shell)]
+    pub(crate) fn greet_click(&self, tile: TileCoord, link: &PlayLink) -> bool {
+        !self.gameplay_input_blocked(link)
+            && self.own().x.abs_diff(tile.x).max(self.own().y.abs_diff(tile.y)) <= 3
+            && self
+                .npc_at(tile)
+                .is_some_and(|npc| self.greet_npc(link, npc))
+    }
+
+    /// Whether the top item of `tile` is a container or a corpse.
+    #[cfg(bevy_shell)]
+    pub(crate) fn container_at(&self, tile: TileCoord) -> bool {
+        self.scene.item_target_at(tile).is_some_and(|item| {
+            let corpse = matches!(item, crate::play::GroundItem::Entity { reference, .. }
+                if self.entities.iter().any(|entity| {
+                    entity.entity == reference
+                        && entity.kind == oteryn_session::EntityKind::Corpse
+                }));
+            corpse
+                || self.scene.smart_item_action(self.ground_appearance(item)) == Some(Action::Open)
+        })
+    }
+
+    /// Opens the container or corpse on `tile`, also below a creature.
+    #[cfg(bevy_shell)]
+    pub(crate) fn open_click(&self, tile: TileCoord, link: &PlayLink) -> bool {
+        if self.gameplay_input_blocked(link) || !self.container_at(tile) {
+            return false;
+        }
+        self.world_context_for(tile, link, true)
+            .is_some_and(|menu| {
+                let action = if menu.entries.iter().any(|(_, entry)| *entry == Action::Open) {
+                    Action::Open
+                } else {
+                    Action::Use
+                };
+                self.world_context_choose(link, &menu, action)
+            })
+    }
+
+    /// Uses or opens the top item of `tile`, or in the smart scheme picks it up or walks there.
+    #[cfg(bevy_shell)]
+    pub(crate) fn item_click(
+        &mut self,
+        tile: TileCoord,
+        link: &PlayLink,
+        scheme: crate::play::MouseScheme,
+    ) -> bool {
         let Some(item) = self.scene.item_target_at(tile) else {
             return false;
         };
@@ -341,28 +377,90 @@ impl PlayView {
             (crate::play::MouseScheme::Classic, Some(Action::Look) | None) => Action::Use,
             (_, Some(action)) => action,
             (_, None) => {
-                self.walk_to(tile);
+                if !self.pick_up(tile, link) {
+                    self.walk_to(tile);
+                }
                 return true;
             }
         };
-        // The first click is still with the server. A refused repeat would fall through to the
-        // plain left click, which walks to the tile instead.
-        if lock(&link.mailbox).world_context.pending {
-            return true;
-        }
         self.world_context_for(tile, link, true)
             .is_some_and(|menu| {
-                let action = if action == Action::UseWith
-                    && matches!(
-                        menu.target,
-                        oteryn_client_runtime::world_interaction::Target::Object(_)
-                    ) {
+                let action = if action == Action::UseWith && use_only(&menu) {
                     Action::Use
                 } else {
                     action
                 };
                 self.world_context_choose(link, &menu, action)
             })
+    }
+
+    /// Takes one piece of the top item of `tile` to the backpack, when it can be carried.
+    #[cfg(bevy_shell)]
+    pub(crate) fn pick_up(&self, tile: TileCoord, link: &PlayLink) -> bool {
+        let (Some(binding), Some(item)) =
+            (self.item_drag_binding(tile), self.item_drag_source(tile))
+        else {
+            return false;
+        };
+        if self.gameplay_input_blocked(link)
+            || !self
+                .scene
+                .item_pickupable(self.ground_appearance(binding))
+            || !link.item_drag_begin(item)
+        {
+            return false;
+        }
+        link.drop_stack(
+            Some(oteryn_session::ItemMoveDestination::MainBackpack),
+            false,
+            true,
+        );
+        true
+    }
+
+    /// Looks at the thing on a visible tile of another floor; `None` when the own floor is seen.
+    #[cfg(bevy_shell)]
+    fn look_at_other_floor(&self, tile: TileCoord, link: &PlayLink) -> Option<bool> {
+        let seen = self.viewport_tile_position(tile);
+        if seen.floor == self.floor {
+            return None;
+        }
+        let top = self
+            .other_floor_items
+            .iter()
+            .rev()
+            .filter_map(|target| target.item)
+            .find(|item| {
+                matches!(item, crate::play::GroundItem::Map { position, .. } if *position == seen)
+            });
+        let Some(item) = top else {
+            return Some(false);
+        };
+        let (Some(target), crate::play::GroundItem::Map { header, .. }) =
+            (super::state::item_target(item), item)
+        else {
+            return Some(false);
+        };
+        let mut mailbox = lock(&link.mailbox);
+        if !mailbox.world_context.look || mailbox.logout_pending() || mailbox.scope_pending {
+            return Some(false);
+        }
+        Some(send_world_context(
+            &mut mailbox,
+            link,
+            Command {
+                target,
+                action: Action::Look,
+                selection: Some(oteryn_client_runtime::world_interaction::Selection {
+                    position: seen,
+                    binding: Some((
+                        header.content_generation,
+                        header.bundle_digest,
+                        header.reset_epoch,
+                    )),
+                }),
+            },
+        ))
     }
 
     /// Ordinary modifier clicks use the same observed target and negotiated command as menus.
@@ -382,6 +480,12 @@ impl PlayView {
         if modifier == Modifier::Alt {
             return self.attack_toggle_click(tile, link);
         }
+        #[cfg(bevy_shell)]
+        if modifier == Modifier::Shift
+            && let Some(sent) = self.look_at_other_floor(tile, link)
+        {
+            return sent;
+        }
         let Some(menu) = self.world_context_for(tile, link, modifier == Modifier::Control) else {
             return false;
         };
@@ -394,7 +498,7 @@ impl PlayView {
                     }
                     _ => false,
                 };
-                if multi_use {
+                if multi_use && !use_only(&menu) {
                     Action::UseWith
                 } else {
                     Action::Use
@@ -404,4 +508,12 @@ impl PlayView {
         };
         self.world_context_choose(link, &menu, action)
     }
+}
+
+/// A thing of the map itself has no item handle to aim with; it can only be used.
+fn use_only(menu: &Menu) -> bool {
+    matches!(
+        menu.target,
+        oteryn_client_runtime::world_interaction::Target::Object(_)
+    )
 }

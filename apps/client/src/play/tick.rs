@@ -221,9 +221,6 @@ impl PlayView {
                     feature_local_cursor_spells::input::send_cast_at(link, spell, position);
                 }
                 Input::Cast(spell) => feature_local_spell_action_bar::input::send_cast(link, spell),
-                Input::Attack(target) => {
-                    feature_0011_world_interaction::input::send_attack(link, target)
-                }
                 Input::TargetWalk(position) => {
                     self.cancel_chase_for_walk(link);
                     if link.request_target_walk(position) {

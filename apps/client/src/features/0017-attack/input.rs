@@ -29,6 +29,7 @@ impl crate::play::PlayView {
             .scene
             .target_at(tile)
             .and_then(|target| target.entity)
+            .or_else(|| self.creature_leaving(tile))
             .filter(|target| {
                 Some(target.identity) != own
                     && self.entities.iter().any(|entity| {
@@ -45,6 +46,27 @@ impl crate::play::PlayView {
             .combat
             .is_some_and(|state| state.target == Some(target));
         Some((target, attacking))
+    }
+
+    /// The creature that is still drawn walking off `tile`, when nobody else stands there.
+    pub(in crate::play) fn creature_leaving(
+        &self,
+        tile: TileCoord,
+    ) -> Option<oteryn_session::EntityRef> {
+        let taken = self.entities.iter().any(|entity| {
+            entity.position.floor == self.floor
+                && TileCoord::new(entity.position.x, entity.position.y) == tile
+                && matches!(
+                    entity.kind,
+                    oteryn_session::EntityKind::Player
+                        | oteryn_session::EntityKind::Creature
+                        | oteryn_session::EntityKind::Npc
+                )
+        });
+        if taken {
+            return None;
+        }
+        self.scene.actor_leaving(tile)
     }
 
     #[cfg(bevy_shell)]
