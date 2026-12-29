@@ -9925,10 +9925,11 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Here have one of our gnomish voucher type CBs."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/gnomally.lua:75-169:sha256:e598782edbd947acf0de2a13e42b4791536b5b8923d5132841891a77604133b1"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomally.lua:75-169:sha256:e598782edbd947acf0de2a13e42b4791536b5b8923d5132841891a77604133b1",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:35033:sha256:8a4a526c6e45b5a282679334eb1e1e25a5b72af13aa92c8a0d409755ebdbc509"
       ],
       "msg_contains": true,
       "clear_topic_on_refusal": true,
@@ -9960,10 +9961,11 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Here have one of our gnomish voucher type CA1s."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/gnomally.lua:75-169:sha256:e598782edbd947acf0de2a13e42b4791536b5b8923d5132841891a77604133b1"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomally.lua:75-169:sha256:e598782edbd947acf0de2a13e42b4791536b5b8923d5132841891a77604133b1",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:35037:sha256:8a4a526c6e45b5a282679334eb1e1e25a5b72af13aa92c8a0d409755ebdbc509"
       ],
       "msg_contains": true,
       "clear_topic_on_refusal": true,
@@ -9995,10 +9997,11 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Thank you for your help."
+        "Here have one of our gnomish supply packages."
       ],
       "sources": [
-        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/gnomally.lua:75-169:sha256:e598782edbd947acf0de2a13e42b4791536b5b8923d5132841891a77604133b1"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomally.lua:75-169:sha256:e598782edbd947acf0de2a13e42b4791536b5b8923d5132841891a77604133b1",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:33637:sha256:8a4a526c6e45b5a282679334eb1e1e25a5b72af13aa92c8a0d409755ebdbc509"
       ],
       "msg_contains": true,
       "clear_topic_on_refusal": true,
