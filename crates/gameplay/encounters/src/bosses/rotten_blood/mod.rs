@@ -7,6 +7,7 @@ pub mod area_icons;
 pub mod bakragore_think;
 pub mod chagorz_think;
 pub mod elder_bloodjaw_think;
+mod gloom;
 pub mod ichgahal_think;
 pub mod murcion_think;
 pub mod mushroom_think;
@@ -47,6 +48,7 @@ pub struct RoomTarget {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum RottenBloodEvent<'a> {
     GloomChain {
+        vocation: oteryn_gameplay_content::content::spell_data::Vocation,
         origin: RoomPosition,
         targets: &'a [RoomTarget],
     },
@@ -64,6 +66,8 @@ pub struct AgonyDamage {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum RottenBloodRefusal {
     EmptyChain,
+    MissingVocation,
+    TooManyTargets,
     DuplicateTarget,
     OutsideChainRange,
     DamageOverflow,
@@ -80,46 +84,18 @@ impl RottenBloodEncounterOwner {
         event: RottenBloodEvent<'_>,
     ) -> Result<Vec<AgonyDamage>, RottenBloodRefusal> {
         match event {
-            RottenBloodEvent::GloomChain { origin, targets } => {
+            RottenBloodEvent::GloomChain {
+                origin,
+                targets,
+                vocation,
+            } => {
                 let Some((first, rest)) = targets.split_first() else {
                     return Err(RottenBloodRefusal::EmptyChain);
                 };
                 if !origin.in_range(first.position, GLOOM_INITIAL_RANGE_TILES) {
                     return Err(RottenBloodRefusal::OutsideChainRange);
                 }
-
-                let mut result = Vec::with_capacity(targets.len());
-                let mut previous = *first;
-                let mut damage = GLOOM_BASE_DAMAGE;
-                result.push(AgonyDamage {
-                    actor: first.actor,
-                    amount: damage,
-                });
-                for (jump_index, target) in rest.iter().enumerate() {
-                    if result.iter().any(|hit| hit.actor == target.actor) {
-                        return Err(RottenBloodRefusal::DuplicateTarget);
-                    }
-                    if !previous
-                        .position
-                        .in_range(target.position, GLOOM_JUMP_RANGE_TILES)
-                    {
-                        return Err(RottenBloodRefusal::OutsideChainRange);
-                    }
-                    let multiplier = u32::try_from(jump_index)
-                        .ok()
-                        .and_then(|index| index.checked_add(GLOOM_JUMP_NUMERATOR))
-                        .ok_or(RottenBloodRefusal::DamageOverflow)?;
-                    damage = GLOOM_BASE_DAMAGE
-                        .checked_mul(multiplier)
-                        .and_then(|value| value.checked_div(GLOOM_JUMP_DENOMINATOR))
-                        .ok_or(RottenBloodRefusal::DamageOverflow)?;
-                    result.push(AgonyDamage {
-                        actor: target.actor,
-                        amount: damage,
-                    });
-                    previous = *target;
-                }
-                Ok(result)
+                gloom::damage(targets, vocation)
             }
             RottenBloodEvent::RottenChargeDropped { room_players } => {
                 let mut result = Vec::with_capacity(room_players.len());
@@ -150,7 +126,7 @@ fn rotten_room_damage_and_chain_parameters() {
             GLOOM_JUMP_NUMERATOR,
             GLOOM_JUMP_DENOMINATOR
         ),
-        (2_250, 3, 2)
+        (2_250, 137, 100)
     );
     assert_eq!(ROTTEN_CHARGE_ROOM_DAMAGE, 1_250);
 }

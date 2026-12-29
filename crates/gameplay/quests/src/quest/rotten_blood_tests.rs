@@ -492,3 +492,9 @@ fn crimson_offering_requires_final_credit_and_exact_repeatable_exchange() -> Tes
     assert!(loaded.catalogue().transition(&exchange.key).is_some());
     Ok(())
 }
+
+#[test]
+fn gloom_trigger_and_knight_jump_follow_global() {
+    assert_eq!(area_icons::CROSS_TRIGGER_COUNT, 100);
+    assert_eq!((GLOOM_JUMP_NUMERATOR, GLOOM_JUMP_DENOMINATOR), (137, 100));
+}

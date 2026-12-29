@@ -43,6 +43,7 @@ pub struct RottenAreaPlayer<'a> {
     pub taint_level: u8,
     pub party: Option<RottenParty<'a>>,
     pub alive: bool,
+    pub vocation: oteryn_gameplay_content::content::spell_data::Vocation,
 }
 
 /// Read-only facts from the canonical named-icon owner and persistent player KV.
@@ -236,16 +237,21 @@ impl RottenAreaIconOwner {
                             count,
                         });
                         if count >= CROSS_TRIGGER_COUNT {
-                            let amount = draw();
-                            if !(CROSS_DAMAGE_MIN..=CROSS_DAMAGE_MAX).contains(&amount) {
-                                return Err(RottenAreaRefusal::InvalidDamageDraw);
-                            }
                             effects.push(RottenAreaEffect::SetIcon {
                                 actor: player.actor,
                                 icon: RottenAreaIcon::WhiteCross,
                                 count: 0,
                             });
                             if player.alive {
+                                if super::gloom::profile(player.vocation).is_some() {
+                                    super::gloom::chain(player, spectators, &mut effects)?;
+                                    continue;
+                                }
+                                // Keep the donor draw for vocations without a published profile.
+                                let amount = draw();
+                                if !(CROSS_DAMAGE_MIN..=CROSS_DAMAGE_MAX).contains(&amount) {
+                                    return Err(RottenAreaRefusal::InvalidDamageDraw);
+                                }
                                 effects.push(RottenAreaEffect::EnergyDamage {
                                     actor: player.actor,
                                     amount,
