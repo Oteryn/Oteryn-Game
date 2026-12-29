@@ -74,12 +74,16 @@ fn keyboard(
     mut owner: NonSendMut<HostOwner>,
     mut state: ResMut<HouseWindow>,
 ) {
-    let close = events.read().fold(false, |close, event| {
-        close
-            || event.key_code == KeyCode::Escape
+    // Counting reads every press, so none is left for the next frame.
+    let close = events
+        .read()
+        .filter(|event| {
+            event.key_code == KeyCode::Escape
                 && event.state == bevy::input::ButtonState::Pressed
                 && !event.repeat
-    });
+        })
+        .count()
+        > 0;
     let asked = owner.take_window_request(WindowRequest::Close("houses"));
     if asked || close && state.root.is_some_and(|root| guard.allows(root)) {
         if let Some(play) = &owner.play {

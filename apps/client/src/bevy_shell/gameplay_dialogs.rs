@@ -609,11 +609,10 @@ fn escape(
         key.key_code == KeyCode::Escape
             && key.state == bevy::input::ButtonState::Pressed
             && !key.repeat
-    }) {
-        if !owner.cancel_channel_switch() {
-            owner.dialogs.clear();
-            owner.pointer_context_closed();
-        }
+    }) && !owner.cancel_channel_switch()
+    {
+        owner.dialogs.clear();
+        owner.pointer_context_closed();
     }
 }
 fn activate(
