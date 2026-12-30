@@ -192,10 +192,7 @@ impl<'o, 'a, 'f, 's, H: MovementHost> MovementOwner<'o, 'a, 'f, 's, H> {
                         write_sequence: capture.write_sequence,
                         record: capture.record,
                     };
-                    if journal
-                        .record_position_since(listed, value, since, at.into())
-                        .is_ok()
-                    {
+                    if journal.record_position_since(listed, value, since, at.into()) == Ok(true) {
                         positions.settled(session, actor, Some(saved), at);
                     }
                 }
@@ -231,11 +228,14 @@ impl<'o, 'a, 'f, 's, H: MovementHost> MovementOwner<'o, 'a, 'f, 's, H> {
         if bare && known {
             return;
         }
-        if let Err(refused) = journal.record_conditions(listed, value) {
-            if refused != NotRecorded::Ended {
+        match journal.record_conditions(listed, value) {
+            Ok(true) => {}
+            // The list has newer ones.
+            Ok(false) | Err(NotRecorded::Ended) => return,
+            Err(_) => {
                 journal.values_left_out();
+                return;
             }
-            return;
         }
         if let Ok(mut tracks) = positions.tracks.lock()
             && let Some(now) = tracks.get_mut(&listed.game_session)
