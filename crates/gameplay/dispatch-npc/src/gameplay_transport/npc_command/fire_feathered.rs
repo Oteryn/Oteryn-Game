@@ -35,7 +35,7 @@ pub(super) fn prepare<H: NpcHost>(
             let energies = quest::tracks();
             let returned = energies
                 .iter()
-                .filter(|track| tracks.get(**track) == Some(&1))
+                .filter(|track| tracks.get(**track) == Some(&quest::CHARGED))
                 .count();
             // Explicit Fire-Feathered help is available before any orb is returned.
             if returned == 0 && !ORB_DIALOGUE.help.contains(&text.as_str()) {
@@ -48,7 +48,13 @@ pub(super) fn prepare<H: NpcHost>(
                 ORB_DIALOGUE.instructions
             };
             Some(Choice {
-                transition: complete.then(|| quest::COMPLETE.into()),
+                transition: complete.then(|| {
+                    if tracks.get(quest::PERSONAL_COMPLETION) == Some(&quest::CHARGED) {
+                        quest::COMPLETE.into()
+                    } else {
+                        quest::FIRST_REPORT.into()
+                    }
+                }),
                 next_topic: None,
                 reply: vec![reply.into()],
             })

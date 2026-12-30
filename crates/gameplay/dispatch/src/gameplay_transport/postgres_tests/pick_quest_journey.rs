@@ -304,7 +304,7 @@ async fn play(h: &Harness) -> TestResult {
     );
     let [npc] =
         super::classic_quests_fixtures::install_positions(&owner, &a, [NPC], [CONTACT]).await?;
-    for (command, word) in [(100, "hi"), (101, "pick"), (102, "no"), (103, "pick")] {
+    for (command, word) in [(100, "hi"), (101, "pick"), (102, "no"), (103, "small axe")] {
         super::classic_quests_fixtures::talk_expecting(
             &mut owner,
             &a,
@@ -400,7 +400,7 @@ async fn play(h: &Harness) -> TestResult {
     assert_eq!(durable(h).await?, (Some(3), true, 0, 1, 1));
     for (command, word, expected) in [
         (100, "hi", TalkAccepted),
-        (101, "pick", TalkAccepted),
+        (101, "small axe", TalkAccepted),
         (102, "yes", TalkAccepted),
     ] {
         super::classic_quests_fixtures::talk_expecting(

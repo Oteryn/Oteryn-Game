@@ -3,6 +3,7 @@ use super::*;
 use crate::foundation::{MovementLocalPosition, MovementPositionSnapshot};
 use crate::map::overlay::TilePos;
 use crate::map::view::{MapFacts, placement_key};
+use oteryn_gameplay_quests::quest::barbarian_mead;
 
 use oteryn_gameplay_dispatch_core::gameplay_transport::character_home_town::HomeTownFailure;
 
@@ -179,11 +180,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }) => return Err(busy),
             Err(HomeTownFailure { busy: None, .. }) => None,
         };
-        if town == 16 && committed.is_some_and(|id| id != town) {
-            self.states.chat.push_quest_feedback(
-                session,
-                "You first need to absolve the Barbarian Test Quest to become citizen!",
-            );
+        if town == barbarian_mead::TOWN && committed.is_some_and(|id| id != town) {
+            self.states
+                .chat
+                .push_quest_feedback(session, barbarian_mead::REFUSAL);
         }
         let target = if committed.is_some() {
             MovementLocalPosition {

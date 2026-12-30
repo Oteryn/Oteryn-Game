@@ -44,6 +44,7 @@
   ],
   "jack_fate": "oteryn:service.travel.jack_fate",
   "storm_route": "thais",
+  "storm_one_in": 8,
   "wreck_level": 20,
   "wreck_cell": [
     32161,

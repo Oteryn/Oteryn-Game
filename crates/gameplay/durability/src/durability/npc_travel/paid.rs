@@ -72,6 +72,7 @@ pub struct TravelRules {
     pub treasure_cell: (u16, u16, i8),
     pub jack_fate: &'static str,
     pub storm_route: &'static str,
+    pub storm_one_in: u8,
     pub wreck_level: u32,
     pub wreck_cell: (i32, i32, i16),
 

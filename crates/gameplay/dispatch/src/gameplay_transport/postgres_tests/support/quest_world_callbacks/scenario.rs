@@ -3040,6 +3040,7 @@ fn scenario_case(
             || name == "qengine-rewards-heart-story"
             || name == "qengine-rewards-grimvale-story"
             || name == super::super::s06_ripptor_fixtures::NAME
+            || twenty_miles
             || name == "questpc7-grave"
             || name == "questpc7-ferumbras"
             || matches!(name, "questpc7-hero" | "questpc7-hero-shared")

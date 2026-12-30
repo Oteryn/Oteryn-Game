@@ -1,4 +1,7 @@
 {
+  "fire_catapult": "oteryn:quest-callback/authored-cook/fire-catapult",
+  "lure_ratha": "oteryn:quest-callback/authored-cook/lure-ratha",
+  "fill_ratha_container": "oteryn:quest-callback/authored-cook/fill-ratha-container",
   "island": "oteryn:quest-callback/authored-cook/fryclops-island",
   "fryclops": "oteryn:creature.fryclops",
   "find_ratha": "oteryn:quest-callback/authored-cook/find-ratha",
