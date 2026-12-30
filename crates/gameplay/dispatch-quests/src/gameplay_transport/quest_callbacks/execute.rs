@@ -2877,7 +2877,11 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 let Some(position) = native(expected.position()) else {
                     return refused();
                 };
-                context = context.with_floor_reward_position(position);
+                context = context.with_floor_reward_position(Position {
+                    x: position.x,
+                    y: position.y,
+                    floor: position.floor,
+                });
             }
             let context = context.with_paid_arrivals(paid_arrivals);
             let reward_weights = self
