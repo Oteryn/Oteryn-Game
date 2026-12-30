@@ -784,7 +784,7 @@ fn funds_button_requests_and_displays_bank_and_carried_gold() -> TestResult {
         payload: resources::encode_reply(&balances),
     });
     app.update();
-    assert!(shows_text(&mut app, "Gold: 102"));
+    assert!(shows_text(&mut app, "102"));
     let gold = find(&mut app, "market.funds")?;
     assert_eq!(
         app.world()

@@ -114,17 +114,9 @@ fn numbers(app: &mut App) -> Vec<String> {
     let Some(page) = named(app, "market.details") else {
         return Vec::new();
     };
-    let world = app.world();
-    let children = |entity| {
-        world
-            .get::<Children>(entity)
-            .into_iter()
-            .flat_map(|c| c.iter())
-    };
-    let values: Vec<_> = children(page)
-        .filter_map(|line| children(line).nth(1))
-        .filter_map(|value| world.get::<Text>(value))
-        .map(|text| text.0.clone())
+    let values: Vec<_> = super::detail_lines(app, page)
+        .into_iter()
+        .map(|(_, value)| value)
         .collect();
     values
         .iter()

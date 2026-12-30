@@ -566,6 +566,27 @@ fn shows_text(app: &mut App, text: &str) -> bool {
         .any(|shown| shown.0 == text)
 }
 
+/// The lines of the Details page from top to bottom: each one's name, without its colon, and value.
+fn detail_lines(app: &App, page: Entity) -> Vec<(String, String)> {
+    let world = app.world();
+    let mut open = vec![page];
+    let mut lines = Vec::new();
+    while let Some(entity) = open.pop() {
+        let Some(children) = world.get::<Children>(entity) else {
+            continue;
+        };
+        let mut texts = children.iter().filter_map(|child| world.get::<Text>(child));
+        if let (Some(name), Some(value)) = (texts.next(), texts.next())
+            && let Some(name) = name.0.strip_suffix(':')
+            && !value.0.ends_with(':')
+        {
+            lines.push((name.to_owned(), value.0.clone()));
+        }
+        open.extend(children.iter().rev());
+    }
+    lines
+}
+
 mod batch16_clicks;
 mod batch23_details;
 mod batch26_coins;
@@ -629,7 +650,7 @@ fn market_window_has_global_geometry_bottom_row_and_category_icon_slots() -> Tes
     assert_eq!(
         buttons,
         [
-            ("Gold: ?", 130.),
+            ("?", 130.),
             ("Coin Market", 90.),
             // Tibia's own buttons of this row are 75 wide; a longer caption grows them.
             ("Offers", 75.),

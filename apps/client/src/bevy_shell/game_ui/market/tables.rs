@@ -38,13 +38,13 @@ pub(super) fn columns(view: MarketView) -> &'static [(usize, &'static str, f32)]
             (TOTAL, "Total Price", 130.),
         ],
         MarketView::Own => &[
-            (NAME, "Item Name", 100.),
+            (NAME, "Item", 100.),
             (AMOUNT, "Amount", 60.),
             (PRICE, "Piece Price", 110.),
             (TOTAL, "Total Price", 110.),
         ],
         MarketView::History => &[
-            (NAME, "Item Name", 100.),
+            (NAME, "Item", 100.),
             (AMOUNT, "Amount", 60.),
             (PRICE, "Piece Price", 110.),
             (TOTAL, "Total Price", 110.),

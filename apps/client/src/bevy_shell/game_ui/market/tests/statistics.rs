@@ -180,18 +180,5 @@ fn owned((name, value): (&str, &str)) -> (String, String) {
 /// The lines of the Details page that have a name and a value.
 fn lines(app: &mut App) -> Result<Vec<(String, String)>, Box<dyn std::error::Error>> {
     let page = find_named(app, "market.details")?;
-    let world = app.world();
-    let children = |entity| {
-        world
-            .get::<Children>(entity)
-            .into_iter()
-            .flat_map(|children| children.iter())
-    };
-    let text = |entity| world.get::<Text>(entity).map(|text| text.0.clone());
-    Ok(children(page)
-        .filter_map(|line| {
-            let mut parts = children(line).filter_map(text);
-            Some((parts.next()?, parts.next()?))
-        })
-        .collect())
+    Ok(super::detail_lines(app, page))
 }

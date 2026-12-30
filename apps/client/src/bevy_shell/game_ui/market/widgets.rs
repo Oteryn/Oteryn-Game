@@ -14,7 +14,8 @@ use bevy::{
 use oteryn_client_ui::market::details::Filter;
 use std::time::Duration;
 
-pub(super) fn build(commands: &mut Commands, skin: &Skins, parent: Entity) -> Entity {
+/// The window and its title, which `render` keeps to the page that is open.
+pub(super) fn build(commands: &mut Commands, skin: &Skins, parent: Entity) -> (Entity, Entity) {
     let root = commands
         .spawn((
             crate::bevy_shell::window_drag::DraggableDialog,
@@ -41,8 +42,26 @@ pub(super) fn build(commands: &mut Commands, skin: &Skins, parent: Entity) -> En
         ))
         .id();
     commands.entity(parent).add_child(root);
-    source::dialog_caption(commands, root, term("Market"), skin.font.clone());
-    root
+    let caption = source::dialog_caption(commands, root, term("Market"), skin.font.clone());
+    (root, caption)
+}
+
+/// The own offers and the history have titles of their own.
+fn title(commands: &mut Commands, caption: Entity, view: MarketView) {
+    let title = term(match view {
+        MarketView::Browse => "Market",
+        MarketView::Own => "My Offers",
+        MarketView::History => "Offer History",
+    })
+    .to_owned();
+    commands.queue(move |world: &mut World| {
+        let text = world
+            .get::<Children>(caption)
+            .and_then(|children| children.first().copied());
+        if let Some(mut text) = text.and_then(|text| world.get_mut::<Text>(text)) {
+            text.0 = title;
+        }
+    });
 }
 
 /// Draws the window's body and returns it with the search field, if this page has one.
@@ -55,6 +74,9 @@ pub(super) fn render(
     state: &State,
     drafts: &mut Drafts,
 ) -> (Entity, Option<Entity>) {
+    if let Some(caption) = state.caption {
+        title(commands, caption, panel.view);
+    }
     let root = spaced(commands, frame, percent(100.), 10.);
     let mut search = None;
     if panel.view == MarketView::Browse {
@@ -137,14 +159,16 @@ fn footer(
         "",
         130.,
     );
-    // The caption follows the sum, so it is drawn anew over the kept button.
-    commands.entity(gold).despawn_children();
+    // The caption follows the sum, so it is drawn anew over the kept button. As in the original
+    // the sum ends at the coin at the right end of its field.
+    commands.entity(gold).despawn_children().try_insert(Node {
+        justify_content: JustifyContent::FlexEnd,
+        column_gap: px(2.),
+        ..button_node(130.)
+    });
+    tables::text(commands, skin, gold, &sum, None);
     let coin = parts::LocalPicture::whole("images/icon-goldcoin.png", 9, 9);
     parts::icon(commands, skin, gold, coin, 9.);
-    commands.spawn((
-        source::button_caption(format!("{}: {sum}", term("Gold")), skin.font.clone()),
-        ChildOf(gold),
-    ));
     if let Some((carried, bank)) = panel.funds {
         commands.entity(gold).try_insert(HoverText(format!(
             "{}: {}\n{}: {}",
@@ -165,8 +189,11 @@ fn footer(
         90.,
     );
     gap(commands, footer);
-    let pages: &[(Kind, &'static str, &str)] = if panel.view == MarketView::Browse {
-        &[
+    // Only the offers have a button that closes the window; the other pages lead back to them.
+    let back = (Kind::Browse, "market.tab.back", "Market");
+    let close = (Kind::Close, "market.close", "Close");
+    let pages: Vec<(Kind, &'static str, &str)> = if panel.view == MarketView::Browse {
+        vec![
             (Kind::Browse, "market.tab.browse", "Offers"),
             (Kind::Statistics, "market.tab.details", "Details"),
             (
@@ -174,9 +201,10 @@ fn footer(
                 "market.tab.own",
                 "My Offers",
             ),
+            if state.details_tab { back } else { close },
         ]
     } else {
-        &[
+        vec![
             (
                 Kind::Intent(Intent::OwnOffers),
                 "market.tab.own",
@@ -190,8 +218,10 @@ fn footer(
             (Kind::Browse, "market.tab.browse", "Market"),
         ]
     };
-    for (kind, name, title) in pages {
+    for (kind, name, title) in &pages {
         let checked = match kind {
+            Kind::Close => false,
+            Kind::Browse if *name == back.1 => false,
             Kind::Browse => panel.view == MarketView::Browse && !state.details_tab,
             Kind::Statistics => state.details_tab,
             Kind::Intent(Intent::History) => panel.view == MarketView::History,
@@ -214,16 +244,6 @@ fn footer(
             !matches!(kind, Kind::Statistics) || panel.book_definition().is_some(),
         );
     }
-    button(
-        commands,
-        skin,
-        footer,
-        drafts,
-        key,
-        (Kind::Close, "market.close"),
-        "Close",
-        75.,
-    );
 }
 
 fn catalogue(
@@ -397,6 +417,28 @@ fn filters(
     filter: &Filter,
     drafts: &mut Drafts,
 ) {
+    // The line below the categories stays free where there is no way to the store.
+    let store = line(commands, left);
+    commands
+        .entity(store)
+        .entry::<Node>()
+        .and_modify(|mut node| node.height = px(20.));
+    if filter
+        .category
+        .as_deref()
+        .is_some_and(|name| name.eq_ignore_ascii_case("potions"))
+    {
+        button(
+            commands,
+            skin,
+            store,
+            drafts,
+            key,
+            (Kind::Potions, "market.potions"),
+            "Get Potions",
+            108.,
+        );
+    }
     let toggles = line(commands, left);
     let weapons = actions::weapons(filter.category.as_deref());
     for (kind, name, title, checked, usable) in [
@@ -494,22 +536,6 @@ fn filters(
         entity
     });
     check(commands, entity, filter.depot_only);
-    if filter
-        .category
-        .as_deref()
-        .is_some_and(|name| name.eq_ignore_ascii_case("potions"))
-    {
-        button(
-            commands,
-            skin,
-            left,
-            drafts,
-            key,
-            (Kind::Potions, "market.potions"),
-            "Get Potions",
-            108.,
-        );
-    }
 }
 
 fn pick(commands: &mut Commands, combo: Entity, option: usize) {
@@ -598,20 +624,17 @@ fn details(
                 flex_grow: 1.,
                 min_height: px(0.),
                 flex_direction: FlexDirection::Column,
-                row_gap: px(3.),
-                overflow: Overflow::scroll_y(),
                 ..default()
             },
-            bevy::ui_widgets::ScrollArea,
             ChildOf(parent),
         ))
         .id();
-    label(commands, skin, page, "Details:");
+    let facts = box_of_lines(commands, skin, page, "Details:", "market.details.item");
     let mut described = false;
     if let Some(item) = panel.described.get(&panel.definition) {
         for (name, value) in &item.attributes {
             described = true;
-            pair(commands, skin, page, name, value);
+            pair(commands, skin, facts, name, value, None);
         }
     }
     if let Some(ware) = state.selected.as_ref().filter(|_| !described) {
@@ -619,22 +642,30 @@ fn details(
             pair(
                 commands,
                 skin,
-                page,
+                facts,
                 term("Required level"),
                 &level.to_string(),
+                None,
             );
         }
         if let Some(class) = ware.forge_class {
             pair(
                 commands,
                 skin,
-                page,
+                facts,
                 term("Forge class"),
                 &class.to_string(),
+                None,
             );
         }
     }
-    label(commands, skin, page, "Statistics:");
+    let prices = box_of_lines(
+        commands,
+        skin,
+        page,
+        "Statistics:",
+        "market.details.statistics",
+    );
     let Some(stats) = panel
         .details
         .statistics
@@ -644,34 +675,110 @@ fn details(
         return;
     };
     for (title, summary) in [("Buy Offers:", &stats.buy), ("Sell Offers:", &stats.sell)] {
-        label(commands, skin, page, title);
-        for (name, value) in [
-            ("Number of Transactions", Some(summary.trades)),
-            ("Highest Price", summary.maximum),
-            ("Average Price", summary.average),
-            ("Lowest Price", summary.minimum),
+        label(commands, skin, prices, title);
+        for (name, value, unit) in [
+            ("Number of Transactions", Some(summary.trades), None),
+            ("Highest Price", summary.maximum, Some("gold")),
+            ("Average Price", summary.average, Some("gold")),
+            ("Lowest Price", summary.minimum, Some("gold")),
         ] {
-            pair(
+            let row = pair(
                 commands,
                 skin,
-                page,
+                prices,
                 term(name),
                 &value.map_or_else(|| "-".to_owned(), grouped),
+                unit.filter(|_| value.is_some()),
             );
+            commands
+                .entity(row)
+                .entry::<Node>()
+                .and_modify(|mut node| node.padding = UiRect::left(px(5.)));
         }
     }
 }
 
-fn pair(commands: &mut Commands, skin: &Skins, parent: Entity, name: &str, value: &str) {
+/// A title and the sunken field below it, 160 pixels high with its own scroll bar; returns the
+/// column for the lines.
+fn box_of_lines(
+    commands: &mut Commands,
+    skin: &Skins,
+    page: Entity,
+    title: &str,
+    name: &'static str,
+) -> Entity {
+    let head = line(commands, page);
+    commands
+        .entity(head)
+        .entry::<Node>()
+        .and_modify(|mut node| {
+            node.height = px(20.);
+            node.margin = UiRect::bottom(px(5.));
+        });
+    label(commands, skin, head, title);
+    let field = commands
+        .spawn((
+            Name::new(name),
+            Node {
+                width: percent(100.),
+                height: px(160.),
+                min_height: px(0.),
+                margin: UiRect::bottom(px(9.)),
+                border: px(1.).all(),
+                ..default()
+            },
+            BackgroundColor(Color::srgb_u8(54, 54, 54)),
+            BorderColor {
+                top: Color::srgb_u8(22, 22, 22),
+                left: Color::srgb_u8(22, 22, 22),
+                right: Color::srgb_u8(117, 117, 117),
+                bottom: Color::srgb_u8(117, 117, 117),
+            },
+            ChildOf(page),
+        ))
+        .id();
+    // Lines of 13 pixels, 15 from one to the next.
+    let lines = commands
+        .spawn((
+            Node {
+                flex_grow: 1.,
+                flex_basis: px(0.),
+                min_width: px(0.),
+                padding: px(5.).all(),
+                flex_direction: FlexDirection::Column,
+                row_gap: px(2.),
+                overflow: Overflow::scroll_y(),
+                ..default()
+            },
+            bevy::ui_widgets::ScrollArea,
+            ChildOf(field),
+        ))
+        .id();
+    parts::scrollbar(commands, field, lines);
+    lines
+}
+
+/// A line with a name, its value directly behind it and the unit, if it has one.
+fn pair(
+    commands: &mut Commands,
+    skin: &Skins,
+    parent: Entity,
+    name: &str,
+    value: &str,
+    unit: Option<&str>,
+) -> Entity {
     let row = line(commands, parent);
-    let name = tables::text(commands, skin, row, name, None);
-    commands
-        .entity(name)
-        .try_insert(tables::column(220., false));
+    tables::text(commands, skin, row, &format!("{name}:"), None);
     let value = tables::text(commands, skin, row, value, None);
-    commands
-        .entity(value)
-        .try_insert((TextLayout::default(), tables::column(300., true)));
+    if let Some(unit) = unit {
+        tables::text(commands, skin, row, term(unit), None);
+    } else {
+        // A long description goes on below its first line.
+        commands
+            .entity(value)
+            .try_insert((TextLayout::default(), tables::column(100., true)));
+    }
+    row
 }
 
 /// A button at least this wide; a longer translation widens it.
@@ -824,7 +931,7 @@ pub(super) fn term(value: &str) -> &str {
         "Unknown item" => "Nieznany przedmiot",
         "Select an item" => "Wybierz przedmiot",
         "Search:" => "Szukaj:",
-        "Item Name" => "Nazwa",
+        "Item" => "Przedmiot",
         "Amount" => "Ilość",
         "Amount:" => "Ilość:",
         "Piece Price" => "Cena za szt.",
@@ -865,7 +972,7 @@ pub(super) fn term(value: &str) -> &str {
         "Buy Offers" => "Oferty kupna",
         "Sell Offers:" => "Oferty sprzedaży:",
         "Buy Offers:" => "Oferty kupna:",
-        "Gold" => "Złoto",
+        "gold" => "złota",
         "Cash" => "Gotówka",
         "Bank" => "Bank",
         "Get Potions" => "Kup mikstury",

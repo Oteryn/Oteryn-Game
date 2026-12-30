@@ -21,7 +21,7 @@ const AXE: u32 = 3269;
 const GIANT_SWORD: u32 = 3281;
 const FIRE_SWORD: u32 = 3280;
 
-fn ware(definition: u32, name: &str, category: &str, level: u16) -> Ware {
+pub(super) fn ware(definition: u32, name: &str, category: &str, level: u16) -> Ware {
     Ware {
         definition,
         name: name.into(),
@@ -49,7 +49,7 @@ fn catalogue(filter: Filter) -> Query {
 }
 
 /// The client's next request is this query, answered with this reply.
-fn answers(live: &mut Live, what: &str, query: &Query, reply: &Reply) -> TestResult {
+pub(super) fn answers(live: &mut Live, what: &str, query: &Query, reply: &Reply) -> TestResult {
     let payload = encode_query(query).map_err(|error| format!("{error:?}"))?;
     let id = live.asks_for(what, COMMAND_TYPE_MARKET_DETAILS, &payload)?;
     let reply = encode_reply(reply).map_err(|error| format!("{error:?}"))?;
@@ -251,7 +251,7 @@ fn locker_class_and_category_filters_reach_the_server_at_once() -> TestResult {
 }
 
 /// The next command is this action on this page or offer; returns its number.
-fn asks(live: &mut Live, action: u8, page: u32, offer: [u8; 16]) -> TestResult<u64> {
+pub(super) fn asks(live: &mut Live, action: u8, page: u32, offer: [u8; 16]) -> TestResult<u64> {
     let request = MarketRequest {
         action,
         definition: 0,
@@ -266,7 +266,11 @@ fn asks(live: &mut Live, action: u8, page: u32, offer: [u8; 16]) -> TestResult<u
 }
 
 /// The frame of `dispatch-market`, `market.rs`: a list, a settled change or `refused`.
-fn reply((action, code): (u8, u8), offer: [u8; 16], rows: Vec<MarketRow>) -> TestResult<Vec<u8>> {
+pub(super) fn reply(
+    (action, code): (u8, u8),
+    offer: [u8; 16],
+    rows: Vec<MarketRow>,
+) -> TestResult<Vec<u8>> {
     let reply = MarketReply {
         action,
         code,

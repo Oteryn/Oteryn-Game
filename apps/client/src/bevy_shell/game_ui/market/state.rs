@@ -29,6 +29,7 @@ pub(super) struct State {
     pub details_tab: bool,
     pub bootstrap_catalogue: bool,
     pub root: Option<Entity>,
+    pub caption: Option<Entity>,
     pub body: Option<Entity>,
     pub pending: Option<(Action, Entity, Entity)>,
     pub character_filter: Option<Action>,

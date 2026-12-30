@@ -192,7 +192,11 @@ fn project(
     let opened = state.root.is_none();
     let root = match state.root {
         Some(root) => root,
-        None => widgets::build(&mut commands, &skin, overlay),
+        None => {
+            let (root, caption) = widgets::build(&mut commands, &skin, overlay);
+            state.caption = Some(caption);
+            root
+        }
     };
     state.root = Some(root);
     if let Some(body) = state.body.take() {
