@@ -305,6 +305,9 @@ pub struct RoomFight {
     deadline: u64,
     empty_since: Option<u64>,
     pub won: bool,
+    /// Only the lethal turn that completed the win list can supply room credit.
+    pub source: String,
+    pub(super) victory: Option<crate::foundation::CreatureDeathOccurrenceKey>,
     /// The tile of the open portal.
     portal_open: Option<MovementLocalPosition>,
     /// Where the creature fell whose death won the fight.
@@ -390,6 +393,8 @@ impl RoomFight {
             deadline: now_us.saturating_add(u64::from(room.limit_ms) * 1_000),
             empty_since: None,
             won: false,
+            source: String::new(),
+            victory: None,
             portal_open: None,
             won_at: None,
             swapped: Vec::new(),
@@ -433,6 +438,21 @@ impl RoomFight {
             return Err(CarrierError::ContentPinWorldMismatch);
         }
         Ok(self.won.then_some(self.players.as_slice()))
+    }
+
+    pub(super) fn record_death(
+        &mut self,
+        actor: ExactActorRef,
+        at: MovementLocalPosition,
+        now_us: u64,
+        death: crate::foundation::CreatureDeathOccurrenceKey,
+    ) -> bool {
+        let eligible = !self.won && now_us < self.deadline;
+        let won = self.projected_death(actor, at, now_us);
+        if eligible && won {
+            self.victory = Some(death);
+        }
+        won
     }
 
     /// Record one death of the fight; `true` once the fight is won.
