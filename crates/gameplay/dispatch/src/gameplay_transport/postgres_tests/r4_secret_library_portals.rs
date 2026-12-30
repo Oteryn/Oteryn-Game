@@ -43,11 +43,18 @@ fn asura_ten_minute_rooms_and_reentry_postgres() -> TestResult {
                 assert_eq!(j.position().await?, room.players[0].to);
                 let spawn = room.monsters[0].position;
                 let actor = guardian(&j.owner, spawn).await?.ok_or("boss")?;
+                j.advance_clock(590)?;
+                j.owner.quests().drain_quest_encounter_deadlines().await;
+                assert_eq!(j.position().await?, room.players[0].to);
+                assert_eq!(guardian(&j.owner, spawn).await?, Some(actor));
+                j.advance_clock(11)?;
+                j.owner.quests().drain_quest_encounter_deadlines().await;
+                assert_eq!(j.position().await?, start);
+                assert_eq!(guardian(&j.owner, spawn).await?, None);
                 for _ in 0..2 {
-                    j.seat(start).await?;
                     j.step(North).await?;
                     assert_eq!(j.position().await?, start);
-                    assert_eq!(guardian(&j.owner, spawn).await?, Some(actor));
+                    assert_eq!(guardian(&j.owner, spawn).await?, None);
                 }
             }
             Ok(())
