@@ -168,7 +168,7 @@ pub(super) async fn fire(
         use_with_position: Some(oteryn_protocol_oteryn::actor_spell::SpellTargetPosition {
             x: 32884,
             y: 32270,
-            floor: 14,
+            floor: -14,
         }),
     };
     let outcome = owner

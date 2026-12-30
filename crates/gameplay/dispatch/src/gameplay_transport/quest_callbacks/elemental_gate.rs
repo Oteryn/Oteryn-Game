@@ -18,7 +18,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     o.item == gate.field
                         && i32::from(o.position.x) == at.x
                         && i32::from(o.position.y) == at.y
-                        && i32::from(o.position.floor.unsigned_abs()) == i32::from(at.floor)
+                        && i32::from(o.position.floor) == i32::from(at.floor)
                 })
             })
         })?;

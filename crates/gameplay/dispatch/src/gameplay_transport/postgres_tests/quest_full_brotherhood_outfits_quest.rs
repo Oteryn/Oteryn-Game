@@ -129,10 +129,24 @@ async fn exercise(h: &Harness) -> TestResult {
     let deps = Dependencies::with_content_and_capacity(
         pin,
         active_pin.qualified_room().clone(),
-        crate::spell::cast::v1_spell_book().map_err(debug)?,
+        native.spell_book().clone(),
         16,
     )?;
+    let combat_room = active_pin
+        .qualified_room()
+        .bundle_view(
+            cells.clone(),
+            frame,
+            world.map_revision_digest(),
+            crate::content::NativeEntryStart {
+                x: start.x,
+                y: start.y,
+                floor: start.floor,
+            },
+        )
+        .ok_or("field rune room")?;
     let mut owner = deps.owner(h, &authority);
+    owner.rooms = crate::gameplay_transport::SeamRooms::new(None, Some(&combat_room));
     owner.active_generation = Some(generation);
     owner.quest_catalogue = Some(catalogue);
     owner.movement_cells = (&cells).into();
