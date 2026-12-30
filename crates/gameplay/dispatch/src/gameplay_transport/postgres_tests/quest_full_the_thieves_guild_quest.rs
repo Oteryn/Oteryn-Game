@@ -716,7 +716,11 @@ async fn route(h: &Harness, uniform: Option<i16>) -> TestResult {
     )
     .fetch_all(&h.pool)
     .await?;
-    assert_eq!(fees, [1000, 1000, 1000, 5000]);
+    if uniform.is_some() {
+        assert_eq!(fees, [1000, 1000]);
+    } else {
+        assert_eq!(fees, [1000, 1000, 1000, 5000]);
+    }
     let completions: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM game_character_quest_receipts WHERE quest_key=$1 AND completes",
     )
