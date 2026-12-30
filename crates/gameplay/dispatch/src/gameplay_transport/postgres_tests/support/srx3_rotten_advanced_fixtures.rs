@@ -317,8 +317,12 @@ pub(super) fn scenario_with_step(
             }
             super::srx3_rotten_area_think_fixtures::import_balances(&mut prior, boss).await?;
             if matches!(extra, Extra::PartialCharges) {
-                sqlx::query("UPDATE game_character_rotten_charges SET balance=99 WHERE creature=$1")
-                    .bind(boss).execute(&mut *prior).await?;
+                sqlx::query(
+                    "UPDATE game_character_rotten_charges SET balance=99 WHERE creature=$1",
+                )
+                .bind(boss)
+                .execute(&mut *prior)
+                .await?;
             }
             prior.commit().await?;
             let seal = h.recovery.seal_current().map_err(debug)?;
@@ -356,8 +360,11 @@ pub(super) fn scenario_with_step(
             if matches!(extra, Extra::PartialCharges) {
                 assert!(matches!(reply, wire::BossActivityReply::Refused(_)));
                 assert!(barrier.is_none());
-                let charges: Vec<i16> = sqlx::query_scalar("SELECT balance FROM game_character_rotten_charges ORDER BY balance")
-                    .fetch_all(&h.pool).await?;
+                let charges: Vec<i16> = sqlx::query_scalar(
+                    "SELECT balance FROM game_character_rotten_charges ORDER BY balance",
+                )
+                .fetch_all(&h.pool)
+                .await?;
                 assert_eq!(charges, [99, 100, 100, 100]);
                 drop(owner);
                 drop(authority);

@@ -5756,13 +5756,25 @@ fn scenario_case(
             .await?;
         } else if charge_station {
             pin_scenario_future!(super::rotten_blood::reservoir(
-                &mut owner, &mut admitted, &h, &authority, fence, &callback,
-            )).await?;
+                &mut owner,
+                &mut admitted,
+                &h,
+                &authority,
+                fence,
+                &callback,
+            ))
+            .await?;
         } else if name.starts_with("rotten-putrefactory-") {
             pin_scenario_future!(super::rotten_blood::sphere(
-                &mut owner, &mut admitted, &callback, trigger,
-            )).await?;
-        } else if pool_entry || callback.key == oteryn_gameplay_quests::quest::rotten_blood::SACRIFICE {
+                &mut owner,
+                &mut admitted,
+                &callback,
+                trigger,
+            ))
+            .await?;
+        } else if pool_entry
+            || callback.key == oteryn_gameplay_quests::quest::rotten_blood::SACRIFICE
+        {
             pin_scenario_future!(super::rotten_blood::exercise(
                 &mut owner,
                 &mut admitted,
