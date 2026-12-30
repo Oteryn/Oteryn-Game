@@ -14873,7 +14873,9 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/creaturescripts_bosses_kill.lua:1-150",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:510",
         "content/world/placements/region-z11-x131-y127.b3:1#(33680,32740,11)",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/creaturescripts_zamulosh_clone.lua:1-20"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/creaturescripts_zamulosh_clone.lua:1-20",
+        "https://tibia.fandom.com/wiki/Ferumbras%27_Ascension_Quest/Spoiler?oldid=1204031",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/spells/monster/zamulosh_tp.lua:3-6"
       ],
       "effects": {
         "encounter": {
@@ -15057,11 +15059,6 @@
                                 "x": 33642,
                                 "y": 32756,
                                 "floor": -11
-                              },
-                              {
-                                "x": 33644,
-                                "y": 32756,
-                                "floor": -11
                               }
                             ]
                           }
@@ -15082,7 +15079,71 @@
                         }
                       }
                     ]
+                  },
+                  {
+                    "when": {
+                      "death": {
+                        "creature": "oteryn:creature.zamulosh3"
+                      }
+                    },
+                    "only_if": [
+                      {
+                        "alive": {
+                          "creature": "oteryn:creature.zamulosh"
+                        }
+                      }
+                    ],
+                    "actions": [
+                      {
+                        "spawn": {
+                          "creature": "oteryn:creature.zamulosh3",
+                          "at": "here",
+                          "at_most": 5
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "when": {
+                      "cast": {
+                        "creature": "oteryn:creature.zamulosh",
+                        "spell": "oteryn:ability.spell.zamulosh_tp",
+                        "unless_all_hit": [
+                          "oteryn:creature.zamulosh",
+                          "oteryn:creature.zamulosh2",
+                          "oteryn:creature.zamulosh3"
+                        ]
+                      }
+                    },
+                    "actions": [
+                      {
+                        "carry": {
+                          "moves": [
+                            {
+                              "min": {
+                                "x": 33634,
+                                "y": 32749,
+                                "floor": -11
+                              },
+                              "max": {
+                                "x": 33654,
+                                "y": 32765,
+                                "floor": -11
+                              },
+                              "to": {
+                                "x": 33644,
+                                "y": 32757,
+                                "floor": -11
+                              }
+                            }
+                          ]
+                        }
+                      }
+                    ]
                   }
+                ],
+                "joins": [
+                  "oteryn:creature.zamulosh2"
                 ]
               }
             }

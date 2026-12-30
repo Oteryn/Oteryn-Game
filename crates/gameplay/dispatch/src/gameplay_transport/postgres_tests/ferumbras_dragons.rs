@@ -208,3 +208,138 @@ async fn lava(o: &mut ComposedFreshAdmission<'_, '_, '_>, a: &mut AdmittedSessio
     let _ = tick(&mut runtime, &states, now + 8_000_000);
     Ok(())
 }
+
+#[test]
+fn zamulosh_replaces_weak_doubles_and_checks_the_team() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack("doubles", 256 << 20, || {
+        let row = callback("boss-fight-zamulosh")?;
+        let room = row.effects.encounter.as_ref().ok_or("room")?;
+        quest_npc_scenario(room.players[0].to, Some(150), true, 16, |o, a, _| {
+            Box::pin(doubles(o, a))
+        })
+    })
+}
+
+async fn doubles(
+    o: &mut ComposedFreshAdmission<'_, '_, '_>,
+    a: &mut AdmittedSession,
+) -> TestResult {
+    use super::quest_world_callbacks_fixtures::local;
+    use oteryn_gameplay_dispatch_core::gameplay_transport::encounter_phases::Fight;
+    const WEAK: &str = "oteryn:creature.zamulosh3";
+    prepare_native_hunter(o, a).await?;
+    let row = callback("boss-fight-zamulosh")?;
+    let room = row.effects.encounter.as_ref().ok_or("room")?;
+    let boss = &room.monsters[0];
+    let mut cells = vec![];
+    for x in 33638..=33648 {
+        for y in 32752..=32761 {
+            cells.push(oteryn_gameplay_quests::quest::world_callbacks::Position {
+                x,
+                y,
+                floor: -11,
+            });
+        }
+    }
+    let world = world_with_cells(&row, row.selector.position.ok_or("lever")?, &cells)?;
+    o.movement_cells =
+        std::sync::Arc::new(world.movement_cells(o.movement_cells()).map_err(debug)?).into();
+    let target = admit_room_boss(o, &boss.creature, boss.position).await?;
+    let now = o.owner_now().get();
+    let player = a.runtime_actor.ok_or("player")?;
+    let phase = oteryn_gameplay_dispatch_quests::gameplay_transport::encounter_phases::bind(
+        &mut *o.runtime.lock().await,
+        room,
+        &row.key,
+        1,
+        &[target],
+        &[(player, a.game_session_id)],
+        vec![],
+        None,
+        o.movement_cells().clone(),
+        now,
+    )
+    .map_err(debug)?;
+    let victim = {
+        let mut runtime = o.runtime.lock().await;
+        let states = o.states.spell_states.lock().await;
+        states
+            .encounter_phases
+            .active
+            .lock()
+            .map_err(|_| "registry")?
+            .push(phase);
+        let _ = tick(&mut runtime, &states, now);
+        let active = states
+            .encounter_phases
+            .active
+            .lock()
+            .map_err(|_| "registry")?;
+        let Fight::BossRoom(fight) = &active[0].fight else {
+            return Err("room".into());
+        };
+        let weak: Vec<_> = fight
+            .members
+            .iter()
+            .filter(|m| m.creature == WEAK)
+            .collect();
+        assert_eq!(weak.len(), 5);
+        weak[0].actor
+    };
+    lethal_creature_with_quest_reactions(o, a, victim, 7102, WEAK).await?;
+    let mut runtime = o.runtime.lock().await;
+    let states = o.states.spell_states.lock().await;
+    let _ = tick(&mut runtime, &states, now + 1_000_000);
+    {
+        let mut active = states
+            .encounter_phases
+            .active
+            .lock()
+            .map_err(|_| "registry")?;
+        let Fight::BossRoom(fight) = &mut active[0].fight else {
+            return Err("room".into());
+        };
+        assert_eq!(
+            fight
+                .members
+                .iter()
+                .filter(|m| m.creature == WEAK && m.actor != victim)
+                .count(),
+            5
+        );
+        assert_ne!(
+            runtime
+                .read_actor_position(player)
+                .map_err(debug)?
+                .position(),
+            local(oteryn_gameplay_quests::quest::world_callbacks::Position {
+                x: 33644,
+                y: 32757,
+                floor: -11
+            })
+        );
+        for _ in 0..2 {
+            fight.hear_cast(
+                &runtime,
+                target,
+                ("oteryn:ability.spell.zamulosh_tp", "first"),
+            );
+        }
+    }
+    let _ = tick(&mut runtime, &states, now + 2_000_000);
+    assert_eq!(
+        runtime
+            .read_actor_position(player)
+            .map_err(debug)?
+            .position(),
+        local(oteryn_gameplay_quests::quest::world_callbacks::Position {
+            x: 33644,
+            y: 32757,
+            floor: -11
+        })
+    );
+    Ok(())
+}

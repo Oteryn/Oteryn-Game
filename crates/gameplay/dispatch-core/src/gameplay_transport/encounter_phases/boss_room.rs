@@ -1,5 +1,6 @@
 //! Core part of `gameplay_transport::encounter_phases::boss_room`, moved unchanged from `oteryn-gameplay-dispatch`.
 
+mod cast_hits;
 mod step_hit;
 
 use super::grave_danger::Hit;
@@ -222,6 +223,7 @@ pub enum Event {
 
 #[derive(Debug, Default)]
 pub struct RuleState {
+    cast_hits: Vec<(ExactActorRef, u64)>,
     fired: bool,
     deaths: u16,
     pub lost: i64,
@@ -1391,7 +1393,7 @@ impl RoomFight {
             return;
         };
         let waited = self.rules.iter().any(|rule| {
-            matches!(&rule.when, BossWhen::Cast { creature, spell: wanted }
+            matches!(&rule.when, BossWhen::Cast { creature, spell: wanted, .. }
                 if creature == member.creature && wanted == spell)
         });
         if !waited
@@ -1590,9 +1592,14 @@ impl RoomFight {
                         }
                         Some(*at)
                     }
-                    (BossWhen::Cast { creature, spell }, Event::Cast(caster, cast, at))
+                    (BossWhen::Cast { creature, spell, unless_all_hit }, Event::Cast(caster, cast, at))
                         if creature == caster && spell == cast =>
                     {
+                        if !unless_all_hit.is_empty()
+                            && state.all_hit(&self.members, unless_all_hit)
+                        {
+                            continue;
+                        }
                         Some(*at)
                     }
                     _ => continue,

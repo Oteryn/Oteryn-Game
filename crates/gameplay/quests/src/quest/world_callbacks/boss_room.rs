@@ -243,7 +243,13 @@ pub enum BossWhen {
     },
     /// Each time the creature casts this ability, `oteryn:ability.<name>`. The place of the
     /// event is where it stands then.
-    Cast { creature: String, spell: String },
+    Cast {
+        creature: String,
+        spell: String,
+        /// Skip this cast's room action if every living copy was hit since the last cast.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        unless_all_hit: Vec<String>,
+    },
     /// Once, when participants used the object `item` on every one of these tiles. The
     /// place of the event is the tile used last.
     Used { positions: Vec<Position>, item: u16 },
@@ -1024,8 +1030,10 @@ impl BossRule {
                 BossWhen::Hit {
                     creature, chance, ..
                 } => named(creature) && (1..=100).contains(chance),
-                BossWhen::Cast { creature, spell } => {
+                BossWhen::Cast { creature, spell, unless_all_hit } => {
                     named(creature)
+                        && unless_all_hit.len() <= 16
+                        && unless_all_hit.iter().all(named)
                         && spell.starts_with("oteryn:ability.")
                         && super::super::valid_quest_key(spell)
                 }
