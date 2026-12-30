@@ -197,6 +197,13 @@ fn scenario() -> TestResult {
             admitted.first_entry = FirstEntryOutcome::Positioned;
             owner.premium_coordinator = Some(&premium);
             owner.admit_premium(id(40), admitted.game_session_id);
+            // Settle the admission latch before dialogue reads its synchronous view.
+            assert!(
+                owner
+                    .session_premium_gate(admitted.game_session_id)
+                    .await
+                    .premium_current()
+            );
             owner.quest_catalogue = Some(std::sync::Arc::new(catalogue.clone()));
             let fence = owner
                 .current_quest_fence(admitted.game_session_id)
