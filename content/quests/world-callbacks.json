@@ -17188,15 +17188,7 @@
       "reversible": false,
       "passages": [],
       "offerings": [],
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/kroazur_access",
-          "minimum": 1,
-          "maximum": 1,
-          "set": 1,
-          "preserve": true
-        }
-      ],
+      "storage": [],
       "requires_world_admission": true,
       "return_on_failure": true,
       "failure_message": "The room is occupied or you cannot challenge Kroazur yet.",

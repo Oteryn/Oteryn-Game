@@ -611,6 +611,9 @@ impl RaidResetRequirement {
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct RewardCallback {
+    /// Leave a shared dialogue keyword to the NPC outside this reward stage.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub eligible_only: bool,
     #[serde(default, skip_serializing_if = "is_false")]
     pub completes: bool,
     #[serde(default, skip_serializing_if = "is_false")]

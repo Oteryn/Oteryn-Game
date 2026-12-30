@@ -35,6 +35,11 @@ pub(super) fn read<'de, D: Deserializer<'de>>(input: D) -> Result<Vec<String>, D
         Alternatives::Group(group) if group == "destroy_weapons" => {
             WEAPONS.clone().map_err(serde::de::Error::custom)
         }
+        // The primary tool is the first weapon, so it is left out of its alternatives.
+        Alternatives::Group(group) if group == "remaining_destruction_weapons" => WEAPONS
+            .clone()
+            .map(|keys| keys.into_iter().skip(1).collect())
+            .map_err(serde::de::Error::custom),
         Alternatives::Group(_) => Err(serde::de::Error::custom("unknown tool group")),
     }
 }
@@ -47,5 +52,17 @@ impl ItemOnTarget {
             && WEAPONS
                 .as_ref()
                 .is_ok_and(|weapons| self.alternatives == *weapons)
+    }
+
+    /// The primary tool and its alternatives together are exactly the destruction weapons.
+    #[must_use]
+    pub fn uses_destruction_weapons(&self) -> bool {
+        self.reusable
+            && self.selected_instance
+            && WEAPONS.as_ref().is_ok_and(|weapons| {
+                std::iter::once(&self.item)
+                    .chain(&self.alternatives)
+                    .eq(weapons.iter())
+            })
     }
 }

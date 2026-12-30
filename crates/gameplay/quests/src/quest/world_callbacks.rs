@@ -2941,7 +2941,7 @@ fn validate_document(
                             || accepted.contains(input.item.as_str())
                     })
                     || !super::valid_quest_key(&item.item)
-                    || item.alternatives.len() > if callback.effects.pour_fluid.is_some() { 23 } else if callback.effects.weapon_destruction.is_some() || (callback.effects.transform.is_some() && item.has_weapon_alternatives()) { 255 } else { 3 }
+                    || item.alternatives.len() > if callback.effects.pour_fluid.is_some() { 23 } else if callback.effects.weapon_destruction.is_some() || (callback.effects.transform.is_some() && item.has_weapon_alternatives()) || item.uses_destruction_weapons() { 255 } else { 3 }
                     || accepted.len() != item.alternatives.len() + 1
                     || item
                         .alternatives

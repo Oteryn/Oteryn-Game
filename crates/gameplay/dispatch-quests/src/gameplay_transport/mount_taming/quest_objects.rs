@@ -116,6 +116,7 @@ pub fn accepts(callback: &Callback) -> bool {
             // Any carried tool of these rows will do, so no exact instance has to be named.
             || callback.key.starts_with(&ROUTES.any_tool_prefix)
             || callback.effects.weapon_destruction.is_some()
+            || callback.item_on_target.as_ref().is_some_and(ItemOnTarget::uses_destruction_weapons)
             || live_targets::of(&callback.key).is_some()
             || rottin_walls::accepts(callback)
             || callback.effects.place_item == Some(ROUTES.place_item)

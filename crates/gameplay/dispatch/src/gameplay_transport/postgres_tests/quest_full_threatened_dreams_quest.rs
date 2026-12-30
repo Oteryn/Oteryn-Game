@@ -31,6 +31,7 @@ const NOTES: &str = "oteryn:item.tibia.i25242";
 const FUR: &str = "oteryn:item.tibia.i25238";
 
 const BOOK: &str = "oteryn:item.tibia.i25235";
+const DOCTORED: &str = "oteryn:item.tibia.i25239";
 const TALISMAN: &str = "oteryn:item.tibia.i25295";
 const PLATINUM: &str = "oteryn:item.tibia.i3035";
 
@@ -205,6 +206,11 @@ fn scenario(configured_admin: &str) -> TestResult {
     for row in objects.iter().chain(ponds.values()) {
         let prop = row.selector.native.as_ref().ok_or("native site")?;
         tiles.push(west(prop.position));
+        if prop.ordinal == 0 {
+            tiles.push(prop.position);
+            anchors.push((prop.position, prop.appearance));
+            continue;
+        }
         // Non-interactive layers below the selected fixture object.
         for _ in 1..prop.ordinal {
             props.push((prop.position, 2516, Default::default()));
@@ -452,6 +458,10 @@ fn scenario(configured_admin: &str) -> TestResult {
                 };
             }
             stage!(0);
+            say!(alkestios, "hi", "mission", "no");
+            stage!(0);
+            say!(alkestios, "mission", "no");
+            stage!(0);
             say!(alkestios, "hi", "mission", "yes");
             stage!(1);
             let (x, y, floor) = chest.position;
@@ -464,13 +474,15 @@ fn scenario(configured_admin: &str) -> TestResult {
             say!(ahmet, "hi", "book", "yes");
             stage!(2);
             assert_eq!(quantity(&h, PLATINUM).await?, 0);
-            assert_eq!(quantity(&h, BOOK).await?, 1);
+            assert_eq!(quantity(&h, DOCTORED).await?, 1);
+            assert_eq!(quantity(&h, BOOK).await?, 0);
             assert_eq!(
-                use_tool(&mut owner, &mut admitted, BOOK, table, 1).await?,
+                use_tool(&mut owner, &mut admitted, DOCTORED, table, 1).await?,
                 UseDisposition::Committed
             );
             stage!(3);
             assert_eq!(quantity(&h, BOOK).await?, 0);
+            assert_eq!(quantity(&h, DOCTORED).await?, 0);
             say!(alkestios, "hi", "mission", "yes");
             stage!(4);
             say!(ikassis, "hi", "mission", "yes");
@@ -658,6 +670,8 @@ fn scenario(configured_admin: &str) -> TestResult {
             );
 
             let fairies = facts["fairies"].as_str().ok_or("fairies track")?;
+            let sword = "oteryn:item.tibia.i3276";
+            supply(&owner, &admitted, home, sword, 1, 4099).await?;
             for n in 1..=5 {
                 let fairy = find(&format!("/fairy-release-{n}"))?
                     .selector
@@ -665,6 +679,10 @@ fn scenario(configured_admin: &str) -> TestResult {
                     .as_ref()
                     .ok_or("fairy")?;
                 relocate(&owner, actor, session, west(fairy.position)).await?;
+                assert_eq!(
+                    use_tool(&mut owner, &mut admitted, sword, fairy.position, 1).await?,
+                    UseDisposition::Committed
+                );
                 assert_eq!(
                     use_site(&mut owner, &admitted, fairy.position, 4100 + n).await?,
                     UseDisposition::Committed
@@ -706,6 +724,8 @@ fn scenario(configured_admin: &str) -> TestResult {
             assert_eq!(progress(&owner, &admitted, &authority, couple).await?, 2);
             relocate(&owner, actor, session, home).await?;
             say!(aurita, "hi", "mission");
+            assert_eq!(quantity(&h, "oteryn:item.tibia.i25782").await?, 0);
+            assert_eq!(progress(&owner, &admitted, &authority, couple).await?, 3);
             say!(taegen, "hi", "mission");
             assert_eq!(quantity(&h, "oteryn:item.tibia.i25782").await?, 0);
             assert_eq!(progress(&owner, &admitted, &authority, couple).await?, 3);
@@ -777,7 +797,7 @@ fn scenario(configured_admin: &str) -> TestResult {
             }
             relocate(&owner, actor, session, home).await?;
             say!(valindara, "hi", "swan cloak");
-            h.root.set_test_quest_clock(1_700_000_000)?;
+            let pond_clock = h.root.scoped_test_quest_clock(1_700_000_000)?;
             // Each pond mints a separate stack. Store them in the 24-slot Blossom Bag.
             use crate::gameplay_transport::{
                 item_move::{LoopMoveResult, LoopTarget},
@@ -800,19 +820,13 @@ fn scenario(configured_admin: &str) -> TestResult {
                     .and_then(|row| row.selector.native.as_ref())
                     .ok_or("pond")?;
                 relocate(&owner, actor, session, west(prop.position)).await?;
-                let payload = oteryn_protocol_oteryn::world_object::encode_use_intent(&target(
-                    &owner,
-                    prop.position,
-                    prop.ordinal,
-                )?)
-                .map_err(debug)?;
-                owner.clock_origin -= std::time::Duration::from_secs(2);
-                let id = admitted.continuity.next_command_id;
-                assert_eq!(
-                    decode_use_result(&wire(&owner, &mut admitted, id, 2, payload).await?)
-                        .map_err(debug)?,
-                    UseDisposition::Committed
-                );
+                crate::gameplay_transport::quest_callbacks::threatened_dreams::LIGHT_TEST_TIME
+                    .scope(
+                        720 * crate::world_clock::TIBIAN_MINUTE_MS,
+                        step_east(&mut owner, &mut admitted),
+                    )
+                    .await?;
+                assert_eq!(at(&owner, &admitted).await?, prop.position);
                 assert_eq!(
                     quantity(&h, "oteryn:item.tibia.i26181").await?,
                     i64::try_from(5 * (n + 1))?
@@ -839,7 +853,18 @@ fn scenario(configured_admin: &str) -> TestResult {
                 );
             }
             relocate(&owner, actor, session, home).await?;
+            drop(pond_clock);
             say!(valindara, "hi", "swan cloak", "yes");
+            assert_eq!(quantity(&h, "oteryn:item.tibia.i26181").await?, 0);
+            assert_eq!(quantity(&h, "oteryn:item.tibia.i25779").await?, 0);
+            super::classic_quests_fixtures::age_quest_track(
+                &h,
+                "oteryn:quest-progress/threatened-dreams/cloak-started",
+                72_000,
+            )
+            .await?;
+            owner.refresh_quest_session(session, false).await;
+            say!(valindara, "hi", "cloak");
             assert_eq!(quantity(&h, "oteryn:item.tibia.i26181").await?, 0);
             assert_eq!(quantity(&h, "oteryn:item.tibia.i25779").await?, 1);
             eprintln!(
@@ -872,7 +897,7 @@ async fn supply(
     .await
 }
 
-async fn use_tool(
+pub(super) async fn use_tool(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
     item: &str,
@@ -1104,7 +1129,7 @@ async fn trade_collected_teeth(
         admitted,
         tooth_fairy,
         2420,
-        "yes",
+        "werewolf",
         NpcIntentDisposition::Rejected,
     )
     .await?;
@@ -1133,11 +1158,41 @@ async fn trade_collected_teeth(
     assert_eq!(
         quantity(h, WHITE_PEARL).await?,
         0,
-        "the refused hand-in closes its topic"
+        "yes cannot trade unnamed teeth"
     );
-    talk(owner, admitted, tooth_fairy, 2423, "cause").await?;
-    talk(owner, admitted, tooth_fairy, 2424, "yes").await?;
-    talk(owner, admitted, tooth_fairy, 2425, "yes").await?;
+    const TRADES: [(&str, usize); 6] = [
+        ("shark", 1),
+        ("werewolf", 5),
+        ("orc", 0),
+        ("carrion worm", 4),
+        ("behemoth", 3),
+        ("vampire", 2),
+    ];
+    for (n, (keyword, index)) in TRADES.into_iter().enumerate() {
+        let command = 2430 + u64::try_from(n)? * 2;
+        let earned = i64::try_from(n)? + 1;
+        assert_eq!(quantity(h, COLLECTION_TEETH[index]).await?, 1);
+        talk(owner, admitted, tooth_fairy, command, keyword).await?;
+        assert_eq!(quantity(h, COLLECTION_TEETH[index]).await?, 0);
+        assert_eq!(quantity(h, WHITE_PEARL).await?, earned);
+        talk_expecting(
+            owner,
+            admitted,
+            tooth_fairy,
+            command + 1,
+            keyword,
+            NpcIntentDisposition::Rejected,
+        )
+        .await?;
+        assert_eq!(quantity(h, WHITE_PEARL).await?, earned);
+        let count: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM game_account_achievements WHERE achievement_key=$1",
+        )
+        .bind(TOOTHFAIRY_ASSISTANT)
+        .fetch_one(&h.pool)
+        .await?;
+        assert_eq!(count, i64::from(n + 1 == TRADES.len()));
+    }
     assert_eq!(
         quantity(h, WHITE_PEARL).await?,
         6,

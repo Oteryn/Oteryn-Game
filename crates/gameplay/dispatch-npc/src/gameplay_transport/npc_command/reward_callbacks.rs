@@ -1033,6 +1033,7 @@ pub(super) fn prepare<H: NpcHost>(
                     && c.greeting_encounter.is_empty()
                     // These Threatened Dreams NPCs also use "mission" to start
                     // their chapters. Claim that word only for an eligible hand-in.
+                    && !c.eligible_only
                     && !DIALOGUE.eligible_hand_ins.contains(&c.key.as_str())
             });
             let mut callback = matching.next()?;

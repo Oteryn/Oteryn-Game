@@ -113,7 +113,7 @@ fn insert_shared<'a, R: Row>(
     pairs: &mut BTreeSet<(&'static str, &'a str, &'a str)>,
 ) {
     each_bound_pair(source, rows, |left, right, one_record| {
-        if left.shares_event(right) && !(one_record && disjoint(left.storage(), right.storage())) {
+        if left.shares_event(right) && !(one_record && left.disjoint_gates(right)) {
             let (left, right) = (left.key(), right.key());
             pairs.insert((R::REGISTRY, left.min(right), left.max(right)));
         }
@@ -185,6 +185,9 @@ trait Row {
     fn quest(&self) -> &str;
     fn storage(&self) -> &[Storage];
     fn shares_event(&self, other: &Self) -> bool;
+    fn disjoint_gates(&self, other: &Self) -> bool {
+        disjoint(self.storage(), other.storage())
+    }
 }
 
 impl Row for Callback {
@@ -210,7 +213,14 @@ impl Row for Callback {
     }
 }
 
+#[path = "disjoint_rewards.rs"]
+mod disjoint_rewards;
+
 impl Row for RewardCallback {
+    fn disjoint_gates(&self, other: &Self) -> bool {
+        disjoint(&self.storage, &other.storage) || disjoint_rewards::counts(self, other)
+    }
+
     const REGISTRY: &'static str = "reward";
     fn bound_keys(source: &Bindings) -> BTreeSet<&str> {
         source
