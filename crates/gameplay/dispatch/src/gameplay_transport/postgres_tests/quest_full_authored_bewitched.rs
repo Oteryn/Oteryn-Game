@@ -391,6 +391,30 @@ async fn play(
     assert_eq!(stage(h, &counter.track).await?, Some(0));
     owner.refresh_quest_session(session, false).await;
     assert_eq!(xp().await?, earned + award);
+    // The daily journey reset cannot reopen a failed world occurrence.
+    let fuel = bewitched::FIREWOOD
+        .rsplit_once(".i")
+        .ok_or("wood")?
+        .1
+        .parse::<u16>()?;
+    super::qengine_voucher_stories_fixtures::mint(owner, a, fuel, 1, &mut 7200).await?;
+    arrive(
+        owner,
+        a,
+        tile(Position {
+            x: site.x + 1,
+            ..site
+        }),
+    )
+    .await?;
+    for _ in 0..2 {
+        assert_eq!(
+            use_tool_at(owner, a, site, brew.ordinal, u32::from(fuel)).await?,
+            UseDisposition::Rejected
+        );
+        assert_eq!(carried(h, u32::from(fuel)).await?, 1);
+        assert_eq!(stage(h, bewitched::FAVOUR).await?, Some(favour));
+    }
     drop(event_clock);
     // Spend the same character's earned favour at the published NPC.
     arrive(

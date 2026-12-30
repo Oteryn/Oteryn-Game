@@ -118,6 +118,10 @@ mod tests {
         assert_eq!(rule.phase(start, start, 0), Phase::Round(0));
         assert_eq!(
             rule.phase(start, start + rule.round_seconds, 0),
+            Phase::Failed
+        );
+        assert_eq!(
+            rule.phase(start, start + rule.round_seconds, 1),
             Phase::Round(1)
         );
         assert_eq!(
