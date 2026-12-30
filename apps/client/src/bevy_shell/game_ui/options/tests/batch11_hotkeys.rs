@@ -318,7 +318,7 @@ fn windows_opened_by_a_key_beside_the_options_can_be_used_and_closed() -> TestRe
         open_keys(&mut client)?;
         give_key(&mut client, ("market", MARKET), "F6")?;
         client.close_options()?;
-        client.open_options(&["options.page.Controls"])?;
+        client.open_options(&["options.advanced", "options.page.Controls"])?;
         for escape in [false, true] {
             client.press_chord("F6")?;
             assert!(client.link()?.market_panel().open);

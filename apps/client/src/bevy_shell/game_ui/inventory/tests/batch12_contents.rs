@@ -1,6 +1,5 @@
 //! The content of a container moved to another one or stowed, over a real session.
 use super::*;
-use crate::bevy_shell::ui::toolbar::grid::ControlButton;
 use crate::bevy_shell::{
     click_harness::{
         Client, SIZES, TestResult, options_page::named, player_keys::button_captioned, scenario,
@@ -203,14 +202,6 @@ fn a_refused_logout_frees_the_bag_whose_closing_was_still_waiting() -> TestResul
             ],
         )?;
         live.client
-            .app
-            .world_mut()
-            .non_send_mut::<HostOwner>()
-            .settings
-            .preferences
-            .miscellaneous
-            .confirm_logout = false;
-        live.client
             .wait("the items", |app| shown(app, 4) == [11, 12])?;
         for item in [11, 12] {
             live.client
@@ -219,15 +210,7 @@ fn a_refused_logout_frees_the_bag_whose_closing_was_still_waiting() -> TestResul
         let close = |app: &mut App| named(app, "inventory.container.5.close");
         live.client.click("close the bag", close)?;
         moves(&mut live, 1, 11)?;
-        live.client.click("Logout", |app| {
-            let world = app.world_mut();
-            world
-                .query::<(Entity, &ControlButton)>()
-                .iter(world)
-                .find_map(|(entity, button)| {
-                    matches!(button, ControlButton::Logout).then_some(entity)
-                })
-        })?;
+        live.client.press_chord("CTRL+Q")?;
         answers(&mut live, 1, item_view::ItemMoveOutcome::Moved)?;
         let (id, _) = live.asks("the logout", logout::COMMAND_TYPE_LOGOUT_INTENT)?;
         let refusal = logout::encode_logout_result(logout::LogoutResult::InFight {

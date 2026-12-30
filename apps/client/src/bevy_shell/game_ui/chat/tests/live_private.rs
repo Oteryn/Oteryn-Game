@@ -304,7 +304,7 @@ fn a_refused_private_line_does_not_return_to_local_chat() -> TestResult {
                 wait_seconds: 0,
             })
             .map_err(|error| format!("{error:?}"))?;
-            live.server.accept(id, &refused)?;
+            live.server.refuse(id, &refused)?;
             live.client.wait("the answer", |app| {
                 app.world().resource::<ChatState>().awaiting.is_empty()
             })
