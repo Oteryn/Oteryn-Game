@@ -238,6 +238,14 @@ impl FloorTable {
         current: impl FnOnce(u8) -> Option<u16>,
     ) -> Option<TilePos> {
         let destination = self.teleport(pos)?;
+        // Contributor-only destinations are committed by the fenced step callback.
+        if oteryn_gameplay_world_change::counter::ordered_use::entry_route((
+            pos.x, pos.y, pos.floor,
+        ))
+        .is_some()
+        {
+            return None;
+        }
         if let Some(&(ordinal, appearance)) = self.teleport_sources.get(&pos) {
             if current(ordinal) != Some(appearance) {
                 return None;

@@ -122,6 +122,7 @@ impl NativeDecision {
             lake_state: Default::default(),
             fire_from_the_earth: false,
             world_counters: false,
+            after_ordered_boss: false,
             lumberjack: false,
             thornfire_stage: self.thornfire_stage.unwrap_or_default(),
             poacher_caves: false,

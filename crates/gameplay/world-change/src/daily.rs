@@ -328,6 +328,9 @@ pub struct DailyWorldChanges {
     pub fire_from_the_earth: bool,
     #[serde(default)]
     pub world_counters: bool,
+    /// The previous save interval ended with the ordered encounter defeated.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub after_ordered_boss: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub river_flowing: Option<bool>,
     /// Absent on days committed before the variant was introduced.
@@ -469,6 +472,7 @@ impl DailyWorldChanges {
             noodles_state: None,
             fire_from_the_earth,
             world_counters: true,
+            after_ordered_boss: false,
             swamp_fever: None,
             lumberjack: false,
             thornfire_stage: 0,
@@ -778,6 +782,7 @@ mod tests {
                 river_flowing: Some(false),
                 down_the_drain: Some(false),
                 world_counters: true,
+                after_ordered_boss: false,
                 swamp_fever: None,
                 lumberjack: false,
                 thornfire_stage: 0,

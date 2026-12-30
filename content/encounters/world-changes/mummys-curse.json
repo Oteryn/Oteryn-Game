@@ -1,4 +1,62 @@
 {
+  "premium": true,
+  "keyword": "horestis",
+  "guides": [
+    "oteryn:npc.guide_alexena",
+    "oteryn:npc.guide_behil",
+    "oteryn:npc.guide_davina",
+    "oteryn:npc.guide_edna",
+    "oteryn:npc.guide_elena",
+    "oteryn:npc.guide_jonathan",
+    "oteryn:npc.guide_kunibert",
+    "oteryn:npc.guide_luke",
+    "oteryn:npc.guide_meruka",
+    "oteryn:npc.guide_rahlkora",
+    "oteryn:npc.guide_thelandil",
+    "oteryn:npc.guide_tiko"
+  ],
+  "undead": [
+    "oteryn:creature.death_priest",
+    "oteryn:creature.elder_mummy",
+    "oteryn:creature.ghoulish_hyaena",
+    "oteryn:creature.grave_guard",
+    "oteryn:creature.tomb_servant"
+  ],
+  "reward": "oteryn:creature.sandstone_scorpion",
+  "reward_homes": [
+    [32923, 32741, 11],
+    [32923, 32768, 11],
+    [32933, 32772, 12],
+    [32937, 32763, 12],
+    [32937, 32790, 12],
+    [32938, 32772, 12],
+    [32939, 32784, 11],
+    [32940, 32749, 11],
+    [32942, 32760, 12],
+    [32942, 32772, 12],
+    [32944, 32751, 12],
+    [32944, 32789, 12],
+    [32947, 32772, 12],
+    [32947, 32791, 12],
+    [32948, 32747, 11],
+    [32949, 32743, 12],
+    [32950, 32743, 11],
+    [32954, 32749, 12],
+    [32957, 32769, 12],
+    [32961, 32747, 12],
+    [32964, 32756, 11],
+    [32964, 32765, 12],
+    [32969, 32747, 12],
+    [32971, 32749, 11],
+    [32972, 32770, 12],
+    [32973, 32768, 12],
+    [32974, 32761, 12],
+    [32979, 32747, 12]
+  ],
+  "entrances": [
+    {"from": [32942, 32782, -12], "to": [32942, 32786, -12], "appearance": 1949, "ordinal": 1},
+    {"from": [32943, 32782, -12], "to": [32943, 32786, -12], "appearance": 1949, "ordinal": 1}
+  ],
   "jars": [
     {
       "position": [

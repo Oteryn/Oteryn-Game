@@ -339,7 +339,7 @@ impl BundleFacts {
             return false;
         };
         let (wall, barrier) = mummy::walls(state, now_ms);
-        let stamp = (state.completed, wall, barrier);
+        let stamp = (state.broken(), wall, barrier);
         let Ok(mut guard) = self.callbacks.lock() else {
             return false;
         };
@@ -368,7 +368,7 @@ impl BundleFacts {
             let Some(native) = self.exact_mummy_entry(base, at, jar.ordinal, mummy::JAR) else {
                 return false;
             };
-            let after = if index < usize::from(state.completed) {
+            let after = if state.broken() & (1 << index) != 0 {
                 let Some(mut facts) = self.movement_item_facts(mummy::BROKEN) else {
                     return false;
                 };

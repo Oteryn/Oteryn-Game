@@ -1,19 +1,20 @@
 //! Native jar Use enters the same live control lane as other map callbacks.
 
+mod entrance;
 use crate::foundation::{CommandId, CommandRef, ExactActorRef, GameSessionId};
 use crate::gameplay_transport::host::{QuestHost, QuestOwner};
 use crate::map::boot::BundleMap;
 use oteryn_gameplay_dispatch_core::gameplay_transport::connection::UseCommand;
 use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::mummy::Pending;
 use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::native;
-use oteryn_gameplay_world_change::counter::ordered_use::Outcome;
+use oteryn_gameplay_world_change::counter::ordered_use::{Outcome, mummy};
 use oteryn_protocol_oteryn::world_object::{UseDisposition, WorldObjectTarget};
 
 pub fn disposition(outcome: Option<Outcome>) -> UseDisposition {
     match outcome {
-        Some(Outcome::Advanced) => UseDisposition::Committed,
+        Some(Outcome::Advanced | Outcome::Opened) => UseDisposition::Committed,
         Some(Outcome::Failed | Outcome::Cooldown) => UseDisposition::Exhausted,
-        Some(Outcome::OutOfOrder) => UseDisposition::RequirementNotMet,
+        Some(Outcome::OutOfOrder | Outcome::PremiumRequired) => UseDisposition::RequirementNotMet,
         None => UseDisposition::Rejected,
     }
 }
@@ -67,6 +68,11 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         resolved: &oteryn_gameplay_dispatch_core::gameplay_transport::world_map::MapObjectTarget<()>,
         step: u8,
     ) -> UseDisposition {
+        // Settle delivery outside the spell lane. The writer decides under the root lock.
+        let _ = self
+            .host
+            .session_premium_gate(command.game_session_id)
+            .await;
         let Ok(_permit) = self.host.spell_lane_permit().await else {
             return UseDisposition::Rejected;
         };
@@ -77,7 +83,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         if command.item_fence != Some(fence) {
             return UseDisposition::Rejected;
         }
-        {
+        let player_at = {
             let runtime = self.runtime.lock().await;
             if runtime.owner_fence().is_err()
                 || runtime.binding().runtime_scope() != fence.runtime_scope
@@ -111,7 +117,8 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             if map.facts.object_revision(resolved.placement_key) != target.expected_revision {
                 return UseDisposition::StaleState;
             }
-        }
+            at
+        };
         if self.states.spell_states.lock().await.is_dead(actor) {
             return UseDisposition::Rejected;
         }
@@ -153,6 +160,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 self.reset_epoch,
                 reference,
                 step,
+                &self.premium_coordinator,
             )
             .await
         else {
@@ -163,10 +171,28 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         if let Ok(mut records) = self.states.quest_callbacks.mummy.lock() {
             records.remove(&command.game_session_id);
         }
+        let Some(use_result) = result else {
+            return UseDisposition::Rejected;
+        };
+        let result = Some(use_result.outcome);
+        if use_result.replay {
+            return disposition(result);
+        }
+        // Fandom Ornate Canopic Jar defines the effects. Crystal places failure on the user.
+        match use_result.outcome {
+            Outcome::Advanced | Outcome::Opened => {
+                map.facts
+                    .emit_movement_effect(resolved.pos, mummy::EXPLOSION);
+            }
+            Outcome::Failed => {
+                map.facts.emit_movement_effect(player_at, mummy::DEATH);
+            }
+            _ => {}
+        }
         let message = match result {
-            Some(Outcome::Failed) => Some("You are too afraid to destroy this object."),
-            Some(Outcome::Cooldown) => Some("You need to wait 30 minutes to use this jar again."),
-            Some(Outcome::OutOfOrder) => Some("The jars must be broken in order."),
+            Some(Outcome::Failed) => Some(mummy::FAILED),
+            Some(Outcome::Cooldown) => Some(mummy::COOLDOWN),
+            Some(Outcome::Opened) => Some(mummy::OPENED),
             _ => None,
         };
         if let Some(message) = message {
