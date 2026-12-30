@@ -2887,9 +2887,9 @@ pub fn durable_plan(callback: &RewardCallback) -> Result<serde_json::Value, Stri
     if let Some(counter) = callback
         .counter
         .as_ref()
-        .filter(|_| callback.per_occurrence_mint)
+        .filter(|_| callback.per_occurrence_mint || !callback.state_ops.is_empty())
     {
-        // The occurrence receipt validates its changed tracks against the exact source plan.
+        // Each receipt with state operations validates its changed tracks against the exact source plan.
         // Keep the counter claim identity and expose its implicit effect to that validator.
         let operations = value
             .as_object_mut()

@@ -194,9 +194,12 @@ pub(super) async fn exercise(
         }
         assert_eq!(stage(h, TASK).await?, Some(0));
         let saved = stage(h, LAST).await?.ok_or("missing cooldown")?;
+        let counter = "oteryn:quest-progress/quest/u8_54/an_uneasy_alliance/tasks_completed";
+        assert_eq!(stage(h, counter).await?, Some(task));
         let after = (before.0 + xp, before.1 + gp);
         assert_eq!(balance(h).await?, after);
         assert_eq!(talk(owner, a, npc, last, report).await?, Accepted);
+        assert_eq!(stage(h, counter).await?, Some(task));
         assert_eq!(balance(h).await?, after);
         if task == 2 {
             assert_eq!(carried(h, 10219).await?, 0);
