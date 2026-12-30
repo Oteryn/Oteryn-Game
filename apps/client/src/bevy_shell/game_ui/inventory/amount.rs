@@ -92,7 +92,6 @@ fn maximum(owner: &HostOwner, ui: &InventoryUi, prompt: Prompt) -> Option<u32> {
     {
         return None;
     }
-    // The same sources as the prompt's entry, so a corpse stack can be split too.
     let item = source_entry(owner, prompt).filter(|item| {
         item.item_definition_ref == expected.item_definition_ref
             && item.sub_type == expected.sub_type

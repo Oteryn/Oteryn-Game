@@ -156,6 +156,11 @@ impl crate::play::PlayLink {
     pub(crate) fn carried_shortcut_items(&self) -> Vec<oteryn_session::ItemEntry> {
         carried_items(&crate::play::mailbox::lock(&self.mailbox))
     }
+    /// The definition by which the server names an item of the reference.
+    #[cfg(test)]
+    pub(crate) fn bevy_item_definition(source_id: u32) -> Option<NonZeroU32> {
+        PreferenceStore::item_definition_ref(source_id).and_then(NonZeroU32::new)
+    }
 }
 
 /// A retained container is carried only when its handle or parent belongs to the inventory tree.

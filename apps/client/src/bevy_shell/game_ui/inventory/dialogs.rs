@@ -102,8 +102,15 @@ pub(super) fn menu_entries(slot: Slot, more: ItemExtras) -> Vec<(popup::Item, Op
         let use_with = Control::Context(slot, Action::UseWith);
         item.push(hinted("Use with ...", "Ctrl", use_with));
     }
-    if matches!(more.kind, MenuKind::Ordinary | MenuKind::Unknown) {
+    if matches!(
+        more.kind,
+        MenuKind::Ordinary | MenuKind::Coin | MenuKind::Unknown
+    ) {
         item.push(hinted("Use", "Ctrl", Control::Context(slot, Action::Use)));
+    }
+    if more.kind == MenuKind::Coin {
+        let use_with = Control::Context(slot, Action::UseWith);
+        item.push(entry("Use with ...", use_with));
     }
     if matches!(more.kind, MenuKind::Container | MenuKind::Unknown) {
         item.push(if more.kind == MenuKind::Container {

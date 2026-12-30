@@ -120,6 +120,7 @@ fn the_menu_lists_each_item_s_own_entries_in_the_reference_order() -> TestResult
             (
                 COIN,
                 &[
+                    "Use",
                     "Use with ...",
                     "-",
                     "Move up",
@@ -255,6 +256,55 @@ fn a_press_outside_and_a_new_window_size_close_the_menu() -> TestResult {
         assert!(!menu(&mut client, ITEM)?.is_empty());
         client.resize(SIZES[1])?;
         assert!(client.menu_rows().is_empty());
+        Ok(())
+    })
+}
+
+/// The server changes coins on a plain use; a quest still takes one with a target.
+#[test]
+fn a_coin_stack_is_used_plainly_and_can_still_be_aimed() -> TestResult {
+    use crate::play::MouseScheme;
+    use oteryn_client_runtime::world_interaction::{Action, Command, Target};
+    scenario(|| {
+        for coin in [COIN, 3035, 3043] {
+            for scheme in [MouseScheme::Regular, MouseScheme::Classic] {
+                let mut client = client(SIZES[0], coin, 100)?;
+                client
+                    .app
+                    .world_mut()
+                    .non_send_mut::<HostOwner>()
+                    .settings
+                    .preferences
+                    .controls
+                    .scheme = scheme;
+                client.drain();
+                if scheme == MouseScheme::Classic {
+                    client.scroll_sidebar_to("the coins", |app| cell(app, ITEM))?;
+                    client.player_right_click("the coins", |app| cell(app, ITEM))?;
+                } else {
+                    menu(&mut client, ITEM)?;
+                    client.choose("Use")?;
+                }
+                let asked = client.command("world context", |command| match command {
+                    PlayCommand::WorldContext(command) => Some(command),
+                    _ => None,
+                })?;
+                assert_eq!(
+                    asked,
+                    Command {
+                        target: Target::Item(ITEM.try_into()?),
+                        action: Action::Use,
+                        selection: None,
+                    },
+                    "{coin} {scheme:?}"
+                );
+                assert!(!client.link()?.use_with_armed());
+            }
+        }
+        let mut client = client(SIZES[0], COIN, 1)?;
+        menu(&mut client, ITEM)?;
+        client.choose("Use with ...")?;
+        assert!(client.link()?.use_with_armed());
         Ok(())
     })
 }

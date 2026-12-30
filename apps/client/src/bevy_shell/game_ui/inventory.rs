@@ -193,6 +193,8 @@ struct InventoryUi {
     stow: Option<Prompt>,
     /// Both buttons looked at an item and one of them is still down.
     looked_with_both: bool,
+    /// The play session whose sort menu started from the saved option.
+    sort_seeded: Option<u64>,
 }
 impl InventoryUi {
     /// The presentation state of an open container window.

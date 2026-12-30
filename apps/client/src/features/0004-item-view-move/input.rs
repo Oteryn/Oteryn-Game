@@ -54,7 +54,16 @@ impl PlayLink {
         if mailbox.inventory_shutdown || mailbox.logout_pending() {
             return;
         }
-        let counted = mailbox.item_count_selected;
+        // The server takes a stack out of an open corpse only whole.
+        let looted = mailbox.item_movement.dragged.is_some_and(|item| {
+            mailbox.containers.corpse().is_some_and(|corpse| {
+                corpse
+                    .entries
+                    .iter()
+                    .any(|entry| entry.handle == item.handle)
+            })
+        });
+        let counted = mailbox.item_count_selected && !looted;
         let destination = destination.map(|destination| {
             oteryn_client_ui::container_manual_sort::drop_destination(
                 mailbox.container_manual_sort,

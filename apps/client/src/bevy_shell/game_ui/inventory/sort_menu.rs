@@ -58,14 +58,14 @@ pub(super) fn open(
     event: On<Activate>,
     guard: ModalGuard,
     owner: NonSend<HostOwner>,
-    ui: Res<InventoryUi>,
+    mut ui: ResMut<InventoryUi>,
     buttons: Query<(
         &Launch,
         Has<InteractionDisabled>,
         &ComputedNode,
         &UiGlobalTransform,
     )>,
-    (skins, scale, mut seeded): (Res<Skins>, Option<Res<UiScale>>, Local<Option<u64>>),
+    (skins, scale): (Res<Skins>, Option<Res<UiScale>>),
     mut commands: Commands,
 ) {
     let Ok((launch, false, node, place)) = buttons.get(event.entity) else {
@@ -79,8 +79,8 @@ pub(super) fn open(
         return;
     };
     // The check starts from the saved option and keeps the player's choice for the session.
-    if *seeded != Some(launch.generation) {
-        *seeded = Some(launch.generation);
+    if ui.sort_seeded != Some(launch.generation) {
+        ui.sort_seeded = Some(launch.generation);
         play.link
             .seed_container_sort_recursive(owner.settings.preferences.gameplay.sort_recursive);
     }

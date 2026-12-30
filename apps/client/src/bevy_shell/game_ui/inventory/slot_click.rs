@@ -106,10 +106,19 @@ pub(super) fn click(
     let Ok(slot) = slots.get(event.entity) else {
         return;
     };
-    if slot.current_item(&owner).is_none() {
+    let Some(play) = &owner.play else { return };
+    let item = slot.current_item(&owner);
+    // The crosshair takes the click before any other meaning of it.
+    if !play.view.gameplay_input_blocked(&play.link)
+        && play
+            .link
+            .carried_item_targeted(item.map(|item| item.handle), right)
+    {
         return;
     }
-    let Some(play) = &owner.play else { return };
+    if item.is_none() {
+        return;
+    }
     let controls = &owner.settings.preferences.controls;
     let other = if right {
         MouseButton::Left
@@ -190,7 +199,9 @@ fn use_item(slot: Slot, container: bool, owner: &HostOwner, ui: &mut InventoryUi
                 {
                     Action::Look
                 }
-                Some(Action::UseWith) => Action::UseWith,
+                Some(Action::UseWith) if !super::extras::coin(item.appearance_id) => {
+                    Action::UseWith
+                }
                 _ => Action::Use,
             },
         )

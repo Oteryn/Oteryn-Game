@@ -1,6 +1,53 @@
 use super::*;
 use crate::bevy_shell::game_ui::modal::ModalGuard;
-use bevy::{input::keyboard::KeyboardInput, input_focus::InputFocus, ui_widgets::ValueChange};
+use bevy::{
+    clipboard::Clipboard,
+    input::keyboard::KeyboardInput,
+    input_focus::InputFocus,
+    text::{FontCx, LayoutCx, TextEdit},
+    ui_widgets::ValueChange,
+};
+
+/// What the text field needs to take its queued edits before its own turn in the frame.
+pub(super) type Typing<'w> = (
+    Option<ResMut<'w, FontCx>>,
+    Option<ResMut<'w, LayoutCx>>,
+    Option<ResMut<'w, Clipboard>>,
+);
+
+/// Takes what was typed before the step key and returns what was typed after it. `None` while a
+/// paste typed before the key is not there yet.
+fn typed_before(
+    editor: &mut EditableText,
+    key: KeyCode,
+    (fonts, layout, clipboard): &mut Typing,
+) -> Option<Vec<TextEdit>> {
+    // The arrow keys also move the caret, which marks their place among the typed keys.
+    let place = editor.pending_edits.iter().position(|edit| {
+        matches!(
+            (key, edit),
+            (KeyCode::ArrowUp, TextEdit::Up(_))
+                | (KeyCode::ArrowDown, TextEdit::Down(_))
+                | (
+                    KeyCode::ArrowLeft,
+                    TextEdit::Left(_) | TextEdit::WordLeft(_)
+                )
+                | (
+                    KeyCode::ArrowRight,
+                    TextEdit::Right(_) | TextEdit::WordRight(_)
+                )
+        )
+    });
+    let mut later = place.map_or_else(Vec::new, |place| editor.pending_edits.split_off(place));
+    if let (Some(fonts), Some(layout), Some(clipboard)) = (fonts, layout, clipboard) {
+        editor.apply_pending_edits(fonts, &mut layout.0, clipboard, |_| true);
+    }
+    if editor.pending_paste.is_some() {
+        editor.pending_edits.append(&mut later);
+        return None;
+    }
+    Some(later.into_iter().skip(1).collect())
+}
 pub(super) fn changed(
     event: On<ValueChange<String>>,
     guard: ModalGuard,
@@ -62,11 +109,11 @@ pub(in crate::bevy_shell::game_ui::inventory) fn prepare_confirm(
 pub(super) fn keyboard(
     mut keys: MessageReader<KeyboardInput>,
     guard: ModalGuard,
-    focus: Res<InputFocus>,
+    (focus, buttons): (Res<InputFocus>, Query<(), With<Control>>),
     mut fields: Query<(Entity, &Field, &mut EditableText)>,
-    buttons: Query<(), With<Control>>,
     owner: NonSend<HostOwner>,
     mut ui: ResMut<InventoryUi>,
+    mut typing: Typing,
 ) {
     // The keys belong to the window, whatever had the keyboard when it opened; a focused button
     // of the window keeps its own keys but Escape.
@@ -88,6 +135,7 @@ pub(super) fn keyboard(
         keys.clear();
         return;
     }
+    let mut unread = false;
     for key in keys.read() {
         if key.state != bevy::input::ButtonState::Pressed
             || on_button && key.key_code != KeyCode::Escape
@@ -103,21 +151,27 @@ pub(super) fn keyboard(
             _ => 0,
         };
         if step != 0 {
+            let Some(later) = typed_before(&mut editor, key.key_code, &mut typing) else {
+                unread = true;
+                continue;
+            };
             let typed = editor.value().to_string();
             if typed != value(&ui) {
                 set_draft(&owner, &mut ui, field.0, typed);
             }
             change_count(&owner, &mut ui, field.0, Some(step));
-            // The key also moved the caret, and `edited` must not bring the old amount back.
+            // `edited` must not bring the old amount back.
             let raw = value(&ui);
             set_editor(&mut editor, &raw);
-            editor.pending_edits.clear();
+            editor.pending_edits.extend(later);
             continue;
         }
         if key.repeat {
             continue;
         }
         match key.key_code {
+            // The amount misses a step that came before the pasted text.
+            KeyCode::Enter | KeyCode::NumpadEnter if unread => {}
             KeyCode::Enter | KeyCode::NumpadEnter => ui.pending_amount_confirm = Some(field.0),
             KeyCode::Escape => {
                 ui.pending_amount_confirm = None;

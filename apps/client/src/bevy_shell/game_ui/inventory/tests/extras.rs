@@ -340,6 +340,7 @@ fn item_menu_admits_only_applicable_primary_actions_and_measures_them() -> TestR
             vec!["Look", "Open", "Open in New Window"],
         ),
         (MenuKind::Targeted, vec!["Look", "Use with ..."]),
+        (MenuKind::Coin, vec!["Look", "Use", "Use with ..."]),
         (MenuKind::Ordinary, vec!["Look", "Use"]),
         (
             MenuKind::Unknown,

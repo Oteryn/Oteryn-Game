@@ -63,7 +63,7 @@ fn a_text_on_the_new_animus_key_keeps_its_key_and_the_other_settings() -> Result
             Ok(())
         })?;
         assert_eq!(loaded.ui_scale, 150, "version {version}");
-        assert_eq!(pressed(&loaded, ANIMUS_KEY)?, [text.clone()]);
+        assert_eq!(pressed(&loaded, ANIMUS_KEY)?, std::slice::from_ref(&text));
         assert_ne!(key_of(&loaded, ANIMUS)?, ANIMUS_KEY, "version {version}");
     }
     Ok(())

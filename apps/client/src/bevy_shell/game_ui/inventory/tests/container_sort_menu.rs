@@ -162,3 +162,23 @@ fn manual_sort_mode_disables_the_orders_of_the_menu() -> TestResult {
         Ok(())
     })
 }
+
+#[test]
+fn the_nested_choice_stays_when_another_choice_rebuilds_the_window() -> TestResult {
+    scenario(|| {
+        let mut client = client(SIZES[1], false)?;
+        open(&mut client)?;
+        client.choose("Sort Nested Containers")?;
+        open(&mut client)?;
+        client.choose("Sort Containers First")?;
+        open(&mut client)?;
+        let rows = client.menu_rows();
+        for row in ["Sort Containers First [x]", "Sort Nested Containers [x]"] {
+            assert!(rows.contains(&row.to_owned()), "{row}: {rows:?}");
+        }
+        client.drain();
+        client.choose("Sort Ascending by Name")?;
+        assert!(sorted(&mut client)?.recursive);
+        Ok(())
+    })
+}

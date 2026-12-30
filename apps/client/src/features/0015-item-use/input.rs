@@ -129,6 +129,42 @@ impl PlayLink {
         true
     }
 
+    /// Aims the waiting use at a carried item, as OTClient's `onUseWith` does for a `UIItem`.
+    /// A left click without a usable target and a right click take the crosshair away. `false`
+    /// when no crosshair waits, so the click keeps its own meaning.
+    #[cfg(bevy_shell)]
+    pub(crate) fn carried_item_targeted(
+        &self,
+        item: Option<oteryn_session::ItemHandle>,
+        cancel: bool,
+    ) -> bool {
+        let mut mailbox = lock(&self.mailbox);
+        if !mailbox.world_context.armed() {
+            return false;
+        }
+        let (Some(action), Some(item), false) =
+            (mailbox.world_context.targeting_action(), item, cancel)
+        else {
+            mailbox.world_context.cancel_targeting();
+            return true;
+        };
+        if action == Action::UseOn(item) || mailbox.world_context.rune_targeting {
+            mailbox.world_context.set_feedback(
+                tr!("Use with: choose another target").into(),
+                std::time::Instant::now(),
+            );
+            return true;
+        }
+        Self::submit_use_with(
+            &mut mailbox,
+            &self.commands,
+            action,
+            Target::Item(item),
+            None,
+        );
+        true
+    }
+
     pub(in crate::play) fn submit_use_with(
         mailbox: &mut Mailbox,
         commands: &tokio::sync::mpsc::UnboundedSender<crate::combat_input::PlayCommand>,

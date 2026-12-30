@@ -8,6 +8,7 @@ use crate::{
     },
     combat_input::PlayCommand,
 };
+use bevy::input::{ButtonState, keyboard::Key};
 use oteryn_client_runtime::{
     container_tree::{ContainerView, ContainerViews},
     world_interaction::{Action, Command, Selection, Target},
@@ -334,6 +335,174 @@ fn item_menu_use_with_sends_the_clicked_item_and_the_clicked_creature() -> TestR
             }
         );
         assert!(!client.link()?.use_with_armed());
+        Ok(())
+    })
+}
+
+/// The container cell that shows the item before the clicked one.
+fn other(app: &mut App) -> Option<Entity> {
+    let world = app.world_mut();
+    world
+        .query::<(Entity, &Slot)>()
+        .iter(world)
+        .find(|(_, slot)| slot.item.is_some_and(|item| item.handle.get() == OTHER))
+        .map(|(entity, _)| entity)
+}
+const OTHER: u64 = 7;
+
+/// A client whose player chose "Use with ..." for a tool in the bag.
+fn aiming(size: [u32; 2], scheme: crate::play::MouseScheme) -> TestResult<Client> {
+    let tool = ItemEntry {
+        appearance_id: ROPE,
+        ..entry(ITEM, 1)?
+    };
+    let mut client = client_with(size, scheme, bag_with(tool)?)?;
+    let held = scheme == crate::play::MouseScheme::Classic;
+    client.drain();
+    if held {
+        // Classic opens the menu with Ctrl.
+        client.key(CONTROL.0, CONTROL.1, ButtonState::Pressed)?;
+    }
+    client.player_right_click("the tool", item)?;
+    if held {
+        client.key(CONTROL.0, CONTROL.1, ButtonState::Released)?;
+    }
+    client.click("Use with ...", |app| button_captioned(app, "Use with ..."))?;
+    assert!(client.link()?.use_with_armed(), "no crosshair");
+    client.drain();
+    Ok(client)
+}
+const CONTROL: (KeyCode, Key) = (KeyCode::ControlLeft, Key::Control);
+
+/// `onUseWith` in the reference's `gameinterface.lua` takes a carried item as the target.
+#[test]
+fn use_with_takes_another_carried_item_as_its_target() -> TestResult {
+    use crate::play::MouseScheme;
+    scenario(|| {
+        for size in SIZES {
+            for scheme in [
+                MouseScheme::Regular,
+                MouseScheme::Classic,
+                MouseScheme::LeftSmart,
+            ] {
+                let mut client = aiming(size, scheme)?;
+                client.click("the target item", other)?;
+                assert_eq!(
+                    context(&mut client)?,
+                    Command {
+                        target: Target::Item(OTHER.try_into()?),
+                        action: Action::UseOn(ITEM.try_into()?),
+                        selection: None,
+                    },
+                    "{scheme:?}"
+                );
+                assert!(!client.link()?.use_with_armed(), "one click, one use");
+                client.drain();
+            }
+        }
+        Ok(())
+    })
+}
+
+#[test]
+fn a_right_click_on_an_item_only_takes_the_crosshair_away() -> TestResult {
+    use crate::play::MouseScheme;
+    scenario(|| {
+        for scheme in [
+            MouseScheme::Regular,
+            MouseScheme::Classic,
+            MouseScheme::LeftSmart,
+        ] {
+            let mut client = aiming(SIZES[0], scheme)?;
+            client.player_right_click("another item", other)?;
+            client.app.update();
+            assert!(!client.link()?.use_with_armed(), "{scheme:?}");
+            assert!(client.menu_rows().is_empty(), "{scheme:?}: a menu opened");
+            while let Ok(command) = client.commands.try_recv() {
+                assert!(
+                    !matches!(command, PlayCommand::WorldContext(_)),
+                    "{scheme:?} also sent {command:?}"
+                );
+            }
+        }
+        Ok(())
+    })
+}
+
+/// A tool takes the object on the clicked tile, a rune the tile itself.
+#[test]
+fn a_carried_rune_is_aimed_at_the_tile_and_a_tool_at_the_object_on_it() -> TestResult {
+    use oteryn_session::{
+        ActorPosition,
+        world_map::{
+            MapDefinition, MapItem, MapOrigin, MapTile, MapViewHeader, WorldMapViewSnapshot,
+        },
+    };
+    /// The official appearance and the reference number of a fire field rune.
+    const FIRE_FIELD: u16 = 3188;
+    const OBJECT: u16 = 629;
+    scenario(|| {
+        for rune in [true, false] {
+            let appearance_id = if rune { FIRE_FIELD } else { ROPE };
+            let mut client = chosen_of(
+                "Use with ...",
+                ItemEntry {
+                    appearance_id,
+                    item_definition_ref: PlayLink::bevy_item_definition(appearance_id.into())
+                        .ok_or("definition")?,
+                    ..entry(ITEM, 1)?
+                },
+            )?;
+            let position = ActorPosition {
+                x: 102,
+                y: 99,
+                floor: 7,
+            };
+            {
+                let mut owner = client.app.world_mut().non_send_mut::<HostOwner>();
+                let view = &mut owner.play.as_mut().ok_or("play")?.view;
+                view.set_live_map(&WorldMapViewSnapshot {
+                    header: MapViewHeader {
+                        content_generation: [1; 32],
+                        bundle_digest: [2; 32],
+                        reset_epoch: 1,
+                        origin: ActorPosition {
+                            x: 100,
+                            y: 100,
+                            floor: 7,
+                        },
+                        first_visible_floor: 7,
+                    },
+                    tiles: vec![MapTile {
+                        position,
+                        items: vec![MapItem {
+                            definition: MapDefinition::Item(u32::from(OBJECT).try_into()?),
+                            count: 1,
+                            sub_type: 0,
+                            origin: MapOrigin::BaseOrdinal {
+                                ordinal: 0,
+                                object_revision: 3,
+                            },
+                            appearance_id: OBJECT,
+                        }],
+                        more: false,
+                        ground_speed: 0,
+                    }],
+                })?;
+            }
+            client.player_tile_click(position.x, position.y)?;
+            let used = context(&mut client)?;
+            assert_eq!(used.action, Action::UseOn(ITEM.try_into()?));
+            if rune {
+                assert_eq!(used.target, Target::Position(position));
+            } else {
+                assert!(
+                    matches!(used.target, Target::Object(_)),
+                    "{:?}",
+                    used.target
+                );
+            }
+        }
         Ok(())
     })
 }

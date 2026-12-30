@@ -10,7 +10,14 @@ pub(super) enum MenuKind {
     Unknown,
     Container,
     Targeted,
+    /// A coin: its appearance asks for a target, and the server changes it on a plain use.
+    Coin,
     Ordinary,
+}
+
+/// Gold, platinum and crystal coins.
+pub(super) fn coin(appearance: u16) -> bool {
+    matches!(appearance, 3031 | 3035 | 3043)
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -78,6 +85,7 @@ impl ItemExtras {
         } else {
             match play.view.scene().smart_item_action(item.appearance_id) {
                 Some(Action::Open) => MenuKind::Container,
+                Some(Action::UseWith) if coin(item.appearance_id) => MenuKind::Coin,
                 Some(Action::UseWith) => MenuKind::Targeted,
                 Some(_) => MenuKind::Ordinary,
                 None if flagged.is_some() => MenuKind::Ordinary,

@@ -302,7 +302,9 @@ impl PlayView {
                 return false;
             };
             mailbox.world_context.begin_targeting(source);
-            mailbox.world_context.rune_targeting = action == Action::UseRune;
+            // A rune keeps its targets when it was chosen with the common "Use with".
+            let rune = action == Action::UseRune || rune_source(&mailbox, source);
+            mailbox.world_context.rune_targeting = rune;
             return true;
         }
         send_world_context(
@@ -320,6 +322,41 @@ impl PlayView {
             },
         )
     }
+}
+
+/// Whether the item the player aims with is a rune.
+fn rune_source(
+    mailbox: &crate::play::mailbox::Mailbox,
+    source: oteryn_session::ItemHandle,
+) -> bool {
+    let inventory = mailbox.inventory.inventory.iter().flat_map(|inventory| {
+        inventory
+            .main_backpack
+            .iter()
+            .chain(&inventory.entries)
+            .chain(inventory.equipment.iter().map(|equipped| &equipped.item))
+    });
+    let views = mailbox
+        .containers
+        .views
+        .iter()
+        .flat_map(|containers| &containers.views)
+        .flat_map(|view| &view.entries);
+    let corpse = mailbox
+        .containers
+        .corpse()
+        .into_iter()
+        .flat_map(|corpse| &corpse.entries);
+    inventory
+        .chain(views)
+        .chain(corpse)
+        .find(|item| item.handle == source)
+        .is_some_and(|item| {
+            crate::play::feature_local_spell_action_bar::view::shortcut_rune(
+                mailbox,
+                item.item_definition_ref,
+            )
+        })
 }
 
 /// Every click is sent in its turn, also while the server answers the last one; the text of the
