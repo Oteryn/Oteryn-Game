@@ -6895,7 +6895,8 @@
       "max": 20,
       "sources": [
         "content/quests/authored-bindings/the-explorer-society.json"
-      ]
+      ],
+      "writable": true
     },
     {
       "key": "oteryn:quest-progress/quest/u7_6/explorer_society/the_frozen_trench",
@@ -6905,7 +6906,8 @@
       "max": 3,
       "sources": [
         "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
-      ]
+      ],
+      "writable": true
     },
     {
       "key": "oteryn:quest-progress/quest/u7_6/explorer_society/crown_backpack_due",
@@ -6915,7 +6917,8 @@
       "max": 1,
       "sources": [
         "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
-      ]
+      ],
+      "writable": true
     }
   ]
 }

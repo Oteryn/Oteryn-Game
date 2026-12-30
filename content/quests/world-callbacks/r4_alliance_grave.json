@@ -17,6 +17,7 @@
       "passages": [],
       "offerings": [],
       "sources": [
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/9/definition:sha256:c42edb8f8bbfd2657df3f81600c906c21163da91e34d55b5e74443b3ee879b4e",
         "https://tibia.fandom.com/wiki/An_Uneasy_Alliance_Quest/Spoiler#Task_3_-_Honour_The_Dead"
       ],
       "storage": [
