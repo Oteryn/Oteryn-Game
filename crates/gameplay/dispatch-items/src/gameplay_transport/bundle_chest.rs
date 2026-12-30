@@ -174,6 +174,11 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
             reset_epoch: self.reset_epoch,
         };
         let (claim, bound) = resolve_reward_chest(&source, target, &report)?;
+        use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::native_combat_cast::base_field::BaseField;
+        let (pos, _) = crate::map::view::placement_of(bound.bundle_placement_key)?;
+        if !matches!(BaseField::visible(map, native, pos), Ok(None)) {
+            return Some(outcome(UseDisposition::NothingToUse));
+        }
         if claim.requires_premium
             && !self
                 .host

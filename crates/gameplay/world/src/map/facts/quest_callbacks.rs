@@ -1163,6 +1163,7 @@ impl Drop for PreparedTimedPlacement<'_> {
 }
 
 /// An unpublished scene holds its exact keys, new entry ids and overlay capacity.
+#[derive(Debug)]
 pub struct PreparedSceneClose {
     callbacks: Arc<Mutex<Arc<CallbackStates>>>,
     keys: BTreeSet<u64>,

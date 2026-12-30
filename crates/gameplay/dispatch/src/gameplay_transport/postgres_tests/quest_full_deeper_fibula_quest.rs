@@ -57,6 +57,7 @@ async fn play(h: &Harness) -> TestResult {
     use crate::gameplay_transport::capabilities::SelectedCapabilities;
     use crate::gameplay_transport::connection::FreshAdmissionAuthority;
     use oteryn_protocol_oteryn::npc_service::NpcIntentDisposition;
+    use oteryn_protocol_oteryn::world_object::{CAPABILITY_FIELD_RUNES_V1, CAPABILITY_RUNE_USE_V1};
     use oteryn_protocol_oteryn::world_object::{
         MapUseTarget, UseIntent, UseTarget, encode_item_use_intent,
     };
@@ -299,9 +300,23 @@ async fn play(h: &Harness) -> TestResult {
         owner.appearance_available(),
     );
 
-    admitted.continuity.selected_capabilities =
-        SelectedCapabilities::select(&offered, &[3, 4, 6, 11, 15, 18, 25])
-            .ok_or("quest capabilities")?;
+    admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+        &offered,
+        &[
+            3,
+            4,
+            6,
+            11,
+            15,
+            16,
+            18,
+            25,
+            CAPABILITY_RUNE_USE_V1,
+            30,
+            CAPABILITY_FIELD_RUNES_V1,
+        ],
+    )
+    .ok_or("quest capabilities")?;
     let [dermot] =
         super::classic_quests_fixtures::install(&owner, &admitted, [sale.npc.as_str()]).await?;
     super::quest_world_callbacks_fixtures::input_item(
@@ -515,6 +530,57 @@ async fn play(h: &Harness) -> TestResult {
             .find(|&n| tile.unique(n).is_some_and(|entry| entry.unique == c.unique))
             .ok_or("corpse UID")?;
         let corpse = target(p, ordinal)?;
+        if c.unique == 6012 {
+            assert_eq!(tile.appearance(1), Some(2123));
+            assert_eq!(
+                use_target(&mut owner, &mut admitted, &corpse).await?,
+                UseDisposition::NothingToUse
+            );
+            super::destroy_field_fixtures::prepare_caster(&owner, &admitted, minimum).await?;
+            let rune = "oteryn:item.tibia.i3148";
+            super::quest_world_callbacks_fixtures::input_item(
+                &owner,
+                fence,
+                &oteryn_gameplay_quests::quest::world_callbacks::Offering {
+                    position: approach,
+                    item: rune.into(),
+                    count: 1,
+                },
+                701,
+                true,
+            )
+            .await?;
+            owner.spells = native.spell_book();
+            let source = index
+                .definition_ref("Item", rune, "definition-r1")
+                .ok_or("Destroy Field")?;
+            let payload = encode_item_use_intent(&UseIntent {
+                target: UseTarget::Item(std::num::NonZeroU64::MIN),
+                use_with: None,
+                use_with_map_item: None,
+                use_with_position: Some(oteryn_protocol_oteryn::actor_spell::SpellTargetPosition {
+                    x: x.into(),
+                    y: y.into(),
+                    floor: -i16::from(floor),
+                }),
+            })
+            .map_err(debug)?;
+            let command = admitted.continuity.next_command_id;
+            let (next, result, _) = super::item_craft_fixtures::exchange(
+                &owner,
+                admitted,
+                command,
+                &payload,
+                Some(source),
+            )
+            .await?;
+            admitted = next;
+            assert_eq!(result, UseDisposition::Committed);
+            assert_eq!(
+                super::qengine_voucher_stories_fixtures::quantity(h, 3148).await?,
+                0
+            );
+        }
         assert_eq!(
             use_target(&mut owner, &mut admitted, &corpse).await?,
             UseDisposition::Committed,
