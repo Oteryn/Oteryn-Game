@@ -205,9 +205,16 @@ async fn drive_ritual(
         drop(runtime);
         let pad = encounter.players.iter().find(|p| p.from.y == ready.y).ok_or("pad")?;
         move_ritual_player(owner, a, super::quest_world_callbacks_fixtures::local(pad.from)).await?;
+        let deadline = "SELECT available_at FROM game_character_boss_cooldowns WHERE boss_key = 'oteryn:boss.king_zelos'";
+        let original: i64 = sqlx::query_scalar(deadline).fetch_one(&h.pool).await?;
         for _ in 0..2 {
+            let appearance = lever.lever.ok_or("lever appearances")?.into_iter()
+                .find(|id| super::questpc7_hoist_story_fixtures::target(owner, ready, *id).is_ok())
+                .ok_or("live lever")?;
             assert_ne!(use_at(owner, a, ready, appearance).await?, UseDisposition::Committed);
             assert_at(owner, a, pad.from).await?;
+            let after: Vec<i64> = sqlx::query_scalar(deadline).fetch_all(&h.pool).await?;
+            assert_eq!(after, [original]);
         }
         return Ok(None);
     }
