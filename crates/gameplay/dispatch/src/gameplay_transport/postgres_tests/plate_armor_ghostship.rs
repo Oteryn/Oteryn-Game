@@ -112,6 +112,7 @@ fn scenario(ghostship: bool) -> TestResult {
             2,
         )?;
         deps.combat_room = Some(room);
+        let premium = super::qengine_endgame_stories_fixtures::current_premium(&h).await?;
         let mut owner = deps.owner(&h, &authority);
         owner.active_generation = Some(active);
         owner.movement_cells = (&cells).into();
@@ -129,6 +130,9 @@ fn scenario(ghostship: bool) -> TestResult {
                 &catalogue.service_model_for_project().map_err(debug)?,
             )));
         let session = deps.admitted.game_session_id;
+        owner.premium_coordinator = Some(&premium);
+        owner.admit_premium(id(40), session);
+        assert!(owner.session_premium_gate(session).await.premium_current());
         owner
             .states
             .chat
