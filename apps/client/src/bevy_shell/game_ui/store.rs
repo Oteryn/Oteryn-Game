@@ -2,6 +2,7 @@
 //! coin-transfer owners: categories and search left, the products or the history right, the coins
 //! below, and its boxes over the window.
 mod actions;
+mod art;
 mod extensions;
 mod notices;
 mod offers;

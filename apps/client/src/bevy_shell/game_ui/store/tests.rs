@@ -12,6 +12,7 @@ use oteryn_client_runtime::{
     server_mechanic::{CommandStatus, ServerMechanicCommand, ServerMechanicResponse},
 };
 use oteryn_renderer::TileCoord;
+mod art;
 mod batch16_clicks;
 #[path = "batch29_tokens.rs"]
 mod batch29_tokens;

@@ -133,7 +133,7 @@ fn question(
         })
         .map(|product| product.artwork)
         .unwrap_or_default();
-    let art = offers::picture(&artwork, count);
+    let art = offers::picture(offer, &artwork, count);
     picture(commands, skin, product, &art, 64.);
     label(
         commands,

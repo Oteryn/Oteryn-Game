@@ -1,6 +1,6 @@
 //! Categories and search on the left; the home, or the products with their details, on the right.
 use super::super::{
-    super::parts::{HoverText, Picture, Tile, arrow, combo, picture, tile},
+    super::parts::{HoverText, Picture, Tile, arrow, combo, local_over, picture, tile},
     extensions::{Banner, BannerStep, step_banner},
     offers,
 };
@@ -95,8 +95,46 @@ pub(super) fn categories(
                 .categories
                 .iter()
                 .any(|child| child.parent == category.key);
+        if let Some(symbol) = super::super::art::category(&category.key) {
+            let symbol = icon(commands, skin, entity, symbol, 13.);
+            let down = if selected { 1. } else { 0. };
+            commands
+                .entity(symbol)
+                .entry::<Node>()
+                .and_modify(move |mut node| {
+                    node.position_type = PositionType::Absolute;
+                    node.left = px(6. + down);
+                });
+        }
         if selected || folded {
-            arrow(commands, entity, selected);
+            let holder = commands
+                .spawn((
+                    Node {
+                        position_type: PositionType::Absolute,
+                        left: px(0.),
+                        top: px(0.),
+                        width: percent(100.),
+                        height: percent(100.),
+                        ..default()
+                    },
+                    Pickable::IGNORE,
+                    ChildOf(entity),
+                ))
+                .id();
+            arrow(commands, holder, selected);
+            let picture = if selected {
+                super::super::art::CHOSEN
+            } else {
+                super::super::art::FOLDED
+            };
+            let drawn = local_over(commands, entity, holder, picture, 7., Color::WHITE);
+            commands
+                .entity(drawn)
+                .entry::<Node>()
+                .and_modify(|mut node| {
+                    node.position_type = PositionType::Absolute;
+                    node.right = px(6.);
+                });
         }
     }
     let search = row(commands, left);
@@ -123,17 +161,17 @@ fn art(
     commands: &mut Commands,
     skin: &Skins,
     parent: Entity,
-    title: &str,
+    offer: &StoreOffer,
     artwork: &Artwork,
     size: f32,
 ) {
-    let count = offers::stack(title).0;
+    let count = offers::stack(&offer.title).0;
     tile(
         commands,
         skin,
         parent,
         Tile {
-            picture: offers::picture(artwork, count),
+            picture: offers::picture(offer, artwork, count),
             size,
             ..default()
         },
@@ -198,7 +236,14 @@ pub(super) fn home(
             free(panel),
         );
         let title = &product.offer.title;
-        art(commands, skin, entity, title, &product.artwork, 64.);
+        art(
+            commands,
+            skin,
+            entity,
+            &product.offer,
+            &product.artwork,
+            64.,
+        );
         let text = lines(commands, entity);
         line(commands, skin, text, title, source::TEXT_COLOR);
         price(commands, skin, text, panel, &product.offer, "");
@@ -400,8 +445,7 @@ fn product(
     };
     let size = Vec2::new(246., 78.);
     let entity = card(commands, skin, list, action, size, chosen, free(panel));
-    let title = &shown.offer.title;
-    art(commands, skin, entity, title, &shown.artwork, 64.);
+    art(commands, skin, entity, &shown.offer, &shown.artwork, 64.);
     let text = lines(commands, entity);
     line(commands, skin, text, &group.title, source::TEXT_COLOR);
     for member in &group.members {
@@ -444,7 +488,7 @@ fn details(
     let (_, name) = offers::stack(&offer.title);
     line(commands, skin, root, name, Color::WHITE);
     let artwork = product.map(|product| product.artwork).unwrap_or_default();
-    art(commands, skin, root, &offer.title, &artwork, 96.);
+    art(commands, skin, root, offer, &artwork, 96.);
     let grid = row(commands, root);
     let group = groups
         .iter()

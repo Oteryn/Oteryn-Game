@@ -54,10 +54,10 @@ pub(super) fn stack(title: &str) -> (u32, &str) {
         _ => (1, title),
     }
 }
-/// The server sends no picture for a service.
-pub(super) fn picture(artwork: &Artwork, count: u32) -> Picture {
+/// The server sends no picture for a service, but the player's own folder may have one.
+pub(super) fn picture(offer: &StoreOffer, artwork: &Artwork, count: u32) -> Picture {
     match (artwork.kind, artwork.looks[0]) {
-        (_, 0) => Picture::Unknown,
+        (_, 0) => art::product(&offer.offer_key),
         (1, look) => u16::try_from(look).map_or(Picture::Unknown, |appearance| Picture::Item {
             appearance,
             count: count.min(100),
