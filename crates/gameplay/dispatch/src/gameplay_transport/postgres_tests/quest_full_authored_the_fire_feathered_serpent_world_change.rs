@@ -28,6 +28,9 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[path = "support/fire_feathered/surface.rs"]
+mod surface;
+
 const CHANGE: CounterKind = CounterKind::FireFeathered;
 
 #[test]
@@ -115,6 +118,7 @@ async fn play(h: &Harness) -> TestResult {
     .map_err(debug)?;
     // This generic bundle view has no qualified native onDeath source room.
     runtime.use_classic_creature_deaths().map_err(debug)?;
+    let scouts = surface::activate(&mut runtime)?;
     let reservation = runtime
         .reserve_fresh_session(deps.admitted.game_session_id)
         .map_err(debug)?;
@@ -282,8 +286,12 @@ async fn play(h: &Harness) -> TestResult {
     owner.observe_counter_news(&mut known).await;
     news(None);
     hunt(1..middle, 1, 0).await?;
+    let day = h.root.world_changes(wid, 1).await?.ok_or("day")?;
+    surface::project(&mut *deps.runtime.lock().await, &day, &scouts, true)?;
     assert_eq!(state().await?["stage"], 1);
     hunt(middle..middle + 1, 1, 0).await?;
+    let day = h.root.world_changes(wid, 1).await?.ok_or("day")?;
+    surface::project(&mut *deps.runtime.lock().await, &day, &scouts, false)?;
     owner.observe_counter_news(&mut known).await;
     news(Some(
         "Sleeping beneath the Oramond sea, the Fire-Feathered Serpent twitches and dreams of calling its children back.",
@@ -298,6 +306,8 @@ async fn play(h: &Harness) -> TestResult {
     hunt(middle + 1..awake, 2, 0).await?;
     assert_eq!(state().await?["stage"], 2);
     hunt(awake..awake + 1, 2, 0).await?;
+    let day = h.root.world_changes(wid, 1).await?.ok_or("day")?;
+    surface::project(&mut *deps.runtime.lock().await, &day, &scouts, false)?;
     owner.observe_counter_news(&mut known).await;
     news(Some(
         "The Fire-Feathered Serpent has awoken! Renegade Quara attack the sunken lands of Oramond!",
@@ -435,6 +445,8 @@ async fn play(h: &Harness) -> TestResult {
     assert_eq!(pending["stage"], 3);
     assert_eq!(pending["counts"][1], reset - 1);
     hunt(awake + reset..awake + reset + 1, 3, 1).await?;
+    let day = h.root.world_changes(wid, 1).await?.ok_or("day")?;
+    surface::project(&mut *deps.runtime.lock().await, &day, &scouts, true)?;
     owner.observe_counter_news(&mut known).await;
     news(Some(
         "The Fire-Feathered Serpent goes back to sleep, beseeched by the blood of the Renegade Quara.",
