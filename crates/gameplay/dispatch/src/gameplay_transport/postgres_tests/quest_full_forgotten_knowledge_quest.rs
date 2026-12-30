@@ -34,7 +34,7 @@ const BESIDE: Position = Position {
     ..SHRINE
 };
 
-#[path = "support/forgotten_rooms.rs"]
+#[path = "support/forgotten_knowledge/rooms.rs"]
 mod rooms;
 
 fn entrance() -> TestResult<Callback> {

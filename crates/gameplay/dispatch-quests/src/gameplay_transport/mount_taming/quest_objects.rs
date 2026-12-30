@@ -1,5 +1,6 @@
 //! Closed carried-tool callbacks routed through the existing World receipt owner.
 
+#[path = "quest_objects/personal.rs"]
 mod personal;
 
 use oteryn_gameplay_quests::quest::world_callbacks::ItemOnTarget;

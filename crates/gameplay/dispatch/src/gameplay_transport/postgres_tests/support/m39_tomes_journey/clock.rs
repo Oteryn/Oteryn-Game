@@ -10,14 +10,14 @@ pub(crate) async fn project(h: &Harness, now: i64) -> TestResult {
         .fetch_one(&mut *tx)
         .await?;
     let clock = format!("{schema}.fixture_tome_seconds()");
-    sqlx::query(&format!("CREATE OR REPLACE FUNCTION {clock} RETURNS numeric LANGUAGE sql STABLE AS 'SELECT {now}::numeric'"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("CREATE OR REPLACE FUNCTION {clock} RETURNS numeric LANGUAGE sql STABLE AS 'SELECT {now}::numeric'")))
         .execute(&mut *tx).await?;
     let body: String = sqlx::query_scalar("SELECT pg_get_functiondef('game_quest_reward_effects_valid(jsonb,text[],bigint[],bigint[])'::regprocedure)")
         .fetch_one(&mut *tx).await?;
     if !body.contains(&clock) {
         let sample = "floor(extract(epoch FROM transaction_timestamp()))";
         assert_eq!(body.matches(sample).count(), 1);
-        sqlx::query(&body.replace(sample, &clock))
+        sqlx::query(sqlx::AssertSqlSafe(body.replace(sample, &clock)))
             .execute(&mut *tx)
             .await?;
     }

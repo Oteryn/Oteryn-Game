@@ -296,6 +296,7 @@ pub struct MummyDeath {
     pub member: Death,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct UseResult {
     pub outcome: Outcome,
     pub replay: bool,

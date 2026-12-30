@@ -5,8 +5,10 @@ use super::{
     AdmittedSession, ComposedFreshAdmission, EntityRef, NpcIntentDisposition, TestResult, talk,
 };
 use oteryn_gameplay_domain::domain::condition::{ConditionValues, DotElement};
-use oteryn_gameplay_foundation::foundation::condition::TickFacts;
-use oteryn_simulation_determinism::{DecisionOccurrenceId, SemanticTimeMicros};
+use oteryn_gameplay_foundation::foundation::{
+    condition::TickFacts, owner_timer::SemanticTimeMicros,
+};
+use oteryn_simulation_determinism::DecisionOccurrenceId;
 
 async fn snapshot(
     owner: &ComposedFreshAdmission<'_, '_, '_>,

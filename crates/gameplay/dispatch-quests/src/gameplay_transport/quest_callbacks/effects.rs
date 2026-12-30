@@ -219,12 +219,6 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         {
             return entered;
         }
-        if vortex {
-            crate::gameplay_transport::encounter_phases::health_limits::cleanse(
-                &mut runtime, &mut states, actor, session, self.owner_now().get() / 1000,
-            );
-            return entered;
-        }
         // The policy lookup awaited outside the owner. A lever/expiry may have
         // removed the pair while it was in flight; never teleport through that stale read.
         if !still_admitted() {
@@ -371,7 +365,11 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         }
         if vortex {
             crate::gameplay_transport::encounter_phases::health_limits::cleanse(
-                &mut runtime, &mut states, actor, session, self.owner_now().get() / 1000,
+                &mut runtime,
+                &mut states,
+                actor,
+                session,
+                self.owner_now().get() / 1000,
             );
             return entered;
         }

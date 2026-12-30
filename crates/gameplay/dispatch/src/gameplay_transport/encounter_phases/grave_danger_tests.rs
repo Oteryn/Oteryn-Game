@@ -433,7 +433,7 @@ fn scarlett_live_armor_window_and_thirty_second_reuse() -> Result<(), CarrierErr
         .map_err(|_| CarrierError::PlanConflict)?
         .into_iter()
         .find(|row| row.key.ends_with("grave-scarlett-lever"))
-        .and_then(|row| row.effects.encounter)
+        .and_then(|row| row.effects.encounter.clone())
         .and_then(|room| room.phase);
     let Some(EncounterPhase::GraveDanger(plan)) = plan else {
         return Err(CarrierError::PlanConflict);

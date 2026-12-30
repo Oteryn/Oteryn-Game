@@ -31,7 +31,7 @@ use crate::durability::item_transfer::{
     ItemTransferRefusal, ItemTransferRequest,
 };
 use crate::durability::reward_claim_mint::{
-    ACHIEVEMENT_SOURCE_KIND, CommittedRewardClaimMint, RewardClaimAchievement,
+    ACHIEVEMENT_SOURCE_KIND, ClaimDestination, CommittedRewardClaimMint, RewardClaimAchievement,
     RewardClaimMintError, RewardClaimMintOutcome, RewardClaimMintRequest, RewardClaimRefusal,
 };
 use crate::durability::reward_claim_mint_audit as audit;
@@ -899,7 +899,10 @@ fn claim_mints_one_item_into_a_new_entry_and_a_once_claim_never_repeats() -> Tes
             .claimed(&authority, coins(command(10)?, CLAIM, 30))
             .await?;
         // A new entry, never a merge into the existing stack (§39.1).
-        assert_eq!(first.destination, at(backpack, 2).ok_or("entry")?);
+        assert_eq!(
+            first.destination,
+            ClaimDestination::Backpack(at(backpack, 2).ok_or("entry")?)
+        );
         assert_eq!(first.quantity, 30);
         assert_eq!(harness.item_state(first.item_instance_id).await?, (30, 1));
         assert_eq!(harness.item_state(stack).await?, (10, 1));
@@ -1050,7 +1053,10 @@ fn claim_mints_one_item_into_a_new_entry_and_a_once_claim_never_repeats() -> Tes
                 ),
             )
             .await?;
-        assert_eq!(stone.destination, at(backpack, 3).ok_or("entry")?);
+        assert_eq!(
+            stone.destination,
+            ClaimDestination::Backpack(at(backpack, 3).ok_or("entry")?)
+        );
         assert_eq!(harness.count("game_reward_claims").await?, 2);
         assert_eq!(harness.count("game_reward_claim_mint_receipts").await?, 2);
         assert_eq!(harness.count("game_item_ground_locations").await?, 0);
@@ -1165,7 +1171,10 @@ fn refusals_and_invalid_input_write_nothing() -> TestResult {
         let last = harness
             .claimed(&authority, coins(command(61)?, CLAIM, 100))
             .await?;
-        assert_eq!(last.destination.placement_ordinal, 20);
+        let ClaimDestination::Backpack(entry) = last.destination else {
+            return Err("the claim must enter the backpack".into());
+        };
+        assert_eq!(entry.placement_ordinal, 20);
         assert_eq!(harness.count("game_item_container_entries").await?, 20);
         // ...and max+1 is refused at freeze and, for a claim frozen while
         // room remained, at commit, with nothing written either way.
@@ -2506,7 +2515,10 @@ fn a_chest_achievement_commits_with_its_claim_once_per_account() -> TestResult {
             RewardClaimMintOutcome::Committed(result) => result,
             other => return Err(format!("expected a fresh claim, got {other:?}").into()),
         };
-        assert_eq!(second.destination, at(backpack, 1).ok_or("entry")?);
+        assert_eq!(
+            second.destination,
+            ClaimDestination::Backpack(at(backpack, 1).ok_or("entry")?)
+        );
         assert_eq!(harness.count("game_reward_claims").await?, 2);
         // Reconcile returns the committed claim and writes nothing.
         let after = harness.claim_footprint().await?;

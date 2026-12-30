@@ -38,8 +38,14 @@ fn koshei_carried_seal_needs_no_dialogue_keywords() -> Result<(), String> {
         .find(|callback| callback.key == "oteryn:quest-reward/koshei/tomb-seal")
         .ok_or("tomb seal")?
         .clone();
-    assert_eq!(seal.reply, ["At least I have it back, my precious amulet. I am glad you didn't use it! I allow you to ....ahh....enter door ..... ahh"]);
-    let prior = super::reply_predecessor::previous(&bindings.quests[0])?.ok_or("prior seal")?;
+    assert_eq!(
+        seal.reply,
+        [
+            "At least I have it back, my precious amulet. I am glad you didn't use it! I allow you to ....ahh....enter door ..... ahh"
+        ]
+    );
+    let prior = crate::quest::authored_bindings::reply_predecessor::previous(&bindings.quests[0])?
+        .ok_or("prior seal")?;
     assert_ne!(prior, bindings.quests[0]);
     assert!(seal.keywords.is_empty());
     assert!(seal.corpse_target.is_some());

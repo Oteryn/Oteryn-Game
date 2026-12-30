@@ -8,6 +8,17 @@ use crate::foundation::{CommandId, CommandRef, ScopeOwnershipGeneration};
 use oteryn_gameplay_world_change::counter::ordered_use::{Death, Outcome, State, mummy};
 use sqlx::types::Json;
 
+struct Premium;
+impl crate::durability::quest_state::grizzly::GrizzlyPremiumGate for Premium {
+    async fn task_permitted(
+        &self,
+        _: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        _: [u8; 16],
+    ) -> Result<bool, crate::durability::DurabilityError> {
+        Ok(true)
+    }
+}
+
 #[test]
 fn worldchg_ordered_use_postgres_fifth_jar_and_replay() -> fixture::TestResult {
     let Some(admin) = fixture::configured_admin() else {
@@ -63,7 +74,15 @@ async fn exercise(h: &fixture::Harness) -> fixture::TestResult {
     let last = mummy::RULES.steps - 1;
     assert_eq!(
         h.root
-            .use_mummy_jar(&authority, &h.node, before_admission, 1, command(1)?, last)
+            .use_mummy_jar(
+                &authority,
+                &h.node,
+                before_admission,
+                1,
+                command(1)?,
+                last,
+                &Premium
+            )
             .await?,
         None
     );
@@ -89,9 +108,13 @@ async fn exercise(h: &fixture::Harness) -> fixture::TestResult {
         fence.character_lease_generation,
         before_admission.character_lease_generation
     );
-    let attempt = |reference, step| {
+    let used = |reference, step| {
         h.root
-            .use_mummy_jar(&authority, &h.node, fence, 1, reference, step)
+            .use_mummy_jar(&authority, &h.node, fence, 1, reference, step, &Premium)
+    };
+    let attempt = |reference, step| {
+        let used = used(reference, step);
+        async move { used.await.map(|result| result.map(|result| result.outcome)) }
     };
     assert_eq!(attempt(command(2)?, last).await?, Some(Outcome::OutOfOrder));
     sqlx::query("INSERT INTO game_world_change_use_cooldowns VALUES(encode($1,'hex')::uuid,$2,encode($3,'hex')::uuid,0,9223372036854775807)")
@@ -122,6 +145,11 @@ async fn exercise(h: &fixture::Harness) -> fixture::TestResult {
     let (a, b) = tokio::join!(attempt(command(4)?, last), retry);
     assert_eq!(a?, Some(Outcome::Advanced));
     assert_eq!(b?, Some(Outcome::Advanced));
+    assert!(
+        used(command(4)?, last)
+            .await?
+            .is_some_and(|result| result.replay)
+    );
     assert_eq!(attempt(command(4)?, 0).await?, None);
     assert_eq!(
         h.root
