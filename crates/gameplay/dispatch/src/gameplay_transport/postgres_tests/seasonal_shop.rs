@@ -25,10 +25,22 @@ fn seasonal_shop_gates_egg_purchase() -> TestResult {
         return Ok(());
     };
     drop(admin);
-    super::kill_reward_e2e_fixtures::scenario_thread::run("seasonal-shop", scenario)
+    super::kill_reward_e2e_fixtures::scenario_thread::run("seasonal-shop", || {
+        scenario(MERCHANT, EGG, 2)
+    })
 }
 
-fn scenario() -> TestResult {
+#[test]
+fn seasonal_shop_paid_nest_preserves_participation() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run("seasonal-nest", || {
+        scenario("oteryn:npc.rosemarie", "oteryn:item.tibia.i14759", 10_000)
+    })
+}
+
+fn scenario(merchant: &'static str, item: &'static str, price: u32) -> TestResult {
     run(async |admin| {
         reset();
         let h = Harness::create_with_admission_seed(admin, "seasonal_shop", true, false).await?;
@@ -91,7 +103,7 @@ fn scenario() -> TestResult {
                 .place_npcs(
                     &NpcPlacementTable {
                         npcs: vec![NpcPlacements {
-                            key: MERCHANT.into(),
+                            key: merchant.into(),
                             placements: vec![NpcPlacement {
                                 floor: -i8::try_from(spot.floor)?,
                                 x: u16::try_from(spot.x + 1)?,
@@ -108,14 +120,14 @@ fn scenario() -> TestResult {
             let placed = entities
                 .npcs
                 .iter()
-                .find(|npc| runtime.npc_key(npc.actor) == Some(MERCHANT))
-                .ok_or("Maria was not placed")?;
+                .find(|npc| runtime.npc_key(npc.actor) == Some(merchant))
+                .ok_or("Merchant was not placed")?;
             EntityRef {
                 identity: placed.actor.placement_identity(),
                 generation: placed.generation,
             }
         };
-        seed_main_backpack(&h, &[("oteryn:item.tibia.i3035", 4)]).await?;
+        seed_main_backpack(&h, &[("oteryn:item.tibia.i3043", 2)]).await?;
         let current =
             crate::durability::fresh_admission::FreshAdmissionStore::from_root(h.root.clone())
                 .current_session_at(session)
@@ -138,19 +150,33 @@ fn scenario() -> TestResult {
             )
         };
         let greeting = talk(1, "hi").await;
-        assert_eq!(greeting.disposition, NpcIntentDisposition::Ok, "Maria: hi");
-        let conversation = greeting.conversation.ok_or("Maria did not greet")?;
+        assert_eq!(
+            greeting.disposition,
+            NpcIntentDisposition::Ok,
+            "Merchant: hi"
+        );
+        let conversation = greeting.conversation.ok_or("Merchant did not greet")?;
         assert_eq!(conversation.open, Some((npc, NpcConversationState::Open)));
         let trade = talk(2, "trade").await;
-        assert_eq!(trade.disposition, NpcIntentDisposition::Ok, "Maria: trade");
-        let window = trade.window.ok_or("Maria did not show a trade window")?;
-        let (seller, _) = window.open.ok_or("Maria's window is closed")?;
-        assert_eq!(seller, npc);
+        if item == EGG {
+            assert_eq!(
+                trade.disposition,
+                NpcIntentDisposition::Ok,
+                "Merchant: trade"
+            );
+            let window = trade
+                .window
+                .as_ref()
+                .ok_or("Merchant did not show a trade window")?;
+            let (seller, _) = window.open.ok_or("Merchant's window is closed")?;
+            assert_eq!(seller, npc);
+        }
         let item_ref = active
             .native_gameplay()
             .and_then(|native| native.item_index())
-            .and_then(|index| index.definition_ref("Item", EGG, "definition-r1"))
-            .ok_or("egg definition")?;
+            .and_then(|index| index.definition_ref("Item", item, "definition-r1"))
+            .ok_or("shop item definition")?;
+        let window = trade.window.unwrap_or_default();
         assert!(
             !window
                 .offers
@@ -173,7 +199,7 @@ fn scenario() -> TestResult {
             })
             .ok_or("seasonal offer missing")?;
 
-        assert_eq!(offer.unit_price, 2);
+        assert_eq!(offer.unit_price, price);
         let offer_index = u32::try_from(offer_index)?;
         let purchase = |id| {
             owner.npc_trade(
@@ -223,10 +249,14 @@ fn scenario() -> TestResult {
              AND i.definition_production_key = $2 AND i.lifecycle = 1 LIMIT 1",
         )
         .bind(id(70).as_slice())
-        .bind(EGG)
+        .bind(item)
         .fetch_one(&h.pool)
         .await?;
         assert_eq!(quantity, 1);
+        if item != EGG {
+            let counts: (i64,i64) = sqlx::query_as("SELECT (SELECT count(*) FROM game_world_change_hatch_claims), (SELECT count(*) FROM game_npc_trades)").fetch_one(&h.pool).await?;
+            assert_eq!(counts, (0, 1));
+        }
         drop(owner);
         drop(authority);
         drop(seal);

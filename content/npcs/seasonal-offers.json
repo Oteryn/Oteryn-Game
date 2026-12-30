@@ -13,5 +13,14 @@
       "oteryn:item.tibia.i6544",
       "oteryn:item.tibia.i6545"
     ]
+  },
+  {
+    "event": "spring_into_life",
+    "merchants": [
+      "oteryn:npc.rosemarie"
+    ],
+    "items": [
+      "oteryn:item.tibia.i14759"
+    ]
   }
 ]

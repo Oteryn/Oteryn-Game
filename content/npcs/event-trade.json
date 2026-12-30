@@ -10,6 +10,17 @@
       "unit_price": 50
     }
   ],
+  "oteryn:npc.rosemarie": [
+    {
+      "direction": "SellToPlayer",
+      "item": {
+        "family": "Item",
+        "key": "oteryn:item.tibia.i14759",
+        "revision": "definition-r1"
+      },
+      "unit_price": 10000
+    }
+  ],
   "oteryn:npc.stan": [
     {
       "direction": "SellToPlayer",
