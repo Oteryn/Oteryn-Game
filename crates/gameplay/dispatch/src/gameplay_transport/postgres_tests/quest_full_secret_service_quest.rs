@@ -87,16 +87,25 @@ fn quest_key() -> TestResult<String> {
 
 #[test]
 fn chester_to_whacking_driller() -> TestResult {
+    run_journey(false)
+}
+
+#[test]
+fn chester_accepts_traded_beard_without_kill() -> TestResult {
+    run_journey(true)
+}
+
+fn run_journey(traded: bool) -> TestResult {
     let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
     };
     assert!(!admin.is_empty());
     let started = std::time::Instant::now();
-    super::kill_reward_e2e_fixtures::scenario_thread::run("secret-service-tbi", || {
-        run(async |admin| {
+    super::kill_reward_e2e_fixtures::scenario_thread::run("secret-service-tbi", move || {
+        run(async move |admin| {
             let h = Harness::create_with_admission_seed(admin, "chester_to_driller", true, false)
                 .await?;
-            let result = journey(&h).await;
+            let result = journey(&h, traded).await;
             let cleanup = h.cleanup().await;
             result.and(cleanup)
         })
@@ -108,7 +117,7 @@ fn chester_to_whacking_driller() -> TestResult {
     Ok(())
 }
 
-async fn journey(h: &Harness) -> TestResult {
+async fn journey(h: &Harness, traded: bool) -> TestResult {
     let initial = oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
         .map_err(debug)?;
     let catalogue = Arc::new(initial.catalogue().clone());
@@ -371,6 +380,7 @@ async fn journey(h: &Harness) -> TestResult {
         start,
         h,
         &loot,
+        traded,
     )
     .await
 }
@@ -383,6 +393,7 @@ async fn exercise(
     start: Position,
     h: &Harness,
     loot: &[(Position, u16)],
+    traded: bool,
 ) -> TestResult {
     let doors = mission_doors(&binding.quest)?;
     let open = |mission: &str| doors.get(mission).copied().ok_or("mission door");
@@ -480,10 +491,30 @@ async fn exercise(
                 if let Some(reward) = &callback.give {
                     change(&mut held, &reward.item, i64::from(reward.count))?;
                 }
-                phase += 1;
+                phase += if traded && stage.completes { 2 } else { 1 };
                 if stage.completes {
                     terminal = Some(callback);
                 }
+            }
+            Trigger::MapUse { .. } if traded && stage.key == "technomancer-lever" => {
+                // Bert's customer goes directly to Chester. A missing beard cannot finish.
+                position(owner, admitted, start).await?;
+                let Some(Trigger::NpcDialogue { callback, .. }) =
+                    binding.stages.last().map(|s| &s.trigger)
+                else {
+                    return Err("hand-in".into());
+                };
+                super::qengine_rewards_fixtures::wire_conversation_with_prefix_refusal(
+                    owner,
+                    admitted,
+                    chester,
+                    callback,
+                    false,
+                    vec!["hi", "mission", "yes"],
+                    Some(1),
+                )
+                .await?;
+                assert_progress(owner, admitted, h, 22, &held).await?;
             }
             Trigger::MapUse { callback } => {
                 if stage.key == "technomancer-lever" {
@@ -747,6 +778,27 @@ async fn exercise(
                 };
                 chest(owner, admitted, loot[chest_index]).await?;
                 change(&mut held, &item_key(item), 1)?;
+            }
+            Trigger::Kill { .. } if traded && stage.key == "technomancer" => {
+                // Supply the transferable trade input, without any kill or participation receipt.
+                input_item(
+                    owner,
+                    owner
+                        .current_quest_fence(admitted.game_session_id)
+                        .await
+                        .map_err(debug)?
+                        .ok_or("trade fence")?
+                        .item_fence(),
+                    &Offering {
+                        position: start,
+                        item: item_key(396),
+                        count: 1,
+                    },
+                    77,
+                    true,
+                )
+                .await?;
+                change(&mut held, &item_key(396), 1)?;
             }
             Trigger::Kill { counter } => {
                 let (x, y, floor) = if stage.key == "s8" {
