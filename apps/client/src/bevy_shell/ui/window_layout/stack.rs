@@ -185,21 +185,28 @@ pub(in crate::bevy_shell) fn raise_on_press(
     }
 }
 
+/// The windows of the stack and the entity tree they stand in.
+#[derive(SystemParam)]
+pub(in crate::bevy_shell) struct Windows<'w, 's> {
+    windows: Query<'w, 's, (Entity, &'static WindowLayer)>,
+    layers: Query<'w, 's, (), With<WindowLayer>>,
+    tree: Tree<'w, 's>,
+    parents: Query<'w, 's, &'static ChildOf>,
+}
+
 /// Opening or focusing a window raises it; the stack order becomes GlobalZIndex before
 /// layout, so the modal fence of the same frame already sees the new front window.
 pub(in crate::bevy_shell) fn project(
     mut stack: ResMut<WindowStack>,
-    windows: Query<(Entity, &WindowLayer)>,
-    layers: Query<(), With<WindowLayer>>,
-    tree: Tree,
-    parents: Query<&ChildOf>,
+    windows: Windows,
     focus: Option<Res<InputFocus>>,
     mut focused: Local<Option<Entity>>,
     mut depths: Query<&mut GlobalZIndex, With<WindowLayer>>,
 ) {
     let open: Vec<(&'static str, Entity)> = windows
+        .windows
         .iter()
-        .filter(|(window, _)| shown(*window, &tree))
+        .filter(|(window, _)| shown(*window, &windows.tree))
         .map(|(window, layer)| (layer.0, window))
         .collect();
     for (id, entity) in &mut stack.0 {
@@ -217,7 +224,9 @@ pub(in crate::bevy_shell) fn project(
     let focus = focus.and_then(|focus| focus.get());
     if *focused != focus {
         *focused = focus;
-        if let Some(layer) = focus.and_then(|entity| layer_of(entity, &parents, &layers)) {
+        if let Some(layer) =
+            focus.and_then(|entity| layer_of(entity, &windows.parents, &windows.layers))
+        {
             stack.raise(layer);
         }
     }
