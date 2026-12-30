@@ -15,7 +15,12 @@ fn bastion_loot_cracks_and_shortcut_postgres() -> TestResult {
     journey::run(
         "bastion_loot_cracks_and_shortcut_postgres",
         "oteryn:quest.the_secret_library_quest",
-        vec![(33364, 31335), (33387, 31285), (33328, 31352)],
+        vec![
+            (33364, 31335),
+            (33369, 31316),
+            (33387, 31285),
+            (33328, 31352),
+        ],
         async move |j| {
             let beside = |p: Position| Position { x: p.x - 1, ..p };
             for key in [
@@ -42,6 +47,35 @@ fn bastion_loot_cracks_and_shortcut_postgres() -> TestResult {
             for (item, count) in [(2972, 1), (2828, 7), (28483, 1), (642, 1), (28855, 1)] {
                 assert_eq!(carried(j.h, item).await?, count);
             }
+            let gate = callback("secret-library/gate")?
+                .selector
+                .native
+                .ok_or("gate")?
+                .position;
+            let fittings = callback("secret-library/fittings")?
+                .selector
+                .native
+                .ok_or("fittings")?;
+            j.seat(beside(gate)).await?;
+            j.step(East).await?;
+            assert_eq!(j.position().await?, beside(gate));
+            let grease:Vec<u8>=sqlx::query_scalar("SELECT uuid_send(item_instance_id) FROM game_item_instances WHERE definition_production_key='oteryn:item.tibia.i28855' AND lifecycle=1").fetch_one(&j.h.pool).await?;
+            let Position { x, y, floor } = fittings.position;
+            assert_eq!(
+                super::r4_secret_library_tool_fixtures::use_quest_tool(
+                    &mut j.owner,
+                    j.admitted,
+                    crate::map::overlay::TilePos { x, y, floor },
+                    fittings.ordinal,
+                    7350,
+                    grease.try_into().map_err(|_| "grease instance")?
+                )
+                .await?,
+                Committed
+            );
+            assert_eq!(carried(j.h, 28855).await?, 0);
+            j.step(East).await?;
+            assert_eq!(j.position().await?, gate);
             let c = callback("secret-library/crack-33362-31340")?;
             j.seat(beside(c.selector.native.ok_or("crack")?.position))
                 .await?;
