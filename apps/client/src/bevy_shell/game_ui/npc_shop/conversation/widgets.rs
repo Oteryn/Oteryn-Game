@@ -1,4 +1,5 @@
 use super::*;
+use crate::bevy_shell::{game_ui::parts::HoverText, local_art::controls::Sign};
 use bevy::{
     input_focus::tab_navigation::TabIndex,
     text::TextCursorStyle,
@@ -169,6 +170,28 @@ pub(in crate::bevy_shell::game_ui::npc_shop) fn build(
         repair,
     }
 }
+/// The picture of a word every NPC understands. The strip's ten cells show, in this order, an anchor,
+/// three bags of goods, the balance, coins going in and out, yes, no and a waving hand.
+fn sign(word: &str) -> Option<Sign> {
+    let cell = match word.trim().to_ascii_lowercase().as_str() {
+        "sail" => 0,
+        "trade" => 1,
+        "potions" => 2,
+        "equipment" => 3,
+        "balance" => 4,
+        "deposit all" => 5,
+        "withdraw all" => 6,
+        "yes" => 7,
+        "no" => 8,
+        "bye" => 9,
+        _ => return None,
+    };
+    Some(Sign {
+        cell: Some([cell * 32, 0, 32, 32]),
+        width: Some(35.),
+        ..Sign::new("images/icons-npcdialog.png", 320, 32)
+    })
+}
 pub(super) fn keywords(
     commands: &mut Commands,
     skin: &Skins,
@@ -201,6 +224,11 @@ pub(super) fn keywords(
             justify_content: JustifyContent::Center,
             ..default()
         });
+        if let Some(sign) = sign(word) {
+            commands
+                .entity(entity)
+                .try_insert((sign, HoverText(word.clone())));
+        }
     }
 }
 fn button(
@@ -221,4 +249,64 @@ fn button(
     commands.entity(button).add_child(caption);
     commands.entity(parent).add_child(button);
     button
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::bevy_shell::local_art::tests::{TestResult, cells, window_app, write};
+
+    #[test]
+    fn known_words_show_their_cell_and_the_others_stay_text() -> TestResult {
+        let strip = Sign::new("images/icons-npcdialog.png", 320, 32).picture;
+        for present in [true, false] {
+            let folder = tempfile::tempdir()?;
+            if present {
+                write(folder.path(), strip)?;
+            }
+            let (mut app, skins) = window_app(folder.path());
+            let row = app.world_mut().spawn(Node::default()).id();
+            let actor = EntityRef {
+                identity: [9; 16],
+                generation: 2,
+            };
+            let words = ["quest", "yes", "Bye"].map(str::to_owned);
+            keywords(
+                &mut app.world_mut().commands(),
+                &skins,
+                row,
+                1,
+                actor,
+                &words,
+                &[],
+            );
+            app.world_mut().flush();
+            app.update();
+            let world = app.world();
+            let buttons: Vec<Entity> = world
+                .get::<Children>(row)
+                .ok_or("no buttons")?
+                .iter()
+                .collect();
+            let seen: Vec<_> = buttons
+                .iter()
+                .map(|button| {
+                    (
+                        cells(&app, *button, strip),
+                        world.get::<Node>(*button).map(|node| node.width),
+                    )
+                })
+                .collect();
+            let cell = |x: f32| {
+                if present {
+                    (vec![Rect::new(x, 0., x + 32., 32.)], Some(px(35.)))
+                } else {
+                    (Vec::new(), Some(px(100.)))
+                }
+            };
+            let word = (Vec::new(), Some(px(100.)));
+            assert_eq!(seen, [word, cell(224.), cell(288.)]);
+        }
+        Ok(())
+    }
 }
