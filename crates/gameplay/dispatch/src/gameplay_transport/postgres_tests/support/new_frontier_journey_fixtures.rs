@@ -511,6 +511,12 @@ pub(super) async fn exercise(
     state(h, 16, ("mission06", 1), 0).await?;
     say(owner, a, ongulf, &["hi", "mission"], Rejected).await?;
     travel_to(owner, a, CONTACTS[9].2).await?;
+    let approach = pos(33146, 31414, 6);
+    travel_to(owner, a, approach).await?;
+    step(owner, a, a.continuity.next_command_id, StepDirection::North).await?;
+    at(owner, a, approach).await?;
+    state(h, 16, ("mission06", 1), 0).await?;
+    travel_to(owner, a, CONTACTS[9].2).await?;
     let test = say(owner, a, curos, &["hi", "mission", "prove", "test"], Spoken).await?;
     state(h, 17, ("mission06", 2), 0).await?;
     let payload = encode_npc_talk_intent(&NpcTalkIntent {
@@ -525,6 +531,26 @@ pub(super) async fn exercise(
     );
     say(owner, a, curos, &["hi", "mission"], Rejected).await?;
     state(h, 17, ("mission06", 2), 0).await?;
+    travel_to(owner, a, approach).await?;
+    step(owner, a, a.continuity.next_command_id, StepDirection::North).await?;
+    let arena = pos(33154, 31415, 7);
+    at(owner, a, arena).await?;
+    owner.burn_fuses().await;
+    state(h, 17, ("mission06", 2), 0).await?;
+    at(owner, a, arena).await?;
+    owner.clock_origin -= std::time::Duration::from_secs(120);
+    owner.burn_fuses().await;
+    at(owner, a, pos(33145, 31419, 7)).await?;
+    state(h, 18, ("mission06", 3), 0).await?;
+    travel_to(owner, a, CONTACTS[9].2).await?;
+    owner.burn_fuses().await;
+    at(owner, a, CONTACTS[9].2).await?;
+    say(owner, a, curos, &["hi", "mission"], Spoken).await?;
+    state(h, 19, ("mission06", 4), 0).await?;
+    say(owner, a, curos, &["hi", "mission"], Rejected).await?;
+    travel_to(owner, a, CONTACTS[0].2).await?;
+    say(owner, a, ongulf, &["hi", "mission"], Spoken).await?;
+    state(h, 20, ("mission06", 5), 0).await?;
     Ok(())
 }
 
@@ -800,6 +826,20 @@ pub(super) fn world(native: &NativeGameplayState) -> TestResult<crate::map::boot
     };
     // Half-open source rectangles keep only the encounter objects and walkable approaches.
     let crops = vec![
+        crop!(
+            "region-z06-x129-y122.b3",
+            (6, 129, 122),
+            (33145, 31412, 33148, 31416),
+            (33146, 31414),
+            vec![object(33146, 31413, vec![9528, 1730, 6475, 1949])]
+        ),
+        crop!(
+            "region-z07-x129-y122.b3",
+            (7, 129, 122),
+            (33144, 31409, 33161, 31422),
+            (33154, 31415),
+            vec![]
+        ),
         crop!(
             "region-z05-x128-y125.b3",
             (5, 128, 125),
