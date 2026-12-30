@@ -479,20 +479,25 @@ impl LibraryEncounter {
             && matches!(&self.mechanic, Mechanic::Forms(fight) if fight.waits_for_desk())
     }
 
-    pub fn unleash_desk(
+    pub fn use_desk(
         &mut self,
         runtime: &ChannelRuntimeV1,
         player: ExactActorRef,
         session: GameSessionId,
         position: MovementLocalPosition,
+        applying: bool,
     ) -> bool {
-        if !self.desk_waits(runtime, player, session, position) {
+        if self.phase.current(runtime).is_err()
+            || !self.phase.participants.contains(&(player, session))
+            || runtime.player_control_facts(player, session).is_err()
+            || position != FormFight::desk()
+        {
             return false;
         }
         let Mechanic::Forms(fight) = &mut self.mechanic else {
             return false;
         };
-        fight.unleash()
+        fight.use_desk(applying)
     }
 
     pub fn exit_due(

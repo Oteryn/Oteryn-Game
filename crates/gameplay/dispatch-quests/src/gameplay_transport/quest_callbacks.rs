@@ -2204,7 +2204,6 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         }
         if selected_tool.is_none()
             && (resolved.pos.x, resolved.pos.y, resolved.pos.floor) == ROUTES.desk
-            && !crate::gameplay_transport::quest_callbacks::callback_gates::replaces_bare_desk()
             && map
                 .overlay
                 .base()
@@ -2250,7 +2249,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 })
                 && states
                     .encounter_phases
-                    .unleash_library_desk(&runtime, actor, session, desk)
+                    .use_library_desk(false, &runtime, actor, session, desk)
             {
                 outcome.disposition = UseDisposition::Committed;
             }

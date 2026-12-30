@@ -66,3 +66,16 @@ END $migration$;
 CREATE INDEX game_quest_passage_item_deadline
     ON game_quest_passage_windows(world_id,transition_key,expires_ms)
     WHERE transition_key LIKE 'charge/%';
+
+-- Extend only the verified physical death receipt path. The same definition
+-- from a different mint cause does not become a movable corpse.
+DO $body$
+DECLARE
+    source text := pg_get_functiondef('game_item_plain_corpse_source(uuid)'::regprocedure);
+    anchor text := '''oteryn:item.tibia.i11590'',';
+BEGIN
+    IF (length(source)-length(replace(source,anchor,'')))/length(anchor) <> 1 THEN
+        RAISE EXCEPTION 'plain body provenance changed';
+    END IF;
+    EXECUTE replace(source,anchor,anchor||'''oteryn:item.tibia.i28488'',');
+END $body$;

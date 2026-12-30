@@ -701,8 +701,9 @@ impl Registry {
         })
     }
 
-    pub fn unleash_library_desk(
+    pub fn use_library_desk(
         &self,
+        applying: bool,
         runtime: &ChannelRuntimeV1,
         player: ExactActorRef,
         session: GameSessionId,
@@ -713,7 +714,7 @@ impl Registry {
                 let Fight::SecretLibrary(fight) = &mut phase.fight else {
                     return false;
                 };
-                fight.unleash_desk(runtime, player, session, position)
+                fight.use_desk(runtime, player, session, position, applying)
             })
         })
     }
