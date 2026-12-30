@@ -239,6 +239,8 @@ async fn use_object(
         u8::try_from(row.selector.ordinal.ok_or("ordinal")?)?,
     )?;
     let next = a.continuity.next_command_id;
+    // Separate consecutive USE commands so a refusal proves the quest guard.
+    owner.clock_origin -= std::time::Duration::from_secs(2);
     let bytes = world::wire(
         owner,
         a,
