@@ -1,4 +1,5 @@
 //! World callback inputs share one atomic quest receipt and consumption proof path.
+pub(super) mod carried_pour;
 pub mod carried_step;
 pub(super) mod carrot;
 pub(crate) mod character_requirements;
@@ -1787,8 +1788,10 @@ pub(super) async fn consume_npc_inputs(
     plan: &oteryn_gameplay_quests::quest::npc_rules::NpcRulePlan,
     selected_item: Option<[u8; 16]>,
 ) -> Result<bool, DurabilityError> {
-    let super::quest_state::QuestCause::Command(command) = request.cause else {
-        return Ok(false);
+    let command = match request.cause {
+        super::quest_state::QuestCause::Command(command) => command,
+        super::quest_state::QuestCause::Use(command) if selected_item.is_some() => command,
+        _ => return Ok(false),
     };
     use oteryn_gameplay_quests::quest::npc_rules::NpcRuleEffect;
     // Kevin takes the complete carried count of both bone definitions. The

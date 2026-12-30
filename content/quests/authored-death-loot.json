@@ -65,6 +65,15 @@
       ]
     },
     {
+      "objective": "oteryn:quest-death/authored-annual-vintage-blue_djinn",
+      "item_source_id": 12252,
+      "sources": [
+        "oteryn-authored:chosen-recipe:annual-autumn-vintage:quest-r1",
+        "https://tibia.fandom.com/wiki/Bunch_of_Winterberries",
+        "Current Tibia Global winterberry-bearing creatures. A qualifying personal death supplies one bunch while the chosen daily batch is being gathered."
+      ]
+    },
+    {
       "objective": "oteryn:quest-death/authored-annual-vintage-bonelord",
       "item_source_id": 12252,
       "sources": [
@@ -133,6 +142,15 @@
       "sources": [
         "oteryn-authored:chosen-recipe:annual-autumn-vintage:quest-r1",
         "https://www.tibiawiki.com.br/index.php?title=Annual_Autumn_Vintage&oldid=443757",
+        "Current Tibia Global winterberry-bearing creatures. A qualifying personal death supplies one bunch while the chosen daily batch is being gathered."
+      ]
+    },
+    {
+      "objective": "oteryn:quest-death/authored-annual-vintage-dragon_hatchling",
+      "item_source_id": 12252,
+      "sources": [
+        "oteryn-authored:chosen-recipe:annual-autumn-vintage:quest-r1",
+        "https://tibia.fandom.com/wiki/Bunch_of_Winterberries",
         "Current Tibia Global winterberry-bearing creatures. A qualifying personal death supplies one bunch while the chosen daily batch is being gathered."
       ]
     },
@@ -313,6 +331,24 @@
       "sources": [
         "oteryn-authored:chosen-recipe:annual-autumn-vintage:quest-r1",
         "https://www.tibiawiki.com.br/index.php?title=Annual_Autumn_Vintage&oldid=443757",
+        "Current Tibia Global winterberry-bearing creatures. A qualifying personal death supplies one bunch while the chosen daily batch is being gathered."
+      ]
+    },
+    {
+      "objective": "oteryn:quest-death/authored-annual-vintage-renegade_quara_constrictor",
+      "item_source_id": 12252,
+      "sources": [
+        "oteryn-authored:chosen-recipe:annual-autumn-vintage:quest-r1",
+        "https://tibia.fandom.com/wiki/Bunch_of_Winterberries",
+        "Current Tibia Global winterberry-bearing creatures. A qualifying personal death supplies one bunch while the chosen daily batch is being gathered."
+      ]
+    },
+    {
+      "objective": "oteryn:quest-death/authored-annual-vintage-renegade_quara_mantassin",
+      "item_source_id": 12252,
+      "sources": [
+        "oteryn-authored:chosen-recipe:annual-autumn-vintage:quest-r1",
+        "https://tibia.fandom.com/wiki/Bunch_of_Winterberries",
         "Current Tibia Global winterberry-bearing creatures. A qualifying personal death supplies one bunch while the chosen daily batch is being gathered."
       ]
     },
