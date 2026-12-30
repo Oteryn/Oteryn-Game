@@ -7,6 +7,7 @@ use oteryn_gameplay_quests::quest::{
     authored_bindings::kills::{DeathArea, KillOutfitReward},
     native_kills::counter_for,
 };
+mod cooldown;
 mod outfit;
 
 #[derive(Debug, Clone, PartialEq, Eq)]

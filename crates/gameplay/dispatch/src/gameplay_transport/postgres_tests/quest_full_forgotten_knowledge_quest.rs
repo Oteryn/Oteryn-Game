@@ -254,7 +254,7 @@ async fn play(
     step(owner, a, StepDirection::East).await?;
     at(owner, a, entry.teleport.ok_or("Replica Dungeon")?).await?;
     let rows = oteryn_gameplay_quests::quest::world_callbacks::load()?;
-    energy(owner, a, &rows).await
+    energy(owner, a, h, &rows).await
 }
 
 fn callback<'a>(rows: &'a [Callback], name: &str) -> TestResult<&'a Callback> {
@@ -417,9 +417,15 @@ async fn source_damage(
     Ok(())
 }
 
+async fn lloyd_deadline(h: &Harness) -> TestResult<i64> {
+    Ok(sqlx::query_scalar("SELECT available_at FROM game_character_boss_cooldowns WHERE character_id=encode($1,'hex')::uuid AND boss_key='oteryn:boss.lloyd'")
+        .bind(id(41).as_slice()).fetch_one(&h.pool).await?)
+}
+
 async fn energy(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     a: &mut AdmittedSession,
+    h: &Harness,
     rows: &[Callback],
 ) -> TestResult {
     position_fixture(owner, a, BESIDE).await?;
@@ -442,6 +448,7 @@ async fn energy(
     step(owner, a, StepDirection::North).await?;
     at(owner, a, approach).await?;
     let mut sequence = 5000;
+    let mut counters = Vec::new();
 
     for (side, name) in ["replica-diamond", "replica-golden"]
         .into_iter()
@@ -457,6 +464,7 @@ async fn energy(
             .flat_map(|r| &r.effects)
             .find(|effect| effect.add == Some(1))
             .ok_or("replica credit")?;
+        counters.push(&credit.track);
         for _ in 0..gate.required {
             sequence += 1;
             let target = {
@@ -568,7 +576,23 @@ async fn energy(
             .refresh_source_party_presence(a.runtime_actor.ok_or("player")?, a.game_session_id)
             .await
     );
+    let before: i64 =
+        sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp())*1000)::bigint")
+            .fetch_one(&h.pool)
+            .await?;
+    assert!(
+        lloyd_deadline(h).await? <= before,
+        "entry only checks the cooldown"
+    );
     source_damage(owner, a, boss, &phase.boss, sequence, true).await?;
+    let deadline = lloyd_deadline(h).await?;
+    assert!(deadline >= before + 72_000_000);
+    for counter in &counters {
+        assert_eq!(value(owner, a, counter).await?, 0);
+    }
+    position_fixture(owner, a, approach).await?;
+    step(owner, a, StepDirection::North).await?;
+    at(owner, a, approach).await?;
 
     assert_eq!(value(owner, a, track).await?, 1);
     let learned = track.replace("_killed", "_learned");
@@ -584,6 +608,10 @@ async fn energy(
         UseDisposition::Committed
     );
     assert_eq!(value(owner, a, &learned).await?, 1);
+    assert_eq!(lloyd_deadline(h).await?, deadline);
+    for counter in counters {
+        assert_eq!(value(owner, a, counter).await?, 0);
+    }
     let knowledge: serde_json::Value = serde_json::from_str(include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../../../content/quests/imbuement-unlocks.json"
