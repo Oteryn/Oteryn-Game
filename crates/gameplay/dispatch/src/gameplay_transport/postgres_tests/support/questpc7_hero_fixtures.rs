@@ -211,6 +211,32 @@ pub(super) async fn exercise(
         -1
     );
     walk(owner, a, 33564, 31951).await?;
+    assert_eq!(
+        value(owner, a, TRACK).await?,
+        -1,
+        "no investigation before Squire"
+    );
+    walk(owner, a, 33565, 31951).await?;
+    // This isolated investigation starts on the workshop map. The separate
+    // earned_votes_to_squire journey proves which promotion completes the quest.
+    let election = oteryn_gameplay_world_change::owner::civic::rathleton().ok_or("election")?;
+    super::qengine_outfit_stories_fixtures::seed_quest_prerequisites_and_completions(
+        h,
+        owner,
+        a,
+        &[(
+            election.rank_track.clone(),
+            i64::try_from(election.ranks.len())?,
+        )],
+        std::slice::from_ref(&election.quest),
+        107,
+    )
+    .await?;
+    owner.refresh_quest_session(a.game_session_id, false).await;
+    walk(owner, a, 33564, 31951).await?;
+    assert_eq!(value(owner, a, TRACK).await?, 1);
+    walk(owner, a, 33565, 31951).await?;
+    walk(owner, a, 33564, 31951).await?;
     assert_eq!(value(owner, a, TRACK).await?, 1);
     walk(owner, a, 33568, 31951).await?;
     assert_eq!(
