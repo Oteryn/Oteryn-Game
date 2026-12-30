@@ -1,6 +1,6 @@
 //! Fresh Premium character and empty starter backpack. Arrange NPC proximity
 //! and travel between native sites. All quest items and progress are earned.
-use super::classic_quest_native_fixtures::{use_object, walkable};
+use super::classic_quest_native_fixtures::{use_object, use_tool, walkable};
 use super::classic_quests_fixtures::{install, talk, talk_expecting};
 use super::fixture::{Harness, debug, id, run};
 use super::m39_bone_journey_fixtures::carried;
@@ -308,7 +308,30 @@ async fn scenario(h: &Harness, recipes: bool) -> TestResult {
         );
         assert_eq!(instance(h, 21768).await?, harvested);
         assert_eq!(carried(h, 21768).await?, 1);
-        return carried_recipes(o, a, h).await;
+        carried_recipes(o, a, h).await?;
+        let station = callback("oramond/particle-accelerator")?
+            .selector
+            .native
+            .ok_or("accelerator")?;
+        approach(o, a, station.position).await?;
+        assert_ne!(
+            use_tool(o, a, 21757, station.position, station.ordinal, 0).await?,
+            UseDisposition::Committed
+        );
+        assert_eq!(carried(h, 21216).await?, 1);
+        assert_eq!(
+            use_tool(o, a, 21216, station.position, station.ordinal, 0).await?,
+            UseDisposition::Committed
+        );
+        let pill = instance(h, 21142).await?;
+        assert_eq!(carried(h, 21216).await?, 0);
+        assert_ne!(
+            use_tool(o, a, 21142, station.position, station.ordinal, 0).await?,
+            UseDisposition::Committed
+        );
+        assert_eq!(instance(h, 21142).await?, pill);
+        assert_eq!(carried(h, 21142).await?, 1);
+        return Ok(());
     }
     let [chavis, doubleday, jacob, barnabas] = install(
         o,
