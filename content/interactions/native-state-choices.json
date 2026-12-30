@@ -119,6 +119,26 @@
         ]
       ],
       "root_charge": null
+    },
+    {
+      "key": "oteryn:reward-claim.kv.purpletome1",
+      "difference": "https://tibia.fandom.com/wiki/Tibia_Map_(Book)",
+      "uids": [
+        6128
+      ],
+      "fluids": [],
+      "charges": [],
+      "root_charge": null
+    },
+    {
+      "key": "oteryn:reward-claim.kv.purpletome2",
+      "difference": "https://tibia.fandom.com/wiki/Fields_of_Glory_Map_(Book)",
+      "uids": [
+        6129
+      ],
+      "fluids": [],
+      "charges": [],
+      "root_charge": null
     }
   ]
 }

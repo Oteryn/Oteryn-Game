@@ -109,6 +109,23 @@ async fn play(
         assert_eq!(claim, keys[i]);
         assert_eq!(root, &format!("oteryn:item.tibia.i{item}"));
         assert_eq!((*quantity, *key), (1, None));
+        if i < 2 {
+            let [(carrier, body)] = case.texts.as_slice() else {
+                return Err("missing map inscription".into());
+            };
+            assert_eq!(carrier, root);
+            assert!(
+                oteryn_gameplay_dispatch_items::gameplay_transport::item_look::is_readable_document(
+                    owner.active_generation,
+                    &crate::durability::item_mint::TypedDefinitionRef {
+                        family: "Item".into(),
+                        production_key: root.clone(),
+                        revision_ref: "definition-r1".into(),
+                    }
+                )
+            );
+            assert_map(h, &after[i].4, body).await?;
+        }
         inventory = after;
         use_expect(owner, &mut player, &target, NothingToUse).await?;
         assert_eq!(rewards(h, &player).await?, inventory);
@@ -121,5 +138,26 @@ async fn play(
     use_expect(owner, &mut player, &tome, NothingToUse).await?;
     claims(h, &player, &keys, 0).await?;
     assert_eq!(rewards(h, &player).await?, inventory);
+    for (claim, _, _, _, id) in inventory.iter().take(2) {
+        let case = cases
+            .iter()
+            .find(|row| &row.claim == claim)
+            .ok_or("map case")?;
+        assert_map(h, id, &case.texts[0].1).await?;
+    }
+    Ok(())
+}
+
+async fn assert_map(h: &Harness, id: &[u8], expected: &str) -> TestResult {
+    let text: String = sqlx::query_scalar(
+        "SELECT t.text FROM game_item_texts t
+        JOIN game_reward_claim_mint_receipts r USING(item_instance_id)
+        WHERE t.item_instance_id=encode($1,'hex')::uuid AND t.text=r.root_text
+        AND t.text_revision=1 AND t.writer_character_id IS NULL",
+    )
+    .bind(id)
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!(text, expected);
     Ok(())
 }
