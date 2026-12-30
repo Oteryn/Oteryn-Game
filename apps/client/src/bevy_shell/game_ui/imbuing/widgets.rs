@@ -450,7 +450,7 @@ pub(super) fn build(
     if let Some(feedback) = panel.feedback
         && !matches!(
             feedback,
-            "Select an item to imbue" | "Wybierz element do imbue"
+            "Select an item to imbue" | "Wybierz przedmiot do nasycenia"
         )
     {
         text(commands, skins, body, message(feedback));
