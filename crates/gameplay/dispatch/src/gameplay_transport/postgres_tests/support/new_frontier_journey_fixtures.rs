@@ -336,6 +336,10 @@ pub(super) async fn exercise(
     travel_to(owner, a, CONTACTS[0].2).await?;
     say(owner, a, ongulf, &["hi", "mission"], Spoken).await?;
     state(h, 7, ("mission02_1", 4), 0).await?;
+    if name == super::tower_access::ROUTE {
+        assert_eq!(track(h, "settlement_access").await?, 0);
+        return Ok(());
+    }
     say(owner, a, ongulf, &["hi", "mission"], Spoken).await?;
     state(h, 8, ("mission03", 1), 0).await?;
 
@@ -730,6 +734,13 @@ pub(super) fn start() -> Position {
 }
 
 pub(super) fn world(native: &NativeGameplayState) -> TestResult<crate::map::boot::BundleWorld> {
+    world_with(native, Vec::new())
+}
+
+pub(super) fn world_with(
+    native: &NativeGameplayState,
+    mut extra: Vec<super::l6_world_pickups_fixtures::NativeCrop>,
+) -> TestResult<crate::map::boot::BundleWorld> {
     use super::l6_world_pickups_fixtures::{
         ExpectedTile, NativeCrop, native_scene_with_appearances,
     };
@@ -910,7 +921,8 @@ pub(super) fn world(native: &NativeGameplayState) -> TestResult<crate::map::boot
             vec![]
         ),
     ];
-    native_scene_with_appearances(native, crops, &[], &[2772, 2773])
+    extra.extend(crops);
+    native_scene_with_appearances(native, extra, &[], &[2772, 2773])
 }
 
 async fn defeat_mine_leader(

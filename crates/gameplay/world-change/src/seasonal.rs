@@ -5,14 +5,21 @@ use sha2::{Digest, Sha256};
 pub const KINGSDAY: &str = "kingsday";
 pub const LAST_CREEP: &str = "last_creep_standing";
 pub const SPRING: &str = "spring_into_life";
-pub const TINDER_BOX: &str = "tinder_box";
+type Key = &'static str;
+crate::content_constants! {
+    "../../../../content/encounters/world-changes/seasonal-access.json",
+    key: Key,
+    start: (u8,u8),
+    end: (u8,u8),
+}
+pub const TINDER_BOX: &str = FACTS.key;
 pub const KEYS: [&str; 4] = [KINGSDAY, LAST_CREEP, SPRING, TINDER_BOX];
 
 // Crystal 201189f8, data-global/scripts/quests/tinder_box_quest_chyllfroest/
 // movements_prohibit_entry.lua and actions_reward.lua include May 1.
 const TINDER_WINDOW: SeasonalWindow = SeasonalWindow {
-    start: (4, 1),
-    end: (5, 2),
+    start: FACTS.start,
+    end: FACTS.end,
 };
 // Tibia Fandom archive, Spring_into_Life and Spring_into_Life/Spoiler.
 const SPRING_WINDOW: SeasonalWindow = SeasonalWindow {

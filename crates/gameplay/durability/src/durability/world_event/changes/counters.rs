@@ -6,6 +6,7 @@ mod fire_earth;
 pub(crate) mod fire_feathered;
 mod inputs;
 pub mod ordered_use;
+mod phase_hit;
 pub(super) mod shared_objects;
 pub(crate) mod shared_progress;
 
@@ -182,6 +183,7 @@ pub(super) async fn at_reset(
     epoch: u64,
     earth_active: bool,
     now_ms: u64,
+    next_save: Option<u64>,
 ) -> Result<(), DurabilityError> {
     let parameters = &bindings()?.parameters;
     for kind in CounterKind::ALL {
@@ -195,6 +197,10 @@ pub(super) async fn at_reset(
         let old = before[kind.index()];
         let next = old
             .at_save(kind, epoch, earth_active, parameters, now_ms)
+            .and_then(|state| match next_save {
+                Some(end) => state.schedule_opening(kind, world.as_bytes(), now_ms, end),
+                None => Ok(state),
+            })
             .map_err(|_| DurabilityError::InvalidStoredState)?;
         if next != old {
             store(tx, world, kind, next).await?;
@@ -465,6 +471,7 @@ async fn qualified_spectators(
     tx: &mut Transaction<'_, Postgres>,
     world: WorldId,
     gate: PersonalPhaseGate,
+    phase: u64,
     characters: Vec<CharacterId>,
     qualified: &mut SpectatorQualification,
 ) -> Result<(), DurabilityError> {
@@ -473,8 +480,8 @@ async fn qualified_spectators(
     }
     let ids: Vec<_> = characters.iter().map(|id| id.as_bytes().to_vec()).collect();
     // The input roster bounds this read. Missing rows have zero personal credit.
-    let counts: Vec<String> = sqlx::query_scalar(
-        "SELECT COALESCE(p.counter,0)::text
+    let counts: Vec<(String, bool)> = sqlx::query_as(
+        "SELECT COALESCE(p.counter,0)::text, COALESCE(p.qualified_phase=$4::text::numeric,false)
          FROM unnest($1::bytea[]) WITH ORDINALITY AS roster(id, ordinal)
          LEFT JOIN game_world_change_personal_counters p
            ON p.world_id=encode($2,'hex')::uuid AND p.change_key=$3
@@ -484,13 +491,17 @@ async fn qualified_spectators(
     .bind(&ids)
     .bind(world.as_bytes().as_slice())
     .bind(gate.kind.key())
+    .bind(phase.to_string())
     .fetch_all(&mut **tx)
     .await?;
-    for (id, count) in characters.into_iter().zip(counts) {
+    for (id, (count, admitted)) in characters.into_iter().zip(counts) {
         let count = count
             .parse()
             .map_err(|_| DurabilityError::InvalidStoredState)?;
-        qualified.insert((gate.kind, *id.as_bytes()), gate.qualifies(count));
+        qualified.insert(
+            (gate.kind, *id.as_bytes()),
+            admitted || gate.qualifies(count),
+        );
     }
     Ok(())
 }
@@ -614,6 +625,7 @@ impl DurabilityRoot {
                                 &mut tx,
                                 scope.world_id(),
                                 gate,
+                                values[gate.kind.index()].phase_version,
                                 roster,
                                 &mut qualified,
                             )
