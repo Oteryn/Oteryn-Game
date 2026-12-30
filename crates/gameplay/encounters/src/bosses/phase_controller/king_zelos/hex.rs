@@ -62,12 +62,13 @@ impl KingZelosEncounter {
             return false;
         };
         let spot = nearby_cells(runtime, KING_POST, FACTS.hex_spawn_radius, &admits).next();
-        if let Some(at) = spot {
-            let Ok(summon) = spawn(runtime, FACTS.unleashed_hex, at, &admits) else {
-                return false;
-            };
-            self.hex.summons.push(summon);
-        }
+        let Some(at) = spot else {
+            return false;
+        };
+        let Ok(summon) = spawn(runtime, FACTS.unleashed_hex, at, &admits) else {
+            return false;
+        };
+        self.hex.summons.push(summon);
         self.hex.affected.swap_remove(index);
         true
     }

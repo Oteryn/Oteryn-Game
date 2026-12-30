@@ -73,6 +73,37 @@ pub(super) async fn exercise(
         .map_err(debug)?;
     drop(states);
     drop(runtime);
+    // No free summon cell must leave the condition available for a later step.
+    move_ritual_player(owner, a, initial.position()).await?;
+    {
+        let mut runtime = owner.runtime.lock().await;
+        let states = owner.states.spell_states.lock().await;
+        let mut active = states
+            .encounter_phases
+            .active
+            .lock()
+            .map_err(|_| "registry")?;
+        let fight = active
+            .iter_mut()
+            .find_map(|phase| match &mut phase.fight {
+                Fight::KingZelos(f) if f.contains_terminal(king) => Some(f),
+                _ => None,
+            })
+            .ok_or("ritual")?;
+        assert!(!fight.cleanse(
+            &mut runtime,
+            actor,
+            a.game_session_id,
+            now / 1000 + 2000,
+            |_, _| false
+        ));
+        assert!(
+            fight
+                .health_limits()
+                .any(|(id, session, _)| id == actor && session == a.game_session_id)
+        );
+    }
+    move_ritual_player(owner, a, at).await?;
     for replay in [false, true] {
         if replay {
             move_ritual_player(owner, a, at).await?;
