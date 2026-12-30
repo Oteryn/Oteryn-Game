@@ -238,6 +238,7 @@ pub(super) fn search(
     owner: NonSend<HostOwner>,
     mut state: ResMut<State>,
     fields: Query<&EditableText, With<Search>>,
+    held: Query<(), (With<Control>, With<Pressed>)>,
     guard: ModalGuard,
     mut typed: Local<Typed>,
 ) {
@@ -261,7 +262,9 @@ pub(super) fn search(
         };
         return;
     }
+    // The answer rebuilds the window, so a control under the pressed button comes first.
     if typed.sent
+        || !held.is_empty()
         || panel.pending
         || state.filter.is_some()
         || now.saturating_sub(typed.since) < SEARCH_DELAY

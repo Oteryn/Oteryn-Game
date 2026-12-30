@@ -225,3 +225,90 @@ fn a_stash_row_shows_the_picture_of_its_item() -> TestResult {
     assert_eq!(item_facts::pictures_in(&app, row), [appearance]);
     Ok(())
 }
+
+fn held(app: &mut App, kind: Kind) -> Result<Entity, Box<dyn std::error::Error>> {
+    let button = app
+        .world_mut()
+        .query::<(Entity, &Control)>()
+        .iter(app.world())
+        .find_map(|(entity, control)| (control.kind == kind).then_some(entity))
+        .ok_or("stash button")?;
+    app.world_mut().entity_mut(button).insert(Pressed);
+    Ok(button)
+}
+
+/// Lets the held button go over the control that was pressed.
+fn let_go(app: &mut App, button: Entity) -> TestResult {
+    let mut pressed = app
+        .world_mut()
+        .get_entity_mut(button)
+        .map_err(|_| "the window took the held button away")?;
+    pressed.remove::<Pressed>();
+    app.world_mut().trigger(Activate { entity: button });
+    app.update();
+    Ok(())
+}
+
+/// The window searches by itself 150 ms after the last letter; the click that the player has
+/// begun by then still counts, and so does Close when the answer comes under it.
+#[test]
+fn a_click_held_while_the_search_goes_out_still_counts() -> TestResult {
+    let (mut app, mut commands, outbox) = fixture()?;
+    while commands.try_recv().is_ok() {}
+    app.insert_resource(TimeUpdateStrategy::ManualDuration(
+        std::time::Duration::from_millis(100),
+    ));
+    write(&mut app, "apple")?;
+    app.update();
+    let order = held(&mut app, Kind::Menu(Combo::Order))?;
+    for _ in 0..4 {
+        app.update();
+    }
+    assert!(commands.try_recv().is_err(), "the search waits");
+    let_go(&mut app, order)?;
+    assert_eq!(app.world().resource::<State>().selector, Some(Combo::Order));
+    for _ in 0..3 {
+        app.update();
+    }
+    assert_eq!(browse(&mut commands, &outbox)?.search, "apple");
+
+    let close = held(&mut app, Kind::Close)?;
+    outbox.bevy_stash_result(&reply());
+    app.update();
+    app.update();
+    let_go(&mut app, close)?;
+    let owner = app.world().non_send::<HostOwner>();
+    assert!(!owner.play.as_ref().ok_or("play")?.link.stash_panel().open);
+    assert!(app.world().resource::<State>().root.is_none());
+    Ok(())
+}
+
+/// The list calls an item that the session has not named by its number. The server knows only
+/// the key of that item.
+#[test]
+fn the_shown_number_of_an_unnamed_item_finds_it() -> TestResult {
+    let (mut app, mut commands, outbox) = fixture()?;
+    while commands.try_recv().is_ok() {}
+    app.insert_resource(TimeUpdateStrategy::ManualDuration(
+        std::time::Duration::from_millis(100),
+    ));
+    let key = "oteryn:item.tibia.i3028";
+    write(&mut app, &item_facts::key_label(key))?;
+    for _ in 0..4 {
+        app.update();
+    }
+    let search = browse(&mut commands, &outbox)?.search;
+    assert!(key.contains(&search), "{search} does not find {key}");
+    let mut response = reply();
+    response.reply.rows.truncate(1);
+    response.reply.rows[0].definition_key = key.into();
+    outbox.bevy_stash_result(&response);
+    for _ in 0..4 {
+        app.update();
+    }
+    assert!(commands.try_recv().is_err(), "the search is asked once");
+    let field = field(&mut app)?;
+    let text = app.world().get::<EditableText>(field).ok_or("field")?;
+    assert_eq!(text.value().to_string(), "Item 3028");
+    Ok(())
+}

@@ -18,7 +18,7 @@ pub(super) fn browse(panel: &StashPanel) -> Option<StashCommand> {
             action: stash::StashAction::Browse,
         },
         Some(stash::StashFilter {
-            search: panel.query.trim().into(),
+            search: oteryn_client_ui::stash::search_text(&panel.query),
             category: panel.category.trim().into(),
             trader: panel.trader.trim().into(),
             stock_order: panel.sort == Sort::Stock,

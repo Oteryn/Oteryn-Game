@@ -129,7 +129,17 @@ fn perform(owner: &HostOwner, state: &mut State, kind: Kind) {
         }
         return;
     }
-    if !valid(owner, state) {
+    // Close may stand on a list that an answer replaced while the button was held.
+    if !valid(owner, state)
+        && !(kind == Kind::Close
+            && state.contents.is_none()
+            && !owner.input_locked()
+            && owner.generation() == state.generation
+            && owner
+                .play
+                .as_ref()
+                .is_some_and(|play| !play.view.gameplay_input_blocked(&play.link)))
+    {
         return;
     }
     let Some(play) = &owner.play else {
@@ -538,7 +548,7 @@ fn project(
     mut state: ResMut<State>,
     mut focus: ResMut<InputFocus>,
     fields: Query<(Entity, &EditableText, Has<Search>), StashFields>,
-    held: Query<(), (With<Control>, With<Pressed>)>,
+    held: Query<&Control, With<Pressed>>,
 ) {
     if !owner.input_locked()
         && let Some(play) = &owner.play
@@ -572,6 +582,14 @@ fn project(
         state.market_available != market_available || state.loot_available != loot_available;
     state.loot_available = loot_available;
     state.market_available = market_available;
+    // Closing needs nothing from the list, so an answer never takes the held Close away.
+    if same_session
+        && panel.is_some()
+        && state.root.is_some()
+        && held.iter().any(|control| control.kind == Kind::Close)
+    {
+        return;
+    }
     // A rebuild replaces the control that the left button still holds, and its click with it.
     if !changed && (!state.dirty || !held.is_empty()) {
         return;

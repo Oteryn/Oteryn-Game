@@ -494,6 +494,42 @@ fn enter_escape_respect_the_top_modal_and_do_not_repeat_permission_actions() -> 
     assert!(commands.try_recv().is_err());
     Ok(())
 }
+/// A click on the description focuses it for copying; Enter still closes the window.
+#[test]
+fn enter_closes_the_window_after_a_click_on_the_description() -> TestResult {
+    let (mut app, link, mut commands, _outbox) = app(true)?;
+    inspect(&link, &mut commands, Request::Item(7.try_into()?))?;
+    response(&link, &reply("Server sword"))?;
+    app.update();
+    let chat = app.world_mut().spawn(EditableText::new("hi")).id();
+    let description = app
+        .world_mut()
+        .query::<(Entity, &EditableText)>()
+        .iter(app.world())
+        .find_map(|(entity, text)| {
+            text.value()
+                .to_string()
+                .contains("Attack: 30")
+                .then_some(entity)
+        })
+        .ok_or("description")?;
+    for (focused, open) in [(chat, true), (description, false)] {
+        app.world_mut()
+            .resource_mut::<bevy::input_focus::InputFocus>()
+            .set(focused, bevy::input_focus::FocusCause::Navigated);
+        app.world_mut().write_message(KeyboardInput {
+            key_code: KeyCode::Enter,
+            logical_key: LogicalKey::Enter,
+            state: bevy::input::ButtonState::Pressed,
+            text: None,
+            repeat: false,
+            window: Entity::PLACEHOLDER,
+        });
+        app.update();
+        assert_eq!(link.inspection_panel().open, open);
+    }
+    Ok(())
+}
 #[test]
 fn clipboard_payload_contains_only_accepted_item_information() -> TestResult {
     let (mut app, link, mut commands, _outbox) = app(true)?;

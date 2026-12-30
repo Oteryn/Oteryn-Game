@@ -352,6 +352,7 @@ fn keyboard(
     focus: Res<InputFocus>,
     controls: Query<(&Control, Has<bevy::ui::InteractionDisabled>)>,
     editors: Query<(), With<bevy::text::EditableText>>,
+    parents: Query<&ChildOf>,
     owner: NonSend<HostOwner>,
     mut state: ResMut<State>,
     mut clipboard: ResMut<Clipboard>,
@@ -376,7 +377,11 @@ fn keyboard(
             }
             // Enter in the chat sends the text and leaves the window open.
             (KeyCode::Enter | KeyCode::NumpadEnter, None)
-                if focus.get().is_some_and(|entity| editors.contains(entity)) => {}
+                if focus.get().is_some_and(|entity| {
+                    editors.contains(entity)
+                        // The description of this window is text to copy; it sends nothing.
+                        && !parents.iter_ancestors(entity).any(|parent| parent == panel)
+                }) => {}
             (KeyCode::Escape, _) | (KeyCode::Enter | KeyCode::NumpadEnter, None) => {
                 if let Some((key, _, _)) = &state.snapshot {
                     let control = Control {

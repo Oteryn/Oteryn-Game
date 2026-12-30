@@ -21,6 +21,18 @@ pub fn request(panel: &mut StashPanel, intent: Intent) -> Option<StashCommand> {
     Some(command)
 }
 
+/// The search as the server reads it. An item without a known name shows as `Item 3028`; the
+/// server knows only its key, `oteryn:item.tibia.i3028`.
+pub fn search_text(query: &str) -> String {
+    let query = query.trim();
+    query
+        .split_once(' ')
+        .filter(|(word, _)| word.eq_ignore_ascii_case("item"))
+        .map(|(_, number)| number.trim())
+        .filter(|number| !number.is_empty() && number.bytes().all(|byte| byte.is_ascii_digit()))
+        .map_or_else(|| query.to_owned(), |number| format!("tibia.i{number}"))
+}
+
 pub fn prepare_request(panel: &mut StashPanel, intent: Intent) -> Option<StashCommand> {
     if !panel.selected || panel.pending {
         return None;
@@ -60,7 +72,7 @@ pub fn prepare_request(panel: &mut StashPanel, intent: Intent) -> Option<StashCo
     let Some(command) = StashCommand::filtered(
         stash::StashIntent { page, action },
         Some(stash::StashFilter {
-            search: panel.query.trim().into(),
+            search: search_text(&panel.query),
             category: panel.category.trim().into(),
             trader: panel.trader.trim().into(),
             stock_order: panel.sort == Sort::Stock,
