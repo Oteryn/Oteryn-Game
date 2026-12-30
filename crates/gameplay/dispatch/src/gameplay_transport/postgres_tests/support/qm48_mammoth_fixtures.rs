@@ -33,8 +33,8 @@ const EMPTY_HORN: &str = "oteryn:item.tibia.i7140";
 const FULL_HORN: &str = "oteryn:item.tibia.i7141";
 const HUG: &str = "oteryn:quest-callback/barbarian-test/hug-bear";
 
-const DANKWART: &str = "oteryn:npc.dankwart";
-const TAVERN: Position = Position {
+pub(super) const DANKWART: &str = "oteryn:npc.dankwart";
+pub(super) const TAVERN: Position = Position {
     x: 32202,
     y: 31160,
     floor: -7,
@@ -56,8 +56,24 @@ pub(super) async fn journey(
     admitted: &mut AdmittedSession,
     h: &Harness,
 ) -> TestResult {
+    use super::classic_quests_fixtures::install_published;
+    let (bytes, _) = super::qc_pinned_world::artifact()?;
+    let npcs = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?.npcs;
+    drop(bytes);
+    let [sven, dankwart] =
+        install_published(owner, admitted, ["oteryn:npc.sven", DANKWART], &npcs).await?;
+    journey_with_npcs(owner, admitted, h, sven, dankwart).await
+}
+
+pub(super) async fn journey_with_npcs(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+    sven: oteryn_protocol_oteryn::world_spatial_entities::EntityRef,
+    dankwart: oteryn_protocol_oteryn::world_spatial_entities::EntityRef,
+) -> TestResult {
     use super::classic_quest_native_fixtures::{use_object, use_tool};
-    use super::classic_quests_fixtures::{install_published, progress, travel};
+    use super::classic_quests_fixtures::{progress, travel};
     use super::qengine_rewards_fixtures::wire_conversation;
     use super::quest_world_callbacks_fixtures::{
         input_item, native_journal_description_and_resume,
@@ -75,11 +91,6 @@ pub(super) async fn journey(
             oteryn_protocol_oteryn::quest_log::CAPABILITY_QUEST_LOG_V1,
         ],
     )?;
-    let (bytes, _) = super::qc_pinned_world::artifact()?;
-    let npcs = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?.npcs;
-    drop(bytes);
-    let [sven, dankwart] =
-        install_published(owner, admitted, ["oteryn:npc.sven", DANKWART], &npcs).await?;
     let fence = owner
         .current_quest_fence(admitted.game_session_id)
         .await
@@ -149,7 +160,9 @@ pub(super) async fn journey(
         assert_eq!(updated.rows_affected(), 1);
     }
     save.commit().await?;
-    owner.refresh_quest_session(admitted.game_session_id, false).await;
+    owner
+        .refresh_quest_session(admitted.game_session_id, false)
+        .await;
 
     // Spend another honeycomb only when native barrel use has exhausted the round.
     for _ in 0..64 {
@@ -190,7 +203,8 @@ pub(super) async fn journey(
     let barrel = oteryn_world_bundle::bundle::placement_key(BARREL.floor, BARREL.x, BARREL.y, 2)
         .ok_or("Sven's native barrel placement")?;
     assert!(
-        map.facts.quest_callback_capacity(barrel, map.facts.object_revision(barrel), 0),
+        map.facts
+            .quest_callback_capacity(barrel, map.facts.object_revision(barrel), 0),
         "the mead trial leaves its barrel available for the earned horn"
     );
     tokio::time::sleep(WORLD_USE_WITH_COOLDOWN).await;
@@ -384,11 +398,12 @@ async fn buy_mead(
             talk("trade")?,
         ),
     ];
-    commands.extend((command + 2..command + 5).map(|id| {
-        (id, wire::COMMAND_TYPE_NPC_TRADE_INTENT, purchase.clone())
-    }));
-    let replies = super::quest_world_callbacks_fixtures::wire_commands(owner, admitted, commands)
-        .await?;
+    commands.extend(
+        (command + 2..command + 5)
+            .map(|id| (id, wire::COMMAND_TYPE_NPC_TRADE_INTENT, purchase.clone())),
+    );
+    let replies =
+        super::quest_world_callbacks_fixtures::wire_commands(owner, admitted, commands).await?;
     for (response, request) in replies.iter().zip(requests) {
         assert_eq!(
             wire::decode_npc_intent_result(response).map_err(debug)?,
@@ -641,7 +656,10 @@ pub(super) async fn exercise_horn(
         .await?;
         *admitted = next;
         assert_eq!(result, UseDisposition::Committed);
-        let due = map.facts.next_movement_decay_time().ok_or("second bear decay")?;
+        let due = map
+            .facts
+            .next_movement_decay_time()
+            .ok_or("second bear decay")?;
         tokio::time::sleep(use_interval).await;
         let cursor = cue_cursor();
         let payload = encode_use_intent(&target()).map_err(debug)?;
@@ -661,7 +679,11 @@ pub(super) async fn exercise_horn(
         );
         assert_cue(cursor, position, 33);
         assert_eq!(appearance()?, 7174);
-        assert_eq!(map.facts.expire_movement_items(due), 0, "hug invalidates the stun timer");
+        assert_eq!(
+            map.facts.expire_movement_items(due),
+            0,
+            "hug invalidates the stun timer"
+        );
         let snapshot = owner
             .root
             .read_character_quest_state(owner.character, fence.character_id)
@@ -773,7 +795,8 @@ pub(super) async fn exercise(
         placement,
         expected_revision: 0,
     };
-    let payload = oteryn_protocol_oteryn::world_object::encode_use_intent(&target).map_err(debug)?;
+    let payload =
+        oteryn_protocol_oteryn::world_object::encode_use_intent(&target).map_err(debug)?;
     let apply = |now, duration_ms| -> TestResult<_> {
         Ok((
             ConditionDefinition::new(
@@ -843,11 +866,9 @@ pub(super) async fn exercise(
                 .interrupt_after_commit
                 .store(true, std::sync::atomic::Ordering::Release);
             assert!(
-                super::item_craft_fixtures::exchange(
-                    owner, *admitted, command, &payload, None
-                )
-                .await
-                .is_err(),
+                super::item_craft_fixtures::exchange(owner, *admitted, command, &payload, None)
+                    .await
+                    .is_err(),
                 "the interrupted USE must leave its wire acknowledgement pending"
             );
             let map = owner.bundle_map().ok_or("map")?;
@@ -921,16 +942,24 @@ pub(super) async fn exercise(
     let map = owner.bundle_map().ok_or("map")?;
     assert_eq!(map.facts.object_revision(key), 1);
     assert_eq!(map.facts.expire_movement_items(owner.owner_now().get()), 0);
-    let decay_due = map.facts.next_movement_decay_time().ok_or("mammoth decay")?;
+    let decay_due = map
+        .facts
+        .next_movement_decay_time()
+        .ok_or("mammoth decay")?;
     assert_eq!(map.facts.expire_movement_items(decay_due - 1), 0);
     assert_eq!(map.facts.expire_movement_items(decay_due), 1);
     let (position, ordinal) = crate::map::view::placement_of(key).ok_or("mammoth placement")?;
     assert_eq!(
-        map.facts.base_entry(position, ordinal, 7176).map(|item| item.appearance_id),
+        map.facts
+            .base_entry(position, ordinal, 7176)
+            .map(|item| item.appearance_id),
         Some(7176)
     );
     let effects_before = map.facts.movement_effects_since(0);
-    let cue_due = map.facts.next_movement_decay_time().ok_or("mammoth sleep cue")?;
+    let cue_due = map
+        .facts
+        .next_movement_decay_time()
+        .ok_or("mammoth sleep cue")?;
     assert!(cue_due >= decay_due + 55_000_000);
     assert_eq!(map.facts.expire_movement_items(cue_due - 1), 0);
     assert_eq!(map.facts.expire_movement_items(cue_due), 1);
@@ -940,7 +969,10 @@ pub(super) async fn exercise(
         effects_before.last().map(|&(_, p, effect)| (p, effect)),
         Some((position, 33))
     );
-    assert_eq!(effects_after.last().map(|&(_, p, effect)| (p, effect)), Some((position, 33)));
+    assert_eq!(
+        effects_after.last().map(|&(_, p, effect)| (p, effect)),
+        Some((position, 33))
+    );
     assert_eq!(map.facts.next_movement_decay_time(), None);
     Ok(())
 }
