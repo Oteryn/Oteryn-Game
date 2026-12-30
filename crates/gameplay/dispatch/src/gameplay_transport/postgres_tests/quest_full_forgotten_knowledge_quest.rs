@@ -422,8 +422,19 @@ async fn source_damage(
         .await
         .has_pending_source_creature_deaths()
     {
-        super::srx3_native_source_cast_fixtures::drain_source_death(owner, target, observed)
-            .await?;
+        owner.root.await_ready().await?;
+        owner
+            .drive_head_source_death_durable()
+            .await
+            .map_err(debug)?;
+        assert!(
+            !owner
+                .runtime
+                .lock()
+                .await
+                .has_pending_source_creature_deaths(),
+            "source death {creature}"
+        );
     }
     if queue.has_session(a.game_session_id) {
         assert_eq!(
