@@ -39,5 +39,16 @@ fn guardian_reward_needs_all_orbs_and_cannot_be_claimed_twice() -> Result<(), St
     assert!(completed(&changes));
     stored.insert(PERSONAL_COMPLETION.into(), CHARGED);
     assert!(catalogue.evaluate(transition, &stored, 0).is_err());
+    // A later awake event can still consume fresh energies for world credit.
+    let repeat = catalogue.transition(COMPLETE).ok_or("repeat report")?;
+    let credit = catalogue
+        .evaluate(repeat, &stored, 0)
+        .map_err(|e| format!("{e:?}"))?;
+    assert!(completed(&credit));
+    assert!(
+        !reward_callbacks::resolved_callbacks(catalogue)?
+            .iter()
+            .any(|row| row.key == COMPLETE)
+    );
     Ok(())
 }
