@@ -5254,12 +5254,14 @@ async fn rat_hunt(
                 steps.clear();
                 walk_town_actions(client, world, &[action]).await?;
             }
-            if blocked || !walk_rat_site(client, world, &steps, companions).await? {
+            // Whoever blocks the way may be the prey, so a cut walk still looks around once.
+            let blocked = blocked || !walk_rat_site(client, world, &steps, companions).await?;
+            if blocked {
                 client.service_liveness(Duration::from_millis(50)).await?;
                 client.take_events();
-                continue;
             }
-            let visit_deadline = deadline.min(tokio::time::Instant::now() + Duration::from_secs(2));
+            let visit = Duration::from_secs(if blocked { 0 } else { 2 });
+            let visit_deadline = deadline.min(tokio::time::Instant::now() + visit);
             loop {
                 let here = client.world_spatial().actor_position;
                 let target = client.world_entities()
