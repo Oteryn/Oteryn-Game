@@ -67,6 +67,17 @@ fn brokul_nine_idols_and_book_postgres() -> TestResult {
         "oteryn:quest.the_secret_library_quest",
         areas.iter().map(|p| (p.x, p.y)).collect(),
         async move |j| {
+            // Visitor is a prerequisite from the separate Liquid Black quest.
+            super::rottin_rewards_fixtures::seed_tracks(
+                j.h,
+                &j.owner,
+                &j.admitted,
+                &[(
+                    "oteryn:quest-progress/quest/u9_4/liquid_black_quest/visitor",
+                    5,
+                )],
+            )
+            .await?;
             super::questpc7_native_deaths_fixtures::prepare_native_hunter(&j.owner, &j.admitted)
                 .await?;
             super::questpc8_secret_library_fixtures::raise_level(&j.owner, &j.admitted, 250, 201)
@@ -96,7 +107,7 @@ fn brokul_nine_idols_and_book_postgres() -> TestResult {
             j.seat(beside(ruins)).await?;
             j.step(East).await?;
             assert_eq!(stage(j.h, track).await?, Some(5));
-            let path = callback("authored-secret-library-temple")?;
+            let path = callback("secret-library/brokul-entry")?;
             let passage = path.selector.position.ok_or("passage")?;
             for (i, idol) in idols.iter().enumerate() {
                 if i == 8 {

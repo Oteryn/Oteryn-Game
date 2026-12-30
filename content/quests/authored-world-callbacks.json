@@ -6336,14 +6336,10 @@
       "lever": null,
       "reversible": false,
       "passages": [],
-      "teleport": {
-        "x": 33525,
-        "y": 31464,
-        "floor": -15
-      },
+      "teleport": null,
       "offerings": [],
       "return_on_failure": true,
-      "failure_message": "Without the help of other Njey you will probably not make enough of a difference in this battle.",
+      "failure_message": null,
       "sources": [
         "https://github.com/opentibiabr/canary/blob/47dfd51f45280a59a1d3e50ba7edd573d7234446/data-otservbr-global/npc/charles.lua",
         "https://github.com/opentibiabr/canary/blob/47dfd51f45280a59a1d3e50ba7edd573d7234446/data-otservbr-global/npc/spectulus.lua",
@@ -6352,9 +6348,7 @@
         "https://github.com/opentibiabr/canary/blob/47dfd51f45280a59a1d3e50ba7edd573d7234446/data-otservbr-global/scripts/quests/the_secret_library_quest/the_lament_asuras/actions_bonefiddle.lua",
         "https://github.com/opentibiabr/canary/blob/47dfd51f45280a59a1d3e50ba7edd573d7234446/data-otservbr-global/scripts/quests/the_secret_library_quest/the_order_of_the_falcon/actions_oberonLever.lua",
         "https://github.com/opentibiabr/canary/blob/47dfd51f45280a59a1d3e50ba7edd573d7234446/data-otservbr-global/scripts/quests/the_secret_library_quest/movement_teleport.lua",
-        "oteryn-authored:chosen-secret-library:quest-r1: Conservative chosen programme: fixed native palace ground23881 and object25051 stand for unavailable loose skull28489/hair28490 targets. Only carried ebony wood converts; fixed stations are not consumed. Charles raft assistance is an authored discussion, not a paid shortcut passage. The selected temple research counterpart is the source Liquid Death entrance. No fabricated source tags.",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_secret_library_quest/liquid_death/movements_bossWay.lua:1-36",
-        "https://tibia.fandom.com/wiki/The_Secret_Library_Quest/Spoiler?oldid=1194739"
+        "oteryn-authored:chosen-secret-library:quest-r1: Conservative chosen programme: fixed native palace ground23881 and object25051 stand for unavailable loose skull28489/hair28490 targets. Only carried ebony wood converts; fixed stations are not consumed. Charles raft assistance is an authored discussion, not a paid shortcut passage. The selected temple research counterpart is the source Liquid Death entrance. No fabricated source tags."
       ],
       "key": "oteryn:quest-callback/authored-secret-library-temple",
       "trigger": "step_in",
@@ -6377,25 +6371,20 @@
       },
       "storage": [
         {
-          "track": "oteryn:quest-progress/quest/u11_80/the_secret_library/liquid_death/questline",
-          "minimum": 6,
-          "maximum": 8,
-          "set": 6,
-          "at_least": true
+          "track": "oteryn:quest-progress/chosen/secret-library/stage",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 4
         },
         {
-          "track": "oteryn:quest-progress/chosen/secret-library/stage",
+          "track": "oteryn:quest-progress/quest/u11_80/the_secret_library/liquid_death/questline",
           "minimum": -1,
-          "maximum": 8,
-          "set": 4,
-          "set_if": 3
+          "maximum": 5,
+          "set": 5,
+          "preserve": true
         }
       ],
-      "premium_required": true,
-      "requires_world_admission": true,
-      "effects": {
-        "requires_boss_ready": "oteryn:boss.brokul"
-      }
+      "premium_required": true
     },
     {
       "quest": "oteryn:quest.the_secret_library_quest",
