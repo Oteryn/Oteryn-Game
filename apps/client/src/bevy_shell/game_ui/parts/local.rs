@@ -39,6 +39,29 @@ pub(in crate::bevy_shell::game_ui) fn icon(
     entity
 }
 
+/// A picture that is not square, in its own size; it takes no room while the folder has none.
+pub(in crate::bevy_shell::game_ui) fn exact(
+    commands: &mut Commands,
+    skins: &Skins,
+    parent: Entity,
+    wanted: LocalPicture,
+) -> Entity {
+    let [width, height] = wanted
+        .cell
+        .map_or([wanted.art.width, wanted.art.height], |[_, _, w, h]| [w, h]);
+    let longest = width.max(height) as f32;
+    let picture = Picture::Local(wanted, Box::default());
+    let entity = self::picture(commands, skins, parent, &picture, longest);
+    commands
+        .entity(entity)
+        .entry::<Node>()
+        .and_modify(move |mut node| {
+            node.width = px(width as f32);
+            node.height = px(height as f32);
+        });
+    entity
+}
+
 /// The 12x12 symbol at the left end of a window's caption, which stays in the middle.
 pub(in crate::bevy_shell::game_ui) fn caption_icon(
     commands: &mut Commands,

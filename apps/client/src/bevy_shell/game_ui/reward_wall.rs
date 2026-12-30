@@ -1,4 +1,5 @@
 //! Daily reward catalogue and durable history over the retained capability-182 owner.
+mod pictures;
 #[cfg(test)]
 mod tests;
 mod widgets;

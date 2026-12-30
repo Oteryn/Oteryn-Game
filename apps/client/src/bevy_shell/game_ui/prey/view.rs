@@ -584,11 +584,7 @@ pub(super) fn project(
                     commands.entity(creature).add_child(portrait);
                     portraits::attach_sized(&mut commands, portrait, &slot.selected, 100.);
                     let banner = bonus_banner(slot.bonus);
-                    let banner = parts::icon(&mut commands, &skin, creature, banner, 92.);
-                    commands
-                        .entity(banner)
-                        .entry::<Node>()
-                        .and_modify(|mut node| node.width = px(44.));
+                    parts::exact(&mut commands, &skin, creature, banner);
                     let summary = label(
                         &mut commands,
                         &skin,

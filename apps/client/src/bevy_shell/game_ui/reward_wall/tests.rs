@@ -515,6 +515,7 @@ fn reward_store_send_refusal_keeps_the_wall_open() -> TestResult {
 mod access;
 mod batch17_claim;
 mod batch28_remote;
+mod pictures;
 
 #[test]
 fn cgap_0032_daily_reward() -> Result<(), Box<dyn std::error::Error>> {

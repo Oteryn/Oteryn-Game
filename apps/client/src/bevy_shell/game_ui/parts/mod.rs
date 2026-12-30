@@ -34,7 +34,7 @@ pub(in crate::bevy_shell::game_ui) use list::{
     Cell, Cells, FillCell, List, ListSpec, Opened, list,
 };
 pub(in crate::bevy_shell::game_ui) use local::{
-    LocalPicture, caption_icon, icon, local_size, over,
+    LocalPicture, caption_icon, exact, icon, local_size, over,
 };
 pub(in crate::bevy_shell::game_ui) use question::{Answer, ask};
 pub(in crate::bevy_shell::game_ui) use symbol::Symbol;

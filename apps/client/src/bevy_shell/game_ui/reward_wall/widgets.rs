@@ -119,6 +119,7 @@ pub(super) fn build(
         skin.font.clone(),
     );
     let summary = section(commands, skin, window);
+    let summary = pictures::summary(commands, skin, summary, panel.wall.map(|wall| wall.streak));
     if let Some(wall) = panel.wall {
         label(
             commands,
@@ -262,13 +263,12 @@ pub(super) fn build(
                 })
                 .id();
             commands.entity(strip).add_child(column);
-            centered(
-                commands,
-                skin,
-                column,
-                &localized_format!("Day {}", "Dzień {}", number),
-                today == Some(number),
-            );
+            let caption = localized_format!("Day {}", "Dzień {}", number);
+            let stage = panel
+                .wall
+                .map(|wall| pictures::Stage::of(number, cycle_day(wall.lane_day), wall.claimed));
+            let stage = (stage, today == Some(number));
+            pictures::day(commands, skin, column, (number, &caption), stage);
             for premium in [false, true] {
                 let tier = if premium { day.premium } else { day.free };
                 let tile = commands
@@ -315,6 +315,8 @@ pub(super) fn build(
                 centered(commands, skin, tile, &value, premium);
             }
         }
+        let again = today == Some(1) && panel.wall.is_some_and(|wall| wall.streak != 0);
+        pictures::again(commands, skin, group, again);
         if let Some(day) = details.days.get(usize::from(selected.saturating_sub(1))) {
             let detail = section(commands, skin, body);
             reward_pictures(commands, skin, detail, day.premium);
