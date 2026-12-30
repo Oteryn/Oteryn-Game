@@ -335,6 +335,9 @@ fn windows_opened_by_a_key_beside_the_options_can_be_used_and_closed() -> TestRe
         }
         client.press_chord("CTRL+Z")?;
         assert!(client.link()?.player_report_panel().bug.open);
+        client.wait("the bug report", |app| {
+            button_captioned(app, "Details").is_some()
+        })?;
         client.player_key(PlayerKey::ESCAPE)?;
         assert!(!client.link()?.player_report_panel().bug.open);
         // The options themselves stay open under both windows.
