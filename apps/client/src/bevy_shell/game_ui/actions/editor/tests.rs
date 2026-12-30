@@ -673,8 +673,8 @@ fn ninth_row_slot_accepts_an_assignment_through_the_editor() -> TestResult {
             .iter(app.world())
             .find_map(|(entity, control)| {
                 let same = match (*control, wanted) {
-                    (ActionControl::Slot(a), ActionControl::Slot(b))
-                    | (ActionControl::Lock(a), ActionControl::Lock(b)) => a == b,
+                    (ActionControl::Slot(a), ActionControl::Slot(b)) => a == b,
+                    (ActionControl::Lock(a), ActionControl::Lock(b)) => a == b,
                     _ => false,
                 };
                 same.then_some(entity)

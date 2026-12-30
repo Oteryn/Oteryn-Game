@@ -567,16 +567,23 @@ fn toggle_details(
     event: On<Activate>,
     guard: ModalGuard,
     owner: NonSend<HostOwner>,
-    mut parts: Query<&mut Node, DeathText>,
+    parts: Query<Entity, DeathText>,
+    mut commands: Commands,
 ) {
     if !owner.input_locked() && guard.allows(event.entity) {
-        // One of the two shows: the short rules or the server's details.
-        for mut node in &mut parts {
-            node.display = if node.display == Display::None {
-                Display::Flex
-            } else {
-                Display::None
-            };
+        // One of the two shows: the short rules or the server's details. The guard reads the
+        // nodes, so they change through commands.
+        for part in &parts {
+            commands
+                .entity(part)
+                .entry::<Node>()
+                .and_modify(|mut node| {
+                    node.display = if node.display == Display::None {
+                        Display::Flex
+                    } else {
+                        Display::None
+                    };
+                });
         }
     }
 }
