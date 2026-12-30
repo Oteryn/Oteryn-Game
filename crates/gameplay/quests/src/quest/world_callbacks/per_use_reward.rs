@@ -20,6 +20,10 @@ pub(super) fn admitted(callback: &Callback) -> bool {
     effects.item_reward_per_use
         && callback.requires_world_admission
         && (callback.selector.native.is_some()
+            || effects
+                .survey
+                .as_ref()
+                .is_some_and(|tool| tool.role == super::survey::SurveyRole::Probe)
             || dreamer_tokens(callback)
             || (callback.key == super::witness::HOARD
                 && super::witness::DRAGON

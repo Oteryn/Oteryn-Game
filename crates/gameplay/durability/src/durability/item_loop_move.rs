@@ -18,6 +18,7 @@
 //! (immediate line admission, deferred line and receipt proofs) decide the same facts again.
 //! A refusal writes nothing; an unknown outcome is answered by [`DurabilityRoot::read_item_loop_move_receipt`].
 
+mod deployment;
 mod dreamer_ring;
 pub use dreamer_ring::DreamerRingTarget;
 mod altar_arrival;
@@ -1829,14 +1830,15 @@ async fn apply_loop_move_with_source_policy<C: ItemLoopContent>(
     // A fragile quest item still passes the ordinary Ground target checks.
     // The drop receipt retires it atomically without publishing an intact floor item.
     let shatters = matches!(source, SourceKind::Main | SourceKind::Nested { .. })
-        && matches!(target, Target::Ground(_))
         && quantity == 1
         && height == 0
         && definition.family == "Item"
-        && oteryn_gameplay_quests::quest::reward_callbacks::breaks_on_drop(
-            &definition.production_key,
-            &definition.revision_ref,
-        );
+        && ((matches!(target, Target::Ground(_))
+            && oteryn_gameplay_quests::quest::reward_callbacks::breaks_on_drop(
+                &definition.production_key,
+                &definition.revision_ref,
+            ))
+            || deployment::breaks(tx, character, &definition.production_key, &target).await?);
     let fresh = partial;
     let topup = count - rest;
     let placed = rest > 0 && !shatters;
@@ -3578,7 +3580,7 @@ impl DurabilityRoot {
                                     runtime_scope: decode_ground_scope(&row)?,
                                     definition: TypedDefinitionRef {
                                         family: row.try_get("definition_family")?,
-                                        production_key: row.try_get("definition_production_key")?,
+                                        production_key: deployment::ground_key(row.try_get("definition_production_key")?),
                                         revision_ref: row.try_get("definition_revision_ref")?,
                                     },
                                     quantity: u32::try_from(row.try_get::<i64, _>("quantity")?)
