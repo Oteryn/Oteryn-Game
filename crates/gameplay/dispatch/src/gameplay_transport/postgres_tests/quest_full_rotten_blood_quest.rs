@@ -206,7 +206,7 @@ fn rotten_blood_paid_route_slice() -> TestResult {
         let altar = npcs[3];
         let words = ["hi", "kneel", "offer", "yes", "bye"];
         session_fixture::converse(&mut owner, admitted, npcs[2], 52, &["bye"]).await?;
-        session_fixture::converse(&mut owner, admitted, altar, 55, &words).await?;
+        refused_exchange(&mut owner, admitted, altar, 55).await?;
         assert_eq!(offering().await?, (5, 5, 0, 0));
         let final_key = RottenBloodBoss::Bakragore.creature_key();
         // The suggested order is optional. Each distinct child must count once.
@@ -272,7 +272,7 @@ fn rotten_blood_paid_route_slice() -> TestResult {
         session_fixture::converse(&mut owner, admitted, altar, 130, &words).await?;
         let exchanged = (tainted - 5, darklight - 5, bags + 1, 50_000_000);
         assert_eq!(offering().await?, exchanged);
-        session_fixture::converse(&mut owner, admitted, altar, 140, &words).await?;
+        refused_exchange(&mut owner, admitted, altar, 140).await?;
         assert_eq!(offering().await?, exchanged);
         let fresh = session_fixture::relog(&h, &owner, admitted).await?;
         assert_eq!(
@@ -296,4 +296,37 @@ fn rotten_blood_paid_route_slice() -> TestResult {
         result.is_ok()
     );
     result
+}
+
+async fn refused_exchange(
+    owner: &mut super::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: crate::gameplay_transport::connection::AdmittedSession,
+    altar: oteryn_protocol_oteryn::world_spatial_entities::EntityRef,
+    first: u64,
+) -> TestResult {
+    use crate::gameplay_transport::connection::{FreshAdmissionAuthority, UseCommand};
+    use oteryn_protocol_oteryn::npc_service::{NpcIntentDisposition, NpcTalkIntent};
+    session_fixture::converse(owner, admitted, altar, first, &["hi", "kneel", "offer"]).await?;
+    owner.clock_origin = owner
+        .clock_origin
+        .checked_sub(std::time::Duration::from_secs(2))
+        .ok_or("Altar clock")?;
+    let fence = current(owner, admitted.game_session_id).await?;
+    let result = owner
+        .npc_talk(
+            admitted.runtime_actor.ok_or("Altar actor")?,
+            UseCommand {
+                game_session_id: admitted.game_session_id,
+                command_id: first + 3,
+                item_fence: Some(fence.item_fence()),
+            },
+            NpcTalkIntent {
+                npc_actor: altar,
+                text: "yes".into(),
+            },
+        )
+        .await;
+    assert!(!result.unknown);
+    assert_eq!(result.disposition, NpcIntentDisposition::Rejected);
+    session_fixture::converse(owner, admitted, altar, first + 4, &["bye"]).await
 }
