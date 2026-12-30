@@ -268,6 +268,33 @@ async fn play(w: &mut Walk<'_, '_, '_, '_>) -> TestResult {
     for k in [stage, current, log] {
         assert_eq!(w.track(k).await?, Some(1), "{k}");
     }
+    // Leave the first timestamp absent. Exercise both persisted unset values
+    // on subsequent confirmations without granting any dish or quest progress.
+    assert_eq!(w.track(key(&recipes[0]["last_track"])?).await?, None);
+    for (recipe, unset) in recipes[1..3].iter().zip([-1_i64, 0]) {
+        let track = key(&recipe["last_track"])?;
+        // Imported defaults predate local receipts. Restore only this fixture
+        // row in isolation, with normal receipt checks for every command.
+        let mut tx = w.h.pool.begin().await?;
+        sqlx::query("SET LOCAL session_replication_role=replica")
+            .execute(&mut *tx)
+            .await?;
+        let seeded = sqlx::query(
+            "INSERT INTO game_character_quest_tracks
+                (character_id, track_key, quest_key, value, committed_character_revision)
+             SELECT character_id, $1, quest_key, $2, committed_character_revision
+             FROM game_character_quest_tracks WHERE track_key=$3 AND quest_key=$4",
+        )
+        .bind(track)
+        .bind(unset)
+        .bind(stage)
+        .bind(QUEST)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        assert_eq!(seeded.rows_affected(), 1);
+        assert_eq!(w.track(track).await?, Some(unset));
+    }
     let last = recipes.last().ok_or("last recipe")?;
     assert!(
         say!(dish(last)?).is_empty(),

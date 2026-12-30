@@ -314,3 +314,40 @@ fn m42_menu_completion_requires_every_course_and_does_not_complete_repeats()
     );
     Ok(())
 }
+
+#[test]
+fn first_confirmation_accepts_native_and_source_absence() -> Result<(), NpcRuleError> {
+    let loaded = crate::quest::loader::load_embedded_quest_state("content-1")
+        .map_err(|e| NpcRuleError::Invalid(format!("{e:?}")))?;
+    let catalogue = catalogue()?.with_native_bounds(loaded.catalogue())?;
+    let generic = catalogue
+        .program(QUEST)
+        .ok_or_else(|| NpcRuleError::Invalid("test program".into()))?;
+    let hot = HotCuisineProgram::load()?;
+    let recipe = &hot.recipes[0];
+    let outfits = BTreeMap::new();
+    let inventory = ingredients(recipe);
+    for unset in [None, Some(-1), Some(0)] {
+        let mut progress = BTreeMap::from([
+            (hot.quest_start_track.clone(), 1),
+            (hot.current_dish_track.clone(), i64::from(recipe.index)),
+        ]);
+        if let Some(value) = unset {
+            progress.insert(recipe.last_track.clone(), value);
+        }
+        let mut request = input(&progress, &inventory, &outfits, recipe.topic);
+        // Outside August a zero decoded as the Unix epoch would refuse the cook.
+        request.now_epoch_seconds -= 86_400;
+        request.calendar_month = 7;
+        let calendar = hot.calendar_snapshot_utc(&request)?;
+        assert!(calendar.last[0].is_none());
+        let plan = hot
+            .plan(generic, &request, &calendar)?
+            .ok_or_else(|| NpcRuleError::Invalid("first confirmation".into()))?;
+        assert_eq!(plan.reply, recipe.reply);
+        assert!(plan.track_changes.iter().any(|c| c.key == recipe.last_track
+            && c.before == unset.unwrap_or(-1)
+            && c.after == request.now_epoch_seconds));
+    }
+    Ok(())
+}

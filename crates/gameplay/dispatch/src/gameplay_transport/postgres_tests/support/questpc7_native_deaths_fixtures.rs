@@ -241,7 +241,7 @@ async fn publish_creature_death_with_settlement(
                 .ok_or_else(|| format!("no live creature for {creature}"))?,
         )?;
         runtime
-            .borrow_exact_actor_commit_at(now)
+            .borrow_exact_actor_commit_at_us(observed.get())
             .commit_swing_damage_for_bound_attacker(
                 target,
                 actor,

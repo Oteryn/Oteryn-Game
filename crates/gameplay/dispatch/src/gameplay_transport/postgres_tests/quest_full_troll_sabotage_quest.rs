@@ -156,6 +156,13 @@ async fn mountain(w: &mut Walk<'_, '_, '_, '_>, quest: &str) -> TestResult {
     w.stand(approach).await?;
     let timer = &run.operations().next().ok_or("jump timer")?.track;
     assert!(w.track(timer).await?.is_none());
+    // The donor compares whole wall-clock seconds, so the run-up window is one
+    // to two seconds long. Start on a fresh second, as three paced steps last
+    // about 1.3 seconds.
+    let part = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)?
+        .subsec_millis();
+    tokio::time::sleep(std::time::Duration::from_millis((1_000 - part).into())).await;
     w.step(West).await?;
     assert!(w.is_at(trigger(run)?).await?);
     assert!(w.track(timer).await?.is_some_and(|v| v > 0));
