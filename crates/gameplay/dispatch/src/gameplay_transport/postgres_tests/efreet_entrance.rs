@@ -6,6 +6,7 @@ use super::{
     l6_paradox_native_fixtures::at,
     quest_world_callbacks_fixtures::{scenario::premium_crop_scenario, wire},
 };
+use crate::gameplay_transport::connection::FreshAdmissionAuthority;
 use crate::map::overlay::TilePos;
 use oteryn_protocol_oteryn::{
     world_object::{UseDisposition, decode_use_result, encode_use_intent},
@@ -36,6 +37,14 @@ async fn cross(
     allowed: bool,
 ) -> TestResult {
     super::fresh_session_fixtures::publish_open_world_policy(h).await?;
+    use crate::gameplay_transport::capabilities::SelectedCapabilities;
+    let mut capabilities = a.continuity.selected_capabilities.as_slice().to_vec();
+    capabilities.extend([3, 4, 6, 11]);
+    capabilities.sort_unstable();
+    capabilities.dedup();
+    a.continuity.selected_capabilities =
+        SelectedCapabilities::select(owner.offered_capabilities(), &capabilities)
+            .ok_or("world interaction capabilities")?;
     let outside = p(33051, 32622, 6);
     assert_eq!(at(owner, a).await?, outside);
     for y in [32622, 32623] {
