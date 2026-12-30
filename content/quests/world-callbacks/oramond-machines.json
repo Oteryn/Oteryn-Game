@@ -202,6 +202,486 @@
       "success_message": "The acrid cowcoa reacts with the armor. Whatever it was made of, it is no more."
     },
     {
+      "key": "oteryn:quest-callback/oramond/copper-valve-33399-31974",
+      "quest": "oteryn:quest.oramond_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33399,
+            "y": 31974,
+            "floor": -12
+          },
+          "ordinal": 3,
+          "appearance": 21792
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/oramond/valves-collected",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "requires_world_admission": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:43051-43054,43100-43103",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Mutated_Glooth_Plague",
+        "content/world/placements/region-z12-x130-y124.b3:1",
+        "https://tibia.fandom.com/wiki/Copper_Valve_(Item)"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/oramond/valves-collected": 0
+      },
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i21758",
+          "count": 1,
+          "contents": [],
+          "additional": []
+        },
+        "item_reward_per_use": true
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/oramond/copper-valve-33480-31952",
+      "quest": "oteryn:quest.oramond_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33480,
+            "y": 31952,
+            "floor": -12
+          },
+          "ordinal": 2,
+          "appearance": 21792
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/oramond/valves-collected",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "requires_world_admission": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:43051-43054,43100-43103",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Mutated_Glooth_Plague",
+        "content/world/placements/region-z12-x130-y124.b3:1",
+        "https://tibia.fandom.com/wiki/Copper_Valve_(Item)"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/oramond/valves-collected": 0
+      },
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i21758",
+          "count": 1,
+          "contents": [],
+          "additional": []
+        },
+        "item_reward_per_use": true
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/oramond/copper-valve-33517-31924",
+      "quest": "oteryn:quest.oramond_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33517,
+            "y": 31924,
+            "floor": -12
+          },
+          "ordinal": 1,
+          "appearance": 21792
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/oramond/valves-collected",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "requires_world_admission": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:43051-43054,43100-43103",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Mutated_Glooth_Plague",
+        "content/world/placements/region-z12-x130-y124.b3:1",
+        "https://tibia.fandom.com/wiki/Copper_Valve_(Item)"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/oramond/valves-collected": 0
+      },
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i21758",
+          "count": 1,
+          "contents": [],
+          "additional": []
+        },
+        "item_reward_per_use": true
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/oramond/copper-valve-33519-31948",
+      "quest": "oteryn:quest.oramond_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33519,
+            "y": 31948,
+            "floor": -12
+          },
+          "ordinal": 1,
+          "appearance": 21792
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/oramond/valves-collected",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "requires_world_admission": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:43051-43054,43100-43103",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Mutated_Glooth_Plague",
+        "content/world/placements/region-z12-x130-y124.b3:1",
+        "https://tibia.fandom.com/wiki/Copper_Valve_(Item)"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/oramond/valves-collected": 0
+      },
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i21758",
+          "count": 1,
+          "contents": [],
+          "additional": []
+        },
+        "item_reward_per_use": true
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/oramond/copper-valve-33560-31938",
+      "quest": "oteryn:quest.oramond_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33560,
+            "y": 31938,
+            "floor": -12
+          },
+          "ordinal": 1,
+          "appearance": 21792
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/oramond/valves-collected",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "requires_world_admission": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:43051-43054,43100-43103",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Mutated_Glooth_Plague",
+        "content/world/placements/region-z12-x131-y124.b3:1",
+        "https://tibia.fandom.com/wiki/Copper_Valve_(Item)"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/oramond/valves-collected": 0
+      },
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i21758",
+          "count": 1,
+          "contents": [],
+          "additional": []
+        },
+        "item_reward_per_use": true
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/oramond/copper-valve-33567-31975",
+      "quest": "oteryn:quest.oramond_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33567,
+            "y": 31975,
+            "floor": -12
+          },
+          "ordinal": 5,
+          "appearance": 21792
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/oramond/valves-collected",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "requires_world_admission": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:43051-43054,43100-43103",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Mutated_Glooth_Plague",
+        "content/world/placements/region-z12-x131-y124.b3:1",
+        "https://tibia.fandom.com/wiki/Copper_Valve_(Item)"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/oramond/valves-collected": 0
+      },
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i21758",
+          "count": 1,
+          "contents": [],
+          "additional": []
+        },
+        "item_reward_per_use": true
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/oramond/copper-valve-33589-31972",
+      "quest": "oteryn:quest.oramond_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33589,
+            "y": 31972,
+            "floor": -12
+          },
+          "ordinal": 1,
+          "appearance": 21792
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/oramond/valves-collected",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "requires_world_admission": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:43051-43054,43100-43103",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Mutated_Glooth_Plague",
+        "content/world/placements/region-z12-x131-y124.b3:1",
+        "https://tibia.fandom.com/wiki/Copper_Valve_(Item)"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/oramond/valves-collected": 0
+      },
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i21758",
+          "count": 1,
+          "contents": [],
+          "additional": []
+        },
+        "item_reward_per_use": true
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/oramond/copper-valve-33591-31983",
+      "quest": "oteryn:quest.oramond_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33591,
+            "y": 31983,
+            "floor": -12
+          },
+          "ordinal": 4,
+          "appearance": 21792
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/oramond/valves-collected",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "requires_world_admission": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:43051-43054,43100-43103",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Mutated_Glooth_Plague",
+        "content/world/placements/region-z12-x131-y124.b3:1",
+        "https://tibia.fandom.com/wiki/Copper_Valve_(Item)"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/oramond/valves-collected": 0
+      },
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i21758",
+          "count": 1,
+          "contents": [],
+          "additional": []
+        },
+        "item_reward_per_use": true
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/oramond/copper-valve-33602-31927",
+      "quest": "oteryn:quest.oramond_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33602,
+            "y": 31927,
+            "floor": -12
+          },
+          "ordinal": 2,
+          "appearance": 21792
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/oramond/valves-collected",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "requires_world_admission": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:43051-43054,43100-43103",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Mutated_Glooth_Plague",
+        "content/world/placements/region-z12-x131-y124.b3:1",
+        "https://tibia.fandom.com/wiki/Copper_Valve_(Item)"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/oramond/valves-collected": 0
+      },
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i21758",
+          "count": 1,
+          "contents": [],
+          "additional": []
+        },
+        "item_reward_per_use": true
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/oramond/copper-valve-33607-31927",
+      "quest": "oteryn:quest.oramond_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33607,
+            "y": 31927,
+            "floor": -12
+          },
+          "ordinal": 1,
+          "appearance": 21792
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/oramond/valves-collected",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "requires_world_admission": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:43051-43054,43100-43103",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Mutated_Glooth_Plague",
+        "content/world/placements/region-z12-x131-y124.b3:1",
+        "https://tibia.fandom.com/wiki/Copper_Valve_(Item)"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/oramond/valves-collected": 0
+      },
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i21758",
+          "count": 1,
+          "contents": [],
+          "additional": []
+        },
+        "item_reward_per_use": true
+      }
+    },
+    {
       "key": "oteryn:quest-callback/oramond/cowcoa-nozzle",
       "quest": "oteryn:quest.oramond_quest",
       "trigger": "use",

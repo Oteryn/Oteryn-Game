@@ -1300,7 +1300,11 @@ pub(crate) async fn mint(
         claim::key(fence.character_id, command, callback_key, claim)?
     };
     let timed = reward.item == QUEST_ITEMS.timed_single_issue;
-    if (timed || reward.item == QUEST_ITEMS.fragile_single_issue)
+    if (timed
+        || reward.item == QUEST_ITEMS.fragile_single_issue
+        || QUEST_ITEMS
+            .material_single_issue
+            .contains(&reward.item.as_str()))
         && (!matches!(claim, QuestMintClaim::WorldUse)
             || single_issue::already_carried(tx, fence, &reward.item).await?)
     {

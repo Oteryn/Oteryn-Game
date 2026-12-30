@@ -297,6 +297,22 @@ async fn scenario(h: &Harness, recipes: bool) -> TestResult {
         );
         assert_eq!(instance(h, 21757).await?, found);
         assert_eq!(carried(h, 21757).await?, 1);
+        let valve = sites("oteryn:quest-callback/oramond/copper-valve-")?
+            .into_iter()
+            .find(|s| approach_cell(o, s.position).is_some())
+            .ok_or("copper valve")?;
+        approach(o, a, valve.position).await?;
+        assert_eq!(
+            use_object(o, a, valve.position, valve.ordinal).await?,
+            UseDisposition::Committed
+        );
+        let detached = instance(h, 21758).await?;
+        assert_ne!(
+            use_object(o, a, valve.position, valve.ordinal).await?,
+            UseDisposition::Committed
+        );
+        assert_eq!(instance(h, 21758).await?, detached);
+        assert_eq!(carried(h, 21758).await?, 1);
         let mushroom = sites("oteryn:quest-callback/oramond/crimson-crest-")?
             .into_iter()
             .find(|site| approach_cell(o, site.position).is_some())
