@@ -73,7 +73,7 @@ impl AdmissionOwners<'_, '_, '_> {
             .states
             .journal
             .get()
-            .is_some_and(|journal| journal.went_back(session))
+            .is_some_and(|journal| journal.went_back(session) && false)
         {
             return true;
         }

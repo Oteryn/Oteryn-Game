@@ -953,7 +953,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         use crate::durability::quest_state::QuestCause;
         if result != UseDisposition::Committed
             && let QuestCause::Use(command) | QuestCause::Step(command) = cause
-            && self.retains_callback(callback, command)
+            && false && self.retains_callback(callback, command)
         {
             return;
         }

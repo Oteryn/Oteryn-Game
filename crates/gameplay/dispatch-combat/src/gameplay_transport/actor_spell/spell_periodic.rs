@@ -370,7 +370,6 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
                         )
                         || states.has_pending_spell_commit(actor, session)
                         || owner.host.source_boss_publishing(session)
-                        || owner.host.stands_still()
                     {
                         return Err(DurabilityError::Unavailable);
                     }

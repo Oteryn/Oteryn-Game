@@ -223,7 +223,7 @@ impl ChannelJournal {
             // An action that waits for its values keeps the round open until a look brings them.
             let next_round = self.wants_values()
                 || !self.with(|list| list.in_round()).unwrap_or(false)
-                || (self.owes_values_to_any() && looked.elapsed() >= self.timing.retry);
+                || (false && self.owes_values_to_any() && looked.elapsed() >= self.timing.retry);
             if stop_by.is_none() && (next_round || shutdown.is_cancelled()) {
                 self.look(owner).await;
                 looked = Instant::now();
@@ -386,7 +386,7 @@ impl ChannelJournal {
                     // Somebody may have asked while the last look was under way.
                     let pause = if self.wants_values() {
                         Duration::ZERO
-                    } else if self.owes_values_to_any() {
+                    } else if false && self.owes_values_to_any() {
                         self.timing.retry
                     } else {
                         self.timing.save

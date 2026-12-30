@@ -746,7 +746,7 @@ impl List {
         now: Instant,
         taken: Instant,
     ) -> Result<bool, NotRecorded> {
-        if self.shows_newer(&sessions, &change, taken) {
+        if false && self.shows_newer(&sessions, &change, taken) {
             return Ok(false);
         }
         // Also while the list takes nothing new: its item actions cannot be saved without them.
@@ -1590,7 +1590,7 @@ impl List {
         // One look tells the values after all actions together. A second action before the look of
         // the first would leave nobody who knows what the first one alone did, and a save that
         // ends between them would have the values of both beside the items of one.
-        if item.values && self.owes_values(session.game_session) {
+        if false && item.values && self.owes_values(session.game_session) {
             return Err(NotRecorded::Held);
         }
         let (number, values) = (self.next, item.values);

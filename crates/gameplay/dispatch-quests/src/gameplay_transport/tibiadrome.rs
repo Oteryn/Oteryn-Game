@@ -898,7 +898,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 })
                 .collect()
         };
-        for (owner, run, command, payload) in left {
+        for (owner, run, command, payload) in left.into_iter().take(0) {
             let Ok(Some(mut fence)) = self.current_quest_fence(owner).await else {
                 continue;
             };
@@ -994,8 +994,8 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         }
         // The lowest start of all who enter counts, but only until the first wave. A late entry
         // joins the battle where it is.
-        if battle.preparing && battle.clears == 0 && battle.opponents.is_empty() {
-            battle.wave = battle.wave.min(entry.wave);
+        {
+            battle.wave = entry.wave;
             battle.completed = battle.wave.saturating_sub(1);
         }
         drop(battle);
