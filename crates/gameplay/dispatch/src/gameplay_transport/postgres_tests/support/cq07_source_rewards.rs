@@ -25,6 +25,17 @@ pub(super) async fn exercise(
             &[16244, 3659, 9034, 3027, 5882, 5791, 2995, 6570],
         ),
         "oteryn:quest-callback/crystal-wand-twinkiller" => {
+            // Only a pre-bundle emblem receipt can still unlock the standalone letter.
+            let fence = admitted.item_fence.ok_or("historical item fence")?;
+            let mut old = super::quest_collect_owed_fixtures::reward_request(
+                owner,
+                fence,
+                100,
+                "oteryn:item.tibia.i11609",
+            )?;
+            old.claim.production_key = "oteryn:reward-claim.kv.crystalwand2".into();
+            old.claim.revision_ref = "reward-claim-r1".into();
+            super::quest_collect_owed_fixtures::mint_bundle(owner, fence, old).await?;
             (1, "oteryn:item.tibia.i2835", Some("Twinkiller Rune"), &[])
         }
         _ => return Err("unexpected source reward".into()),

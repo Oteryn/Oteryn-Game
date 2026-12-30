@@ -2006,6 +2006,11 @@ pub(super) async fn completion_claims_are_current(
     fence: CurrentCharacterGameplayFence,
     callback: &Callback,
 ) -> Result<bool, DurabilityError> {
+    if !super::reward_claim_mint::bundled_letters::allows_standalone(
+        tx, fence.character_id, &callback.key,
+    ).await? {
+        return Ok(false);
+    }
     let mut claimed_rewards = callback.effects.required_claimed_rewards.clone();
     if let Some(completion) = callback
         .effects

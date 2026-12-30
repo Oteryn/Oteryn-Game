@@ -128,7 +128,13 @@ async fn play(
             &player,
             quest,
             index + 1 == declared.len(),
-            &[(track, None)],
+            &[
+                (track, None),
+                (
+                    "oteryn:quest-progress/kv/crystalwand2/claimed",
+                    (index == 1).then_some(1),
+                ),
+            ],
         )
         .await?;
         let inventory = rewards(h, &player).await?;

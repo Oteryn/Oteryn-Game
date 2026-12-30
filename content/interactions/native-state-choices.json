@@ -139,6 +139,16 @@
       "fluids": [],
       "charges": [],
       "root_charge": null
+    },
+    {
+      "key": "oteryn:reward-claim.kv.crystalwand2",
+      "difference": "https://tibia.fandom.com/wiki/Twinkiller_Rune_(Book)",
+      "uids": [
+        6124
+      ],
+      "fluids": [],
+      "charges": [],
+      "root_charge": null
     }
   ]
 }
