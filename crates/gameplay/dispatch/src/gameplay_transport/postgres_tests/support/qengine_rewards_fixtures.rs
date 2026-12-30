@@ -1764,6 +1764,10 @@ pub(super) async fn exercise(
             // The dialogue rules read the level of the live Character.
             let actor = admitted.runtime_actor.ok_or("actor")?;
             let session = admitted.game_session_id;
+            owner
+                .states
+                .level_refresh
+                .mark([admitted.item_fence.ok_or("fence")?.character_id]);
             Box::pin(owner.refresh_level_up_vitals(actor, session)).await;
             let runtime = owner.runtime.lock().await;
             let states = owner.states.spell_states.lock().await;
