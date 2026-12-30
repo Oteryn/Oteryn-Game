@@ -33,7 +33,7 @@ fn investigation_pardon_shortcuts_and_reward_reclaim() -> TestResult {
                 entry.selector.position.ok_or("entry")?,
                 None,
                 true,
-                7,
+                9,
                 |owner, a, h| Box::pin(play(owner, a, h)),
             )
         },
@@ -102,7 +102,7 @@ async fn story_world(
         1,
         1,
         "runtime-scope-assignment:1",
-        7,
+        9,
         pin,
     )
     .map_err(debug)?;

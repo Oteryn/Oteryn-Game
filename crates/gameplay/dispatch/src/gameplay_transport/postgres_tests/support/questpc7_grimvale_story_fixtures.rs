@@ -66,6 +66,9 @@ pub(super) fn objects() -> TestResult<Vec<(Position, u16)>> {
             c.selector.appearance.ok_or("appearance")?,
         );
     }
+    for (p, appearance) in super::grimvale_edron::cells() {
+        cells.insert((p.x, p.y, p.floor), appearance);
+    }
     for (p, appearance) in super::grimvale_board::board()?.cells() {
         cells.insert((p.x, p.y, p.floor), appearance);
     }
@@ -83,7 +86,7 @@ pub(super) fn objects() -> TestResult<Vec<(Position, u16)>> {
         .collect())
 }
 
-async fn carried(h: &Harness, item: u32) -> TestResult<i64> {
+pub(super) async fn carried(h: &Harness, item: u32) -> TestResult<i64> {
     Ok(sqlx::query_scalar("SELECT coalesce(sum(i.quantity),0)::bigint FROM game_item_instances i JOIN game_item_container_entries e USING(item_instance_id) WHERE e.character_id=encode($1,'hex')::uuid AND i.lifecycle=1 AND i.definition_production_key=$2").bind(super::fixture::id(41).as_slice()).bind(format!("oteryn:item.tibia.i{item}")).fetch_one(&h.pool).await?)
 }
 
@@ -232,18 +235,22 @@ pub(super) async fn exercise(
         let p = callback(&rows, name)?.teleport.ok_or("contact approach")?;
         Ok(Position { y: p.y + 1, ..p })
     };
-    let [maeryn, rhargu, domizian] = super::classic_quests_fixtures::install_positions(
+    let [maeryn, rhargu, domizian, daniel, milos] = super::classic_quests_fixtures::install_positions(
         owner,
         a,
         [
             "oteryn:npc.maeryn",
             "oteryn:npc.rhargu",
             "oteryn:npc.domizian",
+            "oteryn:npc.daniel_steelsoul",
+            "oteryn:npc.milos",
         ],
         [
             contact("nightshade-4")?,
             contact("leader-passage-3")?,
             contact("hyaena-passage")?,
+            super::grimvale_edron::CONTACTS[0],
+            super::grimvale_edron::CONTACTS[1],
         ],
     )
     .await?;
@@ -310,6 +317,8 @@ pub(super) async fn exercise(
     assert_eq!(value(owner, a, &track("feroxa")).await?, 1);
     passage(owner, a, callback(&rows, "feroxa-passage")?).await?;
     assert_eq!(value(owner, a, TRACK).await?, 4);
+    let back = callback(&rows, "feroxa-passage")?.teleport.ok_or("Edron")?;
+    super::grimvale_edron::investigate(owner, a, h, daniel, milos, back).await?;
     for (i, name) in ["edron", "cormaya"].iter().enumerate() {
         if *name == "cormaya" {
             let back = callback(&rows, "survey-edron")?.teleport.ok_or("approach")?;
