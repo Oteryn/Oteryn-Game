@@ -128,7 +128,9 @@ pub(super) fn run(filter: Option<&str>, sample: Option<usize>) -> TestResult {
     } else {
         assert_eq!(
             available + adapter_count,
-            24,
+            // Explorer Brooch and Studded Legs gained an NPC part and own their journeys
+            // (explorer_brooch_journey.rs, studded_legs_quest_journey.rs).
+            22,
             "qualified PostgreSQL quest journeys"
         );
         if sample.is_none() {

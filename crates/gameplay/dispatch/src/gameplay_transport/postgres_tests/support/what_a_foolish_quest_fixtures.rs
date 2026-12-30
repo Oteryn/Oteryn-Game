@@ -2,12 +2,7 @@ use super::fixture::{Harness, debug};
 use super::{
     AdmittedSession, ComposedFreshAdmission, TestResult, quest_world_callbacks_fixtures as fixture,
 };
-use crate::durability::quest_state::{QuestCause, QuestTransitionOutcome, QuestTransitionRequest};
-use crate::foundation::{CommandId, CommandRef};
-use oteryn_gameplay_quests::quest::{
-    QuestComparison, QuestEffect, QuestEffectKind, QuestStateCatalogue, QuestTrack,
-    QuestTransition, world_callbacks::Callback,
-};
+use oteryn_gameplay_quests::quest::{QuestStateCatalogue, QuestTrack, world_callbacks::Callback};
 use oteryn_protocol_oteryn::world_object::{
     UseDisposition, WorldObjectTarget, decode_use_result, encode_use_intent,
 };
@@ -23,9 +18,8 @@ pub(super) async fn exercise(
     eprintln!(
         "POSTGRES_DATABASE_READY foolish_basket_native_use_mints_once_and_expires_exact_creature"
     );
-    let seed = "oteryn:quest-transition/fixture/foolish-basket-prerequisite";
-    let production = owner.quest_catalogue.as_ref().ok_or("quest catalogue")?;
-    let mut transitions = vec![
+    let production = owner.quest_catalogue.clone().ok_or("quest catalogue")?;
+    let transitions = vec![
         production
             .transition(&callback.key)
             .ok_or("basket transition")?
@@ -36,18 +30,6 @@ pub(super) async fn exercise(
         .iter()
         .find(|state| state.preserve)
         .ok_or("basket stage guard")?;
-    transitions.push(QuestTransition {
-        key: seed.into(),
-        quest: callback.quest.clone(),
-        effects: vec![QuestEffect {
-            track: stage.track.clone(),
-            from: QuestComparison::Eq(0),
-            effect: QuestEffectKind::Set(stage.minimum),
-        }],
-        completes: false,
-        experience: None,
-        world_change: None,
-    });
     let catalogue = std::sync::Arc::new(
         QuestStateCatalogue::new(
             "content-1",
@@ -96,31 +78,20 @@ pub(super) async fn exercise(
     };
     assert_eq!(count().await?, 0);
 
-    let fence = owner
-        .current_quest_fence(admitted.game_session_id)
-        .await
-        .map_err(|()| "fence")?
-        .ok_or("fence")?;
-    let mut slot = owner.revision_sequencer.acquire(fence.character_id).await;
-    let seeded = slot
-        .commit_quest_transition(
-            owner.root,
-            owner.character,
-            owner.holder,
-            fence,
-            QuestTransitionRequest {
-                transition_key: seed.into(),
-                cause: QuestCause::Command(CommandRef::new(
-                    admitted.game_session_id,
-                    CommandId::new(900).map_err(debug)?,
-                )),
-            },
-            catalogue,
-        )
-        .await
-        .map_err(debug)?;
-    assert!(matches!(seeded, QuestTransitionOutcome::Committed(_)));
-    drop(slot);
+    // The questline step comes from the Queen; the canonical catalogue seeds it.
+    owner.quest_catalogue = Some(production);
+    super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
+        h,
+        owner,
+        admitted,
+        &[(stage.track.clone(), stage.minimum)],
+        92,
+    )
+    .await?;
+    owner.quest_catalogue = Some(catalogue);
+    owner
+        .refresh_quest_session(admitted.game_session_id, false)
+        .await;
 
     elapse_use_cooldown(owner)?;
     let committed = fixture::wire(owner, admitted, 2, 2, intent.clone()).await?;

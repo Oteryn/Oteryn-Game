@@ -361,7 +361,7 @@ impl<H: MovementHost> MovementOwner<'_, '_, '_, '_, H> {
                 .await
             }
             Target::Player(target_session, snapshot) => {
-                let Ok(_physical_push) = runtime.prepare_player_push(
+                let Ok(physical_push) = runtime.prepare_player_push(
                     (actor, session, pusher),
                     (target, target_session, snapshot),
                     destination,
@@ -429,6 +429,8 @@ impl<H: MovementHost> MovementOwner<'_, '_, '_, '_, H> {
                     && busy.is_some()
                     && let Some(left) = timing.attempts_left()
                 {
+                    // The new attempt proves the push again and needs the target free of this one.
+                    drop(physical_push);
                     return Box::pin(self.push_now(
                         actor,
                         session,
