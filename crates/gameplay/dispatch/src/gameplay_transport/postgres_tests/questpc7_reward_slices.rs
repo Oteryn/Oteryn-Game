@@ -54,8 +54,8 @@ fn questpc7_giant_smithhammer_rewards_use_replay_and_refusal() -> TestResult {
     let cases = quest_catalogue_chests::cases()?;
     for (suffix, item, quantity, x, unique) in [
         ("gold_coin", "oteryn:item.tibia.i3031", 100, 32778, 6079),
-        // PR2770 Q5/A retains this accepted native substitute over donor item3208.
-        ("hammer", "oteryn:item.tibia.i12510", 1, 32776, 6078),
+        // The donor chest and both Explorer Society report offers use item 3208.
+        ("hammer", "oteryn:item.tibia.i3208", 1, 32776, 6078),
         ("talon", "oteryn:item.tibia.i3034", 1, 32774, 6077),
     ] {
         let key =

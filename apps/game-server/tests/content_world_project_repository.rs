@@ -171,7 +171,8 @@ const NPC_RECORDS: usize = 2_589;
 // q115 train 2 adds the Battlemart, Cael and The Lootmonger trade Services (2559 before).
 // The Cyclopedia trade capture adds thirteen trade Services (2562 before).
 // Three further trade Services complete the shop set (2575 before).
-const NPC_DECLARATIONS: usize = 2578;
+// Cillia sells the exhibition weapon replicas: oteryn:service.trade.cillia (2578 before).
+const NPC_DECLARATIONS: usize = 2579;
 const NPC_DIALOGUES: usize = 859;
 const NPC_BINDINGS: usize = 2747;
 /// Encounter admission (OTERYN_WORLD_PROJECT_V2_ENCOUNTER_ADMISSION_V1 §5 slice 4).

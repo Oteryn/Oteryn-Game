@@ -576,7 +576,9 @@ def validate_effects(callback, context):
     encounter = effects.get('encounter')
     if encounter is not None:
         names = {'minimum_level', 'players', 'monsters', 'room_min', 'room_max'}
-        fields(encounter, names, names | {'phase', 'skirmish', 'timing'}, context + ': encounter')
+        fields(encounter, names, names | {'phase', 'skirmish', 'timing', 'busy'}, context + ': encounter')
+        busy = encounter.get('busy')
+        require(busy is None or isinstance(busy, str) and bool(busy.strip()), context + ': invalid busy line')
         opposed = encounter.get('phase') == 'opposed_forces'
         require((opposed and isinstance(encounter.get('skirmish'), dict))
                 or ('phase' not in encounter and 'skirmish' not in encounter),

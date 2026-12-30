@@ -51,6 +51,7 @@ REWARD_GREETING_OWNERS = {
     "oteryn:npc.henricus": "content/dialogues/quests/qnpcfx-m10-greetings.json",
     "oteryn:npc.lubo": "content/dialogues/quests/l6-story-greetings.json",
     "oteryn:npc.rafzan": "content/dialogues/quests/m13-goblin-greetings.json",
+    "oteryn:npc.spectulus": "content/dialogues/quests/chosen-reward-greetings.json",
 }
 
 
@@ -153,6 +154,9 @@ def reward_greetings(callbacks, inputs, *, root=None):
         if npc == "oteryn:npc.queen_eloise":
             messages["greet"] = "I greet thee, my loyal subject."
             citations[0] = "https://tibia.fandom.com/wiki/Golden_Outfits_Quest/Spoiler"
+        if npc == "oteryn:npc.elane":
+            messages["greet"] = "Hi, |PLAYERNAME|! What can I do for you?"
+            citations.append(HUNTER_SPOILER)
         greetings.append({"npc": npc, **messages, "sources": citations})
     return greetings
 
@@ -6448,10 +6452,6 @@ def build():
         for row in json.loads(path.read_bytes()).get("npcs", [])
     }
     greetings = [row for row in greetings if row["npc"] not in greeted_elsewhere]
-    for row in greetings:
-        if row["npc"] == "oteryn:npc.elane":
-            row["greet"] = "Hi, |PLAYERNAME|! What can I do for you?"
-            row["sources"].append(HUNTER_SPOILER)
     generated[shared_greetings] = encoded(
         {"schema": 1, "npcs": greetings}
     )

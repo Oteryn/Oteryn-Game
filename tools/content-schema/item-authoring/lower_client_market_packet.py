@@ -196,7 +196,8 @@ def build(root=ROOT):
             holds.append(row | {"reasons": why})
         else:
             rows.append(row | {"marketable": True, "binding": binding})
-    if len(records) != 5120 or len(rows) != 4893:
+    # The names of eight soul cores (47621, 47758, 47779, 47783, 47976-47979) match the client.
+    if len(records) != 5120 or len(rows) != 4901:
         raise ValueError(
             f"closed Market qualification drift: {len(records)} records, {len(rows)} rows, {Counter(r for h in holds for r in h['reasons'])}"
         )

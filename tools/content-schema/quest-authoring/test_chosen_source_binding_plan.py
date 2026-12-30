@@ -46,6 +46,8 @@ REGISTERED_TALK_STAGES = {(key, "s1") for key in REGISTERED_TALK_QUESTS} | {
     ("oteryn:quest.authored.top_of_the_city_quest", "s4"),
     # q115 train 5 registers native talk for the Secret Service opening.
     ("oteryn:quest.secret_service_quest", "s1"),
+    # Eclesius starts the assistant circuit through a native dialogue callback.
+    ("oteryn:quest.the_scatterbrained_sorcerer_quest", "s1"),
 } | {("oteryn:quest.pilgrimage_of_ashes", f"s{stage}") for stage in range(1, 8)}
 
 
