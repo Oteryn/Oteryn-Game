@@ -7,7 +7,7 @@
       "kind": "storyline",
       "replaces_bound_source": true,
       "start": {
-        "track": "oteryn:quest-progress/chosen/ape-city/stage",
+        "track": "oteryn:quest-progress/quest/u7_6/the_ape_city/dworc_door",
         "at_least": 1
       },
       "missions": [
@@ -76,6 +76,86 @@
             {
               "value": 15,
               "text": "You completed Hairycles' missions and earned the shaman outfit."
+            }
+          ]
+        },
+        {
+          "name": "Hairycles' Missions",
+          "track": "oteryn:quest-progress/quest/u7_6/the_ape_city/questline",
+          "start_value": 1,
+          "end_value": 18,
+          "stages": [
+            {
+              "value": 1,
+              "text": "Find whisper moss in the dworc settlement south of Port Hope and bring it back to Hairycles."
+            },
+            {
+              "value": 2,
+              "text": "You have completed the first mission. Hairycles was happy about the whisper moss you gave to him. He might have another mission for you."
+            },
+            {
+              "value": 3,
+              "text": "Hairycles asked you to bring him cough syrup from a human settlement. A healer might know more about this medicine."
+            },
+            {
+              "value": 4,
+              "text": "You have completed the second mission. Hairycles was happy about the cough syrup you gave to him. He might have another mission for you."
+            },
+            {
+              "value": 5,
+              "text": "Hairycles asked you to bring him a magical scroll from the lizard settlement Chor."
+            },
+            {
+              "value": 6,
+              "text": "You have completed the third mission. Hairycles appreciated that you brought the scroll to him and will try to read it. Maybe he has another mission for you later."
+            },
+            {
+              "value": 7,
+              "text": "Since Hairycles was not able to read the scroll you brought him, he asked you dig for a tomb in the desert to the east. Proceed in this tomb until you find an obelisk between red stones and read it."
+            },
+            {
+              "value": 8,
+              "text": "You have completed the fourth mission. Hairycles read your mind and can now translate the lizard scroll. He might have another mission for you."
+            },
+            {
+              "value": 9,
+              "text": "Hairycles wants to create a life charm for the ape people. He needs a hydra egg since it has strong regenerating powers."
+            },
+            {
+              "value": 10,
+              "text": "You have completed the fifth mission. Hairycles attempts to create a might charm for the protection of the ape people. He might have another mission for you later."
+            },
+            {
+              "value": 11,
+              "text": "Hairycles need a witches' cap mushroom which is supposed to be hidden in a dungeon deep under Fibula."
+            },
+            {
+              "value": 12,
+              "text": "You have completed the sixth mission. You brought the witches' cap mushroom back to Hairycles. He might have another mission for you."
+            },
+            {
+              "value": 13,
+              "text": "Hairycles is worried about an ape cult which drinks some strange fluid that the lizards left behind. Go to the old lizard temple under Banuta and destroy three of the casks there with a crowbar."
+            },
+            {
+              "value": 14,
+              "text": "You have completed the seventh mission. You found the old lizard ruins under Banuta and destroyed three of the casks with snake blood. Hairycles might have another mission for you."
+            },
+            {
+              "value": 15,
+              "text": "The apes now need a symbol of their faith. Speak with the blind prophet in a cave to the northeast and go to the Forbidden Land. Find a hair of the giant, holy ape Bong and bring it back."
+            },
+            {
+              "value": 16,
+              "text": "You completed the eighth mission. Hairycles gladly accepted the hair of the ape god which you brought him. He told you to have one final mission for you."
+            },
+            {
+              "value": 17,
+              "text": "Go into the deepest catacombs under Banuta and destroy the monument of the snake god with the hammer that Hairycles gave to you."
+            },
+            {
+              "value": 18,
+              "text": "You successfully destroyed the monument of the snake god. As reward, you can buy sacred statues from Hairycles. If you haven't done so yet, you should also ask him for a shaman outfit."
             }
           ]
         }

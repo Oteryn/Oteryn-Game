@@ -736,7 +736,8 @@ impl NpcTalkBook {
                 with_entries(REWARD_GREETINGS, R4_DIALOGUES_QUESTS).join("\0"),
                 crate::content::npc_catalogue::healing::DATA,
                 format_args!(
-                    "{}\0{}\0{}",
+                    "{}\0{}\0{}\0{}",
+                    crate::content::npc_catalogue::travel::ferry_network::DATA,
                     crate::content::npc_catalogue::travel::revision_material(),
                     crate::content::npc_catalogue::travel::CRYSTAL_HELPERS,
                     crate::content::npc_catalogue::travel::NIMMERSATT_PASSAGE,
@@ -805,7 +806,7 @@ impl NpcTalkBook {
                 .filter_map(|route| {
                     let key = &route.route.key;
                     let decline = if let Some(source) =
-                        source_dialogue::travel_decline(&reference.key, key)
+                        source_dialogue::travel_decline(crate::content::npc_catalogue::travel::ferry_network::dialogue_owner(&reference.key), key)
                     {
                         source
                     } else {

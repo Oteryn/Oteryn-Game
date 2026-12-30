@@ -11,10 +11,14 @@ use oteryn_simulation_determinism::SemanticTimeMicros;
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::newhaven_travel::paid::Prompt;
 use oteryn_gameplay_dispatch_core::gameplay_transport::newhaven_travel::paid::contains_whole_keyword;
 
+#[path = "paid_travel/diversion.rs"]
+mod diversion;
 #[path = "paid_travel/ghostship.rs"]
 mod ghostship;
 #[path = "paid_travel/quest_confirmation.rs"]
 mod quest_confirmation;
+#[path = "paid_travel/route_dialogue.rs"]
+mod route_dialogue;
 
 fn open_conversation(npc: EntityRef) -> NpcConversation {
     NpcConversation {
@@ -104,7 +108,7 @@ impl<H: NpcHost> NpcOwner<'_, '_, '_, '_, H> {
         actor: ExactActorRef,
         command: UseCommand,
     ) -> Option<npc_command::NpcTalkOutcome> {
-        let (fare, npc, line) = {
+        let (changed, npc, line) = {
             let holds = self.host.newhaven_travel().holds.lock().ok()?;
             let held = holds.get(&command.game_session_id)?;
             if held.frozen.command.command_id().get() != command.command_id {
@@ -113,7 +117,11 @@ impl<H: NpcHost> NpcOwner<'_, '_, '_, '_, H> {
             let Departure::Paid(request) = &held.route else {
                 return None;
             };
-            (held.frozen.fare, held.npc, departure_line(&request.route))
+            (
+                held.frozen.fare > 0 || request.sail_pass_content_digest.is_some(),
+                held.npc,
+                departure_line(&request.route),
+            )
         };
         let result = self
             .host
@@ -126,7 +134,7 @@ impl<H: NpcHost> NpcOwner<'_, '_, '_, '_, H> {
         Some(match result {
             Some(TravelOutcome::Completed) => {
                 let mut outcome = npc_command::NpcConversations::bank_reply(&intent, line.into());
-                outcome.inventory_changed = fare > 0;
+                outcome.inventory_changed = changed;
                 if let Some(conversation) = outcome.conversation.as_mut() {
                     conversation.open = None;
                 }
@@ -238,6 +246,27 @@ impl<H: NpcHost> NpcOwner<'_, '_, '_, '_, H> {
             let Some(fence) = command.item_fence else {
                 return ordinary;
             };
+            if let Some(mut prompt) = previous
+                .as_ref()
+                .filter(|p| p.cash_alternative.is_some())
+                .cloned()
+                && text == "no"
+                && prompt.matches_confirmation(intent.npc_actor, &context, fence, received_at.get())
+                && let Some(fare) = prompt.cash_alternative.take()
+            {
+                let line = PaidTravelRequest::cash_offer(&prompt.route, fare);
+                prompt.fare = fare;
+                prompt.opened = received_at.get();
+                let Ok(mut prompts) = self.host.newhaven_travel().paid_prompts.lock() else {
+                    return ordinary;
+                };
+                prompts.insert(session, prompt);
+                return npc_command::NpcConversations::reply_with_state(
+                    intent,
+                    line,
+                    NpcConversationState::Confirming,
+                );
+            }
             if let Some(prompt) = &previous
                 && prompt.introduce_passage
                 && text.contains("no")
@@ -372,7 +401,7 @@ impl<H: NpcHost> NpcOwner<'_, '_, '_, '_, H> {
         } else {
             None
         };
-        let route = routes.into_iter().find(|route| {
+        let route = routes.iter().find(|route| {
             if let Some(origin) = remembered.as_deref() {
                 return (text == "passage" || route.matches_keyword(&text))
                     && route
@@ -387,7 +416,7 @@ impl<H: NpcHost> NpcOwner<'_, '_, '_, '_, H> {
                 route.matches_keyword(&text)
             }
         });
-        let prompt = if text == "yes"
+        let mut prompt = if text == "yes"
             || source_confirmation
             || (route.is_none() && callback_confirmation)
         {
@@ -511,7 +540,7 @@ impl<H: NpcHost> NpcOwner<'_, '_, '_, '_, H> {
             }
             prompt
         } else {
-            let Some(route) = route else {
+            let Some(route) = route.cloned() else {
                 return ordinary;
             };
             let Ok(Some(current)) = self.current_quest_fence(session).await else {
@@ -520,9 +549,9 @@ impl<H: NpcHost> NpcOwner<'_, '_, '_, '_, H> {
             if current.item_fence() != fence {
                 return ordinary;
             }
-            let fare = match self
+            let (fare, _, item_offer) = match self
                 .root
-                .quote_npc_travel(
+                .quote_npc_choices(
                     self.character,
                     self.holder,
                     current,
@@ -564,6 +593,12 @@ impl<H: NpcHost> NpcOwner<'_, '_, '_, '_, H> {
                     .paid_travel_passage
                     .render([&route.display_name(), &fare])
             };
+            let line =
+                if let Some(offer) = PaidTravelRequest::item_offer(&route).filter(|_| item_offer) {
+                    offer.to_owned()
+                } else {
+                    route_dialogue::confirmation(&route, line)
+                };
             let runtime = self.runtime.lock().await;
             if self
                 .host
@@ -585,7 +620,8 @@ impl<H: NpcHost> NpcOwner<'_, '_, '_, '_, H> {
                     fence,
                     opened: self.host.owner_now().get(),
                     route,
-                    fare,
+                    fare: if item_offer { 0 } else { fare },
+                    cash_alternative: item_offer.then_some(fare),
                     introduce_passage,
                     storm_roll: None,
                     departure_confirmed: false,
@@ -641,6 +677,12 @@ impl<H: NpcHost> NpcOwner<'_, '_, '_, '_, H> {
             }
         };
         drop(budget);
+        if let Err(reason) = self
+            .select_landing(command, current, &mut prompt, routes)
+            .await
+        {
+            return refusal(intent, reason);
+        }
         let Some(request) = self
             .paid_travel_request(actor, command, intent, &prompt, current.character_id)
             .await
@@ -720,7 +762,9 @@ impl<H: NpcHost> NpcOwner<'_, '_, '_, '_, H> {
                     intent,
                     departure_line(&prompt.route).into(),
                 );
-                result.inventory_changed = prompt.fare > 0 || prompt.route.accepts_sail_pass();
+                result.inventory_changed = prompt.fare > 0
+                    || prompt.route.accepts_sail_pass()
+                    || prompt.cash_alternative.is_some();
                 if let Some(conversation) = result.conversation.as_mut() {
                     conversation.open = None;
                 }
@@ -842,10 +886,9 @@ impl<H: NpcHost> NpcOwner<'_, '_, '_, '_, H> {
             },
             route: prompt.route.clone(),
             postman_catalogue: self.quest_catalogue.clone(),
-            sail_pass_content_digest: prompt
-                .route
-                .accepts_sail_pass()
-                .then(|| native.source_digest()),
+            sail_pass_content_digest: (prompt.route.accepts_sail_pass()
+                || prompt.cash_alternative.is_some())
+            .then(|| native.source_digest()),
             fee: FeeBurnRequest {
                 cause: FeeBurnCause::NpcTravel {
                     service: prompt.route.service.clone(),
