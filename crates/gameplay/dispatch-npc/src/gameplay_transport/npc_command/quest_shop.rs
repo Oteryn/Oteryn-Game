@@ -269,6 +269,7 @@ mod tests {
             }],
         };
         let shops = [quest_shops::Shop {
+            native_stock: false,
             npc: npc.into(),
             service: "oteryn:service.quest_shop.fixture_postman".into(),
             offers: vec![source.clone()],
