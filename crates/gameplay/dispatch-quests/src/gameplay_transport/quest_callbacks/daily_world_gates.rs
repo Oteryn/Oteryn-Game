@@ -8,6 +8,7 @@ use crate::foundation::{
 };
 use crate::gameplay_transport::host::{QuestHost, QuestOwner};
 use crate::map::boot::BundleMap;
+use crate::map::floor::QuestTeleportPolicy;
 use crate::map::overlay::TilePos;
 use crate::map::view::{MapFacts, placement_key};
 use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::daily_world_gates::{
@@ -339,7 +340,13 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             oteryn_gameplay_dispatch_core::gameplay_transport::pvp_live::locks::pz_blocked(
                 &states, actor, session, now,
             );
-        let Ok(proof) = crate::map::floor::prepare_quest_callback_teleport(
+        // Crystal's teleportTo returns the player even when the bank is occupied.
+        let landing = if matches!(selected, Gate::PremiumReturn(..)) {
+            QuestTeleportPolicy::SourceNoLimit
+        } else {
+            QuestTeleportPolicy::Strict
+        };
+        let Ok(proof) = crate::map::floor::prepare_quest_teleport_with_policy(
             &runtime,
             self.movement_cells(),
             actor,
@@ -348,6 +355,8 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             destination,
             pz_blocked,
             &closed,
+            None,
+            landing,
         ) else {
             return entered;
         };
