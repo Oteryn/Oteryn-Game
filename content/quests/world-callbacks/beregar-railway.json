@@ -5508,7 +5508,7 @@
       "return_on_failure": false,
       "failure_message": null,
       "sources": [
-        "https://tibia.fandom.com/wiki/The_Hidden_City_of_Beregar_Quest/Spoiler#Fourth_Wagon",
+        "https://tibia.fandom.com/wiki/The_Hidden_City_of_Beregar_Quest/Spoiler#Inactive_Wagon_Room",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_hidden_city_of_beregar/actions_ore_wagon.lua:37-56,181-205"
       ],
       "effects": {
@@ -5539,17 +5539,7 @@
             "required_action": null
           }
         }
-      },
-      "world_requirements": [
-        {
-          "position": {
-            "x": 32619,
-            "y": 31514,
-            "floor": -9
-          },
-          "appearance": 5709
-        }
-      ]
+      }
     },
     {
       "key": "oteryn:quest-callback/batch3/the_hidden_city_of_beregar/push-32702",
@@ -5576,7 +5566,7 @@
       "return_on_failure": false,
       "failure_message": null,
       "sources": [
-        "https://tibia.fandom.com/wiki/The_Hidden_City_of_Beregar_Quest/Spoiler#Fourth_Wagon",
+        "https://tibia.fandom.com/wiki/The_Hidden_City_of_Beregar_Quest/Spoiler#Inactive_Wagon_Room",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_hidden_city_of_beregar/actions_ore_wagon.lua:37-56,181-205"
       ],
       "effects": {
@@ -5607,17 +5597,7 @@
             "required_action": null
           }
         }
-      },
-      "world_requirements": [
-        {
-          "position": {
-            "x": 32619,
-            "y": 31514,
-            "floor": -9
-          },
-          "appearance": 5709
-        }
-      ]
+      }
     },
     {
       "key": "oteryn:quest-callback/batch3/the_hidden_city_of_beregar/push-32705",
@@ -5644,7 +5624,7 @@
       "return_on_failure": false,
       "failure_message": null,
       "sources": [
-        "https://tibia.fandom.com/wiki/The_Hidden_City_of_Beregar_Quest/Spoiler#Fourth_Wagon",
+        "https://tibia.fandom.com/wiki/The_Hidden_City_of_Beregar_Quest/Spoiler#Inactive_Wagon_Room",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_hidden_city_of_beregar/actions_ore_wagon.lua:37-56,181-205"
       ],
       "effects": {
@@ -5675,17 +5655,7 @@
             "required_action": null
           }
         }
-      },
-      "world_requirements": [
-        {
-          "position": {
-            "x": 32619,
-            "y": 31514,
-            "floor": -9
-          },
-          "appearance": 5709
-        }
-      ]
+      }
     },
     {
       "key": "oteryn:quest-callback/batch3/the_hidden_city_of_beregar/push-32708",
@@ -5712,7 +5682,7 @@
       "return_on_failure": false,
       "failure_message": null,
       "sources": [
-        "https://tibia.fandom.com/wiki/The_Hidden_City_of_Beregar_Quest/Spoiler#Fourth_Wagon",
+        "https://tibia.fandom.com/wiki/The_Hidden_City_of_Beregar_Quest/Spoiler#Inactive_Wagon_Room",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_hidden_city_of_beregar/actions_ore_wagon.lua:37-56,181-205"
       ],
       "effects": {
@@ -5743,17 +5713,7 @@
             "required_action": null
           }
         }
-      },
-      "world_requirements": [
-        {
-          "position": {
-            "x": 32619,
-            "y": 31514,
-            "floor": -9
-          },
-          "appearance": 5709
-        }
-      ]
+      }
     },
     {
       "key": "oteryn:quest-callback/batch3/the_hidden_city_of_beregar/push-32711",
@@ -5780,7 +5740,7 @@
       "return_on_failure": false,
       "failure_message": null,
       "sources": [
-        "https://tibia.fandom.com/wiki/The_Hidden_City_of_Beregar_Quest/Spoiler#Fourth_Wagon",
+        "https://tibia.fandom.com/wiki/The_Hidden_City_of_Beregar_Quest/Spoiler#Inactive_Wagon_Room",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_hidden_city_of_beregar/actions_ore_wagon.lua:37-56,181-205"
       ],
       "effects": {
@@ -5811,17 +5771,7 @@
             "required_action": null
           }
         }
-      },
-      "world_requirements": [
-        {
-          "position": {
-            "x": 32619,
-            "y": 31514,
-            "floor": -9
-          },
-          "appearance": 5709
-        }
-      ]
+      }
     },
     {
       "key": "oteryn:quest-callback/batch3/the_hidden_city_of_beregar/push-32714",
@@ -5848,7 +5798,7 @@
       "return_on_failure": false,
       "failure_message": null,
       "sources": [
-        "https://tibia.fandom.com/wiki/The_Hidden_City_of_Beregar_Quest/Spoiler#Fourth_Wagon",
+        "https://tibia.fandom.com/wiki/The_Hidden_City_of_Beregar_Quest/Spoiler#Inactive_Wagon_Room",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_hidden_city_of_beregar/actions_ore_wagon.lua:37-56,181-205"
       ],
       "effects": {
@@ -5879,17 +5829,7 @@
             "required_action": null
           }
         }
-      },
-      "world_requirements": [
-        {
-          "position": {
-            "x": 32619,
-            "y": 31514,
-            "floor": -9
-          },
-          "appearance": 5709
-        }
-      ]
+      }
     },
     {
       "key": "oteryn:quest-callback/batch3/the_hidden_city_of_beregar/push-32717",
@@ -5916,7 +5856,7 @@
       "return_on_failure": false,
       "failure_message": null,
       "sources": [
-        "https://tibia.fandom.com/wiki/The_Hidden_City_of_Beregar_Quest/Spoiler#Fourth_Wagon",
+        "https://tibia.fandom.com/wiki/The_Hidden_City_of_Beregar_Quest/Spoiler#Inactive_Wagon_Room",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_hidden_city_of_beregar/actions_ore_wagon.lua:37-56,181-205"
       ],
       "effects": {
@@ -5947,17 +5887,7 @@
             "required_action": null
           }
         }
-      },
-      "world_requirements": [
-        {
-          "position": {
-            "x": 32619,
-            "y": 31514,
-            "floor": -9
-          },
-          "appearance": 5709
-        }
-      ]
+      }
     },
     {
       "key": "oteryn:quest-callback/batch3/the_hidden_city_of_beregar/push-32715",
@@ -5984,7 +5914,7 @@
       "return_on_failure": false,
       "failure_message": null,
       "sources": [
-        "https://tibia.fandom.com/wiki/The_Hidden_City_of_Beregar_Quest/Spoiler#Fourth_Wagon",
+        "https://tibia.fandom.com/wiki/The_Hidden_City_of_Beregar_Quest/Spoiler#Inactive_Wagon_Room",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_hidden_city_of_beregar/actions_ore_wagon.lua:37-56,181-205"
       ],
       "effects": {
@@ -6015,17 +5945,7 @@
             "required_action": null
           }
         }
-      },
-      "world_requirements": [
-        {
-          "position": {
-            "x": 32619,
-            "y": 31514,
-            "floor": -9
-          },
-          "appearance": 5709
-        }
-      ]
+      }
     },
     {
       "key": "oteryn:quest-callback/batch3/the_hidden_city_of_beregar/push-32712",
@@ -6052,7 +5972,7 @@
       "return_on_failure": false,
       "failure_message": null,
       "sources": [
-        "https://tibia.fandom.com/wiki/The_Hidden_City_of_Beregar_Quest/Spoiler#Fourth_Wagon",
+        "https://tibia.fandom.com/wiki/The_Hidden_City_of_Beregar_Quest/Spoiler#Inactive_Wagon_Room",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_hidden_city_of_beregar/actions_ore_wagon.lua:37-56,181-205"
       ],
       "effects": {
@@ -6083,17 +6003,7 @@
             "required_action": null
           }
         }
-      },
-      "world_requirements": [
-        {
-          "position": {
-            "x": 32619,
-            "y": 31514,
-            "floor": -9
-          },
-          "appearance": 5709
-        }
-      ]
+      }
     },
     {
       "key": "oteryn:quest-callback/batch3/the_hidden_city_of_beregar/push-32709",
@@ -6120,7 +6030,7 @@
       "return_on_failure": false,
       "failure_message": null,
       "sources": [
-        "https://tibia.fandom.com/wiki/The_Hidden_City_of_Beregar_Quest/Spoiler#Fourth_Wagon",
+        "https://tibia.fandom.com/wiki/The_Hidden_City_of_Beregar_Quest/Spoiler#Inactive_Wagon_Room",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_hidden_city_of_beregar/actions_ore_wagon.lua:37-56,181-205"
       ],
       "effects": {
@@ -6151,17 +6061,7 @@
             "required_action": null
           }
         }
-      },
-      "world_requirements": [
-        {
-          "position": {
-            "x": 32619,
-            "y": 31514,
-            "floor": -9
-          },
-          "appearance": 5709
-        }
-      ]
+      }
     },
     {
       "key": "oteryn:quest-callback/batch3/the_hidden_city_of_beregar/push-32706",
@@ -6188,7 +6088,7 @@
       "return_on_failure": false,
       "failure_message": null,
       "sources": [
-        "https://tibia.fandom.com/wiki/The_Hidden_City_of_Beregar_Quest/Spoiler#Fourth_Wagon",
+        "https://tibia.fandom.com/wiki/The_Hidden_City_of_Beregar_Quest/Spoiler#Inactive_Wagon_Room",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_hidden_city_of_beregar/actions_ore_wagon.lua:37-56,181-205"
       ],
       "effects": {
@@ -6219,17 +6119,7 @@
             "required_action": null
           }
         }
-      },
-      "world_requirements": [
-        {
-          "position": {
-            "x": 32619,
-            "y": 31514,
-            "floor": -9
-          },
-          "appearance": 5709
-        }
-      ]
+      }
     },
     {
       "key": "oteryn:quest-callback/batch3/the_hidden_city_of_beregar/push-32703",
@@ -6256,7 +6146,7 @@
       "return_on_failure": false,
       "failure_message": null,
       "sources": [
-        "https://tibia.fandom.com/wiki/The_Hidden_City_of_Beregar_Quest/Spoiler#Fourth_Wagon",
+        "https://tibia.fandom.com/wiki/The_Hidden_City_of_Beregar_Quest/Spoiler#Inactive_Wagon_Room",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_hidden_city_of_beregar/actions_ore_wagon.lua:37-56,181-205"
       ],
       "effects": {
@@ -6287,17 +6177,7 @@
             "required_action": null
           }
         }
-      },
-      "world_requirements": [
-        {
-          "position": {
-            "x": 32619,
-            "y": 31514,
-            "floor": -9
-          },
-          "appearance": 5709
-        }
-      ]
+      }
     },
     {
       "key": "oteryn:quest-callback/batch3/the_hidden_city_of_beregar/push-32700",
@@ -6324,7 +6204,7 @@
       "return_on_failure": false,
       "failure_message": null,
       "sources": [
-        "https://tibia.fandom.com/wiki/The_Hidden_City_of_Beregar_Quest/Spoiler#Fourth_Wagon",
+        "https://tibia.fandom.com/wiki/The_Hidden_City_of_Beregar_Quest/Spoiler#Inactive_Wagon_Room",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_hidden_city_of_beregar/actions_ore_wagon.lua:37-56,181-205"
       ],
       "effects": {
@@ -6355,17 +6235,7 @@
             "required_action": null
           }
         }
-      },
-      "world_requirements": [
-        {
-          "position": {
-            "x": 32619,
-            "y": 31514,
-            "floor": -9
-          },
-          "appearance": 5709
-        }
-      ]
+      }
     },
     {
       "key": "oteryn:quest-callback/batch3/the_hidden_city_of_beregar/load",
@@ -6411,7 +6281,7 @@
       "return_on_failure": false,
       "failure_message": null,
       "sources": [
-        "https://tibia.fandom.com/wiki/The_Hidden_City_of_Beregar_Quest/Spoiler#Fourth_Wagon",
+        "https://tibia.fandom.com/wiki/The_Hidden_City_of_Beregar_Quest/Spoiler#Inactive_Wagon_Room",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_hidden_city_of_beregar/actions_ore_wagon.lua:37-56,181-205",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/lib/register_actions.lua:459-478"
       ],
@@ -6429,17 +6299,7 @@
             "required_action": null
           }
         }
-      },
-      "world_requirements": [
-        {
-          "position": {
-            "x": 32619,
-            "y": 31514,
-            "floor": -9
-          },
-          "appearance": 5709
-        }
-      ]
+      }
     },
     {
       "key": "oteryn:quest-callback/batch3/the_hidden_city_of_beregar/unload",
@@ -6485,7 +6345,7 @@
       "return_on_failure": false,
       "failure_message": null,
       "sources": [
-        "https://tibia.fandom.com/wiki/The_Hidden_City_of_Beregar_Quest/Spoiler#Fourth_Wagon",
+        "https://tibia.fandom.com/wiki/The_Hidden_City_of_Beregar_Quest/Spoiler#Inactive_Wagon_Room",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_hidden_city_of_beregar/actions_ore_wagon.lua:37-56,181-205",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/lib/register_actions.lua:459-478"
       ],
@@ -6521,17 +6381,7 @@
             "required_action": null
           }
         }
-      },
-      "world_requirements": [
-        {
-          "position": {
-            "x": 32619,
-            "y": 31514,
-            "floor": -9
-          },
-          "appearance": 5709
-        }
-      ]
+      }
     },
     {
       "key": "oteryn:quest-callback/batch3/the_hidden_city_of_beregar/ignite",
@@ -6574,9 +6424,9 @@
       "return_on_failure": false,
       "failure_message": null,
       "sources": [
-        "https://tibia.fandom.com/wiki/The_Hidden_City_of_Beregar_Quest/Spoiler#Fourth_Wagon",
+        "https://tibia.fandom.com/wiki/The_Hidden_City_of_Beregar_Quest/Spoiler#Inactive_Wagon_Room",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_hidden_city_of_beregar/actions_ore_wagon.lua:37-56,181-205",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/tools/actions_fire_bug.lua:118-120"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/others/actions_fire_bug.lua:118-120"
       ],
       "requires_world_admission": true,
       "effects": {
@@ -6592,17 +6442,7 @@
             "required_action": 50119
           }
         }
-      },
-      "world_requirements": [
-        {
-          "position": {
-            "x": 32619,
-            "y": 31514,
-            "floor": -9
-          },
-          "appearance": 5709
-        }
-      ]
+      }
     },
     {
       "key": "oteryn:quest-callback/batch3/the_hidden_city_of_beregar/pump",
@@ -6629,7 +6469,7 @@
       "return_on_failure": false,
       "failure_message": null,
       "sources": [
-        "https://tibia.fandom.com/wiki/The_Hidden_City_of_Beregar_Quest/Spoiler#Fourth_Wagon",
+        "https://tibia.fandom.com/wiki/The_Hidden_City_of_Beregar_Quest/Spoiler#Inactive_Wagon_Room",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_hidden_city_of_beregar/moviments_bellow.lua:1-45"
       ],
       "effects": {
@@ -6677,17 +6517,7 @@
             "required_action": null
           }
         }
-      },
-      "world_requirements": [
-        {
-          "position": {
-            "x": 32619,
-            "y": 31514,
-            "floor": -9
-          },
-          "appearance": 5709
-        }
-      ]
+      }
     },
     {
       "key": "oteryn:quest-callback/batch3/the_hidden_city_of_beregar/release",
@@ -6714,7 +6544,7 @@
       "return_on_failure": false,
       "failure_message": null,
       "sources": [
-        "https://tibia.fandom.com/wiki/The_Hidden_City_of_Beregar_Quest/Spoiler#Fourth_Wagon",
+        "https://tibia.fandom.com/wiki/The_Hidden_City_of_Beregar_Quest/Spoiler#Inactive_Wagon_Room",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_hidden_city_of_beregar/moviments_bellow.lua:1-45"
       ],
       "effects": {
@@ -6744,17 +6574,7 @@
             "required_action": null
           }
         }
-      },
-      "world_requirements": [
-        {
-          "position": {
-            "x": 32619,
-            "y": 31514,
-            "floor": -9
-          },
-          "appearance": 5709
-        }
-      ]
+      }
     },
     {
       "key": "oteryn:quest-callback/batch3/the_hidden_city_of_beregar/lower-32690",
@@ -6781,7 +6601,7 @@
       "return_on_failure": false,
       "failure_message": null,
       "sources": [
-        "https://tibia.fandom.com/wiki/The_Hidden_City_of_Beregar_Quest/Spoiler#Fourth_Wagon",
+        "https://tibia.fandom.com/wiki/The_Hidden_City_of_Beregar_Quest/Spoiler#Inactive_Wagon_Room",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_hidden_city_of_beregar/actions_levers.lua:13-52"
       ],
       "effects": {
@@ -6829,17 +6649,7 @@
             "required_action": null
           }
         }
-      },
-      "world_requirements": [
-        {
-          "position": {
-            "x": 32619,
-            "y": 31514,
-            "floor": -9
-          },
-          "appearance": 5709
-        }
-      ]
+      }
     },
     {
       "key": "oteryn:quest-callback/batch3/the_hidden_city_of_beregar/lower-32692",
@@ -6866,7 +6676,7 @@
       "return_on_failure": false,
       "failure_message": null,
       "sources": [
-        "https://tibia.fandom.com/wiki/The_Hidden_City_of_Beregar_Quest/Spoiler#Fourth_Wagon",
+        "https://tibia.fandom.com/wiki/The_Hidden_City_of_Beregar_Quest/Spoiler#Inactive_Wagon_Room",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_hidden_city_of_beregar/actions_levers.lua:13-52"
       ],
       "effects": {
@@ -6914,17 +6724,7 @@
             "required_action": null
           }
         }
-      },
-      "world_requirements": [
-        {
-          "position": {
-            "x": 32619,
-            "y": 31514,
-            "floor": -9
-          },
-          "appearance": 5709
-        }
-      ]
+      }
     },
     {
       "key": "oteryn:quest-callback/batch3/the_hidden_city_of_beregar/lower-32694",
@@ -6951,7 +6751,7 @@
       "return_on_failure": false,
       "failure_message": null,
       "sources": [
-        "https://tibia.fandom.com/wiki/The_Hidden_City_of_Beregar_Quest/Spoiler#Fourth_Wagon",
+        "https://tibia.fandom.com/wiki/The_Hidden_City_of_Beregar_Quest/Spoiler#Inactive_Wagon_Room",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_hidden_city_of_beregar/actions_levers.lua:13-52"
       ],
       "effects": {
@@ -6999,17 +6799,7 @@
             "required_action": null
           }
         }
-      },
-      "world_requirements": [
-        {
-          "position": {
-            "x": 32619,
-            "y": 31514,
-            "floor": -9
-          },
-          "appearance": 5709
-        }
-      ]
+      }
     },
     {
       "key": "oteryn:quest-callback/batch3/the_hidden_city_of_beregar/lower-32696",
@@ -7036,7 +6826,7 @@
       "return_on_failure": false,
       "failure_message": null,
       "sources": [
-        "https://tibia.fandom.com/wiki/The_Hidden_City_of_Beregar_Quest/Spoiler#Fourth_Wagon",
+        "https://tibia.fandom.com/wiki/The_Hidden_City_of_Beregar_Quest/Spoiler#Inactive_Wagon_Room",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_hidden_city_of_beregar/actions_levers.lua:13-52"
       ],
       "effects": {
@@ -7084,17 +6874,173 @@
             "required_action": null
           }
         }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/batch3/the_hidden_city_of_beregar/crystal-of-focus",
+      "quest": "oteryn:quest.the_hidden_city_of_beregar_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32549,
+          "y": 31437,
+          "floor": -14
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 2472,
+        "ordinal": 2
       },
-      "world_requirements": [
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
         {
-          "position": {
-            "x": 32619,
-            "y": 31514,
-            "floor": -9
-          },
-          "appearance": 5709
+          "track": "oteryn:quest-progress/quest/u8_4/the_hidden_city_of_beregar/sweet_as_chocolate_cake",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "read_only": false,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_4/the_hidden_city_of_beregar/crystal_of_focus",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
         }
-      ]
+      ],
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "https://tibia.fandom.com/wiki/The_Hidden_City_of_Beregar_Quest/Spoiler",
+        "https://tibia.fandom.com/wiki/Crystal_of_Focus",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:5025,24090",
+        "content/world/placements/region-z14-x127-y122.b3: Only chest in the northern room west of mine door 42014."
+      ],
+      "requires_world_admission": true,
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i9027",
+          "count": 1,
+          "contents": []
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/batch3/the_hidden_city_of_beregar/glimmer-cap-mushrooms",
+      "quest": "oteryn:quest.the_hidden_city_of_beregar_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32659,
+          "y": 31493,
+          "floor": -13
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 3919,
+        "ordinal": 2
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_4/the_hidden_city_of_beregar/ore_wagon",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "read_only": false,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_4/the_hidden_city_of_beregar/glimmer_cap_mushrooms",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "https://tibia.fandom.com/wiki/The_Hidden_City_of_Beregar_Quest/Spoiler",
+        "https://tibia.fandom.com/wiki/Glimmer_Cap_Mushrooms",
+        "https://tibia.fandom.com/wiki/Brown_Mushroom",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:11709,11901",
+        "content/world/placements/region-z13-x127-y123.b3: Only glimmer cap patch in the third wagon chamber."
+      ],
+      "requires_world_admission": true,
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i3725",
+          "count": 10,
+          "contents": []
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/batch3/the_hidden_city_of_beregar/tunnelling-guide",
+      "quest": "oteryn:quest.the_hidden_city_of_beregar_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32621,
+          "y": 31404,
+          "floor": -10
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 2435,
+        "ordinal": 1
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_4/the_hidden_city_of_beregar/royal_rescue",
+          "minimum": 1,
+          "maximum": 7,
+          "set": 1,
+          "read_only": false,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_4/the_hidden_city_of_beregar/tunnelling_guide",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "https://tibia.fandom.com/wiki/The_Hidden_City_of_Beregar_Quest/Spoiler",
+        "https://tibia.fandom.com/wiki/Beregar_Library",
+        "https://tibia.fandom.com/wiki/Tunnelling_Guide_(Book)",
+        "https://tibia.fandom.com/wiki/Book_(Fat_Green)",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:4915,5835-5838,5920-5924",
+        "content/world/placements/region-z10-x127-y122.b3: Four rows of five cases entered from the east. Far west end of the second row from the bottom. The written fat green book is the result of writing 2847."
+      ],
+      "requires_world_admission": true,
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i2832",
+          "count": 1,
+          "contents": [],
+          "text": "Tunnelling guide\n----------------\nby Gromward Hammerfist\n\n'The art of building a tunnel lies in the nature of dwarfes.' That's what my grand grand grandfather used to say. First of all I'd like to give you a small historical review of tunnelling. .....<you skip the first 1000 pages containing dwarfen tunnelling history>.\n\nRepairing collapsed tunnels:\nEquipment: Pick, tree or bricklayers kit\nBefore picking away the rubble you need to place a buttress otherwise the tunnel will collapse over and over again. If you don't have a matching tree at hand you could still build a brickwall to stabilize the tunnel. Good luck!\n\nRepairing gaps:\nEquipment: Wood, wooden ties,  hammer, nails, metal fitting\nFor each missing part (on the basis of a standard rail) I recommend to use three pieces of wood. Lock them in position by at least 6 nails. For the rail itself use a saw on a piece of wood to build your wooden ties. Then place two metal fittings on them and you can make your first ride on your new rail. Congratulations!\n\nBuilding a rail on lava:\nI advice not to try that until you have at least 20 years experience in rail construction......<Well, seems like you don't match the premises.>\n\nAdventuring old tunnels:\nBe aware that our kind mastered the art of tunnelling. It may take you a whole life to understand the techniques that are used and it takes generations to know all the tunnels of a mine and all their exits. You even may find an exit that you never expected to.\n\nTo sum up\nIf you are no dwarf don't even try to think that you have a chance of mastering the art of tunnelling. If you are a dwarf I wish you good luck and don't abandon faith. There is a light at the end of the tunnel.\n\nYours\n\nGromward Hammerfist"
+        }
+      }
     }
   ]
 }
