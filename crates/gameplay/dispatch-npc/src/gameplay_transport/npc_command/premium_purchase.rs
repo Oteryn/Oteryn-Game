@@ -771,7 +771,7 @@ pub async fn resume_npc_talk<H: NpcHost>(
     if let Some(outcome) = super::catalogue::resume(admission, command, None).await {
         return Some(outcome);
     }
-    if let Some(outcome) = super::quest_dialogue::resume(admission, command).await {
+    if let Some(outcome) = super::reward_dismissal::resume(admission, command).await {
         return Some(outcome);
     }
     if let Some(outcome) = super::endgame::resume(admission, command).await {
