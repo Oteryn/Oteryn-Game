@@ -19,14 +19,15 @@ impl Default for ArcPreferences {
         Self {
             health: true,
             mana: true,
-            distance: 20,
+            distance: 0,
             size: 60,
             width: None,
             height: None,
             experience: false,
             skill: false,
             tracked_skill: 0,
-            opacity: 35,
+            // Tibia draws its arcs at three quarters where its option reads 100 percent.
+            opacity: 75,
         }
     }
 }

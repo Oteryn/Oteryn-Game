@@ -115,7 +115,8 @@ impl PlayLink {
     /// Uses the same panel entry points as keyboard input, including admission checks.
     pub fn activate_shortcut(&self, id: &str) -> bool {
         let open = |key, handler: fn(&PlayLink, &[NormalizedInputEvent]) -> bool| {
-            oteryn_client_ui::registered_key::press(key).is_some_and(|event| handler(self, &[event]))
+            oteryn_client_ui::registered_key::press(key)
+                .is_some_and(|event| handler(self, &[event]))
         };
         match id {
             "battle" => open("0017-battle-toggle", Self::battle_input),

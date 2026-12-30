@@ -43,10 +43,18 @@ fn contains(actual: &Value, picked: &Value) -> bool {
 
 /// The file holds exactly `preferences`, and the fields this journey changes have the values
 /// written out in `picked`.
-fn holds(path: &std::path::Path, preferences: &ReferencePreferences, picked: &Value) -> Result<(), Error> {
+fn holds(
+    path: &std::path::Path,
+    preferences: &ReferencePreferences,
+    picked: &Value,
+) -> Result<(), Error> {
     let actual = file(path)?;
     assert_eq!(actual, serde_json::to_value(preferences)?);
-    assert!(contains(&actual, picked), "{} lacks {picked}", path.display());
+    assert!(
+        contains(&actual, picked),
+        "{} lacks {picked}",
+        path.display()
+    );
     Ok(())
 }
 
@@ -89,7 +97,10 @@ fn e2e_n05_settings_export_import_backup_defaults_and_corrupt_file() -> Result<(
     holds(&fresh, &changed, &changed_json())?;
     let backup = fresh.with_extension("backup.json");
     holds(&backup, &ReferencePreferences::default(), &defaults_json())?;
-    assert_eq!(PreferenceStore::load(fresh.clone())?.preferences(), &changed);
+    assert_eq!(
+        PreferenceStore::load(fresh.clone())?.preferences(),
+        &changed
+    );
 
     // Defaults replace the live values and move the imported ones into the backup, which restores.
     other.reset_defaults()?;
@@ -105,15 +116,25 @@ fn e2e_n05_settings_export_import_backup_defaults_and_corrupt_file() -> Result<(
     for (name, bytes) in [
         ("truncated.json", br#"{"ui_scale":1"#.to_vec()),
         ("range.json", br#"{"ui_scale":181}"#.to_vec()),
-        ("unknown.json", br#"{"ui_scale":100,"surprise":true}"#.to_vec()),
-        ("panel.json", br#"{"visible_panels":["unregistered-panel"]}"#.to_vec()),
+        (
+            "unknown.json",
+            br#"{"ui_scale":100,"surprise":true}"#.to_vec(),
+        ),
+        (
+            "panel.json",
+            br#"{"visible_panels":["unregistered-panel"]}"#.to_vec(),
+        ),
     ] {
         let bad = root.join(name);
         std::fs::write(&bad, bytes)?;
         assert!(other.import_from(&bad).is_err(), "{name} was accepted");
         assert_eq!(other.preferences, changed, "{name} changed the settings");
         assert_eq!(std::fs::read(&fresh)?, stored, "{name} rewrote the store");
-        assert_eq!(std::fs::read(&backup)?, stored_backup, "{name} rewrote the backup");
+        assert_eq!(
+            std::fs::read(&backup)?,
+            stored_backup,
+            "{name} rewrote the backup"
+        );
     }
     Ok(())
 }

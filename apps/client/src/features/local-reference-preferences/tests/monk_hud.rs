@@ -9,6 +9,7 @@ fn t162_monk_combo_tracks_server_harmony_and_has_independent_controls()
     preferences.show_harmony = false;
     preferences.show_serene = false;
     preferences.resource_hud.combo = true;
+    preferences.harmony_left = false;
     play.set_preferences(preferences.clone())?;
     let base = play.scene().sprites().len();
     let event = |sequence, harmony, serene| {

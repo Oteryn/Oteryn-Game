@@ -58,7 +58,10 @@ pub(crate) fn with_relative_capture_path(
     if std::env::var_os(CHILD).as_deref() == Some(cwd.as_os_str()) {
         let fixture = tempfile::tempdir_in(&cwd)?;
         let target = fixture.path().join("captures");
-        return check(target.strip_prefix(&cwd)?.to_str().ok_or("fixture path")?, fixture.path());
+        return check(
+            target.strip_prefix(&cwd)?.to_str().ok_or("fixture path")?,
+            fixture.path(),
+        );
     }
     let fixture = TestDir::new()?;
     let output = Command::new(std::env::current_exe()?)

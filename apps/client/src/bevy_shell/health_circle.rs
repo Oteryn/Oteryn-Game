@@ -3,11 +3,28 @@ use super::{game_ui::viewport::WorldViewport, owner::HostOwner};
 use bevy::{prelude::*, window::PrimaryWindow};
 
 const SEGMENTS: usize = 64;
+/// Tibia's arcs of the default size are quarters of a circle whose middle line has a radius of
+/// 166 pixels, 20 pixels wide. The option for that size reads 60, and 10 for the stroke.
+const RADIUS: f32 = 166. / 60.;
+const STROKE: f32 = 2.;
+/// The monk's points beside an arc, each of this many segments.
+const POINTS: usize = 5;
+const POINT_SEGMENTS: usize = 12;
+const HARMONY: Color = Color::srgb_u8(0xff, 0x98, 0x54);
+/// The mark of serenity between the arc and the player.
+const SERENE: Color = Color::srgb_u8(0xd4, 0x37, 0xff);
+const SERENE_SIZE: f32 = 22.;
+/// From the inner edge of the arc to the middle of the mark.
+const SERENE_GAP: f32 = 17.;
 
 #[derive(Clone, PartialEq)]
 struct CircleSegment {
     mana: bool,
     position: Vec2,
+    /// The direction in which the arc fills.
+    along: Vec2,
+    /// Whether the dark edge goes round the start and the end of this piece.
+    ends: [bool; 2],
     length: f32,
     thickness: f32,
     colour: Color,
@@ -30,7 +47,7 @@ fn raster(track: &[CircleSegment], lines: &[CircleSegment]) -> Image {
         render::render_resource::{Extent3d, TextureDimension, TextureFormat},
     };
     let extent = track.iter().chain(lines).fold(Vec2::ZERO, |e, l| {
-        e.max(l.position.abs() + Vec2::splat(l.thickness * 0.5 + 2.))
+        e.max(l.position.abs() + Vec2::splat((l.thickness + l.length) * 0.5 + 2.))
     });
     let half = extent.ceil().as_ivec2();
     let w = 2 * half.x;
@@ -39,15 +56,36 @@ fn raster(track: &[CircleSegment], lines: &[CircleSegment]) -> Image {
     for line in track.iter().chain(lines) {
         let c = line.position + half.as_vec2();
         let r = line.thickness * 0.5;
-        let outer = r + 1.;
+        let half = line.length * 0.5;
+        let reach = r + half + 2.;
         let [red, green, blue, alpha] = line.colour.to_srgba().to_u8_array();
-        for y in (c.y - outer).floor() as i32..=(c.y + outer).floor() as i32 {
-            for x in (c.x - outer).floor() as i32..=(c.x + outer).floor() as i32 {
-                let d = (Vec2::new(x as f32 + 0.5, y as f32 + 0.5) - c).length();
-                let a = (alpha as f32 * (outer - d).clamp(0., 1.)) as u8;
+        for y in (c.y - reach).floor() as i32..=(c.y + reach).floor() as i32 {
+            for x in (c.x - reach).floor() as i32..=(c.x + reach).floor() as i32 {
+                if x < 0 || y < 0 || x >= w || y >= h {
+                    continue;
+                }
+                let from = Vec2::new(x as f32 + 0.5, y as f32 + 0.5) - c;
+                let along = from.dot(line.along);
+                let end = line.ends[usize::from(along >= 0.)];
+                // The pieces overlap a little, so that no gap shows between them. A piece
+                // without a direction is a disc.
+                let (past, aside) = if line.along == Vec2::ZERO {
+                    (f32::NEG_INFINITY, from.length() - r)
+                } else {
+                    (
+                        along.abs() - if end { half } else { half + 0.75 },
+                        from.perp_dot(line.along).abs() - r,
+                    )
+                };
+                let a = (alpha as f32 * (0.5 - past.max(aside)).clamp(0., 1.)) as u8;
                 let i = (4 * (y * w + x)) as usize;
                 if a > pixels[i + 3] {
-                    let k = if d > r - 0.7 { 0.35 } else { 1. };
+                    // One dark pixel goes round the whole arc.
+                    let k = if aside > -1. || end && past > -1. {
+                        0.1
+                    } else {
+                        1.
+                    };
                     pixels[i..i + 4].copy_from_slice(&[
                         (red as f32 * k) as u8,
                         (green as f32 * k) as u8,
@@ -106,6 +144,33 @@ pub(super) fn health_colour(current: u32, maximum: u32) -> Color {
 #[derive(Component)]
 struct ArcOverlay;
 
+/// The middle line of the arcs around the player.
+struct Ellipse {
+    width: f32,
+    height: f32,
+    distance: f32,
+}
+
+impl Ellipse {
+    /// The point at `angle`, `inset` pixels nearer to the player, and the way the arc fills
+    /// there, per radian. An upright arc stands to one `side`, a lying one above or below.
+    fn at(&self, angle: f32, side: f32, inset: f32, horizontal: bool) -> (Vec2, Vec2) {
+        let (sin, cos) = angle.sin_cos();
+        let [width, height] = [self.width - inset, self.height - inset];
+        if horizontal {
+            (
+                Vec2::new(width * cos, side * (self.distance + height * sin)),
+                Vec2::new(width * sin, -side * height * cos),
+            )
+        } else {
+            (
+                Vec2::new(side * (self.distance + width * sin), -height * cos),
+                Vec2::new(-side * width * cos, -height * sin),
+            )
+        }
+    }
+}
+
 #[allow(clippy::too_many_arguments)] // The arc layer combines viewport, window scale, image and overlay state.
 fn project(
     mut commands: Commands,
@@ -146,10 +211,12 @@ fn project(
         let ui_scale = ui_scale
             .as_ref()
             .map_or(preferences.interface_scale as f32 / 100., |s| s.0);
-        let width = f32::from(preferences.arcs.width.unwrap_or(preferences.arcs.size)) * ui_scale;
-        let height = f32::from(preferences.arcs.height.unwrap_or(preferences.arcs.size)) * ui_scale;
+        let width =
+            f32::from(preferences.arcs.width.unwrap_or(preferences.arcs.size)) * RADIUS * ui_scale;
+        let height =
+            f32::from(preferences.arcs.height.unwrap_or(preferences.arcs.size)) * RADIUS * ui_scale;
         let distance = preferences.arcs.distance as f32 * ui_scale;
-        let stroke = preferences.arcs.stroke_px() * ui_scale;
+        let stroke = preferences.arcs.stroke_px() * STROKE * ui_scale;
         anchor = center;
         let step = std::f32::consts::FRAC_PI_2 / SEGMENTS as f32;
         let progress = (preferences.arcs.experience || preferences.arcs.skill)
@@ -178,6 +245,22 @@ fn project(
         let shield = play.link.actor_live_state().shield_capacity();
         *shield_seen = shield.map_or(0, |left| left.max(*shield_seen));
         let [r, g, b] = colours.get(skill_index).copied().unwrap_or(colours[0]);
+        let opacity = f32::from(preferences.arcs.opacity) / 100.;
+        let empty_colour = Color::srgb_u8(40, 40, 40).with_alpha(opacity * 0.5);
+        // The monk's points take the inner half of the arc they stand beside.
+        let monk = play.view.own_bars(preferences, Some(&vitals));
+        let beside_mana = !preferences.harmony_left;
+        let beside = if beside_mana {
+            preferences.arcs.mana
+        } else {
+            preferences.arcs.health
+        };
+        let halved = |mana: bool| monk.harmony && beside && mana == beside_mana;
+        let arc = Ellipse {
+            width,
+            height,
+            distance,
+        };
         for (mana, horizontal, enabled, current, maximum, side, inset, colour) in [
             (
                 false,
@@ -197,7 +280,7 @@ fn project(
                 vitals.max_mana,
                 1.,
                 0.,
-                Color::srgb_u8(0, 70, 180),
+                Color::srgb_u8(0, 0, 255),
             ),
             // The mana shield is a second arc inside the mana arc while it holds.
             (
@@ -234,6 +317,11 @@ fn project(
             if !enabled {
                 continue;
             }
+            let (inset, thickness) = if !horizontal && inset == 0. && halved(mana) {
+                (-stroke * 0.25, stroke * 0.5)
+            } else {
+                (inset, stroke)
+            };
             let filled = fill(current, maximum) * SEGMENTS as f32;
             for index in 0..SEGMENTS {
                 let portion = (filled - index as f32).clamp(0., 1.);
@@ -242,32 +330,63 @@ fn project(
                 // Fill from the bottom; the last segment preserves fractional vitals.
                 let angle =
                     3. * std::f32::consts::FRAC_PI_4 - (index as f32 + portion * 0.5) * step;
-                let (sin, cos) = angle.sin_cos();
-                let (delta, tangent) = if horizontal {
-                    (
-                        Vec2::new(width * cos, side * (distance + height * sin)),
-                        Vec2::new(-width * sin, -side * height * cos),
-                    )
-                } else {
-                    (
-                        Vec2::new(side * (distance + width * sin - inset), -height * cos),
-                        Vec2::new(side * width * cos, -height * sin),
-                    )
-                };
-                let opacity = f32::from(preferences.arcs.opacity) / 100.;
+                let (delta, tangent) = arc.at(angle, side, inset, horizontal);
                 let (list, colour) = if empty {
-                    (
-                        &mut *track,
-                        Color::srgb_u8(40, 40, 40).with_alpha(opacity * 0.5),
-                    )
+                    (&mut *track, empty_colour)
                 } else {
                     (&mut *lines, colour.with_alpha(opacity))
                 };
                 list.push(CircleSegment {
                     mana,
                     position: delta,
+                    along: tangent.normalize_or_zero(),
+                    ends: [index == 0, index + 1 == SEGMENTS],
                     length: tangent.length() * step * portion,
-                    thickness: stroke,
+                    thickness,
+                    colour,
+                });
+            }
+        }
+        if beside {
+            let side = if beside_mana { 1. } else { -1. };
+            if monk.harmony {
+                let step = std::f32::consts::FRAC_PI_2 / (POINTS * POINT_SEGMENTS) as f32;
+                for index in 0..POINTS * POINT_SEGMENTS {
+                    let angle = 3. * std::f32::consts::FRAC_PI_4 - (index as f32 + 0.5) * step;
+                    let (position, tangent) = arc.at(angle, side, stroke * 0.25, false);
+                    let within = index % POINT_SEGMENTS;
+                    let (list, colour) = if index / POINT_SEGMENTS < vitals.harmony as usize {
+                        (&mut *lines, HARMONY.with_alpha(opacity))
+                    } else {
+                        (&mut *track, empty_colour)
+                    };
+                    list.push(CircleSegment {
+                        mana: beside_mana,
+                        position,
+                        along: tangent.normalize_or_zero(),
+                        ends: [within == 0, within + 1 == POINT_SEGMENTS],
+                        length: tangent.length() * step,
+                        thickness: stroke * 0.5,
+                        colour,
+                    });
+                }
+            }
+            if monk.serene {
+                let size = SERENE_SIZE * ui_scale;
+                let inside = stroke * 0.5 + SERENE_GAP * ui_scale;
+                let position = Vec2::new(side * (distance + width - inside), 0.);
+                let (list, colour) = if vitals.serene {
+                    (&mut *lines, SERENE.with_alpha(opacity))
+                } else {
+                    (&mut *track, empty_colour)
+                };
+                list.push(CircleSegment {
+                    mana: beside_mana,
+                    position,
+                    along: Vec2::ZERO,
+                    ends: [true; 2],
+                    length: size,
+                    thickness: size,
                     colour,
                 });
             }
@@ -338,6 +457,10 @@ pub(super) fn drawn_segments(world: &World) -> usize {
 mod batch14_live_arcs;
 
 #[cfg(test)]
+#[path = "health_circle/look_tests.rs"]
+mod look_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::bevy_shell::owner::{ActivePlay, HostOwner, Phase};
@@ -373,15 +496,15 @@ mod tests {
             link,
         });
         app.insert_non_send(host);
-        // OTClient shows both arcs from the start, at 35 percent opacity.
+        // Both arcs show from the start, as opaque as Tibia's own at 100 percent.
         install(&mut app);
         app.update();
         assert_eq!(segment_count(&mut app), 16 + 32);
         {
             let layer = app.world().resource::<ArcLayer>();
             assert_eq!(layer.track.len(), 48 + 32, "the empty part stays visible");
-            assert!((layer.drawn[0].colour.alpha() - 0.35).abs() < 0.001);
-            assert!((layer.track[0].colour.alpha() - 0.175).abs() < 0.001);
+            assert!((layer.drawn[0].colour.alpha() - 0.75).abs() < 0.001);
+            assert!((layer.track[0].colour.alpha() - 0.375).abs() < 0.001);
         }
         app.world_mut()
             .non_send_mut::<HostOwner>()

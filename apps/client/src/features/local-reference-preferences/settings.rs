@@ -345,7 +345,7 @@ pub struct ReferencePreferences {
     pub hud_bars: bool,
     #[serde(default = "enabled")]
     pub hud_other_health: bool,
-    #[serde(default)]
+    #[serde(default = "enabled")]
     pub harmony_left: bool,
     #[serde(default = "enabled")]
     pub player_hud_enabled: bool,
@@ -521,7 +521,7 @@ impl Default for ReferencePreferences {
             hud_bounds: default_hud_bounds(),
             hud_bars: true,
             hud_other_health: true,
-            harmony_left: false,
+            harmony_left: true,
             player_hud_enabled: true,
             other_hud_enabled: true,
 
