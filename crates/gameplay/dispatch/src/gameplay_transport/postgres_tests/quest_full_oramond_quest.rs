@@ -35,6 +35,15 @@ use std::time::Instant;
 
 #[test]
 fn oramond_votes_and_pollen_slice() -> TestResult {
+    journey(false)
+}
+
+#[test]
+fn oramond_carried_recipes() -> TestResult {
+    journey(true)
+}
+
+fn journey(recipes: bool) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
@@ -42,11 +51,11 @@ fn oramond_votes_and_pollen_slice() -> TestResult {
     let result = super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(
         "oramond-votes",
         256 << 20,
-        || {
-            run(async |admin| {
+        move || {
+            run(async move |admin| {
                 let h = Harness::create_with_admission_seed(admin, "oramond_votes", true, false)
                     .await?;
-                let result = scenario(&h).await;
+                let result = scenario(&h, recipes).await;
                 h.cleanup().await?;
                 result
             })
@@ -68,7 +77,7 @@ fn tile(pos: Position) -> TilePos {
     }
 }
 
-async fn scenario(h: &Harness) -> TestResult {
+async fn scenario(h: &Harness, recipes: bool) -> TestResult {
     prepare_current_session(h).await?;
     let seal = h.recovery.seal_current().map_err(debug)?;
     let authority = h
@@ -219,7 +228,18 @@ async fn scenario(h: &Harness) -> TestResult {
         )
         .await
         .map_err(debug)?;
-    super::item_look_fixtures::seed_main_backpack(h, &[]).await?;
+    let ingredients = [
+        ("oteryn:item.tibia.i21853", 1),
+        ("oteryn:item.tibia.i21853", 1),
+        ("oteryn:item.tibia.i21853", 1),
+        ("oteryn:item.tibia.i21769", 1),
+        ("oteryn:item.tibia.i21761", 1),
+        ("oteryn:item.tibia.i21816", 2),
+        ("oteryn:item.tibia.i21154", 1),
+        ("oteryn:item.tibia.i21213", 1),
+    ];
+    super::item_look_fixtures::seed_main_backpack(h, if recipes { &ingredients } else { &[] })
+        .await?;
     super::qengine_outfit_stories_fixtures::seed_production_progression_context(
         h,
         &owner,
@@ -245,6 +265,9 @@ async fn scenario(h: &Harness) -> TestResult {
     let o = &mut owner;
     let a = &mut admitted;
 
+    if recipes {
+        return carried_recipes(o, a, h).await;
+    }
     let [chavis, doubleday, jacob, barnabas] = install(
         o,
         a,
@@ -605,5 +628,83 @@ async fn survey(
     assert_eq!(track(h, &tool.target_track).await?, 0);
     assert_eq!(carried(h, 21192).await?, 1);
     assert_eq!(carried(h, 21208).await?, 0);
+    Ok(())
+}
+
+// Only loose ingredients are supplied. Intermediate items must be the actual
+// instances minted by the preceding USE_WITH, including the retained tool.
+async fn carried_recipes(
+    o: &ComposedFreshAdmission<'_, '_, '_>,
+    a: &AdmittedSession,
+    h: &Harness,
+) -> TestResult {
+    use oteryn_protocol_oteryn::{item_view::ItemHandle, world_object::MapUseTarget};
+    let actor = a.runtime_actor.ok_or("actor")?;
+    let combine = async |command_id, source, target, expected| -> TestResult {
+        let intent = UseIntent {
+            target: UseTarget::Item(std::num::NonZeroU64::new(2).ok_or("source")?),
+            use_with: None,
+            use_with_map_item: Some(MapUseTarget::Item(ItemHandle::new(3).ok_or("target")?)),
+            use_with_position: None,
+        };
+        let command = UseCommand {
+            game_session_id: a.game_session_id,
+            command_id,
+            item_fence: a.item_fence,
+        };
+        let result = o
+            .use_craft(
+                actor,
+                command,
+                intent.clone(),
+                Some(ItemKey::Instance(source)),
+                Some(ItemKey::Instance(target)),
+            )
+            .await
+            .ok_or("craft")?;
+        assert_eq!(result.disposition, expected, "command {command_id}");
+        if expected == UseDisposition::Committed {
+            let replay = o
+                .use_craft(actor, command, intent, None, None)
+                .await
+                .ok_or("craft replay")?;
+            assert_eq!(replay.disposition, expected);
+        }
+        Ok(())
+    };
+    combine(300, id(71), id(74), UseDisposition::Rejected).await?;
+    assert_eq!(carried(h, 21853).await?, 3);
+    combine(301, id(71), id(72), UseDisposition::Committed).await?;
+    assert_eq!(carried(h, 21853).await?, 1);
+    assert_eq!(carried(h, 21857).await?, 1);
+    combine(
+        302,
+        id(73),
+        instance(h, 21857).await?,
+        UseDisposition::Committed,
+    )
+    .await?;
+    assert_eq!(carried(h, 21853).await?, 0);
+    assert_eq!(carried(h, 21857).await?, 0);
+    assert_eq!(carried(h, 21856).await?, 1);
+
+    combine(303, id(75), id(74), UseDisposition::Rejected).await?;
+    combine(304, id(74), id(75), UseDisposition::Committed).await?;
+    assert_eq!(carried(h, 21769).await?, 0);
+    assert_eq!(carried(h, 21761).await?, 0);
+    assert_eq!(carried(h, 21767).await?, 1);
+    let converter = instance(h, 21767).await?;
+    combine(305, id(76), converter, UseDisposition::Rejected).await?;
+    assert_eq!(carried(h, 21816).await?, 2);
+    combine(306, converter, id(76), UseDisposition::Committed).await?;
+    assert_eq!(carried(h, 21816).await?, 1);
+    assert_eq!(carried(h, 21814).await?, 1);
+    assert_eq!(instance(h, 21767).await?, converter);
+
+    combine(307, id(78), id(77), UseDisposition::Rejected).await?;
+    combine(308, id(77), id(78), UseDisposition::Committed).await?;
+    assert_eq!(carried(h, 21154).await?, 0);
+    assert_eq!(carried(h, 21213).await?, 0);
+    assert_eq!(carried(h, 21216).await?, 1);
     Ok(())
 }
