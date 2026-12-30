@@ -15,6 +15,8 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::newhaven_travel::paid::co
 mod ghostship;
 #[path = "paid_travel/quest_confirmation.rs"]
 mod quest_confirmation;
+#[path = "paid_travel/route_dialogue.rs"]
+mod route_dialogue;
 
 fn open_conversation(npc: EntityRef) -> NpcConversation {
     NpcConversation {
@@ -564,6 +566,7 @@ impl<H: NpcHost> NpcOwner<'_, '_, '_, '_, H> {
                     .paid_travel_passage
                     .render([&route.display_name(), &fare])
             };
+            let line = route_dialogue::confirmation(&route, line);
             let runtime = self.runtime.lock().await;
             if self
                 .host

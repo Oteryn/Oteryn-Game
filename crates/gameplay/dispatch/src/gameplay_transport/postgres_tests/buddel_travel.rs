@@ -155,6 +155,10 @@ fn scenario() -> TestResult {
         let quote = talk(&owner, &deps, npc, command, "helheim").await?;
         let lines = quote.conversation.ok_or("Buddel quote")?.lines.join(" ");
         assert!(lines.contains("50 gold"), "Buddel quote: {lines}");
+        assert!(
+            lines.contains("T'at is a small island to the east."),
+            "{lines}"
+        );
         seed_questlines(&h, 7, 30).await?;
         let refusal = talk(&owner, &deps, npc, command + 1, "yes").await?;
         let lines = refusal
@@ -162,7 +166,10 @@ fn scenario() -> TestResult {
             .ok_or("Buddel confirmation refusal")?
             .lines
             .join(" ");
-        assert!(lines.contains("don't sail there"), "Buddel refusal: {lines}");
+        assert!(
+            lines.contains("don't sail there"),
+            "Buddel refusal: {lines}"
+        );
         assert!(!refusal.inventory_changed);
         assert_eq!(carried_gold(&h).await?, 100);
 
@@ -172,6 +179,10 @@ fn scenario() -> TestResult {
         let quote = talk(&owner, &deps, npc, command, "helheim").await?;
         let lines = quote.conversation.ok_or("Buddel quote")?.lines.join(" ");
         assert!(lines.contains("50 gold"), "Buddel quote: {lines}");
+        assert!(
+            lines.contains("T'at is a small island to the east."),
+            "{lines}"
+        );
         let arrival = talk(&owner, &deps, npc, command + 1, "yes").await?;
         assert!(arrival.inventory_changed);
         let position = deps
