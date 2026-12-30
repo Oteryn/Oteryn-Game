@@ -27,6 +27,10 @@ pub struct TrialWave {
     pub delay_ms: u32,
     /// The first `required` exact spawns must die to advance this wave.
     pub required: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub respawn_ms: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub children_per_death: Option<usize>,
     pub clear_within_ms: Option<u32>,
     pub arrival: Option<Position>,
     pub monsters: Vec<EncounterMonster>,
@@ -92,7 +96,30 @@ impl Trial {
                 .is_some_and(|wave| wave.delay_ms == 0 && wave.arrival.is_none())
             && self.waves.last().is_some_and(|wave| wave.required > 0)
             && self.waves.len() <= 24
-            && self.waves.iter().all(|wave| {
+            && self.waves.iter().enumerate().all(|(i, wave)| {
+                if let Some(window) = wave.respawn_ms
+                    && (wave.required < 2
+                        || window == 0
+                        || window >= self.timeout_ms
+                        || wave.children_per_death.is_some())
+                {
+                    return false;
+                }
+                if let Some(count) = wave.children_per_death
+                    && (!(2..=8).contains(&count)
+                        || wave.required == 0
+                        || wave.required > 32
+                        || self.waves.get(i + 1).is_none_or(|next| {
+                            next.required != count * wave.required
+                                || next.required != next.monsters.len()
+                                || next.arrival.is_some()
+                                || next.delay_ms != 0
+                                || next.clear_within_ms.is_some()
+                                || next.respawn_ms.is_some()
+                        }))
+                {
+                    return false;
+                }
                 wave.delay_ms <= 180_000
                     && wave.arrival.is_none_or(pos)
                     && wave

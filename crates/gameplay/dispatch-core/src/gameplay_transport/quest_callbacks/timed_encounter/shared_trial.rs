@@ -1,5 +1,7 @@
 //! Core part of `gameplay_transport::quest_callbacks::timed_encounter::shared_trial`, moved unchanged from `oteryn-gameplay-dispatch`.
 
+pub mod reactions;
+
 use super::*;
 use std::collections::BTreeMap;
 use world_callbacks::Trial;
@@ -69,6 +71,7 @@ pub struct Run {
     pub next: usize,
     pub center: Position,
     pub spawned: Vec<ExactActorRef>,
+    pub reactions: reactions::Reactions,
     pub required: Vec<ExactActorRef>,
     pub victory: bool,
     pub failed: bool,
@@ -91,6 +94,7 @@ impl Run {
             next: 0,
             center: trial.arrival,
             spawned: Vec::new(),
+            reactions: reactions::Reactions::default(),
             required: Vec::new(),
             victory: false,
             failed: false,
@@ -113,7 +117,7 @@ impl Run {
             return false;
         }
         self.required.retain(|&required| required != actor);
-        if self.required.is_empty() {
+        if !self.react(actor, now) && self.required.is_empty() {
             if let Some(next) = self.trial.waves.get(self.next) {
                 self.due = after_ms(now, next.delay_ms);
                 self.poll_at = u64::MAX;

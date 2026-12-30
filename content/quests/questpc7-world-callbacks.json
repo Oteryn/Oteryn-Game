@@ -4780,7 +4780,8 @@
                       "floor": -14
                     }
                   }
-                ]
+                ],
+                "respawn_ms": 10000
               },
               {
                 "delay_ms": 5000,
@@ -5457,7 +5458,8 @@
                       "floor": -15
                     }
                   }
-                ]
+                ],
+                "children_per_death": 2
               },
               {
                 "delay_ms": 0,
@@ -5481,7 +5483,8 @@
                       "floor": -15
                     }
                   }
-                ]
+                ],
+                "children_per_death": 2
               },
               {
                 "delay_ms": 0,
@@ -5521,7 +5524,8 @@
                       "floor": -15
                     }
                   }
-                ]
+                ],
+                "children_per_death": 2
               },
               {
                 "delay_ms": 0,
@@ -5593,7 +5597,8 @@
                       "floor": -15
                     }
                   }
-                ]
+                ],
+                "children_per_death": 2
               },
               {
                 "delay_ms": 0,
