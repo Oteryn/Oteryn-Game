@@ -72,7 +72,7 @@
         ]
       },
       "outfit": null,
-      "achievement": null,
+      "achievement": "oteryn:achievement/snake_charmer",
       "reply": [
         "You have returned the three orb energies. The Fire-Feathered Sea Serpent's task is complete."
       ],

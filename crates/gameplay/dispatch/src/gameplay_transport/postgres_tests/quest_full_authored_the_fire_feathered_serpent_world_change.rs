@@ -275,6 +275,7 @@ async fn play(h: &Harness) -> TestResult {
     );
     assert!(!read().await?.states().contains_key(QUEST));
     let mind = || achievement_count(h, "oteryn:achievement/mind_the_step");
+    let charmer = || achievement_count(h, "oteryn:achievement/snake_charmer");
     let mut inventory = carried(h).await?;
     assert_eq!(orbs.len(), 3);
     for c in &orbs {
@@ -311,6 +312,7 @@ async fn play(h: &Harness) -> TestResult {
     )
     .await?;
     assert_eq!(mind().await?, 1);
+    assert_eq!(charmer().await?, 0);
     talk(&mut owner, &admitted, actor, 103, "hi").await?;
     assert_eq!(
         talk(&mut owner, &admitted, actor, 104, "mission").await?,
@@ -325,6 +327,7 @@ async fn play(h: &Harness) -> TestResult {
         inventory.insert(key.into(), 1);
     }
     assert_eq!(carried(h).await?, inventory);
+    assert_eq!(charmer().await?, 1);
     let after = state().await?;
     assert_eq!(after["stage"], 3);
     assert_eq!(after["condition"], true);
@@ -361,6 +364,7 @@ async fn play(h: &Harness) -> TestResult {
     .fetch_one(&h.pool)
     .await?;
     assert_eq!(completions, 1);
+    assert_eq!(charmer().await?, 1);
     assert_eq!(state().await?, after);
     assert_eq!(carried(h).await?, inventory);
     hunt(awake + 1..awake + reset, 3, 1).await?;
