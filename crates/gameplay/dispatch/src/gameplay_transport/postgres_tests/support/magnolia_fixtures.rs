@@ -10,6 +10,7 @@ use super::shards_research_fixtures::{enable_native_views, interact_from, quanti
 use super::{AdmittedSession, ComposedFreshAdmission, TestResult};
 use crate::foundation::{CommandId, CommandRef, ExactActorRef, OwnerDamageCommand};
 use crate::map::overlay::TilePos;
+use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::encounter::moonsnow::FLOCK;
 use oteryn_gameplay_quests::quest::world_callbacks::{Offering, Position};
 use oteryn_protocol_oteryn::world_object::{UseDisposition, decode_use_result};
 use oteryn_protocol_oteryn::world_spatial::StepDirection;
@@ -38,6 +39,11 @@ const SHAFT: Position = pos(33929, 32745, -9);
 const SHAFT_APPROACH: Position = pos(33929, 32746, -9);
 const NILAVARNA: Position = pos(33729, 32825, -6);
 pub(super) const ROUTE_SECTORS: [Position; 4] = [START, ROOM, WALL, NILAVARNA];
+
+pub(super) fn full_journey_capacity() -> usize {
+    // The journey retains its nine NPCs and earlier defeats alongside the live encounter.
+    16 + FLOCK.flock_limit
+}
 
 pub(super) fn world(
     native: &crate::content::native_gameplay::NativeGameplayState,
@@ -154,7 +160,6 @@ async fn suppress_reinforcement(
     admitted: &mut AdmittedSession,
 ) -> TestResult {
     use crate::map::view::MapFacts;
-    use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::encounter::moonsnow::FLOCK;
 
     let cell = |i: usize| -> TestResult<Position> {
         let (x, y) = FLOCK.flock_cells[i];
@@ -175,7 +180,7 @@ async fn suppress_reinforcement(
                 floor: at.floor,
             })
             .iter()
-            .any(|entry| entry.facts.appearance_id == 35500))
+            .any(|entry| entry.facts.appearance_id == FLOCK.portal))
     };
     owner.drain_quest_encounter_deadlines().await;
     let closed = cell(0)?;
