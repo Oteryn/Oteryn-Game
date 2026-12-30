@@ -114,7 +114,20 @@ pub(super) async fn exercise(
         .await?
         .position();
     assert_eq!(arrived.x, i32::from(exit.teleport.ok_or("transfer")?.x));
-    let [pipe] = classic_quests_fixtures::install(owner, a, ["oteryn:npc.strange_pipe_1"]).await?;
+    let next = row("hero-shared-horror-exit")?.teleport.ok_or("arrival")?;
+    let [pipe, third] = classic_quests_fixtures::install_with_offsets(
+        owner,
+        a,
+        ["oteryn:npc.strange_pipe_1", "oteryn:npc.strange_pipe_2"],
+        Some([
+            (0, 1),
+            (
+                i32::from(next.x) - arrived.x,
+                i32::from(next.y) - arrived.y + 1,
+            ),
+        ]),
+    )
+    .await?;
     classic_quests_fixtures::talk(owner, a, pipe, 22006, "hi").await?;
     classic_quests_fixtures::talk(owner, a, pipe, 22007, "bye").await?;
     owner.refresh_quest_session(a.game_session_id, false).await;
@@ -167,6 +180,59 @@ pub(super) async fn exercise(
         .await?
         .position();
     assert_eq!(arrived.x, i32::from(exit.teleport.ok_or("transfer")?.x));
+    classic_quests_fixtures::talk(owner, a, third, 23000, "hi").await?;
+    classic_quests_fixtures::talk(owner, a, third, 23001, "bye").await?;
+    owner.refresh_quest_session(a.game_session_id, false).await;
+    exercise_shared(owner, a, callbacks, "hero-shared-lava-entry").await?;
+    let Some(SharedTrial::Entry { group, trial }) =
+        &row("hero-shared-lava-entry")?.effects.shared_trial
+    else {
+        return Err("lava trial".into());
+    };
+    let mut command = 23002;
+    for round in &trial.waves {
+        wave(owner, group).await?;
+        for monster in round.monsters.iter().take(round.required) {
+            kill(owner, a, &monster.creature, command).await?;
+            command += 1;
+        }
+        advance(owner, 300_000).await?;
+    }
+    let exit = row("hero-shared-lava-exit")?;
+    let track = &exit.storage[0].track;
+    advance(owner, 25_000_000).await?;
+    assert_eq!(
+        value(owner, a, track).await?,
+        1,
+        "no premature automatic exit"
+    );
+    advance(owner, 5_000_000).await?;
+    let actor = a.runtime_actor.ok_or("actor")?;
+    let arrived = owner
+        .runtime
+        .lock()
+        .await
+        .read_actor_position(actor)
+        .map_err(debug)?;
+    let destination = exit.teleport.ok_or("lava exit")?;
+    assert_eq!(
+        (arrived.position().x, arrived.position().y),
+        (i32::from(destination.x), i32::from(destination.y)),
+        "automatic transfer"
+    );
+    assert_eq!(value(owner, a, track).await?, 2);
+    advance(owner, 30_000_000).await?;
+    assert_eq!(
+        owner
+            .runtime
+            .lock()
+            .await
+            .read_actor_position(actor)
+            .map_err(debug)?,
+        arrived,
+        "repeat cannot transfer twice"
+    );
+    assert_eq!(value(owner, a, track).await?, 2);
     let reward = row("hero-shared-reward")?;
     let at = reward.selector.position.ok_or("reward position")?;
     place(owner, a, Position { x: at.x - 1, ..at }).await?;
