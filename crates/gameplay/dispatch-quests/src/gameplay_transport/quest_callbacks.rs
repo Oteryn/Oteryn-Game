@@ -2055,7 +2055,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             );
             self.apply_spike_transform(callback, result, pending.session)
                 .await;
-            Box::pin(self.settle_recovered_scripts(&pending.callback, pending.cause, result)).await;
+            Box::pin(self.settle_recovered_step(&pending.callback, pending.cause, result)).await;
             if result != UseDisposition::Committed {
                 if self.has_pending_quest_callback(pending.session) {
                     return Err("callback_unsettled");

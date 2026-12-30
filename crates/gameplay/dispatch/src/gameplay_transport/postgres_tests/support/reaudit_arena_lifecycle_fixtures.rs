@@ -23,6 +23,8 @@ pub(super) enum Physical {
     FailedJoin,
     /// The runtime owners stay busy from the durable acceptance until Enter gives up.
     BusyInstall,
+    /// The owner of an accepted entry sends nothing more; the battle went on or not.
+    LateInstall(bool),
     DelayedObservation,
     PendingCorpseEffects,
     ThreeWaveCommandCatchup,
@@ -145,7 +147,10 @@ pub(super) fn physical_context(
         };
         let public_native = matches!(
             case,
-            Physical::PublicNativeWave | Physical::PublicNativeCombat | Physical::BusyInstall
+            Physical::PublicNativeWave
+                | Physical::PublicNativeCombat
+                | Physical::BusyInstall
+                | Physical::LateInstall(_)
         ) || join.is_some();
         // The public-wave and join cases use the donor hall. The combat case uses the
         // open arena bundle so line-of-sight remains available to the spell kits.
@@ -156,6 +161,7 @@ pub(super) fn physical_context(
                     | Physical::Source
                     | Physical::RotationRestart
                     | Physical::BusyInstall
+                    | Physical::LateInstall(_)
             );
         let mechanics_test_context = mechanics_test_context && !matches!(case, Physical::Source);
         let unqualified_pool = !mechanics_test_context && !public_native;
@@ -443,7 +449,10 @@ pub(super) fn physical_context(
             None
         };
         if matches!(case, Physical::BusyInstall) {
-            return assert_busy_install(&owner, &mut admitted).await;
+            return assert_busy_install(&owner, &mut admitted, None).await;
+        }
+        if let Physical::LateInstall(moved_on) = case {
+            return assert_busy_install(&owner, &mut admitted, Some(moved_on)).await;
         }
         if let Some(distance) = join {
             return assert_join_distance(
@@ -1571,6 +1580,7 @@ async fn assert_public_native_wave(
 async fn assert_busy_install(
     owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut crate::gameplay_transport::connection::AdmittedSession,
+    late: Option<bool>,
 ) -> TestResult {
     use crate::gameplay_transport::connection::FreshAdmissionAuthority;
     use oteryn_protocol_oteryn::arena as wire;
@@ -1609,6 +1619,39 @@ async fn assert_busy_install(
     held?;
     assert!(answer.is_none(), "Enter cannot confirm an unfinished entry");
     assert!(!drome.test_is_live(session));
+    if let Some(moved_on) = late {
+        let battle = {
+            let mut pending = drome.pending.lock().map_err(|_| "pending entries")?;
+            let entry = pending.get_mut(&session).ok_or("the accepted entry")?;
+            entry.staged = std::time::Instant::now()
+                .checked_sub(std::time::Duration::from_secs(600))
+                .ok_or("a time before")?;
+            entry.live.battle.clone()
+        };
+        if moved_on {
+            let mut battle = battle.lock().map_err(|_| "battle")?;
+            (battle.wave, battle.completed, battle.clears) = (5, 4, 5);
+            battle.preparing = false;
+        }
+        let other = crate::foundation::GameSessionId::decode(&id(94)).map_err(debug)?;
+        owner
+            .quests()
+            .settle_left_drome_entries(other)
+            .await
+            .ok_or("the entries of others")?;
+        assert!(drome.test_is_live(session), "the accepted entry plays");
+        assert!(owner.runtime.lock().await.is_tibiadrome(actor));
+        assert!(
+            drome
+                .pending
+                .lock()
+                .map_err(|_| "pending entries")?
+                .is_empty()
+        );
+        let battle = battle.lock().map_err(|_| "battle")?;
+        assert_eq!(battle.wave, if moved_on { 5 } else { 0 });
+        return Ok(());
+    }
     // The Enter had no connection, so no ingress owns its continuity: ask the owner itself.
     admitted.continuity.next_command_id += 1;
     let command = *admitted;
