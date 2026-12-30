@@ -21,9 +21,17 @@ async fn lock_and_read_clock(
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('civic:' || encode($1,'hex') || ':' || $2, 0))")
         .bind(world.as_bytes().as_slice()).bind(&election.key)
         .execute(&mut **tx).await?;
-    let now = sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint")
-        .fetch_one(&mut **tx).await?;
-    Ok((now, election.period(now).ok_or(DurabilityError::InvalidStoredState)?))
+    // Use one instant for both the fallback and the Berlin civil date.
+    // Adjacent saves need not be exactly 24 hours apart.
+    let (now, save_day): (i64, i64) = sqlx::query_as(
+        "SELECT floor(extract(epoch FROM instant))::bigint,
+                (game_server_save_day(instant) - DATE '1970-01-01')::bigint
+         FROM (SELECT clock_timestamp() AS instant) sampled",
+    )
+    .fetch_one(&mut **tx)
+    .await?;
+    let period = election.period(save_day).ok_or(DurabilityError::InvalidStoredState)?;
+    Ok((now, period))
 }
 
 pub(crate) async fn credit(
