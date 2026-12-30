@@ -46,7 +46,9 @@ use super::{LoadError, TileView, palette_appearance};
 use oteryn_gameplay_content::content::world_reward_claims::{
     BoundCell, is_fixed_native_reward_fixture,
 };
-use oteryn_protocol_oteryn::world_map::{MAX_BASE_ORDINAL, MapDefinition};
+use oteryn_protocol_oteryn::world_map::{
+    MAX_BASE_ORDINAL, MapDefinition, VIEW_HEIGHT, VIEW_WIDTH, floors_in_view,
+};
 use oteryn_world_bundle::bundle::{Family, Manifest, PaletteEntry, Sector, TerrainKind};
 use oteryn_world_bundle::sector::Attrs;
 mod source_bindings;
@@ -302,6 +304,41 @@ impl BundleFacts {
         )
     }
 
+    /// The placements of every tile that a client inside `bounds` sees. The private map keeps
+    /// the whole base map, so a tile past the bounds is still in the window, and a compact id
+    /// shared by several palette rows has no facts without its placement.
+    fn viewed_placements(&self, bounds: [i32; 6]) -> Vec<(u64, Placement)> {
+        let floor = |z: i32| i16::try_from(z).ok().and_then(floors_in_view);
+        let (Some(top), Some(bottom)) = (floor(bounds[4]), floor(bounds[5])) else {
+            return Vec::new();
+        };
+        // A window is shifted by one tile for each floor away from the player's.
+        let shift = i32::from(*bottom.end() - *top.start());
+        let (across, down) = (VIEW_WIDTH + shift, VIEW_HEIGHT + shift);
+        let edge = |at: i32| at.clamp(0, i32::from(u16::MAX)) as u16;
+        let (first_y, last_y) = (edge(bounds[1] - down), edge(bounds[3] + down));
+        let mut placements = Vec::new();
+        // Keys ascend by x, then y, so each column is one contiguous range.
+        for x in edge(bounds[0] - across)..=edge(bounds[2] + across) {
+            let at = |y, floor| TilePos { x, y, floor };
+            let (Some(low), Some(high)) = (
+                view::placement_key(at(first_y, 0), 0),
+                view::placement_key(at(last_y, -15), MAX_BASE_ORDINAL),
+            ) else {
+                continue;
+            };
+            let start = self.placements.partition_point(|(key, _)| *key < low);
+            let end = self.placements.partition_point(|(key, _)| *key <= high);
+            let column = self.placements[start..end].iter().filter(|(key, _)| {
+                view::placement_of(*key).is_some_and(|(pos, _)| {
+                    (*top.start()..=*bottom.end()).contains(&-i16::from(pos.floor))
+                })
+            });
+            placements.extend(column.cloned());
+        }
+        placements
+    }
+
     /// Share immutable palette identities, copying only this bounded activity's
     /// placement provenance. Scope-ephemeral facts always start empty.
     pub(super) fn activity_copy(&self, bounds: [i32; 6]) -> Self {
@@ -314,29 +351,7 @@ impl BundleFacts {
                 && bounds[4] <= z
                 && z <= bounds[5]
         };
-        let mut placements = Vec::new();
-        for z in bounds[4]..=bounds[5] {
-            for y in bounds[1]..=bounds[3] {
-                for x in bounds[0]..=bounds[2] {
-                    let (Ok(x), Ok(y), Ok(floor)) =
-                        (u16::try_from(x), u16::try_from(y), i8::try_from(-z))
-                    else {
-                        continue;
-                    };
-                    let pos = TilePos { x, y, floor };
-                    let (Some(low), Some(high)) = (
-                        view::placement_key(pos, 0),
-                        view::placement_key(pos, MAX_BASE_ORDINAL),
-                    ) else {
-                        continue;
-                    };
-                    let start = self.placements.partition_point(|(key, _)| *key < low);
-                    let end = self.placements.partition_point(|(key, _)| *key <= high);
-                    placements.extend_from_slice(&self.placements[start..end]);
-                }
-            }
-        }
-        placements.sort_unstable_by_key(|(key, _)| *key);
+        let placements = self.viewed_placements(bounds);
         Self {
             palette: self.palette.clone(),
             movement_definitions: self.movement_definitions.clone(),

@@ -3620,7 +3620,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                     .iter()
                     .map(|(callback, _)| *callback)
                     .collect::<Vec<_>>();
-                let mut tracks = state.read_tracks(catalogue)?;
+                let mut tracks = std::sync::Arc::unwrap_or_clone(state.read_tracks(catalogue)?);
                 if let Some(pin) = state.states().get(&candidates[0].quest)
                     && let Some(defaults) =
                         oteryn_gameplay_quests::quest::npc_rules::legacy_defaults(

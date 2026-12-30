@@ -261,6 +261,20 @@ pub(crate) fn candidates(
         .collect()
 }
 
+/// How soon a check that found a login without a player count yet asks again. The whole check
+/// runs again, so it must not take the holder from that login every second.
+const ACTIVITY_RETRY_MS: i64 = 5_000;
+
+/// A check refused by a busy holder repeats every second, and the holder gives an overdue
+/// background pass its turn after ten seconds. Only a longer refusal is a failure.
+const REFUSED_CHECK_REPORT_MS: i64 = 15_000;
+
+/// Whether the busy holder has refused the check for so short a time that it is only late.
+fn check_is_late(refused_since: &mut Option<i64>, now_ms: i64) -> bool {
+    let since = *refused_since.get_or_insert(now_ms);
+    (0..REFUSED_CHECK_REPORT_MS).contains(&now_ms.saturating_sub(since))
+}
+
 /// A failing check repeats every turn of the loop, so each distinct failure is named once.
 fn raid_check_failed(last: &mut Option<(&'static str, String)>, step: &'static str, error: String) {
     let failure = Some((step, error));
@@ -327,6 +341,7 @@ pub(super) async fn run(
     let mut next_seasonal_check = 0_i64;
     let mut previous_season = Vec::new();
     let mut last_failure = None;
+    let mut refused_since = None;
     loop {
         let now_ms = i64::try_from(oteryn_error_codes::unix_ms()).unwrap_or(i64::MAX);
         if let Some(sites) = robbery_sites {
@@ -366,6 +381,7 @@ pub(super) async fn run(
                 }
             };
             let pass = pass(Worker::Raid, "raid_schedule_pass", None);
+            let mut late = false;
             let succeeded = match candidates(&catalogue, &scheduler, now_ms, bundle_digest) {
                 Err(error) => {
                     raid_check_failed(&mut last_failure, "candidates", error.to_string());
@@ -388,7 +404,7 @@ pub(super) async fn run(
                     {
                         Ok(outcome) => {
                             next_check = now_ms.saturating_add(if outcome.retry_activity {
-                                1_000
+                                ACTIVITY_RETRY_MS
                             } else {
                                 CHECK_INTERVAL_MS
                             });
@@ -400,6 +416,13 @@ pub(super) async fn run(
                             }
                             true
                         }
+                        Err(error)
+                            if error.is_holder_unavailable()
+                                && check_is_late(&mut refused_since, now_ms) =>
+                        {
+                            late = true;
+                            false
+                        }
                         Err(error) => {
                             raid_check_failed(&mut last_failure, "check", error.to_string());
                             false
@@ -409,15 +432,18 @@ pub(super) async fn run(
             };
             if succeeded {
                 last_failure = None;
+                refused_since = None;
             }
-            pass.finish_after(
-                succeeded,
-                Duration::from_millis(
-                    u64::try_from(next_check.saturating_sub(now_ms))
-                        .unwrap_or(0)
-                        .max(1_000),
-                ),
+            let delay = Duration::from_millis(
+                u64::try_from(next_check.saturating_sub(now_ms))
+                    .unwrap_or(0)
+                    .max(1_000),
             );
+            if late {
+                pass.defer(delay);
+            } else {
+                pass.finish_after(succeeded, delay);
+            }
         }
         if super::cancellation::first(tokio::time::sleep(Duration::from_secs(1)), stop.cancelled())
             .await
@@ -437,6 +463,20 @@ mod tests {
         bytes[6] = 0x70;
         bytes[8] = 0x80;
         Ok(WorldId::decode(&bytes)?)
+    }
+
+    #[test]
+    fn a_refused_check_is_late_until_the_overdue_turn_has_passed() {
+        let mut refused_since = None;
+        assert!(check_is_late(&mut refused_since, 1_000));
+        assert!(check_is_late(&mut refused_since, 1_000 + 11_000));
+        assert!(!check_is_late(
+            &mut refused_since,
+            1_000 + REFUSED_CHECK_REPORT_MS
+        ));
+        // A check that ran starts the count again.
+        refused_since = None;
+        assert!(check_is_late(&mut refused_since, 60_000));
     }
 
     #[test]
