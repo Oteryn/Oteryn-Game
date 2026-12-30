@@ -37,7 +37,7 @@ pub(super) struct View {
     pub amount: Entity,
 }
 
-const LEFT: f32 = 180.;
+const LEFT: f32 = 168.;
 /// The marks in OTClient's order, where NPCs and houses stand between the player's icons.
 const ORDER: [u8; MARKS as usize] = [
     0, 1, 2, 3, 4, QUEST, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, PERSONAL, 15, 16, 17, 18, 19,
@@ -150,7 +150,7 @@ impl Build<'_, '_, '_> {
                     flex_shrink: 0.,
                     flex_direction: FlexDirection::Column,
                     border: px(1.).all(),
-                    padding: UiRect::axes(px(9.), px(0.)),
+                    padding: UiRect::axes(px(7.), px(0.)),
                     ..default()
                 },
                 BorderColor {
@@ -478,7 +478,7 @@ pub(super) fn build(
             flex_grow: 1.,
             flex_basis: px(0.),
             min_height: px(0.),
-            column_gap: px(10.),
+            column_gap: px(7.),
             ..default()
         },
     );

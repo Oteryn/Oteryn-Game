@@ -236,6 +236,13 @@ pub(super) fn render(
     if tab == Tab::Badges && panel.badges.is_some() {
         badge_filters(commands, skin, content, control, panel);
     }
+    // The lines of a table lie close together and reach the frame.
+    let table = matches!(
+        tab,
+        Tab::Items
+            | Tab::KillCredits
+            | Tab::Character(CharacterTab::RecentDeaths | CharacterTab::RecentPvpKills)
+    ) && !(tab == Tab::Items && scene.grid);
     let rows = commands
         .spawn((
             ScrollArea,
@@ -245,9 +252,9 @@ pub(super) fn render(
                 width: percent(100.),
                 min_height: px(0.),
                 flex_grow: 1.,
-                padding: UiRect::all(px(6.)),
+                padding: UiRect::all(px(if table { 1. } else { 5. })),
                 flex_direction: FlexDirection::Column,
-                row_gap: px(5.),
+                row_gap: px(if table { 0. } else { 5. }),
                 overflow: Overflow::scroll(),
                 ..default()
             },
@@ -505,8 +512,8 @@ fn looks(draw: &mut Draw, rows: Entity, tab: Tab, panel: &CyclopediaCharacterPan
             display: Display::Grid,
             width: percent(100.),
             grid_template_columns: vec![RepeatedGridTrack::flex(3, 1.)],
-            column_gap: px(6.),
-            row_gap: px(6.),
+            column_gap: px(5.),
+            row_gap: px(5.),
             flex_shrink: 0.,
             ..default()
         },
@@ -518,7 +525,8 @@ fn looks(draw: &mut Draw, rows: Entity, tab: Tab, panel: &CyclopediaCharacterPan
                 flex_direction: FlexDirection::Column,
                 align_items: AlignItems::Center,
                 min_width: px(0.),
-                padding: px(3.).all(),
+                min_height: px(111.),
+                padding: px(3.).all().with_top(px(11.)),
                 ..default()
             },
         );
@@ -528,14 +536,22 @@ fn looks(draw: &mut Draw, rows: Entity, tab: Tab, panel: &CyclopediaCharacterPan
         draw.commands.spawn((
             artwork::Portrait(entry.look_type),
             Node {
-                width: px(96.),
-                height: px(96.),
+                width: px(64.),
+                height: px(64.),
+                margin: UiRect::bottom(px(6.)),
                 flex_shrink: 0.,
                 ..default()
             },
             ChildOf(card),
         ));
-        draw.cell(card, name, percent(100.), value_ink());
+        let name = draw.text(card, name, value_ink());
+        draw.commands.entity(name).try_insert((
+            TextLayout::justify(Justify::Center),
+            Node {
+                max_width: percent(100.),
+                ..default()
+            },
+        ));
     }
     !entries.is_empty()
 }

@@ -21,6 +21,9 @@ pub(super) const PLACES: [Location; 4] = [
     Location::Inbox,
 ];
 
+/// The width of the last column.
+const AMOUNT: f32 = 131.;
+
 pub(super) fn editor(commands: &mut Commands, skins: &Skins, search: &str) -> Entity {
     let mut text = bevy::text::EditableText::new(search);
     text.max_characters = Some(filtered::MAX_SEARCH_BYTES);
@@ -55,7 +58,8 @@ pub(super) fn filters(
         Node {
             width: percent(100.),
             flex_shrink: 0.,
-            padding: UiRect::axes(px(5.), px(4.)),
+            min_height: px(49.),
+            padding: UiRect::axes(px(7.), px(4.)),
             column_gap: px(10.),
             align_items: AlignItems::Center,
             ..default()
@@ -64,21 +68,40 @@ pub(super) fn filters(
     draw.commands
         .entity(bar)
         .try_insert(source::frame(draw.skins.inset.clone(), [1.; 4]));
+    let places = draw.node(
+        bar,
+        Node {
+            display: Display::Grid,
+            grid_template_columns: RepeatedGridTrack::auto(3),
+            grid_template_rows: RepeatedGridTrack::px(2, 20.),
+            align_items: AlignItems::Center,
+            column_gap: px(20.),
+            ..default()
+        },
+    );
     let labels = [
         localized("Inventory", "Ekwipunek"),
         localized("Depot", "Depozyt"),
         localized("Supply Stash", "Schowek"),
         localized("Inbox", "Skrzynka"),
     ];
-    for ((place, label), checked) in PLACES.into_iter().zip(labels).zip(scene.checked) {
-        let choice = check_box(draw.commands, draw.skins, bar, label, checked);
+    // The stash stands under the depot.
+    let cells = [(1, 1), (2, 1), (2, 2), (3, 1)];
+    let shown = PLACES.into_iter().zip(labels).zip(scene.checked);
+    for (((place, label), checked), (column, line)) in shown.zip(cells) {
+        let choice = check_box(draw.commands, draw.skins, places, label, checked);
         draw.commands
             .entity(choice)
             .try_insert(Control {
                 kind: Kind::HoldingsLocation(place),
                 ..control
             })
-            .observe(place_switched);
+            .observe(place_switched)
+            .entry::<Node>()
+            .and_modify(move |mut node| {
+                node.grid_column = GridPlacement::start(column);
+                node.grid_row = GridPlacement::start(line);
+            });
         if disabled {
             draw.commands.entity(choice).try_insert(InteractionDisabled);
         }
@@ -120,7 +143,7 @@ pub(super) fn filters(
         Node {
             width: percent(100.),
             flex_shrink: 0.,
-            justify_content: JustifyContent::FlexEnd,
+            justify_content: JustifyContent::Center,
             ..default()
         },
     );
@@ -184,9 +207,9 @@ pub(super) fn rows(
         grid(draw, parent, items, &rows);
         return true;
     }
-    let head = draw.table_row(parent, 1, px(18.));
+    let head = draw.table_row(parent, 1, px(16.));
     draw.cell(head, localized("Name", "Nazwa"), Val::Auto, grey(247));
-    draw.cell(head, localized("Amount", "Ilość"), px(80.), grey(247));
+    draw.cell(head, localized("Amount", "Ilość"), px(AMOUNT), grey(247));
     for (index, (row, amount)) in rows.into_iter().enumerate() {
         let line = draw.table_row(parent, index, px(36.));
         let shown = Tile {
@@ -196,7 +219,7 @@ pub(super) fn rows(
         tile(draw.commands, draw.skins, line, shown);
         let name = name(items, &row.definition);
         draw.cell(line, name, Val::Auto, value_ink());
-        draw.cell(line, comma(amount), px(80.), value_ink());
+        draw.cell(line, comma(amount), px(AMOUNT), value_ink());
     }
     true
 }

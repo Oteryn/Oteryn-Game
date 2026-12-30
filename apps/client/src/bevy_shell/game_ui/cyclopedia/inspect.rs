@@ -1,7 +1,7 @@
 //! The profile page with the equipment, and the tables of deaths and kills.
 use super::{
     CharacterTab, Control, CyclopediaCharacterPanel, Kind, Tab,
-    draw::{Draw, grey, value_ink},
+    draw::{Draw, grey, label_ink, value_ink},
     holdings,
     widgets::{Scene, localized, sized_button},
 };
@@ -9,20 +9,45 @@ use crate::bevy_shell::game_ui::parts::{HoverText, Picture, Tile, picture, tile}
 use bevy::prelude::*;
 use oteryn_client_runtime::cyclopedia_character::KillStatus;
 use oteryn_client_ui::{cyclopedia_character as model, house::format_ownership_date};
+use oteryn_client_ui_bevy as source;
 
-/// The left and top of every slot in the 140x148 panel, by slot number; the backpack is last.
+/// The left and top of every slot in the 106x142 panel, by slot number; the backpack is last.
 const SLOTS: [(Option<u8>, f32, f32); 10] = [
-    (Some(1), 53., 3.),
-    (Some(2), 14., 16.),
-    (Some(3), 53., 40.),
-    (Some(4), 92., 53.),
-    (Some(5), 14., 53.),
-    (Some(6), 53., 77.),
-    (Some(7), 53., 114.),
-    (Some(8), 14., 90.),
-    (Some(9), 92., 90.),
-    (None, 92., 16.),
+    (Some(1), 36., 0.),
+    (Some(2), 0., 18.),
+    (Some(3), 36., 36.),
+    (Some(4), 72., 54.),
+    (Some(5), 0., 54.),
+    (Some(6), 36., 72.),
+    (Some(7), 36., 108.),
+    (Some(8), 0., 90.),
+    (Some(9), 72., 90.),
+    (None, 72., 18.),
 ];
+
+/// A label that ends in the middle of the page's left half, and its value beside it.
+fn fact(draw: &mut Draw, parent: Entity, label: &str, value: &str) {
+    let row = draw.node(
+        parent,
+        Node {
+            width: percent(100.),
+            flex_shrink: 0.,
+            column_gap: px(7.),
+            ..default()
+        },
+    );
+    let place = draw.node(
+        row,
+        Node {
+            width: px(145.),
+            flex_shrink: 0.,
+            justify_content: JustifyContent::FlexEnd,
+            ..default()
+        },
+    );
+    draw.text(place, label, label_ink());
+    draw.text(row, value, value_ink());
+}
 
 /// The equipment or the outfit with its two buttons, and what is known about the character.
 pub(super) fn profile(
@@ -41,7 +66,7 @@ pub(super) fn profile(
         parent,
         Node {
             width: percent(100.),
-            height: px(150.),
+            height: px(142.),
             flex_shrink: 0.,
             column_gap: px(5.),
             ..default()
@@ -50,8 +75,8 @@ pub(super) fn profile(
     let panel_node = draw.node(
         top,
         Node {
-            width: px(140.),
-            height: px(148.),
+            width: px(106.),
+            height: px(142.),
             flex_shrink: 0.,
             justify_content: JustifyContent::Center,
             align_items: AlignItems::Center,
@@ -62,7 +87,7 @@ pub(super) fn profile(
         draw.commands
             .entity(panel_node)
             .try_insert(Name::new("cyclopedia.outfit"));
-        picture(draw.commands, draw.skins, panel_node, &facts.outfit(), 128.);
+        picture(draw.commands, draw.skins, panel_node, &facts.outfit(), 106.);
     } else {
         draw.commands
             .entity(panel_node)
@@ -122,19 +147,39 @@ pub(super) fn profile(
             .entity(button)
             .try_insert(HoverText(label.into()))
             .entry::<Node>()
-            .and_modify(|mut node| node.height = px(34.));
+            .and_modify(move |mut node| {
+                node.height = px(34.);
+                // The two buttons stand 2 px apart.
+                node.margin.left = px(if kind == Kind::Wheel { -3. } else { 0. });
+            });
         picture(draw.commands, draw.skins, button, &icon, 24.);
     }
     let heading = localized("You are inspecting", "Oglądasz");
     draw.text(parent, format!("{heading}: {}", profile.name), grey(247));
+    let parent = draw.node(
+        parent,
+        Node {
+            width: percent(100.),
+            min_height: px(100.),
+            flex_grow: 1.,
+            flex_shrink: 0.,
+            padding: px(8.).all(),
+            flex_direction: FlexDirection::Column,
+            row_gap: px(9.),
+            ..default()
+        },
+    );
+    draw.commands
+        .entity(parent)
+        .try_insert(source::frame(draw.skins.inset.clone(), [1.; 4]));
     if let Some(level) = facts.level {
         let label = localized("Level", "Poziom");
-        draw.pair(parent, label, level.to_string(), value_ink());
+        fact(draw, parent, label, &level.to_string());
     }
     let vocation = facts.vocation_title();
     if !vocation.is_empty() {
         let label = localized("Vocation", "Profesja");
-        draw.pair(parent, label, vocation, value_ink());
+        fact(draw, parent, label, vocation);
     }
     if profile.equipment.is_empty() {
         draw.text(

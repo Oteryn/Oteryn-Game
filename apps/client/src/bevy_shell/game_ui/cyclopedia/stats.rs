@@ -1,7 +1,7 @@
 //! The character stats page and what the client knows about its own character.
 use super::{
     Control, CyclopediaCharacterPanel, Kind,
-    draw::{Draw, grey, label_ink, value_ink},
+    draw::{Draw, grey, value_ink},
     rows,
     widgets::{Scene, localized, sized_button},
 };
@@ -115,6 +115,18 @@ fn signed(value: i64) -> String {
     }
 }
 
+/// Lines of 13 px stand 20 px apart.
+const LINE_GAP: f32 = 7.;
+
+/// The bar 2 px under the line above it.
+fn gauge(draw: &mut Draw, column: Entity, part: (u64, u64), color: Color) {
+    let bar = draw.bar(column, part, color);
+    draw.commands
+        .entity(bar)
+        .entry::<Node>()
+        .and_modify(|mut node| node.margin.top = px(2. - LINE_GAP));
+}
+
 fn half(draw: &mut Draw, columns: Entity) -> Entity {
     let column = draw.column(columns, Val::Auto);
     draw.commands
@@ -124,6 +136,7 @@ fn half(draw: &mut Draw, columns: Entity) -> Entity {
             node.flex_grow = 1.;
             node.flex_basis = px(0.);
             node.min_width = px(0.);
+            node.row_gap = px(LINE_GAP);
         });
     column
 }
@@ -147,7 +160,7 @@ pub(super) fn general(
         Node {
             width: percent(100.),
             flex_shrink: 0.,
-            column_gap: px(8.),
+            column_gap: px(4.),
             ..default()
         },
     );
@@ -162,7 +175,11 @@ pub(super) fn general(
         grey(20),
     );
     let right = half(draw, columns);
-    draw.text(right, localized("Skills", "Umiejętności"), grey(247));
+    let title = draw.text(right, localized("Skills", "Umiejętności"), grey(247));
+    draw.commands
+        .entity(title)
+        .entry::<Node>()
+        .and_modify(|mut node| node.align_self = AlignSelf::Center);
     for (index, card) in cards.into_iter().enumerate() {
         let (label, value) = rows::card(card);
         match index {
@@ -170,7 +187,7 @@ pub(super) fn general(
                 draw.pair(left, label, value, value_ink());
                 if let Some(skills) = &facts.skills {
                     let part = (u64::from(skills.level_percent), 10_000);
-                    draw.bar(left, part, Color::srgb_u8(192, 0, 0));
+                    gauge(draw, left, part, Color::srgb_u8(192, 0, 0));
                 }
             }
             1 => {
@@ -201,12 +218,17 @@ pub(super) fn general(
                     .unwrap_or(u64::from(stats.stamina_minutes));
                 let value = format!("{}:{:02}", minutes / 60, minutes % 60);
                 draw.pair(left, label, value, value_ink());
-                draw.bar(left, (minutes.min(STAMINA), STAMINA), stamina_ink(minutes));
+                gauge(
+                    draw,
+                    left,
+                    (minutes.min(STAMINA), STAMINA),
+                    stamina_ink(minutes),
+                );
             }
             13 => {
                 draw.pair(left, label, value, value_ink());
                 let minutes = u64::from(stats.offline_training_minutes).min(TRAINING);
-                draw.bar(left, (minutes, TRAINING), Color::srgb_u8(192, 0, 0));
+                gauge(draw, left, (minutes, TRAINING), Color::srgb_u8(192, 0, 0));
             }
             _ => {
                 draw.pair(left, label, value, value_ink());
@@ -304,10 +326,17 @@ fn skill(
         ),
         None => (value, grey(187)),
     };
+    let line = draw.pair(right, label, value, ink);
+    draw.commands
+        .entity(line)
+        .try_insert(Name::new("cyclopedia.skill"));
+    // The icon stands beside the bar.
     let row = draw.node(
         right,
         Node {
             width: percent(100.),
+            height: px(9.),
+            margin: UiRect::top(px(2. - LINE_GAP)),
             flex_shrink: 0.,
             column_gap: px(5.),
             align_items: AlignItems::Center,
@@ -332,14 +361,12 @@ fn skill(
             .entity(icon)
             .try_insert(ImageNode::new(image.clone()));
     }
-    let label = draw.text(row, label, label_ink());
-    draw.commands
-        .entity(label)
-        .entry::<Node>()
-        .and_modify(|mut node| node.flex_grow = 1.);
-    draw.text(row, value, ink);
     if let Some(progress) = skills.and_then(|skills| skills.trained.skills.get(family)) {
         let part = (u64::from(progress.percent), 10_000);
-        draw.bar(right, part, Color::srgb_u8(0, 192, 0));
+        let bar = draw.bar(row, part, Color::srgb_u8(0, 192, 0));
+        draw.commands
+            .entity(bar)
+            .entry::<Node>()
+            .and_modify(|mut node| node.flex_shrink = 1.);
     }
 }

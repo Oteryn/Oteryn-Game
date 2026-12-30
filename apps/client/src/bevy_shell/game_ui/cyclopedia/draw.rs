@@ -66,8 +66,8 @@ impl Draw<'_, '_, '_> {
         self.text(row, value, ink);
         row
     }
-    /// The 5 px bar under a line of the statistics.
-    pub fn bar(&mut self, parent: Entity, part: (u64, u64), color: Color) {
+    /// The 5 px bar of a line of the statistics.
+    pub fn bar(&mut self, parent: Entity, part: (u64, u64), color: Color) -> Entity {
         let bar = crate::bevy_shell::game_ui::parts::progress(
             self.commands,
             self.skins,
@@ -80,6 +80,7 @@ impl Draw<'_, '_, '_> {
             .entity(bar)
             .entry::<Node>()
             .and_modify(|mut node| node.height = px(5.));
+        bar
     }
     /// A line of a table: every other one is lighter.
     pub fn table_row(&mut self, parent: Entity, index: usize, height: Val) -> Entity {

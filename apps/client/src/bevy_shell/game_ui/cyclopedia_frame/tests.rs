@@ -95,7 +95,7 @@ fn every_tab_opens_in_the_same_window() -> TestResult {
             assert!(
                 place
                     .size()
-                    .abs_diff_eq(Vec2::new(700., 560.) * scale, 0.01),
+                    .abs_diff_eq(Vec2::new(700., 538.) * scale, 0.01),
                 "{size:?}: {place:?}"
             );
             let button = |app: &mut App| button_captioned(app, "Back");
@@ -140,6 +140,47 @@ fn every_tab_opens_in_the_same_window() -> TestResult {
             open(&mut client)?;
             let (entity, _) = client.shown("Back", button)?;
             assert!(!back(&client, entity), "the closed window kept its history");
+        }
+        Ok(())
+    })
+}
+
+#[test]
+fn the_window_and_its_character_tab_have_the_sizes_of_the_original() -> TestResult {
+    use super::super::market::tests::window_sizes::{SCREENS, measures, place, texts_fit};
+    scenario(|| {
+        for size in SCREENS {
+            let mut client = Client::new(size, |_, outbox| {
+                outbox.bevy_journal_spellbook_select();
+                Ok(())
+            })?;
+            open(&mut client)?;
+            client.shown(WINDOW, |app| named(app, WINDOW))?;
+            let app = &mut client.app;
+            measures(app, WINDOW, [700., 538.])?;
+            measures(app, "cyclopedia.strip", [668., 36.])?;
+            measures(app, "cyclopedia.body", [668., 415.])?;
+            measures(app, "cyclopedia.footer", [668., 20.])?;
+            measures(app, "cyclopedia.tabs", [164., 415.])?;
+            measures(app, "cyclopedia.header", [164., 123.])?;
+            measures(app, "cyclopedia.menu", [164., 287.])?;
+            measures(app, "cyclopedia.page", [494., 415.])?;
+            let window = place(app, WINDOW)?;
+            let strip = place(app, "cyclopedia.strip")?;
+            let body = place(app, "cyclopedia.body")?;
+            let footer = place(app, "cyclopedia.footer")?;
+            for (what, found, wanted) in [
+                ("the left edge", strip.min.x - window.min.x, 16.),
+                ("the top edge", strip.min.y - window.min.y, 29.),
+                ("below the tabs", body.min.y - strip.max.y, 5.),
+                ("above the footer", footer.min.y - body.max.y, 17.),
+                ("the bottom edge", window.max.y - footer.max.y, 16.),
+            ] {
+                assert!((found - wanted).abs() <= 1., "{what}: {found}");
+            }
+            for part in ["cyclopedia.strip", "cyclopedia.tabs", "cyclopedia.footer"] {
+                texts_fit(app, part)?;
+            }
         }
         Ok(())
     })

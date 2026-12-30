@@ -162,7 +162,7 @@ NewMainWindow
   size: 780 537
 NewMainWindow
   id: cyclopedia
-  size: 700 560
+  size: 700 538
 NewMainWindow
   id: market
   size: 1000 645
@@ -254,7 +254,7 @@ UIWidget
       anchors.centerIn: parent
 MainWindow
   id: bossWindow
-  size: 700 560
+  size: 700 538
   UIWidget
     id: bossCard
     size: 159 151

@@ -70,14 +70,12 @@ fn character_tabs_fit_three_rows_without_a_wider_active_button() -> TestResult {
         }
     }
     assert!(Tab::ALL.iter().all(|tab| choices.contains(tab)));
-    // Categories are 148 px wide and subcategories 138 px, the open one too.
+    // Categories and subcategories are 150 px wide, the open one too.
     assert!(
-        widths
-            .iter()
-            .all(|(_, width)| [px(148.), px(138.)].contains(width)),
+        widths.iter().all(|(_, width)| *width == px(150.)),
         "{widths:?}"
     );
-    assert!(widths.contains(&(true, px(138.))), "{widths:?}");
+    assert!(widths.contains(&(true, px(150.))), "{widths:?}");
     Ok(())
 }
 

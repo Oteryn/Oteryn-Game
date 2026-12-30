@@ -9,7 +9,10 @@ fn cyclopedia_profile_shows_confirmed_identity_equipment_and_badges_together() -
         &mut app,
         Kind::Tab(Tab::Character(CharacterTab::Inspection)),
     )?;
-    assert_eq!(command(&outbox, &mut commands)?.payload, profile::request(None));
+    assert_eq!(
+        command(&outbox, &mut commands)?.payload,
+        profile::request(None)
+    );
     response(
         &outbox,
         profile::Profile {
@@ -159,7 +162,10 @@ fn cyclopedia_familiars_browse_shared_pages_and_keep_server_look_ids() -> TestRe
     response(&outbox, vec![]);
     app.update();
     click(&mut app, Kind::Tab(Tab::Familiars))?;
-    assert_eq!(command(&outbox, &mut commands)?.payload, gallery::request(0));
+    assert_eq!(
+        command(&outbox, &mut commands)?.payload,
+        gallery::request(0)
+    );
     response(
         &outbox,
         gallery::Page {
@@ -183,7 +189,10 @@ fn cyclopedia_familiars_browse_shared_pages_and_keep_server_look_ids() -> TestRe
             .any(|row| row.contains("No confirmed familiars on this appearance page"))
     );
     click(&mut app, Kind::Next)?;
-    assert_eq!(command(&outbox, &mut commands)?.payload, gallery::request(24));
+    assert_eq!(
+        command(&outbox, &mut commands)?.payload,
+        gallery::request(24)
+    );
     response(
         &outbox,
         gallery::Page {
@@ -214,7 +223,10 @@ fn cyclopedia_familiars_browse_shared_pages_and_keep_server_look_ids() -> TestRe
         .any(|(control, disabled)| control.kind == Kind::Next && disabled.is_some());
     assert!(next_disabled);
     click(&mut app, Kind::Previous)?;
-    assert_eq!(command(&outbox, &mut commands)?.payload, gallery::request(0));
+    assert_eq!(
+        command(&outbox, &mut commands)?.payload,
+        gallery::request(0)
+    );
     Ok(())
 }
 
@@ -254,8 +266,8 @@ fn srvcat_holdings_search_location_and_pages_use_named_server_results() -> TestR
     );
     app.update();
     click(&mut app, Kind::Next)?;
-    let next =
-        filtered::Query::decode(&command(&outbox, &mut commands)?.payload).map_err(|e| format!("{e:?}"))?;
+    let next = filtered::Query::decode(&command(&outbox, &mut commands)?.payload)
+        .map_err(|e| format!("{e:?}"))?;
     assert_eq!(next.offset, 24);
     let row = Row {
         definition: "oteryn:item.tibia.i3031".into(),
@@ -277,8 +289,8 @@ fn srvcat_holdings_search_location_and_pages_use_named_server_results() -> TestR
     app.update();
     assert!(texts(&mut app).iter().any(|text| text == "gold coin: 7"));
     type_holdings_search(&mut app, "GoLd")?;
-    let query =
-        filtered::Query::decode(&command(&outbox, &mut commands)?.payload).map_err(|e| format!("{e:?}"))?;
+    let query = filtered::Query::decode(&command(&outbox, &mut commands)?.payload)
+        .map_err(|e| format!("{e:?}"))?;
     assert_eq!(
         (query.offset, query.search.as_str(), query.location),
         (0, "GoLd", Some(Location::Inventory))
@@ -297,15 +309,15 @@ fn srvcat_holdings_search_location_and_pages_use_named_server_results() -> TestR
     app.update();
     // Two places are asked for together and added up here.
     click(&mut app, Kind::HoldingsLocation(Location::Stash))?;
-    let query =
-        filtered::Query::decode(&command(&outbox, &mut commands)?.payload).map_err(|e| format!("{e:?}"))?;
+    let query = filtered::Query::decode(&command(&outbox, &mut commands)?.payload)
+        .map_err(|e| format!("{e:?}"))?;
     assert_eq!((query.search.as_str(), query.location), ("GoLd", None));
     response(&outbox, found);
     app.update();
     assert!(texts(&mut app).iter().any(|text| text == "gold coin: 12"));
     click(&mut app, Kind::HoldingsLocation(Location::Inventory))?;
-    let query =
-        filtered::Query::decode(&command(&outbox, &mut commands)?.payload).map_err(|e| format!("{e:?}"))?;
+    let query = filtered::Query::decode(&command(&outbox, &mut commands)?.payload)
+        .map_err(|e| format!("{e:?}"))?;
     assert_eq!(
         (query.offset, query.search.as_str(), query.location),
         (0, "GoLd", Some(Location::Stash))
@@ -527,7 +539,12 @@ async fn holdings_scenario(edit_back: bool) -> TestResult {
     for (action, offset, search, location) in [
         (Kind::Tab(Tab::Items), 0, "", inventory),
         (Kind::HoldingsLocation(Location::Stash), 0, "gold", None),
-        (Kind::HoldingsLocation(Location::Inventory), 0, "gold", stash),
+        (
+            Kind::HoldingsLocation(Location::Inventory),
+            0,
+            "gold",
+            stash,
+        ),
         (Kind::Next, page_size, "gold", stash),
     ] {
         if matches!(action, Kind::HoldingsLocation(_)) {
@@ -655,9 +672,9 @@ fn named_node(app: &mut App, name: &str) -> Result<(Entity, Node), Box<dyn std::
 fn cyclopedia_window_uses_global_geometry_and_caption() -> TestResult {
     let (mut app, _, _) = fixture()?;
     let (_, window) = named_node(&mut app, "cyclopedia.window")?;
-    assert_eq!((window.width, window.height), (px(700.), px(560.)));
+    assert_eq!((window.width, window.height), (px(700.), px(538.)));
     let (tabs, column) = named_node(&mut app, "cyclopedia.tabs")?;
-    assert_eq!(column.width, px(170.));
+    assert_eq!(column.width, px(164.));
     assert_eq!(column.flex_direction, FlexDirection::Column);
     let (_, page) = named_node(&mut app, "cyclopedia.page")?;
     assert_eq!(page.flex_grow, 1.);
@@ -684,7 +701,9 @@ fn holdings_search_can_acquire_focus() -> TestResult {
     app.update();
     click(&mut app, Kind::Tab(Tab::Items))?;
     let world = app.world_mut();
-    let field = world.query_filtered::<Entity, With<cyclopedia::HoldingsSearch>>().single(world)?;
+    let field = world
+        .query_filtered::<Entity, With<cyclopedia::HoldingsSearch>>()
+        .single(world)?;
     crate::bevy_shell::ui::assert_editor_acquires_focus(world, field);
     Ok(())
 }
@@ -785,7 +804,11 @@ fn queued_cyclopedia_holdings_reply_preserves_new_editor_draft() -> TestResult {
     click(&mut app, Kind::Tab(Tab::Items))?;
     command(&outbox, &mut commands)?;
     let empty = filtered::Page {
-        holdings: Page { offset: 0, total: 0, rows: vec![] },
+        holdings: Page {
+            offset: 0,
+            total: 0,
+            rows: vec![],
+        },
         names: vec![],
     }
     .encode()
@@ -824,7 +847,11 @@ fn reply_bound_refused_search_keeps_submitted_draft_for_retry() -> TestResult {
     click(&mut app, Kind::Tab(Tab::Items))?;
     command(&outbox, &mut commands)?;
     let empty = filtered::Page {
-        holdings: Page { offset: 0, total: 0, rows: vec![] },
+        holdings: Page {
+            offset: 0,
+            total: 0,
+            rows: vec![],
+        },
         names: vec![],
     }
     .encode()

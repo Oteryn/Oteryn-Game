@@ -21,7 +21,7 @@
 // THE SOFTWARE.
 
 MainWindow
-  size: 700 560
+  size: 700 538
   !text: tr('Cyclopedia')
   visible: false
   @onEscape: toggle()
@@ -50,8 +50,8 @@ MainWindow
       @onClick: SelectWindow("items")
 
       $on:
-        size: 150 34
-        image-clip: 0 0 150 34
+        size: 200 34
+        image-clip: 0 0 200 34
         image-source: /images/game/cyclopedia/items_on
 
       $!on:
@@ -72,8 +72,8 @@ MainWindow
       @onClick: SelectWindow("bestiary")
 
       $on:
-        size: 150 34
-        image-clip: 0 0 150 34
+        size: 200 34
+        image-clip: 0 0 200 34
         image-source: /images/game/cyclopedia/bestiary_on
 
       $!on:
@@ -94,8 +94,8 @@ MainWindow
       @onClick: SelectWindow("charms")
 
       $on:
-        size: 150 34
-        image-clip: 0 0 150 34
+        size: 200 34
+        image-clip: 0 0 200 34
         image-source: /images/game/cyclopedia/charms_on
 
       $!on:
@@ -116,8 +116,8 @@ MainWindow
       @onClick: SelectWindow("map")
 
       $on:
-        size: 150 34
-        image-clip: 0 0 150 34
+        size: 200 34
+        image-clip: 0 0 200 34
         image-source: /images/game/cyclopedia/map_on
 
       $!on:
@@ -138,8 +138,8 @@ MainWindow
       @onClick: SelectWindow("houses")
 
       $on:
-        size: 150 34
-        image-clip: 0 0 150 34
+        size: 200 34
+        image-clip: 0 0 200 34
         image-source: /images/game/cyclopedia/houses_on
 
       $!on:
@@ -160,8 +160,8 @@ MainWindow
       @onClick: SelectWindow("character")
 
       $on:
-        size: 150 34
-        image-clip: 0 0 150 34
+        size: 200 34
+        image-clip: 0 0 200 34
         image-source: /images/game/cyclopedia/character_on
 
       $!on:
@@ -182,8 +182,8 @@ MainWindow
       @onClick: SelectWindow("bosstiary")
 
       $on:
-        size: 150 34
-        image-clip: 0 0 150 34
+        size: 200 34
+        image-clip: 0 0 200 34
         image-source: /images/game/cyclopedia/bosstiary_on
 
       $!on:
@@ -204,8 +204,8 @@ MainWindow
       @onClick: SelectWindow("bossSlot")
 
       $on:
-        size: 150 34
-        image-clip: 0 0 150 34
+        size: 200 34
+        image-clip: 0 0 200 34
         image-source: /images/game/cyclopedia/bossSlot_on
 
       $!on:
@@ -226,8 +226,8 @@ MainWindow
       @onClick: SelectWindow("magicalArchives")
 
       $on:
-        size: 150 34
-        image-clip: 0 0 150 34
+        size: 200 34
+        image-clip: 0 0 200 34
         image-source: /images/game/cyclopedia/magical_on
 
       $!on:

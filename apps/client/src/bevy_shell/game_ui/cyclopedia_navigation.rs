@@ -433,7 +433,6 @@ pub(super) fn strip_icon(
                 } else {
                     otui::CYCLO_CELL_W
                 }),
-                margin: UiRect::left(px(1.)),
                 column_gap: px(5.),
                 height: px(otui::CYCLO_CELL_H),
                 align_items: AlignItems::Center,
@@ -463,7 +462,7 @@ pub(super) fn strip_icon(
                     source::font(skin.font.clone(), false),
                 ),
                 Node {
-                    max_width: px(108.),
+                    max_width: px(158.),
                     overflow: Overflow::clip(),
                     ..default()
                 },
@@ -555,6 +554,22 @@ pub(super) fn tab_icons(
     }
 }
 
+/// The width of Back and Close, unless the caption needs more.
+pub(super) const FOOT_BUTTON: f32 = 43.;
+
+/// Lets a footer button grow with a longer caption.
+pub(super) fn fit_caption(commands: &mut Commands, button: Entity) {
+    commands
+        .entity(button)
+        .entry::<Node>()
+        .and_modify(|mut node| {
+            node.min_width = node.width;
+            node.width = Val::Auto;
+            node.padding.left = px(5.);
+            node.padding.right = px(5.);
+        });
+}
+
 /// The Back button; it is disabled while no tab was left in this window.
 pub(super) fn spawn_back(
     commands: &mut Commands,
@@ -566,7 +581,7 @@ pub(super) fn spawn_back(
     let back = commands
         .spawn((
             ChildOf(parent),
-            source::button(skin.buttons.clone(), 46.),
+            source::button(skin.buttons.clone(), FOOT_BUTTON),
             InteractionDisabled,
             SubjectButton {
                 generation,
@@ -576,6 +591,7 @@ pub(super) fn spawn_back(
         ))
         .observe(activate)
         .id();
+    fit_caption(commands, back);
     commands.spawn((
         ChildOf(back),
         Destination::Back,

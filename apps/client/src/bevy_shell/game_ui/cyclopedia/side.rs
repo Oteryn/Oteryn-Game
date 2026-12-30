@@ -31,6 +31,27 @@ const BATTLE_WITH_CREDITS: [Tab; 3] = [
 ];
 const LOOKS: [Tab; 2] = [Tab::Character(CharacterTab::Appearances), Tab::Familiars];
 
+/// The width of every line of the list.
+const WIDTH: f32 = 150.;
+
+/// The 13x13 picture of a page inside a group, from the player's own folder.
+fn page_icon(tab: Tab) -> Picture {
+    let file = match tab {
+        Tab::General => "images/icon-character-generalstats-overview.png",
+        Tab::Character(CharacterTab::Offence) => "images/icon-character-generalstats-offence.png",
+        Tab::Character(CharacterTab::Defence) => "images/icon-character-generalstats-defence.png",
+        Tab::Character(CharacterTab::Misc) => "images/icon-character-generalstats-misc.png",
+        Tab::Character(CharacterTab::RecentDeaths) => {
+            "images/icon-character-battleresults-recentdeaths.png"
+        }
+        Tab::Character(CharacterTab::RecentPvpKills) => {
+            "images/icon-character-battleresults-recentpvpkills.png"
+        }
+        _ => return Picture::None,
+    };
+    Picture::Local(LocalPicture::whole(file, 13, 13), Box::new(Picture::None))
+}
+
 fn entries(credits: bool) -> [Entry; 7] {
     // The 13x13 pictures of the player's own folder over the built-in ones.
     let icon = |file, key| {
@@ -90,12 +111,12 @@ pub(super) fn column(
     let column = draw.node(
         parent,
         Node {
-            width: px(170.),
+            width: px(164.),
             height: percent(100.),
             flex_shrink: 0.,
             flex_direction: FlexDirection::Column,
             align_items: AlignItems::Center,
-            row_gap: px(3.),
+            row_gap: px(5.),
             overflow: Overflow::clip(),
             ..default()
         },
@@ -104,18 +125,36 @@ pub(super) fn column(
         .entity(column)
         .try_insert(Name::new("cyclopedia.tabs"));
     header(draw, column, control, panel, scene);
+    let list = draw.node(
+        column,
+        Node {
+            width: percent(100.),
+            flex_grow: 1.,
+            min_height: px(0.),
+            padding: px(6.).all(),
+            flex_direction: FlexDirection::Column,
+            align_items: AlignItems::Center,
+            row_gap: px(5.),
+            overflow: Overflow::clip(),
+            ..default()
+        },
+    );
+    draw.commands
+        .entity(list)
+        .try_insert(Name::new("cyclopedia.menu"))
+        .try_insert(source::frame(draw.skins.inset.clone(), [1.; 4]));
     for entry in entries(panel.kill_credits.selected) {
         match entry {
             Entry::Page(tab, icon) => {
                 let checked = scene.tab == tab;
                 category(
                     draw,
-                    column,
+                    list,
                     Control {
                         kind: Kind::Tab(tab),
                         ..control
                     },
-                    (&icon, tab_caption(tab), 150.),
+                    (&icon, tab_caption(tab)),
                     !panel.selected,
                     checked,
                     checked.then_some(true),
@@ -125,23 +164,24 @@ pub(super) fn column(
                 let open = scene.group == group;
                 category(
                     draw,
-                    column,
+                    list,
                     Control {
                         kind: Kind::Group(group),
                         ..control
                     },
-                    (&icon, label, 150.),
+                    (&icon, label),
                     false,
                     false,
                     (!open).then_some(false),
                 );
-                let inner = draw.column(column, px(150.));
+                let inner = draw.column(list, px(WIDTH));
                 draw.commands
                     .entity(inner)
                     .entry::<Node>()
                     .and_modify(move |mut node| {
                         node.row_gap = px(0.);
-                        node.align_items = AlignItems::FlexEnd;
+                        // The pages follow their group without the gap of the list.
+                        node.margin.top = px(-5.);
                         node.display = if open { Display::Flex } else { Display::None };
                     });
                 for tab in pages {
@@ -153,7 +193,7 @@ pub(super) fn column(
                             kind: Kind::Tab(*tab),
                             ..control
                         },
-                        (&Picture::None, tab_caption(*tab), 140.),
+                        (&page_icon(*tab), tab_caption(*tab)),
                         !panel.selected,
                         checked,
                         checked.then_some(true),
@@ -169,7 +209,7 @@ fn category(
     draw: &mut Draw,
     parent: Entity,
     control: Control,
-    (icon, label, width): (&Picture, &str, f32),
+    (icon, label): (&Picture, &str),
     disabled: bool,
     checked: bool,
     mark: Option<bool>,
@@ -177,33 +217,21 @@ fn category(
     let frame = draw.node(
         parent,
         Node {
-            width: px(width),
-            height: px(22.),
-            padding: px(1.).all(),
+            width: px(WIDTH),
+            height: px(20.),
             flex_shrink: 0.,
             ..default()
         },
     );
     let skins = draw.skins;
-    draw.commands
-        .entity(frame)
-        .try_insert(source::frame(skins.inset.clone(), [1.; 4]));
     let has_icon = *icon != Picture::None;
-    let button = sized_button(
-        draw.commands,
-        skins,
-        frame,
-        control,
-        label,
-        disabled,
-        width - 2.,
-    );
+    let button = sized_button(draw.commands, skins, frame, control, label, disabled, WIDTH);
     draw.commands
         .entity(button)
         .entry::<Node>()
         .and_modify(move |mut node| {
             node.justify_content = JustifyContent::FlexStart;
-            node.padding.left = px(if has_icon { 22. } else { 5. });
+            node.padding.left = px(22.);
         });
     if checked {
         draw.commands.entity(button).try_insert(Checked);
@@ -217,7 +245,7 @@ fn category(
             .and_modify(|mut node| {
                 node.position_type = PositionType::Absolute;
                 node.left = px(6.);
-                node.top = px(4.);
+                node.top = px(3.);
             });
     }
     if let Some(right) = mark {
@@ -258,21 +286,26 @@ fn header(
         },
         &facts.name,
         !panel.selected,
-        170.,
+        164.,
     );
     draw.commands
         .entity(button)
         .try_insert(Name::new("cyclopedia.header"))
         .entry::<Node>()
         .and_modify(|mut node| {
-            node.height = px(118.);
+            node.height = px(123.);
+            node.padding.top = px(1.);
             node.flex_direction = FlexDirection::Column;
-            node.margin.bottom = px(4.);
+            node.justify_content = JustifyContent::FlexStart;
         });
     if scene.tab == inspection {
         draw.commands.entity(button).try_insert(Checked);
     }
-    picture(draw.commands, draw.skins, button, &facts.outfit(), 64.);
+    let outfit = picture(draw.commands, draw.skins, button, &facts.outfit(), 64.);
+    draw.commands
+        .entity(outfit)
+        .entry::<Node>()
+        .and_modify(|mut node| node.margin = px(5.).vertical().with_top(px(8.)));
     let level = facts
         .level
         .map(|level| format!("{}: {level}", localized("Level", "Poziom")))

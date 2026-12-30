@@ -30,7 +30,7 @@ fn app(width: u32, height: u32, scale: f32) -> App {
 #[test]
 fn every_window_starts_at_its_global_size_and_has_a_minimum() -> TestResult {
     for (id, size) in [
-        ("cyclopedia", Some(Vec2::new(700., 560.))),
+        ("cyclopedia", Some(Vec2::new(700., 538.))),
         ("wheel", Some(Vec2::new(1000., 645.))),
         ("store", Some(Vec2::new(780., 537.))),
         ("market", Some(Vec2::new(1000., 645.))),
@@ -886,7 +886,7 @@ fn concurrent_first_bosstiary_resizes_merge_each_axis() -> TestResult {
             app.update();
             assert_eq!(
                 app.world().resource::<WindowLayouts>().0["cyclopedia"].size,
-                Some(Vec2::new(700., 560.))
+                Some(Vec2::new(700., 538.))
             );
             let side = if horizontal { IVec2::X } else { IVec2::Y };
             drag_grip(app, panel, side, side.as_vec2() * 100.)?;
@@ -897,7 +897,7 @@ fn concurrent_first_bosstiary_resizes_merge_each_axis() -> TestResult {
         }
         assert_eq!(
             WindowLayouts::load(&path)?.0["cyclopedia"].size,
-            Some(Vec2::new(700. + 100., 560. + 100.)),
+            Some(Vec2::new(700. + 100., 538. + 100.)),
             "horizontal first: {horizontal_first}"
         );
     }

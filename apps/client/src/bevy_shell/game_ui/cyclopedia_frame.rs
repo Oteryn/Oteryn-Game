@@ -7,7 +7,7 @@
 use super::{
     GameModal,
     bosstiary::WindowAccess,
-    cyclopedia_navigation::{Subject, close_tab, spawn_back, tab_icons},
+    cyclopedia_navigation::{FOOT_BUTTON, Subject, close_tab, fit_caption, spawn_back, tab_icons},
     feature_dialogs::houses::HouseWindow,
     parts::{HoverText, LocalPicture, Picture, picture},
 };
@@ -123,12 +123,7 @@ pub(super) fn panel(
                 Node {
                     max_width: percent(96.),
                     max_height: percent(94.),
-                    padding: UiRect {
-                        top: px(24.),
-                        bottom: px(12.),
-                        left: px(14.),
-                        right: px(14.),
-                    },
+                    padding: px(16.).all().with_top(px(29.)),
                     flex_direction: FlexDirection::Column,
                     ..default()
                 },
@@ -140,6 +135,7 @@ pub(super) fn panel(
     source::dialog_caption(commands, panel, "Cyclopedia", skins.font.clone());
     let strip = commands
         .spawn((
+            Name::new("cyclopedia.strip"),
             Node {
                 width: percent(100.),
                 height: px(super::otui::CYCLO_STRIP_H),
@@ -195,7 +191,7 @@ fn foot(
             width: percent(100.),
             height: px(2.),
             flex_shrink: 0.,
-            margin: UiRect::vertical(px(8.)),
+            margin: px(0.).all().with_top(px(5.)).with_bottom(px(10.)),
             border: UiRect::vertical(px(1.)),
             ..default()
         },
@@ -209,6 +205,7 @@ fn foot(
     ));
     let row = commands
         .spawn((
+            Name::new("cyclopedia.footer"),
             Node {
                 width: percent(100.),
                 height: px(20.),
@@ -235,21 +232,16 @@ fn foot(
             ChildOf(row),
         ))
         .id();
-    let back = spawn_back(commands, skins, row, generation, from);
+    spawn_back(commands, skins, row, generation, from);
     let close = commands
         .spawn((
-            source::button(skins.buttons.clone(), 46.),
+            source::button(skins.buttons.clone(), FOOT_BUTTON),
             Close { generation, from },
             ChildOf(row),
         ))
         .observe(closed)
         .id();
-    commands
-        .entity(back)
-        .entry::<Node>()
-        .and_modify(|mut node| {
-            node.margin.right = px(5.);
-        });
+    fit_caption(commands, close);
     commands.spawn((
         source::button_caption(
             if current() == Language::Pl {
@@ -273,18 +265,16 @@ fn points(file: &'static str) -> Picture {
 }
 
 fn balance_box(commands: &mut Commands, skins: &Skins, row: Entity, balance: Balance) {
-    let (width, icon, hint) = match balance {
+    let (icon, hint) = match balance {
         Balance::Gold(_) => (
-            131.,
             Picture::Item {
                 appearance: GOLD_COIN,
                 count: 1,
             },
             "",
         ),
-        Balance::Charms => (100., points("images/charm-points.png"), "Charm points"),
+        Balance::Charms => (points("images/charm-points.png"), "Charm points"),
         Balance::Echoes => (
-            100.,
             points("images/minor-charm-echoes.png"),
             "Minor Charm echoes\nEarned by unlocking or upgrading major charm and promotion your character",
         ),
@@ -293,7 +283,7 @@ fn balance_box(commands: &mut Commands, skins: &Skins, row: Entity, balance: Bal
         .spawn((
             Node {
                 display: Display::None,
-                width: px(width),
+                width: px(130.),
                 height: px(20.),
                 flex_shrink: 0.,
                 padding: UiRect::axes(px(4.), px(1.)),

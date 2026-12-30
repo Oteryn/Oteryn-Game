@@ -66,6 +66,13 @@ impl Build<'_, '_, '_> {
             },
         )
     }
+    /// Space above a part, besides the gap of its column.
+    fn above(&mut self, part: Entity, space: f32) {
+        self.commands
+            .entity(part)
+            .entry::<Node>()
+            .and_modify(move |mut node| node.margin.top = px(space));
+    }
     fn column(&mut self, parent: Entity, height: f32) -> Entity {
         self.node(
             parent,
@@ -225,7 +232,7 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins, generation: u64) -> 
             height: percent(100.),
             flex_shrink: 0.,
             flex_direction: FlexDirection::Column,
-            row_gap: px(4.),
+            row_gap: px(GAP),
             ..default()
         },
     );
@@ -276,19 +283,12 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins, generation: u64) -> 
         .observe(fill_category)
         .observe(category_chosen);
     let row = build.row(left);
+    build.above(row, 25.);
     let level = build.toggle(row, caption("Level"), Toggle::Level);
     let vocation = build.toggle(row, caption("Voc."), Toggle::Vocation);
     let one_hand = build.toggle(row, "1H", Toggle::OneHand);
     let two_hands = build.toggle(row, "2H", Toggle::TwoHands);
     let row = build.row(left);
-    build.text(row, &format!("{}:", caption("Items")));
-    build.node(
-        row,
-        Node {
-            flex_grow: 1.,
-            ..default()
-        },
-    );
     let class = combo(
         build.commands,
         skins,
@@ -298,13 +298,15 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins, generation: u64) -> 
         77.,
     );
     build.commands.entity(class).observe(class_chosen);
+    let label = build.text(left, &format!("{}:", caption("Items")));
+    build.above(label, 5.);
+    // The list gives way to a long notice and the choice of the value's source.
     let area = build.node(
         left,
         Node {
             width: percent(100.),
-            min_height: px(120.),
-            flex_grow: 1.,
-            flex_basis: px(0.),
+            height: px(126.),
+            min_height: px(71.),
             flex_direction: FlexDirection::Column,
             ..default()
         },
@@ -397,7 +399,7 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins, generation: u64) -> 
     build.text(source_area, &format!("{}:", caption("Loot Value Source")));
     let npc = build.check(source_area, caption("NPC Buy Value"), Check::Npc);
     let average = build.check(source_area, caption("Market Average Value"), Check::Market);
-    let manage = build.button(left, caption("Manage Containers"), 128.);
+    let manage = build.button(shown.footer, caption("Manage Containers"), 128.);
     build.commands.entity(manage).observe(manage_containers);
 
     let empty = build.text(
