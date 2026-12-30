@@ -145,7 +145,7 @@ async fn play(j: &mut Journey<'_, '_, '_>) -> TestResult {
     let tile = j.world.base().tile(x, y, floor).ok_or("hole tile")?;
     assert_eq!(tile.appearance(0), Some(chest.appearance));
     assert_eq!(tile.appearance(1), Some(2123));
-    // A client that knows the lower ordinal still cannot reach through the fire.
+    // The field blocks the lower ordinal until the rune commits. Relog must preserve both the claim and the charge count.
     j.use_at(hole, 0, UseDisposition::NothingToUse).await?;
     j.checkpoint(false).await?;
     destroy_field(j, hole).await?;
