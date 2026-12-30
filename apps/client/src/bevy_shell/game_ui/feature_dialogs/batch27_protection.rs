@@ -4,7 +4,7 @@ use crate::bevy_shell::{
     click_harness::{SIZES, TestResult, scenario},
     game_ui::live_client_tests::{
         Live,
-        batch17_script::{Answer, Played},
+        batch17_script::{Answer, Played, visible_texts},
     },
 };
 use oteryn_session::{
@@ -180,6 +180,72 @@ fn the_death_report_names_the_protection_that_this_death_used() -> TestResult {
                 let status = &played.client.app.world().non_send::<HostOwner>().status;
                 assert!(Live::play(&played.client.app).is_some(), "{status}");
             }
+        }
+        Ok(())
+    })
+}
+
+/// The server answers the query of the login with the receipt of a death of an earlier session.
+/// The report panel stays away then, and it opens for the death that the player sees.
+#[test]
+fn the_report_of_an_earlier_session_does_not_open_at_the_login() -> TestResult {
+    scenario(|| {
+        for size in SIZES {
+            let alive = vitals(150, None)?;
+            let died = Arc::new(AtomicU8::new(9));
+            let last_death = Arc::clone(&died);
+            let mut played = Played::new(
+                size,
+                &[
+                    6,
+                    CAPABILITY_DEATH_PROTECTION_V1,
+                    actor_spell::CAPABILITY_DEATH_OCCURRENCE_V1,
+                ],
+                &[DomainSnapshot {
+                    domain_id: actor_spell::STATE_DOMAIN_ACTOR_VITALS,
+                    revision: 1,
+                    snapshot_type: actor_spell::SNAPSHOT_TYPE_ACTOR_VITALS_V1,
+                    payload: &alive,
+                }],
+                move |kind, _| {
+                    if kind != COMMAND_TYPE_DEATH_PROTECTION_QUERY {
+                        return Ok(Answer::reject(Vec::new()));
+                    }
+                    match last_death.load(Ordering::SeqCst) {
+                        9 => receipt(9, "spiritual_shielding"),
+                        death => receipt(death, "twist_of_fate"),
+                    }
+                },
+            )?;
+            assert!(played.sent(COMMAND_TYPE_DEATH_PROTECTION_QUERY)?.is_empty());
+            played.wait("the receipt of the earlier death", |app| {
+                Live::play(app)
+                    .is_some_and(|play| play.view.hud_status().contains("Spiritual Shielding"))
+            })?;
+            for _ in 0..30 {
+                played.client.app.update();
+                let texts = visible_texts(&mut played.client.app);
+                assert!(
+                    !texts
+                        .iter()
+                        .any(|text| text.contains("Spiritual Shielding") || text == "Dismiss"),
+                    "{texts:?}"
+                );
+            }
+
+            died.store(1, Ordering::SeqCst);
+            change(&mut played, 1, 0, Some(1))?;
+            shows(&mut played, "Alas! Brave adventurer")?;
+            change(&mut played, 2, 150, None)?;
+            told(&mut played, "Twist Of Fate")?;
+            played.press_named("death.ok")?;
+            played.reads("Twist Of Fate")?;
+            played.press_named("death_report.dismiss")?;
+            played.wait("the dismissed report", |app| {
+                !visible_texts(app)
+                    .iter()
+                    .any(|text| text.contains("Twist Of Fate"))
+            })?;
         }
         Ok(())
     })

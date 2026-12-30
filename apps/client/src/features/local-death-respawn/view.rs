@@ -29,10 +29,11 @@ impl PlayView {
         (!lines.is_empty()).then(|| lines.join("\n"))
     }
 
-    /// The production HUD keeps the report and query feedback available after Continue.
+    /// The production HUD keeps the report and query feedback available after Continue. A death
+    /// of an earlier session stays with the history windows.
     #[cfg(bevy_shell)]
     pub(crate) fn death_hud_notice(&self) -> Option<(String, String)> {
-        if self.death.awaiting_acknowledgement() {
+        if self.death.awaiting_acknowledgement() || self.death_sequence() == 0 {
             return None;
         }
         let report = self.death_details().join("\n");
