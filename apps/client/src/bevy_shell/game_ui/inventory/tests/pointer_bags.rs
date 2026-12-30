@@ -230,7 +230,11 @@ fn an_item_dropped_on_an_empty_backpack_well_goes_into_the_backpack() -> TestRes
                         !node.is_empty()
                             && clip.is_none_or(|clip| clip.contains_point(at.translation))
                     })
-                    .min_by(|one, other| one.3.translation.y.total_cmp(&other.3.translation.y))
+                    // The places of one row share their height, so the leftmost decides.
+                    .min_by(|one, other| {
+                        let (one, other) = (one.3.translation, other.3.translation);
+                        one.y.total_cmp(&other.y).then(one.x.total_cmp(&other.x))
+                    })
                     .map(|(entity, ..)| entity)
             }),
         )?;
