@@ -386,13 +386,15 @@ async fn take(
     Ok(reply)
 }
 
-/// The member may look into the fresh corpse, but may take nothing from it yet.
+/// The party shares its corpses, so the member leaves it first. Then it may look into the
+/// fresh corpse, but may take nothing from it yet.
 async fn refused_loot(
     hunter: &mut DevClientSession,
     member: &mut DevClientSession,
     kill: &PartyKill,
 ) -> TestResult<ItemEntry> {
     let corpse = kill.corpse.entity;
+    full_row_a07::party_command(member, Some(PartyIntent::Leave), PartyDisposition::Ok).await?;
     full_e2ef4::keep_alive(hunter, async {
         let handle =
             character_prep::await_state(member, "the corpse for the member", |client, _| {

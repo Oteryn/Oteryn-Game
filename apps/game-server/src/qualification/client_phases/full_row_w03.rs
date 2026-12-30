@@ -124,7 +124,7 @@ pub(super) fn earned_group<'a>(
     opened: &'a boss_encounter::RewardChest,
 ) -> Option<&'a oteryn_protocol_oteryn::boss_encounter::BossRewardChestEntry> {
     opened.entries.iter().find(|group| {
-        group.boss_key == super::full_row_w02::BOSS
+        group.boss_key == super::full_row_w02::CREATURE
             && group.minted_at_unix_ms >= prior.now
             && !prior.entries.iter().any(|old| old.death == group.death)
     })
@@ -537,7 +537,7 @@ mod tests {
     fn boss_reward_must_be_new_and_belong_to_the_fought_boss() {
         let reward = oteryn_protocol_oteryn::boss_encounter::BossRewardChestEntry {
             death: v7(7, 1),
-            boss_key: "oteryn:boss.faceless_bane".into(),
+            boss_key: "oteryn:creature.faceless_bane".into(),
             minted_at_unix_ms: 9,
             expires_at_unix_ms: 9 + boss_encounter::BOSS_REWARD_EXPIRY_MS,
             item_count: 1,
@@ -545,7 +545,7 @@ mod tests {
         let prior = boss_encounter::RewardChest { now: 10, entries: vec![reward.clone()] };
         let mut other = reward.clone();
         other.death = v7(7, 2);
-        other.boss_key = "oteryn:boss.the_primal_menace".into();
+        other.boss_key = "oteryn:creature.the_primal_menace".into();
         let mut opened = boss_encounter::RewardChest { now: 11, entries: vec![reward.clone(), other] };
         assert_eq!(earned_group(&prior, &opened), None);
         let mut new = reward;
