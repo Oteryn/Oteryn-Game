@@ -657,7 +657,7 @@ fn an_npc_in_view_is_refused_as_not_a_creature_and_keeps_the_held_target() {
         npcs: vec![NpcPlacements {
             key: "oteryn:npc.alice".into(),
             placements: vec![NpcPlacement {
-                floor: -i8::try_from(OPEN_PLAYER.floor).unwrap(),
+                floor: i8::try_from(OPEN_PLAYER.floor).unwrap(),
                 y: u16::try_from(OPEN_PLAYER.y).unwrap(),
                 x: u16::try_from(OPEN_PLAYER.x + 1).unwrap(),
                 direction: MovementFacing::South,

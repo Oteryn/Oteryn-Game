@@ -1173,7 +1173,7 @@ fn reading_map_non_distance_item_keeps_existing_look() {
             ),
             Ok(ItemLookResult::Text(expected))
         );
-        // A base ordinal naming a Terrain definition is not admitted as an Item.
+        // A base ordinal naming a Terrain definition is no Item: it answers with the scenery name.
         target.placement[39] = 0;
         assert_eq!(
             read_map_sign(
@@ -1186,7 +1186,7 @@ fn reading_map_non_distance_item_keeps_existing_look() {
                     floor: -7
                 }
             ),
-            Err(ItemLookRefusal::NotAvailable)
+            Ok(ItemLookResult::Text("You see grass.".into()))
         );
     });
 }
