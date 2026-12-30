@@ -229,7 +229,7 @@ async fn fee_count(h: &Harness) -> TestResult<i64> {
     )
 }
 
-async fn command(
+pub(super) async fn command(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: &AdmittedSession,
     number: u64,

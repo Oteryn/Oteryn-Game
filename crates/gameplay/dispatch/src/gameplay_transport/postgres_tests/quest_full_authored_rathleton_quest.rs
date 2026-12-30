@@ -583,8 +583,21 @@ impl Sale {
         .await?;
         assert_eq!(i64::try_from(intent.expected_unit_price)?, self.price);
         let number = commands.next().ok_or("sale command")?;
-        trader::sell(o, a, intent, number, unlocked).await?;
-        if unlocked {
+        if !unlocked {
+            use crate::gameplay_transport::npc_trade_command::NpcTradeStep;
+            use oteryn_protocol_oteryn::npc_service::NpcIntentDisposition;
+            let result = o
+                .npc_trade(
+                    a.runtime_actor.ok_or("actor")?,
+                    trader::command(o, a, number).await?,
+                    intent,
+                )
+                .await;
+            assert!(
+                matches!(result,NpcTradeStep::Refused(refusal) if refusal.disposition == NpcIntentDisposition::Stale)
+            );
+        } else {
+            trader::sell(o, a, intent, number, true).await?;
             trader::sell(o, a, intent, number, true).await?;
         }
         assert_eq!(trader::quantity(h, self.item).await?, i64::from(!unlocked));
