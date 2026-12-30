@@ -120,6 +120,18 @@ fn console_and_action_bar_settings_reach_received_chat_and_cast_caller()
     Ok(())
 }
 
+/// Takes the choice out of the file, wherever the profile keeps it.
+fn forget(value: &mut serde_json::Value, key: &str) -> usize {
+    match value {
+        serde_json::Value::Object(map) => {
+            let gone = usize::from(map.remove(key).is_some());
+            gone + map.values_mut().map(|value| forget(value, key)).sum::<usize>()
+        }
+        serde_json::Value::Array(list) => list.iter_mut().map(|value| forget(value, key)).sum(),
+        _ => 0,
+    }
+}
+
 /// A profile saved before the player chose anything about mode labels, or saved without the
 /// console section, shows the lines without them.
 #[test]
@@ -134,17 +146,6 @@ fn a_profile_without_a_choice_shows_no_mode_labels() -> Result<(), Box<dyn std::
     saved.apply(preferences);
     let text = std::fs::read_to_string(&path)?;
     let mut stored: serde_json::Value = serde_json::from_str(&text)?;
-    /// Takes the choice out of the file, wherever the profile keeps it.
-    fn forget(value: &mut serde_json::Value, key: &str) -> usize {
-        match value {
-            serde_json::Value::Object(map) => {
-                let gone = usize::from(map.remove(key).is_some());
-                gone + map.values_mut().map(|value| forget(value, key)).sum::<usize>()
-            }
-            serde_json::Value::Array(list) => list.iter_mut().map(|value| forget(value, key)).sum(),
-            _ => 0,
-        }
-    }
     for key in ["mode_labels", "console"] {
         assert!(forget(&mut stored, key) > 0, "{key} is saved");
         std::fs::write(&path, serde_json::to_vec(&stored)?)?;
