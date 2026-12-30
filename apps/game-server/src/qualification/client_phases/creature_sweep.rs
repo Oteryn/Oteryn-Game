@@ -437,8 +437,8 @@ pub(super) async fn run(
     let items = provisioning::item_index()?;
     let mut tally = Tally::default();
     let mut seconds = Vec::new();
-    let mut session: Option<DevClientSession> = None;
     let mut hunter = Hunter {
+        session: None,
         built: false,
         grounds: hunting_grounds(world),
         next: 0,
@@ -492,7 +492,6 @@ pub(super) async fn run(
                     rewards,
                     &species,
                     &mut hunter,
-                    &mut session,
                     &mut tally,
                 )
                 .await;
@@ -505,11 +504,11 @@ pub(super) async fn run(
             // The watchdog dropped the row before it could count itself, possibly
             // inside a command: the next species needs a fresh admission.
             tally.fail += 1;
-            drop(session.take());
+            drop(hunter.session.take());
         }
         seconds.push(started.elapsed().as_secs_f64());
     }
-    if let Some(mut client) = session.take()
+    if let Some(mut client) = hunter.session.take()
         && let Err(error) = release(&mut client).await
     {
         tally.fail += 1;
@@ -543,32 +542,27 @@ async fn sweep_species(
     rewards: &CreatureRewardTable,
     species: &Species,
     hunter: &mut Hunter,
-    session: &mut Option<DevClientSession>,
     tally: &mut Tally,
 ) -> TestResult {
     let started = std::time::Instant::now();
     let mut rows = Rows::new(&species.short);
     if let Err(stop) = Box::pin(hunt(
-        clients, world, items, rewards, species, hunter, session, &mut rows,
+        clients, world, items, rewards, species, hunter, &mut rows,
     ))
     .await
     {
         rows.fail(stop.step, stop.cause, &stop.detail);
         rows.block_rest(stop.step);
         // A hunt can stop mid-fight or mid-command: the next species needs a fresh admission.
-        *session = None;
+        hunter.session = None;
     }
     rows.finish(started, tally, evidence)
 }
 
 /// The sweep owns one hunter. After a hunt that failed, its creature may still live beside the
 /// hunter, so the next species starts on fresh ground instead of behind it.
-async fn ready(
-    clients: &SeamClients<'_>,
-    world: &BundleWorld,
-    hunter: &mut Hunter,
-    session: &mut Option<DevClientSession>,
-) -> TestResult {
+async fn ready(clients: &SeamClients<'_>, world: &BundleWorld, hunter: &mut Hunter) -> TestResult {
+    let session = &mut hunter.session;
     if session.is_none() {
         if !hunter.built {
             let mut built = prepare_hunter(clients, SWEEP_CHARACTER).await?;
@@ -602,6 +596,7 @@ async fn ready(
 }
 
 struct Hunter {
+    session: Option<DevClientSession>,
     built: bool,
     grounds: Vec<TilePos>,
     next: usize,
@@ -894,7 +889,6 @@ async fn hunt(
     rewards: &CreatureRewardTable,
     species: &Species,
     hunter: &mut Hunter,
-    session: &mut Option<DevClientSession>,
     rows: &mut Rows<'_>,
 ) -> Result<(), Failure> {
     let definition = species.definition.as_ref().ok_or_else(|| {
@@ -904,11 +898,12 @@ async fn hunt(
             "no creature definition with a display name in content/creatures/definitions",
         )
     })?;
-    if let Err(error) = ready(clients, world, hunter, session).await {
+    if let Err(error) = ready(clients, world, hunter).await {
         // A failed setup leaves no trusted session; the next species starts fresh.
-        *session = None;
+        hunter.session = None;
         return Err(failure("spawn", "precondition", format!("setup:{error}")));
     }
+    let session = &mut hunter.session;
     let selection = sweep_reward_selection(session, client_daily_boost::reward_selection)
         .await
         .map_err(|error| failure("xp", "protocol", error))?;
