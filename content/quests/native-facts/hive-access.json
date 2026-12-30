@@ -19,6 +19,8 @@
   "SECOND_REQUIRED": 500,
   "THIRD_KEY": "oteryn:quest-callback/hive-insectoid-claim-2",
   "THIRD_REQUIRED": 1000,
+  "EAST_CELL": "oteryn:quest-callback/hive-cell/east-",
+  "WEST_CELL": "oteryn:quest-callback/hive-cell/west-",
   "EAST_KEY": "oteryn:quest-callback/worldchg-m31/hive_born/eastern-inner",
   "EAST_REQUIRED": 2,
   "WEST_KEY": "oteryn:quest-callback/worldchg-m31/hive_born/western-inner",

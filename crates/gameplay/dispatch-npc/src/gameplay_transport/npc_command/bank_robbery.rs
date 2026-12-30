@@ -2,7 +2,7 @@
 use super::*;
 use crate::durability::character_progression::CharacterProgressionError;
 use crate::durability::world_event::bank_robbery::{
-    Conversation, HandIn, Phase, RecognizedBag, banker_city,
+    Conversation, HandIn, Phase, RecognizedBag, banker_city, is_confirmation, is_greeting,
 };
 use crate::foundation::{CommandId, CommandRef};
 use crate::gameplay_transport::npc_command::dialogue::banking::TEXT as LINES;
@@ -11,15 +11,28 @@ pub(super) fn interested(key: &str) -> bool {
     banker_city(key).is_some()
 }
 
-// Hideouts follow the Bank Robbery walkthrough in the Tibia Fandom archive.
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Dialogue {
+    clue: String,
+    recognition: String,
+    paid: String,
+    reopened: String,
+}
+
+fn dialogue(key: &str) -> Option<&'static Dialogue> {
+    type Book = std::collections::BTreeMap<String, Dialogue>;
+    static BOOK: std::sync::LazyLock<Result<Book, serde_json::Error>> =
+        std::sync::LazyLock::new(|| {
+            serde_json::from_str(include_str!(
+                "../../../../../../content/npcs/bank-robbery-dialogue.json"
+            ))
+        });
+    BOOK.as_ref().ok()?.get(banker_city(key)?)
+}
+
 pub(super) fn clue(key: &str) -> &'static str {
-    match banker_city(key) {
-        Some("thais") => LINES.bank_robbery_thais,
-        Some("carlin") => LINES.bank_robbery_carlin,
-        Some("venore") => LINES.bank_robbery_venore,
-        Some("ab_dendriel") => LINES.bank_robbery_ab_dendriel,
-        _ => LINES.bank_robbery_unavailable,
-    }
+    dialogue(key).map_or(LINES.bank_robbery_unavailable, |lines| &lines.clue)
 }
 
 fn take<H: NpcHost>(
@@ -54,6 +67,7 @@ pub(super) async fn talk<H: NpcHost>(
 ) -> Option<NpcTalkOutcome> {
     let (_, generation, key) = context;
     let pending = take(admission, command.game_session_id);
+    let lines = dialogue(&key)?;
     let fence = command.item_fence?;
     let conversation = Conversation {
         generation,
@@ -62,10 +76,8 @@ pub(super) async fn talk<H: NpcHost>(
         reset_epoch: admission.reset_epoch,
     };
     let reply = |line: &str| Some(NpcConversations::bank_reply(intent, line.into()));
-    let greeting = intent.text.trim_matches(' ').eq_ignore_ascii_case("hi")
-        || intent.text.trim_matches(' ').eq_ignore_ascii_case("hello")
-        || intent.text.trim_matches(' ').eq_ignore_ascii_case("hail");
-    if intent.text.trim_matches(' ').eq_ignore_ascii_case("yes")
+    let greeting = is_greeting(&intent.text);
+    if is_confirmation(&intent.text)
         && let Some(bag) = pending
     {
         let reference = CommandRef::new(
@@ -93,7 +105,7 @@ pub(super) async fn talk<H: NpcHost>(
             )
             .await;
         return match result {
-            Ok(Some(_)) => {
+            Ok(Some(receipt)) => {
                 #[cfg(any(test, feature = "test-support"))]
                 if admission
                     .host
@@ -111,7 +123,7 @@ pub(super) async fn talk<H: NpcHost>(
                 {
                     return Some(held_bank_outcome());
                 }
-                Some(completion(intent))
+                Some(completion(intent, &receipt.npc_key))
             }
             Ok(None) => reply(LINES.bank_robbery_unavailable),
             // The bag was not handed in, so the banker still recognises it.
@@ -169,16 +181,19 @@ pub(super) async fn talk<H: NpcHost>(
             && let Ok(mut sessions) = admission.host.npc_conversations().sessions.lock()
         {
             sessions.entry(command.game_session_id).or_default().robbery = Some(bag);
-            return reply(LINES.bank_robbery_recognition);
+            return reply(&lines.recognition);
         }
         return reply(clue(&key));
     }
-    (greeting && state.phase == Phase::Returned)
-        .then(|| NpcConversations::bank_reply(intent, LINES.bank_robbery_reopened.into()))
+    if greeting && state.phase == Phase::Returned {
+        return reply(&lines.reopened);
+    }
+    None
 }
 
-fn completion(intent: &NpcTalkIntent) -> NpcTalkOutcome {
-    let mut outcome = NpcConversations::bank_reply(intent, LINES.bank_robbery_paid.into());
+fn completion(intent: &NpcTalkIntent, key: &str) -> NpcTalkOutcome {
+    let paid = dialogue(key).map_or(LINES.bank_robbery_unavailable, |lines| lines.paid.as_str());
+    let mut outcome = NpcConversations::bank_reply(intent, paid.into());
     outcome.inventory_changed = true;
     outcome
 }
@@ -192,7 +207,7 @@ pub(super) async fn replay<H: NpcHost>(
     // Fresh talk can only match a committed confirmation. The reconnect caller
     // has the exact retained CommandRef and need not supply the original payload.
     if let Some(intent) = intent {
-        if !intent.text.trim_matches(' ').eq_ignore_ascii_case("yes") {
+        if !is_confirmation(&intent.text) {
             return None;
         }
         let runtime = admission.runtime.lock().await;
@@ -263,7 +278,7 @@ pub(super) async fn replay<H: NpcHost>(
                 npc_actor: receipt.npc,
                 text: String::new(),
             };
-            let mut outcome = completion(&intent);
+            let mut outcome = completion(&intent, &receipt.npc_key);
             let runtime = admission.runtime.lock().await;
             if admission
                 .host

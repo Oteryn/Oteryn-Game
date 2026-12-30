@@ -354,6 +354,8 @@ pub struct DailyWorldChanges {
     #[serde(skip)]
     pub counter_quest_occurrences: [u64; crate::counter::COUNTER_COUNT],
     #[serde(skip)]
+    pub counter_age: [u64; crate::counter::COUNTER_COUNT],
+    #[serde(skip)]
     pub counter_progress: [[u64; 3]; crate::counter::COUNTER_COUNT],
     #[serde(skip)]
     pub shared_used_sources_mask: u8,
@@ -494,6 +496,7 @@ impl DailyWorldChanges {
             ],
             counter_generations: [1; crate::counter::COUNTER_COUNT],
             counter_quest_occurrences: [0; crate::counter::COUNTER_COUNT],
+            counter_age: [0; crate::counter::COUNTER_COUNT],
             counter_progress: [[0; 3]; crate::counter::COUNTER_COUNT],
             shared_used_sources_mask: 0,
             lightbearer_active: false,
@@ -791,6 +794,7 @@ mod tests {
                 counter_stages: [1, 3, 0, 1, 1, 1, 1, 1, 1, 0, 1, 0],
                 counter_generations: [1; crate::counter::COUNTER_COUNT],
                 counter_quest_occurrences: [0; crate::counter::COUNTER_COUNT],
+                counter_age: [0; crate::counter::COUNTER_COUNT],
                 counter_progress: [[0; 3]; crate::counter::COUNTER_COUNT],
                 shared_used_sources_mask: 0,
                 lightbearer_active: false,

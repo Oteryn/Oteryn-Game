@@ -243,6 +243,7 @@ pub(super) async fn project(
             .tick(kind, now_ms)
             .map_err(|_| DurabilityError::InvalidStoredState)?;
         day.counter_stages[kind.index()] = value.stage;
+        day.counter_age[kind.index()] = value.epoch - value.entered_epoch;
         day.counter_progress[kind.index()] = value.counts;
         day.counter_generations[kind.index()] = value.credit_generation;
         day.counter_quest_occurrences[kind.index()] = match kind {

@@ -82,6 +82,15 @@ async fn play(h: &Harness) -> TestResult {
     let native = generation.native_gameplay().ok_or("native gameplay")?;
 
     let callbacks = world_callbacks::load()?;
+    let cell = callbacks
+        .iter()
+        .find(|row| row.key == "oteryn:quest-callback/hive-cell/east-1")
+        .ok_or("missing weekly cell")?;
+    let cell_position = cell.selector.position.ok_or("cell position")?;
+    let approach = Position {
+        x: cell_position.x - 1,
+        ..cell_position
+    };
     let checkpoint = |name| {
         callbacks
             .iter()
@@ -147,6 +156,8 @@ async fn play(h: &Harness) -> TestResult {
         start,
         &[
             npc_position,
+            cell_position,
+            approach,
             east_approach,
             east_gate_position,
             east,
@@ -284,9 +295,19 @@ async fn play(h: &Harness) -> TestResult {
         )
         .await
         .map_err(debug)?;
-    let [orockle] =
-        super::classic_quests_fixtures::install_positions(&owner, &a, [OROCKLE], [npc_position])
-            .await?;
+    let [orockle, guide] = super::classic_quests_fixtures::install_positions(
+        &owner,
+        &a,
+        [OROCKLE, "oteryn:npc.guide_alexena"],
+        [
+            npc_position,
+            Position {
+                x: start.x + 1,
+                ..start
+            },
+        ],
+    )
+    .await?;
     owner.admit_progression_session(&mut a).await;
     owner.admit_premium(id(40), a.game_session_id);
     owner.admit_quest_session(&a).await;
@@ -302,11 +323,50 @@ async fn play(h: &Harness) -> TestResult {
     // task credit and scent transaction must come through Orockle.
     seed_world(h, world_id).await?;
     advance_world(h, &mut owner, world_id, 1).await?;
+    let mut news_id = 31000;
+    let mut news = async |owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+                          player: &mut AdmittedSession,
+                          npc,
+                          keyword: &str|
+           -> TestResult<Vec<String>> {
+        use super::qengine_rewards_fixtures::talk_outcome;
+        owner
+            .states
+            .chat
+            .admit(player.game_session_id, "Quest witness", owner.owner_now());
+        owner.states.chat.set_npc_service(player.game_session_id);
+        news_id += 3;
+        talk_outcome(owner, player, npc, news_id, "hi").await?;
+        let result = talk_outcome(owner, player, npc, news_id + 1, keyword).await?;
+        assert!(!result.inventory_changed);
+        talk_outcome(owner, player, npc, news_id + 2, "bye").await?;
+        Ok(result.conversation.ok_or("Hive status")?.lines)
+    };
+    let initial = news(&mut owner, &mut a, guide, "hive").await?;
+    assert_eq!(
+        initial,
+        [
+            "The hive is well defended and prepared for war. ...",
+            "0 actions have been taken against the Hive Born. 200 actions are necessary to advance further into the hive."
+        ]
+    );
+    assert_eq!(news(&mut owner, &mut a, orockle, "status").await?, initial);
     advance_world(h, &mut owner, world_id, 2).await?;
+    let breached = news(&mut owner, &mut a, guide, "hive").await?;
+    assert_eq!(
+        breached[0],
+        "The defences of the hive are breached. The hive structure to the east is open. ..."
+    );
+    assert_eq!(breached[1], initial[1]);
     assert_eq!(position(&owner, deps.actor).await?, local(start));
     journal(&owner, &mut a, journal_index, None).await?;
     talk(&mut owner, &mut a, orockle, &["hi", "permit"]).await?;
     assert_eq!(value(h, hive_access::PURCHASED).await?, 0);
+    move_actor(&owner, deps.actor, local(approach)).await?;
+    assert_eq!(
+        use_gate(&mut owner, &mut a, cell).await?,
+        UseDisposition::Rejected
+    );
     move_actor(&owner, deps.actor, local(east_approach)).await?;
     assert_eq!(
         use_gate(&mut owner, &mut a, east_gate).await?,
@@ -354,6 +414,11 @@ async fn play(h: &Harness) -> TestResult {
     assert_eq!(value(h, hive_access::FAVOUR).await?, 0);
     journal(&owner, &mut a, journal_index, None).await?;
 
+    move_actor(&owner, deps.actor, local(approach)).await?;
+    assert_eq!(
+        use_gate(&mut owner, &mut a, cell).await?,
+        UseDisposition::Committed
+    );
     // Seat at the approaches between disconnected parts of the World crop. The doors,
     // their spatial effects, and the checkpoint steps themselves go through dispatch.
     move_actor(&owner, deps.actor, local(east_approach)).await?;
@@ -371,7 +436,20 @@ async fn play(h: &Harness) -> TestResult {
         use_gate(&mut owner, &mut a, west_gate).await?,
         UseDisposition::Rejected
     );
+    move_actor(&owner, deps.actor, local(start)).await?;
+    let progress = news(&mut owner, &mut a, orockle, "status").await?;
+    assert!(progress[1].starts_with("25 actions"));
     advance_world(h, &mut owner, world_id, 3).await?;
+    let fallen = news(&mut owner, &mut a, guide, "hive").await?;
+    assert_eq!(
+        fallen,
+        [
+            "The hives defences have fallen. Its armies are confused and in shambles. All structures are open for invaders. ...",
+            "0 actions have been taken against the Hive Born. This position will hold for a while."
+        ]
+    );
+    assert_eq!(news(&mut owner, &mut a, guide, "hive").await?, fallen);
+    move_actor(&owner, deps.actor, local(west_approach)).await?;
     assert_eq!(
         use_gate(&mut owner, &mut a, west_gate).await?,
         UseDisposition::Committed
@@ -425,7 +503,14 @@ async fn play(h: &Harness) -> TestResult {
         );
         assert_eq!(position(&owner, player).await?, local(inside));
     }
+    move_actor(&owner, player, local(approach)).await?;
+    assert_eq!(
+        use_gate(&mut owner, &mut a, cell).await?,
+        UseDisposition::Rejected
+    );
     move_actor(&owner, player, local(start)).await?;
+    let minted: i64 = sqlx::query_scalar("SELECT count(*) FROM game_item_instances WHERE definition_production_key='oteryn:item.tibia.i14172'").fetch_one(&h.pool).await?;
+    assert_eq!(minted, 1);
     owner
         .states
         .chat
