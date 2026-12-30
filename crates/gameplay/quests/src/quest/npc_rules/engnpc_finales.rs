@@ -252,6 +252,11 @@ fn m04_father_finale_requires_all_eight_deliveries_and_keeps_cape_and_xp() -> Re
             count: 1,
             subtype: None,
         }));
+        assert!(plan.effects.contains(&NpcRuleEffect::GiveItem {
+            item: "oteryn:item.tibia.i3035".into(),
+            count: 80,
+            subtype: None,
+        }));
         assert!(
             plan.effects
                 .contains(&NpcRuleEffect::Experience { amount: 8000 })
