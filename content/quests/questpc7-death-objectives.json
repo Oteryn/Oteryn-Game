@@ -680,6 +680,31 @@
       ]
     },
     {
+      "key": "oteryn:quest-death/questpc7-grave-cobra-scarlett",
+      "quest": "oteryn:quest.grave_danger_quest",
+      "creature": "oteryn:creature.scarlett_etzel",
+      "stage": "oteryn:quest-progress/quest/u12_20/grave_danger/cobra_bastion/quaid",
+      "stage_value": 1,
+      "counter": "oteryn:quest-progress/quest/u12_20/grave_danger/cobra_bastion/scarlett",
+      "required": 1,
+      "minimum": {
+        "x": 33385,
+        "y": 32638,
+        "floor": -6
+      },
+      "maximum": {
+        "x": 33406,
+        "y": 32660,
+        "floor": -6
+      },
+      "sources": [
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "content/world/placements/region-z06-x130-y127.b3:1:sha256:142b1af54e3bf9b22aca5afe41607c43b56b7fc46c34390437a773ee43934978",
+        "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5",
+        "https://tibia.fandom.com/wiki/Grave_Danger_Quest/Spoiler#Scarlett_Etzel"
+      ]
+    },
+    {
       "key": "oteryn:quest-death/questpc7-grimvale-werewolf",
       "quest": "oteryn:quest.grimvale_quest",
       "creature": "oteryn:creature.werewolf",

@@ -10226,7 +10226,8 @@
         "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
         "content/world/placements/region-z06-x130-y127.b3:1:sha256:142b1af54e3bf9b22aca5afe41607c43b56b7fc46c34390437a773ee43934978",
         "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5",
-        "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/grave_danger/cobra_bastion/actions_scarlett.lua:1-101:sha256:7cf1f42e77e0f20423eae7cc8d898200cd7f739e6c4fa0bc57cad08398f9ac2c"
+        "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/grave_danger/cobra_bastion/actions_scarlett.lua:1-101:sha256:7cf1f42e77e0f20423eae7cc8d898200cd7f739e6c4fa0bc57cad08398f9ac2c",
+        "https://tibia.fandom.com/wiki/Grave_Danger_Quest/Spoiler#Scarlett_Etzel"
       ],
       "effects": {
         "encounter": {
@@ -10330,8 +10331,8 @@
                     "floor": -6
                   },
                   "armor_item": 31482,
-                  "armor_cooldown_ms": 20000,
-                  "window_ms": 2000,
+                  "armor_cooldown_ms": 30000,
+                  "window_ms": 8000,
                   "shuffle_after_ms": 10000,
                   "squares_min": {
                     "x": 33390,
@@ -10347,7 +10348,7 @@
                     31477
                   ],
                   "reduction_percent": 99,
-                  "lock_ms": 4000,
+                  "lock_ms": 8000,
                   "burst_health_percent": 25,
                   "blast_damage": 7500
                 }

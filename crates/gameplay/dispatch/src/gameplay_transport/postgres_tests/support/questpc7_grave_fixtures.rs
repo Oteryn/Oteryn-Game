@@ -140,6 +140,11 @@ pub(super) fn objects() -> TestResult<Vec<(Position, u16)>> {
             );
         }
     }
+    for (x, y, floor) in [(33376, 32825, -8), (33392, 32660, -3)] {
+        for dx in 0..=2 {
+            cells.insert((x + dx - 1, y, floor), 100);
+        }
+    }
     for x in 33393..=33395 {
         cells.insert((x, 32674, -4), 100);
     }
@@ -901,6 +906,9 @@ async fn report(
     );
     Ok(())
 }
+
+#[path = "grave/cobra.rs"]
+mod cobra;
 
 #[path = "grave/hex.rs"]
 mod hex;

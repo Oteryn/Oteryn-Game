@@ -233,6 +233,7 @@ pub(super) async fn exercise(
     );
     let grants:i64=sqlx::query_scalar("SELECT count(*) FROM game_account_appearance_unlocks WHERE unlock_key='oteryn:outfit.hand_of_the_inquisition/quest-grant/0'").fetch_one(&h.pool).await?;
     assert_eq!(grants, 1);
+    super::cobra::exercise(owner, a, h, rows).await?;
     Ok(())
 }
 
