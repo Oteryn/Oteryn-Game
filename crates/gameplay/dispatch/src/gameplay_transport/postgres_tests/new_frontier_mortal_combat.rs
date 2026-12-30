@@ -69,10 +69,13 @@ fn arena_world(
                 (33078, 31023)
             ),
             NativeCrop {
-                bytes: include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../content/world/placements/region-z12-x129-y123.b3")),
-                region: (12,129,123),
-                bounds: (33024,31538,33025,31540),
-                start: (33024,31538),
+                bytes: include_bytes!(concat!(
+                    env!("CARGO_MANIFEST_DIR"),
+                    "/../../../content/world/placements/region-z12-x129-y123.b3"
+                )),
+                region: (12, 129, 123),
+                bounds: (33024, 31538, 33025, 31540),
+                start: (33024, 31538),
                 expected: Vec::new(),
             },
             crop!(
@@ -166,7 +169,8 @@ async fn arena(admin: String, timeout: bool) -> TestResult {
             .iter()
             .map(|wave| wave.monsters.len())
             .sum::<usize>()
-        + room.players.len() + 2;
+        + room.players.len()
+        + 2;
     let mut deps = Dependencies::with_content_and_capacity(
         pin.clone(),
         arena_room.clone(),
@@ -245,7 +249,12 @@ async fn arena(admin: String, timeout: bool) -> TestResult {
         .quests
         .iter()
         .find(|quest| quest.quest == lever.quest)
-        .and_then(|quest| quest.stages.iter().find(|stage| stage.key == "arena-permission"))
+        .and_then(|quest| {
+            quest
+                .stages
+                .iter()
+                .find(|stage| stage.key == "arena-permission")
+        })
         .ok_or("permission stage")?;
     let oteryn_gameplay_quests::quest::authored_bindings::Trigger::NpcDialogue { callback, .. } =
         &permission_stage.trigger
@@ -578,18 +587,16 @@ async fn arena(admin: String, timeout: bool) -> TestResult {
             .item_fence(),
     );
     let command = admitted.continuity.next_command_id;
-    let claim = use_target(
-        &mut owner,
-        &mut admitted,
-        command,
-        &trigger(4, wardrobe)?,
-    )
-    .await?;
+    let claim = use_target(&mut owner, &mut admitted, command, &trigger(4, wardrobe)?).await?;
     assert_eq!(claim, UseDisposition::Committed);
     let outfits: i64 = sqlx::query_scalar("SELECT count(*) FROM game_account_appearance_unlock_receipts WHERE unlock_key='oteryn:outfit.warmaster/quest-grant/0'")
         .fetch_one(&h.pool).await?;
     assert_eq!(outfits, 1);
-    super::new_frontier_journey_fixtures::arena_reports(&mut owner,&mut admitted,&h).await?;
+    // Fandom lists level 77 for the final mission only.
+    super::qengine_outfit_stories_fixtures::earn_level(&owner, &admitted, &authority, 77).await?;
+    owner.states.level_refresh.mark([first_fence.character_id]);
+    owner.refresh_level_up_vitals(first, session).await;
+    super::new_frontier_journey_fixtures::arena_reports(&mut owner, &mut admitted, &h).await?;
     drop(owner);
     drop(authority);
     drop(seal);
