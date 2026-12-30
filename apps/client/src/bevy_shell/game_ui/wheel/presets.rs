@@ -462,7 +462,9 @@ pub(super) fn chosen(
     mut state: ResMut<State>,
     mut commands: Commands,
 ) {
-    let Some(link) = acting(&owner, &state) else {
+    let Some(link) = acting(&owner, &state).filter(|_| state.saving.is_none()) else {
+        // The list shows the loaded preset again.
+        state.touched = true;
         return;
     };
     let panel = link.wheel_panel();

@@ -157,6 +157,15 @@ pub(super) fn current(live: &mut Live, revision: u64, points: [u16; 36]) -> Test
 
 /// The client asks what these points give; the server finds them valid.
 pub(super) fn previewed(live: &mut Live, revision: u64, points: [u16; 36]) -> TestResult {
+    preview_answered(live, revision, points)?;
+    // Reset is enabled only while the points can be changed.
+    live.client.wait("the wheel can be changed", |app| {
+        control(app, &Kind::Reset)
+            .is_some_and(|reset| app.world().get::<InteractionDisabled>(reset).is_none())
+    })
+}
+
+pub(super) fn preview_answered(live: &mut Live, revision: u64, points: [u16; 36]) -> TestResult {
     // The revision of the Atelier follows that of the wheel.
     let mut wanted = [revision, 3].map(u64::to_le_bytes).concat();
     for slice in points {
@@ -183,12 +192,7 @@ pub(super) fn previewed(live: &mut Live, revision: u64, points: [u16; 36]) -> Te
         draft: Vec::new(),
     };
     live.server
-        .accept(id, &reply.encode().ok_or("the preview")?)?;
-    // Reset is enabled only while the points can be changed.
-    live.client.wait("the wheel can be changed", |app| {
-        control(app, &Kind::Reset)
-            .is_some_and(|reset| app.world().get::<InteractionDisabled>(reset).is_none())
-    })
+        .accept(id, &reply.encode().ok_or("the preview")?)
 }
 
 /// The server's wheel with the full centre slice, opened with its toolbar button.

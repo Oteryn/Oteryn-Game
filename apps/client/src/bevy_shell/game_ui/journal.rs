@@ -275,7 +275,7 @@ fn project(
         state.rows.clear();
         state.missions.clear();
         state.validation_error = None;
-        state.archive = default();
+        state.archive = archive::Archive::of(&book);
         let built = if tab == Tab::Spells {
             archive::build(&mut commands, &skin, overlay, key, &book, &catalogue)
         } else {

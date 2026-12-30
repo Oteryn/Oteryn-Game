@@ -207,7 +207,9 @@ fn project(
     if let Some(play) = &owner.play
         && owner.phase == Phase::Playing
         && play.link.weapon_proficiency_is_open()
-        && !state.draft.applying
+        && (!state.draft.applying
+            // The next page is asked for even while OK waits for its weapon.
+            || draft::reading_weapon(&play.link.weapon_proficiency_panel()))
         && !state.draft.queued()
     {
         play.link.weapon_proficiency_tick(std::time::Instant::now());

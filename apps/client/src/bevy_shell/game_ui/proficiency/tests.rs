@@ -25,6 +25,8 @@ mod press;
 use press::{bars, chosen, click, control, says, show_shaping};
 #[path = "options_forget_tests.rs"]
 mod options_forget;
+#[path = "paged_refresh_tests.rs"]
+mod paged_refresh;
 #[path = "poll_click_tests.rs"]
 mod poll_click;
 #[path = "rank_max_tests.rs"]

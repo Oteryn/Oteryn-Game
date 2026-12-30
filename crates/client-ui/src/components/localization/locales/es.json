@@ -1519,7 +1519,6 @@
   "Maximum Reached": "Máximo alcanzado",
   "Raise limit": "Aumentar límite",
   "You do not have enough dust to raise the limit.": "No tienes suficiente polvo para aumentar el límite.",
-  "Click here to spend dust to increase your limit.": "Haz clic aquí para gastar polvo y aumentar tu límite.",
   "Your dust limit cannot be raised further.": "Tu límite de polvo no puede aumentar más.",
   "Convert your dust into slivers. Slivers are used to create exalted cores which are useful for fusions and transfers.": "Convierte tu polvo en esquirlas. Con ellas se crean núcleos exaltados para fusiones y transferencias.",
   "You do not have enough dust to generate slivers.": "No tienes suficiente polvo para generar esquirlas.",

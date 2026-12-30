@@ -43,6 +43,12 @@ fn polled(panel: &WeaponProficiencyPanel) -> bool {
 pub(super) fn busy(panel: &WeaponProficiencyPanel) -> bool {
     panel.pending && !polled(panel)
 }
+/// The catalogue is read again page by page, and the page of the chosen weapon is still to come.
+pub(super) fn reading_weapon(panel: &WeaponProficiencyPanel) -> bool {
+    panel.weapon != 0
+        && panel.weapon_entry().is_none()
+        && (panel.pending || panel.catalogue_next.is_some())
+}
 /// The panel without what the periodic progress read changes.
 fn choices(panel: &WeaponProficiencyPanel) -> WeaponProficiencyPanel {
     let mut choices = WeaponProficiencyPanel {
@@ -273,10 +279,12 @@ pub(super) fn perform(
         Kind::Apply | Kind::SaveClose if !d.unsaved() => {}
         Kind::Apply | Kind::SaveClose => {
             // New experience, as the progress read brings it, does not change the build.
-            if d.base
-                .as_ref()
-                .zip(panel.weapon_entry())
-                .is_none_or(|(base, current)| !same_catalogue(base, current, false))
+            let reading = reading_weapon(panel);
+            if !reading
+                && d.base
+                    .as_ref()
+                    .zip(panel.weapon_entry())
+                    .is_none_or(|(base, current)| !same_catalogue(base, current, false))
             {
                 d.abandon(tr!(
                     "The weapon changed on the server. Choose the perks again."
@@ -285,7 +293,7 @@ pub(super) fn perform(
             }
             d.applying = true;
             d.close = matches!(kind, Kind::SaveClose).then(|| state.recovery_notice.clone());
-            if panel.pending {
+            if panel.pending || reading {
                 d.feedback = tr!("Waiting for the server").into();
             } else {
                 send_next(link, d, panel);
@@ -411,7 +419,7 @@ pub(super) fn advance(
         *d = Draft::default();
         return;
     }
-    if !d.applying || panel.pending {
+    if !d.applying || panel.pending || reading_weapon(panel) {
         return;
     }
     state.dirty = true;

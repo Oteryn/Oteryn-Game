@@ -21,6 +21,8 @@ mod batch16_clicks;
 mod batch17_atelier;
 #[path = "tests/batch26_workshop.rs"]
 mod batch26_workshop;
+#[path = "tests/confirmed_saves.rs"]
+mod confirmed_saves;
 #[path = "tests/reshape.rs"]
 mod reshape;
 #[path = "tests/window_clicks.rs"]

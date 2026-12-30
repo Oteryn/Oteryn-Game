@@ -265,6 +265,35 @@ fn the_archives_open_anew_without_the_last_vocation_and_search() -> TestResult {
     })
 }
 
+/// The window closes and opens before the answer to its last filter: that answer is not the list
+/// of the new window.
+#[test]
+fn archives_opened_during_a_filtered_request_ask_for_every_spell() -> TestResult {
+    scenario(|| {
+        for size in SIZES {
+            let mut client = join(size)?;
+            archives(&mut client)?;
+            answer(&client, 0, 3, book())?;
+            lists(&mut client, &["Cure Poison", "Haste", "Light Healing"])?;
+            pick(&mut client, "archive.vocation", "Druid")?;
+            assert_eq!(asked(&mut client)?.vocation, 3);
+
+            client.player_key(PlayerKey::ESCAPE)?;
+            client.wait("no window", |app| named(app, "archive.details").is_none())?;
+            frame::open(&mut client)?;
+            frame::go(&mut client, Subject::Character, Subject::MagicalArchive)?;
+            client.wait("the new window", |app| {
+                named(app, "archive.details").is_some()
+            })?;
+            answer(&client, 0, 1, vec![book().remove(1)])?;
+            assert_eq!(asked(&mut client)?, SpellQuery::default());
+            answer(&client, 0, 3, book())?;
+            lists(&mut client, &["Cure Poison", "Haste", "Light Healing"])?;
+        }
+        Ok(())
+    })
+}
+
 #[test]
 fn the_whole_book_joins_the_list_page_by_page() -> TestResult {
     scenario(|| {

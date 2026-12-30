@@ -86,6 +86,22 @@ pub(super) struct Archive {
 }
 
 impl Archive {
+    /// The list of a window that opens. A request of the last window may still be on its way, or
+    /// may just have been answered; the filters start anew, so theirs has to be asked for.
+    pub fn of(book: &SpellbookState) -> Self {
+        let other = match &book.pending {
+            Some(query) => *query != book.filter.query(0),
+            None => book
+                .confirmed_filter
+                .as_ref()
+                .is_some_and(|filter| *filter != book.filter),
+        };
+        Self {
+            wanted: (book.selected && book.open && other).then(|| book.filter.clone()),
+            ..Self::default()
+        }
+    }
+
     /// Joins what the server confirmed since the last frame.
     fn take(&mut self, book: &SpellbookState, panel: &Panel) {
         if book.selected {

@@ -331,7 +331,7 @@ fn details(panel: &WheelPanel, state: &State) -> Option<Details> {
                 }
             )
         }),
-        ready: panel.ready(),
+        ready: gems_changeable(panel, state),
     })
 }
 
@@ -380,7 +380,7 @@ impl View {
                     (count, price, short)
                 })
                 .collect(),
-            ready: panel.ready() && panel.reshape_offer.is_none(),
+            ready: gems_changeable(panel, state) && panel.reshape_offer.is_none(),
         };
         let holder = self.unrevealed.entity;
         self.unrevealed.show(commands, next, |commands, next| {

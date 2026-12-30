@@ -973,6 +973,8 @@ fn paid_forge_reconnect_history_reconciles_dropped_terminal_receipt_once() -> Re
 
 #[path = "batch7_fusion.rs"]
 mod batch7_fusion;
+#[path = "conversion_cases.rs"]
+mod conversion_cases;
 #[path = "late_reply_cases.rs"]
 mod late_reply_cases;
 #[path = "window_clicks.rs"]

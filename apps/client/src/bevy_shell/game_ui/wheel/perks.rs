@@ -234,7 +234,8 @@ impl View {
                 .iter()
                 .position(|(name, _)| *name == panel.preset_fields[0]),
             rows,
-            editable: panel.ready() && diagram::metadata(panel).is_some_and(|r| r.eligible),
+            editable: changeable(panel, state)
+                && diagram::metadata(panel).is_some_and(|r| r.eligible),
             vessels: (0..panel.vessel_slot_count())
                 .filter(|slot| panel.preset_vessel_change(*slot).is_some())
                 .collect(),
@@ -893,7 +894,9 @@ fn clicked(
             } else {
                 None
             };
-            if let Some(link) = acting(&owner, &state) {
+            if state.saving.is_none()
+                && let Some(link) = acting(&owner, &state)
+            {
                 link.wheel_slice_click(slice, amount);
             }
         }

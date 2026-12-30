@@ -25,7 +25,7 @@ fn raise(limit: u64) -> Option<(u64, u64)> {
 #[derive(Clone, PartialEq)]
 struct Offer {
     operation: Operation,
-    /// What is paid, and whether the character has too little of it.
+    /// What is paid, once the server told it, and whether the character has too little of it.
     cost: Option<u64>,
     short: bool,
     /// Nothing is left to buy.
@@ -37,7 +37,7 @@ struct Offer {
 }
 impl Offer {
     fn possible(&self) -> bool {
-        !self.short && !self.ended
+        !self.short && !self.ended && self.cost.is_some()
     }
 }
 
@@ -80,7 +80,7 @@ fn offer(balance: &Balance, operation: Operation) -> Offer {
                 act: match (next, balance.limit) {
                     (Some(_), _) if short => tr!("You do not have enough dust to raise the limit.").into(),
                     (Some((cost, to)), Some(from)) => lfmt!("Click here to spend {cost} dust to increase your limit from {from} to {to}.", cost = cost, from = from, to = to),
-                    (None, None) => tr!("Click here to spend dust to increase your limit.").into(),
+                    (None, None) => tr!("Waiting for the server").into(),
                     _ => tr!("Your dust limit cannot be raised further.").into(),
                 },
             }
