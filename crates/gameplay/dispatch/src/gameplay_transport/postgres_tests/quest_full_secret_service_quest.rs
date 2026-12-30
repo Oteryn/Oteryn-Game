@@ -646,12 +646,44 @@ async fn exercise(
                     phase += 1;
                 } else {
                     let [resting, active] = callback.lever.ok_or("TBI lever appearances")?;
-                    for appearance in [resting, active] {
+                    for appearance in [resting, active, resting, active] {
                         let lever = target(owner, at, appearance)?;
                         confirmed_use(owner, admitted, encode_use_intent(&lever).map_err(debug)?)
                             .await?;
                     }
                     target(owner, at, resting)?;
+                    let queue = owner.states.attack.lock().await.kills().clone();
+                    let runtime = owner.runtime.lock().await;
+                    let bosses: Vec<_> = runtime
+                        .visible_entities()
+                        .creatures
+                        .into_iter()
+                        .filter(|c| {
+                            runtime.matches_live_creature_identity(
+                                c.actor,
+                                b"oteryn:creature.mad_technomancer",
+                            )
+                        })
+                        .collect();
+                    assert_eq!(bosses.len(), 1);
+                    let boss = bosses[0].actor;
+                    let outside = crate::foundation::RewardDamageShare {
+                        character: crate::foundation::CharacterId::decode(&id(69))
+                            .map_err(debug)?,
+                        total: 100,
+                        summon: 0,
+                        session: Some(
+                            crate::foundation::GameSessionId::decode(&id(70)).map_err(debug)?,
+                        ),
+                        lease_generation: Some(1),
+                        last_damage_at_ms: Some(100),
+                    };
+                    let participants = queue
+                        .freeze_boss_participation(boss, &[outside])
+                        .ok_or("lever census")?;
+                    assert_eq!(participants.len(), 1);
+                    assert_eq!(participants[0].session, admitted.game_session_id);
+                    assert_eq!(participants[0].contribution.damage_dealt, 0);
                 }
             }
             Trigger::CarriedUse { callback } => {
@@ -1422,7 +1454,27 @@ async fn loot_beard(
         ordinal: u16::try_from(ordinal)?,
     })
     .map_err(debug)?;
-    let bytes = command(owner, admitted, COMMAND_TYPE_BOSS_REWARD_TAKE, payload).await?;
+    let first = admitted.continuity.next_command_id;
+    let bytes = command(
+        owner,
+        admitted,
+        COMMAND_TYPE_BOSS_REWARD_TAKE,
+        payload.clone(),
+    )
+    .await?;
+    assert_eq!(
+        wire(
+            owner,
+            admitted,
+            first,
+            COMMAND_TYPE_BOSS_REWARD_TAKE,
+            payload.clone()
+        )
+        .await?,
+        bytes
+    );
+    let refused = command(owner, admitted, COMMAND_TYPE_BOSS_REWARD_TAKE, payload).await?;
+    assert_eq!(decode_collect_reply(&refused).map_err(debug)?.moved, 0);
     let reply = decode_collect_reply(&bytes).map_err(debug)?;
     assert_eq!((reply.status, reply.moved), (BossRewardStatus::Ok, 1));
     Ok(())
