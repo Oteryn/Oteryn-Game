@@ -1136,6 +1136,1026 @@
       ]
     },
     {
+      "key": "oteryn:quest-callback/oramond/moss-floret-33383-31934",
+      "quest": "oteryn:quest.oramond_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33383,
+            "y": 31934,
+            "floor": -12
+          },
+          "ordinal": 3,
+          "appearance": 21851
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/oramond/moss-florets-picked",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "requires_world_admission": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:43259-43274",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#Four_Demanding_Statues",
+        "content/world/placements/region-z12-x130-y124.b3:1",
+        "https://tibia.fandom.com/wiki/Dinky_Moss_Floret_(Object)"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/oramond/moss-florets-picked": 0
+      },
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i21853",
+          "count": 1,
+          "contents": [],
+          "additional": []
+        },
+        "item_reward_per_use": true,
+        "requires_form": 21851,
+        "transform": 21854,
+        "reset_after_ms": 60000
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/oramond/moss-floret-33391-31944",
+      "quest": "oteryn:quest.oramond_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33391,
+            "y": 31944,
+            "floor": -12
+          },
+          "ordinal": 2,
+          "appearance": 21851
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/oramond/moss-florets-picked",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "requires_world_admission": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:43259-43274",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#Four_Demanding_Statues",
+        "content/world/placements/region-z12-x130-y124.b3:1",
+        "https://tibia.fandom.com/wiki/Dinky_Moss_Floret_(Object)"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/oramond/moss-florets-picked": 0
+      },
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i21853",
+          "count": 1,
+          "contents": [],
+          "additional": []
+        },
+        "item_reward_per_use": true,
+        "requires_form": 21851,
+        "transform": 21854,
+        "reset_after_ms": 60000
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/oramond/moss-floret-33399-31897",
+      "quest": "oteryn:quest.oramond_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33399,
+            "y": 31897,
+            "floor": -12
+          },
+          "ordinal": 3,
+          "appearance": 21852
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/oramond/moss-florets-picked",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "requires_world_admission": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:43259-43274",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#Four_Demanding_Statues",
+        "content/world/placements/region-z12-x130-y124.b3:1",
+        "https://tibia.fandom.com/wiki/Dinky_Moss_Floret_(Object)"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/oramond/moss-florets-picked": 0
+      },
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i21853",
+          "count": 1,
+          "contents": [],
+          "additional": []
+        },
+        "item_reward_per_use": true,
+        "requires_form": 21852,
+        "transform": 21855,
+        "reset_after_ms": 60000
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/oramond/moss-floret-33407-31930",
+      "quest": "oteryn:quest.oramond_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33407,
+            "y": 31930,
+            "floor": -12
+          },
+          "ordinal": 3,
+          "appearance": 21852
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/oramond/moss-florets-picked",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "requires_world_admission": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:43259-43274",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#Four_Demanding_Statues",
+        "content/world/placements/region-z12-x130-y124.b3:1",
+        "https://tibia.fandom.com/wiki/Dinky_Moss_Floret_(Object)"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/oramond/moss-florets-picked": 0
+      },
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i21853",
+          "count": 1,
+          "contents": [],
+          "additional": []
+        },
+        "item_reward_per_use": true,
+        "requires_form": 21852,
+        "transform": 21855,
+        "reset_after_ms": 60000
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/oramond/moss-floret-33411-31898",
+      "quest": "oteryn:quest.oramond_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33411,
+            "y": 31898,
+            "floor": -12
+          },
+          "ordinal": 2,
+          "appearance": 21851
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/oramond/moss-florets-picked",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "requires_world_admission": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:43259-43274",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#Four_Demanding_Statues",
+        "content/world/placements/region-z12-x130-y124.b3:1",
+        "https://tibia.fandom.com/wiki/Dinky_Moss_Floret_(Object)"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/oramond/moss-florets-picked": 0
+      },
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i21853",
+          "count": 1,
+          "contents": [],
+          "additional": []
+        },
+        "item_reward_per_use": true,
+        "requires_form": 21851,
+        "transform": 21854,
+        "reset_after_ms": 60000
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/oramond/moss-floret-33415-31884",
+      "quest": "oteryn:quest.oramond_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33415,
+            "y": 31884,
+            "floor": -12
+          },
+          "ordinal": 3,
+          "appearance": 21852
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/oramond/moss-florets-picked",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "requires_world_admission": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:43259-43274",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#Four_Demanding_Statues",
+        "content/world/placements/region-z12-x130-y124.b3:1",
+        "https://tibia.fandom.com/wiki/Dinky_Moss_Floret_(Object)"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/oramond/moss-florets-picked": 0
+      },
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i21853",
+          "count": 1,
+          "contents": [],
+          "additional": []
+        },
+        "item_reward_per_use": true,
+        "requires_form": 21852,
+        "transform": 21855,
+        "reset_after_ms": 60000
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/oramond/moss-floret-33422-31917",
+      "quest": "oteryn:quest.oramond_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33422,
+            "y": 31917,
+            "floor": -12
+          },
+          "ordinal": 2,
+          "appearance": 21851
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/oramond/moss-florets-picked",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "requires_world_admission": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:43259-43274",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#Four_Demanding_Statues",
+        "content/world/placements/region-z12-x130-y124.b3:1",
+        "https://tibia.fandom.com/wiki/Dinky_Moss_Floret_(Object)"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/oramond/moss-florets-picked": 0
+      },
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i21853",
+          "count": 1,
+          "contents": [],
+          "additional": []
+        },
+        "item_reward_per_use": true,
+        "requires_form": 21851,
+        "transform": 21854,
+        "reset_after_ms": 60000
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/oramond/moss-floret-33430-31898",
+      "quest": "oteryn:quest.oramond_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33430,
+            "y": 31898,
+            "floor": -12
+          },
+          "ordinal": 2,
+          "appearance": 21852
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/oramond/moss-florets-picked",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "requires_world_admission": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:43259-43274",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#Four_Demanding_Statues",
+        "content/world/placements/region-z12-x130-y124.b3:1",
+        "https://tibia.fandom.com/wiki/Dinky_Moss_Floret_(Object)"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/oramond/moss-florets-picked": 0
+      },
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i21853",
+          "count": 1,
+          "contents": [],
+          "additional": []
+        },
+        "item_reward_per_use": true,
+        "requires_form": 21852,
+        "transform": 21855,
+        "reset_after_ms": 60000
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/oramond/moss-floret-33436-31974",
+      "quest": "oteryn:quest.oramond_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33436,
+            "y": 31974,
+            "floor": -12
+          },
+          "ordinal": 2,
+          "appearance": 21852
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/oramond/moss-florets-picked",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "requires_world_admission": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:43259-43274",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#Four_Demanding_Statues",
+        "content/world/placements/region-z12-x130-y124.b3:1",
+        "https://tibia.fandom.com/wiki/Dinky_Moss_Floret_(Object)"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/oramond/moss-florets-picked": 0
+      },
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i21853",
+          "count": 1,
+          "contents": [],
+          "additional": []
+        },
+        "item_reward_per_use": true,
+        "requires_form": 21852,
+        "transform": 21855,
+        "reset_after_ms": 60000
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/oramond/moss-floret-33446-31902",
+      "quest": "oteryn:quest.oramond_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33446,
+            "y": 31902,
+            "floor": -12
+          },
+          "ordinal": 2,
+          "appearance": 21852
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/oramond/moss-florets-picked",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "requires_world_admission": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:43259-43274",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#Four_Demanding_Statues",
+        "content/world/placements/region-z12-x130-y124.b3:1",
+        "https://tibia.fandom.com/wiki/Dinky_Moss_Floret_(Object)"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/oramond/moss-florets-picked": 0
+      },
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i21853",
+          "count": 1,
+          "contents": [],
+          "additional": []
+        },
+        "item_reward_per_use": true,
+        "requires_form": 21852,
+        "transform": 21855,
+        "reset_after_ms": 60000
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/oramond/moss-floret-33622-32019",
+      "quest": "oteryn:quest.oramond_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33622,
+            "y": 32019,
+            "floor": -12
+          },
+          "ordinal": 2,
+          "appearance": 21852
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/oramond/moss-florets-picked",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "requires_world_admission": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:43259-43274",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#Four_Demanding_Statues",
+        "content/world/placements/region-z12-x131-y125.b3:1",
+        "https://tibia.fandom.com/wiki/Dinky_Moss_Floret_(Object)"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/oramond/moss-florets-picked": 0
+      },
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i21853",
+          "count": 1,
+          "contents": [],
+          "additional": []
+        },
+        "item_reward_per_use": true,
+        "requires_form": 21852,
+        "transform": 21855,
+        "reset_after_ms": 60000
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/oramond/moss-floret-33623-32019",
+      "quest": "oteryn:quest.oramond_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33623,
+            "y": 32019,
+            "floor": -12
+          },
+          "ordinal": 2,
+          "appearance": 21851
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/oramond/moss-florets-picked",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "requires_world_admission": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:43259-43274",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#Four_Demanding_Statues",
+        "content/world/placements/region-z12-x131-y125.b3:1",
+        "https://tibia.fandom.com/wiki/Dinky_Moss_Floret_(Object)"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/oramond/moss-florets-picked": 0
+      },
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i21853",
+          "count": 1,
+          "contents": [],
+          "additional": []
+        },
+        "item_reward_per_use": true,
+        "requires_form": 21851,
+        "transform": 21854,
+        "reset_after_ms": 60000
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/oramond/moss-floret-33630-31889",
+      "quest": "oteryn:quest.oramond_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33630,
+            "y": 31889,
+            "floor": -12
+          },
+          "ordinal": 2,
+          "appearance": 21852
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/oramond/moss-florets-picked",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "requires_world_admission": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:43259-43274",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#Four_Demanding_Statues",
+        "content/world/placements/region-z12-x131-y124.b3:1",
+        "https://tibia.fandom.com/wiki/Dinky_Moss_Floret_(Object)"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/oramond/moss-florets-picked": 0
+      },
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i21853",
+          "count": 1,
+          "contents": [],
+          "additional": []
+        },
+        "item_reward_per_use": true,
+        "requires_form": 21852,
+        "transform": 21855,
+        "reset_after_ms": 60000
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/oramond/moss-floret-33665-31877",
+      "quest": "oteryn:quest.oramond_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33665,
+            "y": 31877,
+            "floor": -12
+          },
+          "ordinal": 2,
+          "appearance": 21852
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/oramond/moss-florets-picked",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "requires_world_admission": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:43259-43274",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#Four_Demanding_Statues",
+        "content/world/placements/region-z12-x131-y124.b3:1",
+        "https://tibia.fandom.com/wiki/Dinky_Moss_Floret_(Object)"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/oramond/moss-florets-picked": 0
+      },
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i21853",
+          "count": 1,
+          "contents": [],
+          "additional": []
+        },
+        "item_reward_per_use": true,
+        "requires_form": 21852,
+        "transform": 21855,
+        "reset_after_ms": 60000
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/oramond/moss-floret-33674-32031",
+      "quest": "oteryn:quest.oramond_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33674,
+            "y": 32031,
+            "floor": -12
+          },
+          "ordinal": 3,
+          "appearance": 21852
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/oramond/moss-florets-picked",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "requires_world_admission": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:43259-43274",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#Four_Demanding_Statues",
+        "content/world/placements/region-z12-x131-y125.b3:1",
+        "https://tibia.fandom.com/wiki/Dinky_Moss_Floret_(Object)"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/oramond/moss-florets-picked": 0
+      },
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i21853",
+          "count": 1,
+          "contents": [],
+          "additional": []
+        },
+        "item_reward_per_use": true,
+        "requires_form": 21852,
+        "transform": 21855,
+        "reset_after_ms": 60000
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/oramond/moss-floret-33684-31956",
+      "quest": "oteryn:quest.oramond_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33684,
+            "y": 31956,
+            "floor": -12
+          },
+          "ordinal": 3,
+          "appearance": 21852
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/oramond/moss-florets-picked",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "requires_world_admission": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:43259-43274",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#Four_Demanding_Statues",
+        "content/world/placements/region-z12-x131-y124.b3:1",
+        "https://tibia.fandom.com/wiki/Dinky_Moss_Floret_(Object)"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/oramond/moss-florets-picked": 0
+      },
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i21853",
+          "count": 1,
+          "contents": [],
+          "additional": []
+        },
+        "item_reward_per_use": true,
+        "requires_form": 21852,
+        "transform": 21855,
+        "reset_after_ms": 60000
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/oramond/moss-floret-33685-32015",
+      "quest": "oteryn:quest.oramond_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33685,
+            "y": 32015,
+            "floor": -12
+          },
+          "ordinal": 3,
+          "appearance": 21852
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/oramond/moss-florets-picked",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "requires_world_admission": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:43259-43274",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#Four_Demanding_Statues",
+        "content/world/placements/region-z12-x131-y125.b3:1",
+        "https://tibia.fandom.com/wiki/Dinky_Moss_Floret_(Object)"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/oramond/moss-florets-picked": 0
+      },
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i21853",
+          "count": 1,
+          "contents": [],
+          "additional": []
+        },
+        "item_reward_per_use": true,
+        "requires_form": 21852,
+        "transform": 21855,
+        "reset_after_ms": 60000
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/oramond/moss-floret-33693-31983",
+      "quest": "oteryn:quest.oramond_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33693,
+            "y": 31983,
+            "floor": -12
+          },
+          "ordinal": 2,
+          "appearance": 21852
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/oramond/moss-florets-picked",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "requires_world_admission": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:43259-43274",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#Four_Demanding_Statues",
+        "content/world/placements/region-z12-x131-y124.b3:1",
+        "https://tibia.fandom.com/wiki/Dinky_Moss_Floret_(Object)"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/oramond/moss-florets-picked": 0
+      },
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i21853",
+          "count": 1,
+          "contents": [],
+          "additional": []
+        },
+        "item_reward_per_use": true,
+        "requires_form": 21852,
+        "transform": 21855,
+        "reset_after_ms": 60000
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/oramond/moss-floret-33704-31937",
+      "quest": "oteryn:quest.oramond_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33704,
+            "y": 31937,
+            "floor": -12
+          },
+          "ordinal": 2,
+          "appearance": 21852
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/oramond/moss-florets-picked",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "requires_world_admission": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:43259-43274",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#Four_Demanding_Statues",
+        "content/world/placements/region-z12-x131-y124.b3:1",
+        "https://tibia.fandom.com/wiki/Dinky_Moss_Floret_(Object)"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/oramond/moss-florets-picked": 0
+      },
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i21853",
+          "count": 1,
+          "contents": [],
+          "additional": []
+        },
+        "item_reward_per_use": true,
+        "requires_form": 21852,
+        "transform": 21855,
+        "reset_after_ms": 60000
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/oramond/moss-floret-33708-31987",
+      "quest": "oteryn:quest.oramond_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33708,
+            "y": 31987,
+            "floor": -12
+          },
+          "ordinal": 2,
+          "appearance": 21852
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/oramond/moss-florets-picked",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "requires_world_admission": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:43259-43274",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#Four_Demanding_Statues",
+        "content/world/placements/region-z12-x131-y124.b3:1",
+        "https://tibia.fandom.com/wiki/Dinky_Moss_Floret_(Object)"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/oramond/moss-florets-picked": 0
+      },
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i21853",
+          "count": 1,
+          "contents": [],
+          "additional": []
+        },
+        "item_reward_per_use": true,
+        "requires_form": 21852,
+        "transform": 21855,
+        "reset_after_ms": 60000
+      }
+    },
+    {
       "key": "oteryn:quest-callback/oramond/particle-accelerator",
       "quest": "oteryn:quest.oramond_quest",
       "trigger": "use",

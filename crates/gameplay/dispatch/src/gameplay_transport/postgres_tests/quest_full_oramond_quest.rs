@@ -249,9 +249,6 @@ async fn scenario(h: &Harness, recipes: bool) -> TestResult {
         .await
         .map_err(debug)?;
     let ingredients = [
-        ("oteryn:item.tibia.i21853", 1),
-        ("oteryn:item.tibia.i21853", 1),
-        ("oteryn:item.tibia.i21853", 1),
         ("oteryn:item.tibia.i21769", 1),
         ("oteryn:item.tibia.i21761", 1),
         ("oteryn:item.tibia.i21816", 2),
@@ -316,6 +313,27 @@ async fn scenario(h: &Harness, recipes: bool) -> TestResult {
         );
         assert_eq!(instance(h, 21768).await?, harvested);
         assert_eq!(carried(h, 21768).await?, 1);
+        let mut picked = 0;
+        for flower in sites("oteryn:quest-callback/oramond/moss-floret-")? {
+            if approach_cell(o, flower.position).is_none() {
+                continue;
+            }
+            approach(o, a, flower.position).await?;
+            assert_eq!(
+                use_object(o, a, flower.position, flower.ordinal).await?,
+                UseDisposition::Committed
+            );
+            picked += 1;
+            assert_ne!(
+                use_object(o, a, flower.position, flower.ordinal).await?,
+                UseDisposition::Committed
+            );
+            assert_eq!(carried(h, 21853).await?, picked);
+            if picked == 3 {
+                break;
+            }
+        }
+        assert_eq!(picked, 3);
         // Fandom Oramond Quest/Spoiler, Dr. Merlay's Misery.
         relocate(o, a, start).await?;
         let [doctor, maro, alaistar, azalea, fyodor, emily, captain] = install(
@@ -793,14 +811,25 @@ async fn carried_recipes(
         }
         Ok(())
     };
-    combine(300, id(71), id(74), UseDisposition::NothingToUse).await?;
+    let flowers: Vec<[u8; 16]> = sqlx::query_scalar::<_, Vec<u8>>(
+        "SELECT uuid_send(item_instance_id) FROM game_item_instances
+         WHERE lifecycle=1 AND definition_production_key='oteryn:item.tibia.i21853'
+         ORDER BY item_instance_id",
+    )
+    .fetch_all(&h.pool)
+    .await?
+    .into_iter()
+    .map(|v| v.try_into().map_err(|_| "floret uuid"))
+    .collect::<Result<_, _>>()?;
+    assert_eq!(flowers.len(), 3);
+    combine(300, flowers[0], id(71), UseDisposition::NothingToUse).await?;
     assert_eq!(carried(h, 21853).await?, 3);
-    combine(301, id(71), id(72), UseDisposition::Committed).await?;
+    combine(301, flowers[0], flowers[1], UseDisposition::Committed).await?;
     assert_eq!(carried(h, 21853).await?, 1);
     assert_eq!(carried(h, 21857).await?, 1);
     combine(
         302,
-        id(73),
+        flowers[2],
         instance(h, 21857).await?,
         UseDisposition::Committed,
     )
@@ -809,15 +838,15 @@ async fn carried_recipes(
     assert_eq!(carried(h, 21857).await?, 0);
     assert_eq!(carried(h, 21856).await?, 1);
 
-    combine(303, id(75), id(74), UseDisposition::NothingToUse).await?;
-    combine(304, id(74), id(75), UseDisposition::Committed).await?;
+    combine(303, id(72), id(71), UseDisposition::NothingToUse).await?;
+    combine(304, id(71), id(72), UseDisposition::Committed).await?;
     assert_eq!(carried(h, 21769).await?, 0);
     assert_eq!(carried(h, 21761).await?, 0);
     assert_eq!(carried(h, 21767).await?, 1);
     let converter = instance(h, 21767).await?;
-    combine(305, id(76), converter, UseDisposition::NothingToUse).await?;
+    combine(305, id(73), converter, UseDisposition::NothingToUse).await?;
     assert_eq!(carried(h, 21816).await?, 2);
-    combine(306, converter, id(76), UseDisposition::Committed).await?;
+    combine(306, converter, id(73), UseDisposition::Committed).await?;
     assert_eq!(carried(h, 21816).await?, 1);
     assert_eq!(carried(h, 21814).await?, 1);
     assert_eq!(instance(h, 21767).await?, converter);
