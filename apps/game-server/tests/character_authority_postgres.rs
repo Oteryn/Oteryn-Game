@@ -1650,22 +1650,7 @@ async fn intent_matrix(database: &Database) -> TestResult {
     user_create.variant = "PLATFORM_USER_CREATE";
     assert!(user_create.decode().is_err());
 
-    // Current allowed S1/S2 account security is an independent prerequisite:
-    // denied evidence rejects; absent or stale evidence is a dependency not yet
-    // available, so the same intent may be tried again. None writes anything.
     let valid = intent(60, 70, 10)?;
-    assert!(pending(
-        root.bootstrap_character(&authority, &node, &valid).await
-    ));
-    observe_account(&root, &node, 70, false, now_secs()?).await?;
-    assert!(rejected(
-        root.bootstrap_character(&authority, &node, &valid).await
-    ));
-    observe_account(&root, &node, 70, true, now_secs()? - 10).await?;
-    assert!(pending(
-        root.bootstrap_character(&authority, &node, &valid).await
-    ));
-    assert_eq!(totals(&pool).await?, [0; 5]);
 
     // World and interpretation are requested context: a world with no currently
     // assigned Channel, no configured Game-owned interpretation, or a different
@@ -1762,6 +1747,23 @@ async fn intent_matrix(database: &Database) -> TestResult {
             .is_err(),
         "interpretation history is append-only"
     );
+    assert_eq!(totals(&pool).await?, [0; 5]);
+
+    // Current allowed S1/S2 account security is an independent prerequisite:
+    // denied evidence rejects; absent or stale evidence is a dependency not yet
+    // available, so the same intent may be tried again. None writes anything.
+    let unproven = intent(69, 79, 10)?;
+    assert!(pending(
+        root.bootstrap_character(&authority, &node, &unproven).await
+    ));
+    observe_account(&root, &node, 79, false, now_secs()?).await?;
+    assert!(rejected(
+        root.bootstrap_character(&authority, &node, &unproven).await
+    ));
+    observe_account(&root, &node, 79, true, now_secs()? - 10).await?;
+    assert!(pending(
+        root.bootstrap_character(&authority, &node, &unproven).await
+    ));
     assert_eq!(totals(&pool).await?, [0; 5]);
 
     // Valid intent + current security + process proof + recovery fence: exactly
