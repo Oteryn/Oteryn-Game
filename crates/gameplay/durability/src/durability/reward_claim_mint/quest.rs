@@ -989,7 +989,7 @@ pub(crate) async fn give_world(
     } else {
         callback.key.clone()
     };
-    let Ok(transaction) = mint_with_source(
+    let Ok(transaction) = mint_to_inventory(
         tx,
         tuple,
         node,
@@ -1000,6 +1000,7 @@ pub(crate) async fn give_world(
         reward,
         admission,
         None,
+        callback.effects.belt_fallback,
     )
     .await?
     else {
@@ -1301,6 +1302,36 @@ pub(in crate::durability) async fn mint_with_source(
     admission: QuestRewardAdmission<'_>,
     native_claim: Option<&oteryn_gameplay_quests::quest::reward_callbacks::NativeClaimBinding>,
 ) -> QuestRewardResult<[u8; 16]> {
+    mint_to_inventory(
+        tx,
+        tuple,
+        node,
+        fence,
+        command,
+        key,
+        claim_key,
+        reward,
+        admission,
+        native_claim,
+        false,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn mint_to_inventory(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    tuple: SelectedType2Tuple,
+    node: &NodeIncarnationProof,
+    fence: CurrentCharacterGameplayFence,
+    command: CommandRef,
+    key: &str,
+    claim_key: &str,
+    reward: &oteryn_gameplay_quests::quest::reward_callbacks::ItemReward,
+    admission: QuestRewardAdmission<'_>,
+    native_claim: Option<&oteryn_gameplay_quests::quest::reward_callbacks::NativeClaimBinding>,
+    belt_fallback: bool,
+) -> QuestRewardResult<[u8; 16]> {
     if !reward.valid_literal_text() {
         return Err(invalid_mint(key, "literal text"));
     }
@@ -1353,9 +1384,9 @@ pub(in crate::durability) async fn mint_with_source(
         }
     }
     let backpack:Option<String>=sqlx::query_scalar("SELECT i.definition_production_key FROM game_item_container_slots s JOIN game_item_instances i USING(item_instance_id) WHERE s.character_id=encode($1,'hex')::uuid AND i.lifecycle=1 FOR UPDATE OF i").bind(fence.character_id.as_bytes().as_slice()).fetch_optional(&mut **tx).await?;
-    let Some(backpack) = backpack else {
+    if backpack.is_none() && !belt_fallback {
         return Ok(Err(QuestRefusal::RewardInventoryFull));
-    };
+    }
     let (ruleset_revision,sim_revision):(String,String)=sqlx::query_as("SELECT ruleset_revision,simulation_revision FROM game_character_progression_state WHERE character_id=encode($1,'hex')::uuid").bind(fence.character_id.as_bytes().as_slice()).fetch_one(&mut **tx).await?;
     let content_revision = format!(
         "sha256:{}",
@@ -1442,7 +1473,9 @@ pub(in crate::durability) async fn mint_with_source(
             .map(str::to_owned),
         root_fluid_subtype: None,
         root_charges_remaining: None,
-        backpack: resolve(&backpack)?,
+        // Without a slot, admission stops before consulting container facts.
+        // Bind the sole delivered definition in that case, without inventing a bag.
+        backpack: resolve(backpack.as_deref().unwrap_or(&reward.item))?,
         content_revision,
         ruleset_revision,
         sim_revision,
@@ -1467,7 +1500,7 @@ pub(in crate::durability) async fn mint_with_source(
         work_units_used: 0,
     };
     let destination = match admit(tx, node, &fence.item_fence(), &request, &reservation).await? {
-        Ok((destination, _)) => Some(destination),
+        Ok((destination, _)) => Some(ClaimDestination::Backpack(destination)),
         Err(RewardClaimMintError::Refused(
             RewardClaimRefusal::MainBackpackFull | RewardClaimRefusal::NoMainBackpack,
         )) => None,
@@ -1490,8 +1523,15 @@ pub(in crate::durability) async fn mint_with_source(
         Err(RewardClaimMintError::Refused(_)) => return Ok(Err(QuestRefusal::StageMismatch)),
         Err(error) => return Err(invalid_mint("capacity", error)),
     }
-    let Some(destination) = destination else {
-        return Ok(Err(QuestRefusal::RewardInventoryFull));
+    let destination = match destination {
+        Some(entry) => entry,
+        None if belt_fallback && request.item.container_capacity.is_none() => {
+            let Some(belt) = belt::available(tx, fence.character_id).await? else {
+                return Ok(Err(QuestRefusal::RewardInventoryFull));
+            };
+            belt
+        }
+        None => return Ok(Err(QuestRefusal::RewardInventoryFull)),
     };
     insert_reservation(tx, &request, &binding, &reservation).await?;
     sqlx::query("UPDATE game_reward_claim_mint_reservations SET work_units_used=1 WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric").bind(command.game_session_id().as_bytes().as_slice()).bind(command.command_id().get().to_string()).execute(&mut **tx).await?;

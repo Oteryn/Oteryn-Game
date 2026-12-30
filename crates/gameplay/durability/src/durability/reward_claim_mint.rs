@@ -117,6 +117,8 @@ use sqlx::Row;
 mod additional;
 mod arena;
 mod backpack_outputs;
+mod belt;
+pub use belt::ClaimDestination;
 pub mod boss_reward;
 mod cake;
 pub use cake::BRUTUS;
@@ -287,7 +289,7 @@ pub struct CommittedRewardClaimMint {
     pub occurred_at_unix_ms: i64,
     pub envelope_sha256: [u8; 32],
     pub quantity: u32,
-    pub destination: ContainerEntryPosition,
+    pub destination: ClaimDestination,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1358,8 +1360,9 @@ fn claim_message(
     frozen: &FrozenClaim,
     reservation: &Reservation,
     fence: &CurrentCharacterItemFence,
-    destination: ContainerEntryPosition,
+    destination: impl Into<ClaimDestination>,
 ) -> OneItemRewardClaimMintV1 {
+    let destination = destination.into();
     let request = &frozen.request;
     OneItemRewardClaimMintV1 {
         after: Some(OneItemStateV1 {
@@ -1375,7 +1378,7 @@ fn claim_message(
             expected_session_generation: fence.connection_generation.get(),
             expected_game_session_id: fence.game_session_id.as_bytes().to_vec(),
             expected_character_lease_generation: fence.character_lease_generation,
-            container_entry: Some(entry_message(destination)),
+            container_entry: destination.entry().map(entry_message),
             equipment_container_slot: false,
         }),
         source: Some(OneItemRewardClaimCauseV1 {
@@ -1391,6 +1394,7 @@ fn claim_message(
             boss_reward: None,
         }),
         before_semantically_absent: true,
+        belt: destination.revision().is_some(),
         inbox: None,
     }
 }
@@ -1401,10 +1405,11 @@ async fn apply_claim(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     frozen: &FrozenClaim,
     reservation: &Reservation,
-    destination: ContainerEntryPosition,
+    destination: impl Into<ClaimDestination>,
     envelope: &[u8],
     tuple: SelectedType2Tuple,
 ) -> std::result::Result<CommittedRewardClaimMint, DurabilityError> {
+    let destination = destination.into();
     let request = &frozen.request;
     let tx_id = frozen.transaction_id.as_slice();
     let item_id = frozen.item_instance_id.as_slice();
@@ -1424,20 +1429,27 @@ async fn apply_claim(
     .bind(tx_id)
     .execute(&mut **tx)
     .await?;
-    sqlx::query(
-        "INSERT INTO game_item_container_entries(item_instance_id, world_id, character_id, \
+    match destination {
+        ClaimDestination::Belt { revision_before } => {
+            belt::place(tx, frozen, reservation, revision_before).await?
+        }
+        ClaimDestination::Backpack(destination) => {
+            sqlx::query(
+                "INSERT INTO game_item_container_entries(item_instance_id, world_id, character_id, \
            parent_item_instance_id, placement_ordinal, placed_transaction_id) \
          VALUES (encode($1,'hex')::uuid, encode($2,'hex')::uuid, encode($3,'hex')::uuid, \
            encode($4,'hex')::uuid, $5::text::numeric(20,0), encode($6,'hex')::uuid)",
-    )
-    .bind(item_id)
-    .bind(reservation.world_id.as_slice())
-    .bind(frozen.character_id.as_bytes().as_slice())
-    .bind(destination.parent_item_instance_id.as_slice())
-    .bind(destination.placement_ordinal.to_string())
-    .bind(tx_id)
-    .execute(&mut **tx)
-    .await?;
+            )
+            .bind(item_id)
+            .bind(reservation.world_id.as_slice())
+            .bind(frozen.character_id.as_bytes().as_slice())
+            .bind(destination.parent_item_instance_id.as_slice())
+            .bind(destination.placement_ordinal.to_string())
+            .bind(tx_id)
+            .execute(&mut **tx)
+            .await?;
+        }
+    }
     sqlx::query(
         "INSERT INTO game_item_audit_outbox(event_id, transaction_id, transaction_ordinal, \
            transaction_count, event_type_id, schema_revision, retention_profile_id, \
@@ -1485,11 +1497,11 @@ async fn apply_claim(
            character_id, claim_family, claim_production_key, claim_revision_ref, \
            intent_binding, transaction_id, event_id, item_instance_id, quantity, \
            destination_parent_item_instance_id, destination_ordinal, occurred_at, \
-           envelope_sha256, committed_at, contents_capacity, contents_plan, root_text, fluid_plan, charges_plan, backpack_outputs, additional_capacity, additional_plan) \
+           envelope_sha256, committed_at, contents_capacity, contents_plan, root_text, fluid_plan, charges_plan, backpack_outputs, additional_capacity, additional_plan, belt_revision_before) \
          VALUES (encode($1,'hex')::uuid, $2::text::numeric(20,0), encode($3,'hex')::uuid, \
            $4, $5, $6, $7, encode($8,'hex')::uuid, encode($9,'hex')::uuid, \
            encode($10,'hex')::uuid, $11, encode($12,'hex')::uuid, $13::text::numeric(20,0), \
-           $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24)",
+           $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25::text::numeric)",
     )
     .bind(command.game_session_id().as_bytes().as_slice())
     .bind(command.command_id().get().to_string())
@@ -1502,8 +1514,8 @@ async fn apply_claim(
     .bind(frozen.event_id.as_slice())
     .bind(item_id)
     .bind(i64::from(request.quantity))
-    .bind(destination.parent_item_instance_id.as_slice())
-    .bind(destination.placement_ordinal.to_string())
+    .bind(destination.entry().map(|entry| entry.parent_item_instance_id.to_vec()))
+    .bind(destination.entry().map(|entry| entry.placement_ordinal.to_string()))
     .bind(frozen.occurred_at_unix_ms)
     .bind(envelope_sha256.as_slice())
     .bind(committed_at)
@@ -1515,6 +1527,7 @@ async fn apply_claim(
     .bind(request.backpack_outputs)
     .bind(additional::capacity(request))
     .bind(sqlx::types::Json(additional::plan(request, reservation)))
+    .bind(destination.revision().map(|revision| revision.to_string()))
     .execute(&mut **tx)
     .await?;
     if let Some(number) = request.key_number {
@@ -1557,7 +1570,9 @@ async fn apply_claim(
     contents::apply(tx, frozen, reservation, envelope, tuple).await?;
     fluid::apply(tx, frozen, reservation).await?;
     charges::apply(tx, frozen, reservation).await?;
-    additional::apply(tx, frozen, reservation, envelope, tuple, destination).await?;
+    if let Some(entry) = destination.entry() {
+        additional::apply(tx, frozen, reservation, envelope, tuple, entry).await?;
+    }
     Ok(CommittedRewardClaimMint {
         transaction_id: frozen.transaction_id,
         event_id: frozen.event_id,
@@ -1672,7 +1687,7 @@ async fn load_receipt(
         "SELECT intent_binding, transaction_id::text, event_id::text, \
                 character_id::text, claim_family, claim_production_key, claim_revision_ref, \
                 item_instance_id::text, quantity, destination_parent_item_instance_id::text, \
-                destination_ordinal::text, occurred_at, envelope_sha256 \
+                destination_ordinal::text, belt_revision_before::text, occurred_at, envelope_sha256 \
            FROM game_reward_claim_mint_receipts \
           WHERE game_session_id = encode($1,'hex')::uuid \
             AND command_id = $2::text::numeric(20,0)",
@@ -1697,14 +1712,24 @@ fn decode_receipt(
             .map_err(|_| DurabilityError::InvalidStoredState)?,
         quantity: u32::try_from(row.try_get::<i64, _>("quantity")?)
             .map_err(|_| DurabilityError::InvalidStoredState)?,
-        destination: ContainerEntryPosition {
-            parent_item_instance_id: uuid_text(
-                row.try_get("destination_parent_item_instance_id")?,
-            )?,
-            placement_ordinal: row
-                .try_get::<String, _>("destination_ordinal")?
-                .parse()
-                .map_err(|_| DurabilityError::InvalidStoredState)?,
+        destination: if let Some(revision) =
+            row.try_get::<Option<String>, _>("belt_revision_before")?
+        {
+            ClaimDestination::Belt {
+                revision_before: revision
+                    .parse()
+                    .map_err(|_| DurabilityError::InvalidStoredState)?,
+            }
+        } else {
+            ClaimDestination::Backpack(ContainerEntryPosition {
+                parent_item_instance_id: uuid_text(
+                    row.try_get("destination_parent_item_instance_id")?,
+                )?,
+                placement_ordinal: row
+                    .try_get::<String, _>("destination_ordinal")?
+                    .parse()
+                    .map_err(|_| DurabilityError::InvalidStoredState)?,
+            })
         },
     })
 }

@@ -73,6 +73,9 @@ pub struct OneItemRewardClaimMintV1 {
     /// legacy `after`/backpack destination. The existing operation remains tag 4.
     #[prost(message, optional, tag = "5")]
     pub inbox: Option<RewardClaimInboxMintV1>,
+    /// A single item in the character's belt, exclusive with backpack and inbox.
+    #[prost(bool, tag = "6")]
+    pub belt: bool,
 }
 
 /// One fresh ItemInstance, one new backpack entry line, one participant
@@ -92,6 +95,9 @@ pub const REWARD_CLAIM_MINT_USAGE: TransactionResourceUsage = TransactionResourc
 /// The closed legacy CHEST-1 or additive Inbox shape and its source-specific bounds.
 pub fn check_reward_claim_mint(value: &OneItemRewardClaimMintV1) -> Result<(), AuditError> {
     if value.inbox.is_some() {
+        if value.belt {
+            return Err(AuditError::InvalidInput);
+        }
         return inbox::check_inbox(value);
     }
     let after = value.after.as_ref().ok_or(AuditError::InvalidInput)?;
@@ -101,17 +107,23 @@ pub fn check_reward_claim_mint(value: &OneItemRewardClaimMintV1) -> Result<(), A
         .command_ref
         .as_ref()
         .ok_or(AuditError::InvalidInput)?;
-    let entry = destination
-        .container_entry
-        .as_ref()
-        .ok_or(AuditError::InvalidInput)?;
+    match (&destination.container_entry, value.belt) {
+        (Some(entry), false)
+            if entry.placement_ordinal != 0
+                && entry.parent_item_instance_id != after.item_instance_id =>
+        {
+            check_uuid_v7(&entry.parent_item_instance_id)?
+        }
+        (None, true)
+            if after.quantity == 1 && after.key_number == 0 && source.boss_reward.is_none() => {}
+        _ => return Err(AuditError::InvalidInput),
+    }
     check_uuid_v7(&after.item_instance_id)?;
     check_uuid_v7(&after.world_id)?;
     check_definition(after.definition.as_ref())?;
     check_key_number(after)?;
     check_uuid_v7(&destination.character_id)?;
     check_uuid_v7(&destination.expected_game_session_id)?;
-    check_uuid_v7(&entry.parent_item_instance_id)?;
     check_technical_text(&source.typed_cause)?;
     check_content_key(&source.content_revision)?;
     check_content_key(&source.ruleset_revision)?;
@@ -124,8 +136,6 @@ pub fn check_reward_claim_mint(value: &OneItemRewardClaimMintV1) -> Result<(), A
         || after.quantity > GAMEITEM01_STACK_QUANTITY_MAX
         || source.typed_cause != REWARD_CLAIM_MINT_TYPED_CAUSE
         || destination.equipment_container_slot
-        || entry.placement_ordinal == 0
-        || entry.parent_item_instance_id == after.item_instance_id
         || command.command_id == 0
         || command.game_session_id != destination.expected_game_session_id
         || source.boss_reward.as_ref().is_some_and(|boss| {
@@ -411,8 +421,24 @@ mod tests {
                 boss_reward: None,
             }),
             before_semantically_absent: true,
+            belt: false,
             inbox: None,
         }
+    }
+
+    #[test]
+    fn belt_is_exclusive_and_round_trips() {
+        let mut message = minted();
+        message.belt = true;
+        message.after.as_mut().unwrap().quantity = 1;
+        assert!(check_reward_claim_mint(&message).is_err());
+        message.destination.as_mut().unwrap().container_entry = None;
+        let wire =
+            encode_reward_claim_mint_event(identity(), message.clone(), mint::Type2EventTuple::V1)
+                .unwrap();
+        assert_eq!(decode_reward_claim_mint_envelope(&wire).unwrap().1, message);
+        message.after.as_mut().unwrap().quantity = 2;
+        assert!(check_reward_claim_mint(&message).is_err());
     }
 
     fn identity() -> RewardClaimMintEventIdentity<'static> {
