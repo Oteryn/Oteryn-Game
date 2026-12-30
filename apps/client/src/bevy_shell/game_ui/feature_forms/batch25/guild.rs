@@ -1,6 +1,6 @@
 //! The Guild window on a real session: whom an action names, and what the window then shows.
 use super::{
-    super::native::picks::{choose, row},
+    super::services::picks::{choose, row},
     fill, id, press, reads,
 };
 use crate::bevy_shell::{

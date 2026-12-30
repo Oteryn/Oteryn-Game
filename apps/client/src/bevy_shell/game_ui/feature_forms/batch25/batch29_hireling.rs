@@ -1,6 +1,6 @@
 //! The Hireling management window with two hirelings: every order names the chosen one, and a
 //! paid service is bought only after its confirmation.
-use super::{super::native::picks::row, fill, id, press, reads};
+use super::{super::services::picks::row, fill, id, press, reads};
 use crate::bevy_shell::{
     click_harness::{SIZES, TestResult, scenario},
     game_ui::live_client_tests::{

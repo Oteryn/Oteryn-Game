@@ -92,7 +92,7 @@ fn lane03_hireling_outfit_preview_is_visible_before_saving() -> TestResult {
 }
 
 fn edit(app: &mut App, index: usize, value: &str) -> TestResult {
-    native::pick(app, index, value);
+    services::pick(app, index, value);
     app.update();
     Ok(())
 }

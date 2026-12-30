@@ -1,5 +1,5 @@
 //! The Arenas window: the pits, their rewards by rank, and the Tibiadrome with its reward list.
-use super::{super::native::picks::row, captioned, press, reads, window};
+use super::{super::services::picks::row, captioned, press, reads, window};
 use crate::bevy_shell::{
     click_harness::{Client, SIZES, TestResult, scenario},
     game_ui::live_client_tests::{

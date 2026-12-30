@@ -379,9 +379,9 @@ fn boss_rewards_key_browses_the_typed_death_and_shows_the_server_rows() -> TestR
         .collect::<Vec<_>>()
         .join("\n");
     let shown =
-        native::listed(&app).contains("#4: item 700 x3") && shown.contains(&"09".repeat(16));
+        services::listed(&app).contains("#4: item 700 x3") && shown.contains(&"09".repeat(16));
     assert!(shown, "the browsed rewards are not shown");
-    native::pick(&mut app, 1, "4");
+    services::pick(&mut app, 1, "4");
     click(&mut app, Some(1))?;
     let PlayCommand::BossRewards(BossRewardsCommand::Take(take)) = commands.try_recv()? else {
         return Err("boss reward take missing".into());
@@ -434,7 +434,7 @@ fn boss_rewards_collect_removes_the_collected_rows_from_the_form() -> TestResult
             .iter(app.world())
             .map(|text| format!("{}\n", text.0))
             .collect();
-        texts + &native::listed(app)
+        texts + &services::listed(app)
     };
     let (mut app, mut commands, outbox) = fixture()?;
     press(
@@ -474,7 +474,7 @@ fn boss_rewards_collect_removes_the_collected_rows_from_the_form() -> TestResult
     });
     app.update();
     assert!(summary(&mut app).contains("#4: Silver sword x3"));
-    native::pick(&mut app, 1, "4");
+    services::pick(&mut app, 1, "4");
     click(&mut app, Some(1))?;
     let PlayCommand::BossRewards(BossRewardsCommand::Take(take)) = commands.try_recv()? else {
         return Err("boss reward take missing".into());

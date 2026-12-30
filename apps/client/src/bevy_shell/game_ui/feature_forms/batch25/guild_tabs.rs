@@ -1,7 +1,7 @@
 //! The four tabs of the guild window: each opens its own window in place of the last one, and a
 //! chosen row stands for the identifier a player cannot know.
 use super::{
-    super::native::picks::{row, row_of, tab},
+    super::services::picks::{row, row_of, tab},
     field,
     guild::{GUILD, Guild},
     id, press, reads, typed, window,

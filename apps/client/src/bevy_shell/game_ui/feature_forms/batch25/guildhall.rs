@@ -1,7 +1,7 @@
 //! The Guildhall window: who becomes the leader, and that nothing goes out before the roster of
 //! the current guild revision is known.
 use super::{
-    super::native::picks::{row, row_of},
+    super::services::picks::{row, row_of},
     guild::{BERENIKE, GUILD, Guild, REVISION},
     press, reads,
 };

@@ -1,5 +1,5 @@
 //! The Boss rewards window: which reward a click takes, and what stays when the backpack is full.
-use super::{super::native::picks::row, id, press, reads, window};
+use super::{super::services::picks::row, id, press, reads, window};
 use crate::bevy_shell::{
     click_harness::{Client, SIZES, TestResult, scenario},
     game_ui::live_client_tests::{

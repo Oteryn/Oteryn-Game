@@ -1,5 +1,5 @@
 //! The Raid schedule window: the last raid, a refusal and the switch of the announcements.
-use super::{super::native::picks::tab, captioned, press, reads};
+use super::{super::services::picks::tab, captioned, press, reads};
 use crate::bevy_shell::{
     click_harness::{SIZES, TestResult, scenario},
     game_ui::live_client_tests::{

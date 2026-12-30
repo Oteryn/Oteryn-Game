@@ -31,14 +31,14 @@ fn set(app: &mut App, index: usize, value: &str) {
             *text = EditableText::new(value);
         }
     }
-    native::pick(app, index, value);
+    services::pick(app, index, value);
 }
 
 /// The shown form's summary text once the last submit has been projected.
 fn summary(app: &mut App) -> String {
     app.update();
     app.world_mut()
-        .query_filtered::<&Text, Or<(With<Summary>, With<native::Line>)>>()
+        .query_filtered::<&Text, Or<(With<Summary>, With<services::Line>)>>()
         .iter(app.world())
         .map(|text| text.0.clone())
         .collect()
