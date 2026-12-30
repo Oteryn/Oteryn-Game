@@ -130,6 +130,21 @@ async fn cooldowns(client: &mut DevClientSession) -> TestResult<Vec<u8>> {
 }
 
 /// The boss-room knight with the potions that any player brings to a boss.
+/// Hand the armour out; it is worn in the next session ([`wear_armour`]).
+pub(super) async fn grant_armour(seed: &DevClientSession) -> TestResult {
+    character_prep::grant_items(seed, &ARMOUR.map(|(id, _)| (id, 1))).await?;
+    Ok(())
+}
+
+pub(super) async fn wear_armour(client: &mut DevClientSession) -> TestResult {
+    let index = provisioning::item_index()?;
+    for (id, slot) in ARMOUR {
+        let key = provisioning::item_reference(&index, id)?;
+        full_row_c02::equip(client, key, slot).await?;
+    }
+    Ok(())
+}
+
 pub(super) async fn supplied_knight(clients: &SeamClients<'_>) -> TestResult<DevClientSession> {
     let mut seed = client_row_w10::provision_boss_knight(clients, 1).await?;
     use oteryn_protocol_oteryn::item_view::EquipmentSlot;
@@ -138,8 +153,7 @@ pub(super) async fn supplied_knight(clients: &SeamClients<'_>) -> TestResult<Dev
         &[EquipmentSlot::RightHand, EquipmentSlot::LeftHand],
     )
     .await?;
-    let armour = ARMOUR.map(|(id, _)| (id, 1));
-    character_prep::grant_items(&seed, &armour).await?;
+    grant_armour(&seed).await?;
     harness_support::seed_logout(&mut seed).await?;
     drop(seed);
     let index = provisioning::item_index()?;
@@ -147,10 +161,7 @@ pub(super) async fn supplied_knight(clients: &SeamClients<'_>) -> TestResult<Dev
         let mut seed = connect_world(clients, tag).await?;
         // The worn pieces leave the backpack before the potions need its slots.
         if tag == 0xb3 {
-            for (id, slot) in ARMOUR {
-                let key = provisioning::item_reference(&index, id)?;
-                full_row_c02::equip(&mut seed, key, slot).await?;
-            }
+            wear_armour(&mut seed).await?;
         }
         let held = seed
             .inventory()

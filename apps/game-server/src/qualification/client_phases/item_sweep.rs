@@ -529,6 +529,15 @@ impl Tally {
     }
 }
 
+/// Full charges of every carried Item that does not stack, by Item id.
+pub(super) fn full_charges(definitions: &Path) -> TestResult<BTreeMap<u32, u64>> {
+    Ok(census(definitions)?
+        .into_values()
+        .filter(|item| !item.stackable && item.charges != 0)
+        .map(|item| (item.id, item.charges))
+        .collect())
+}
+
 pub(super) async fn run(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult {
     let (start, len) = batch(std::env::var(BATCH_VARIABLE).ok().as_deref())?;
     let vocation = std::env::var(VOCATION_VARIABLE)

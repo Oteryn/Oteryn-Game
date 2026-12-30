@@ -475,7 +475,17 @@ async fn win_pit(client: &mut DevClientSession, pit: u8) -> TestResult<ArenaStat
 
 async fn svargrond(journey: &mut Journey, clients: &SeamClients<'_>) -> TestResult {
     prepare_fighter(clients, "W17.full").await?;
+    character_prep::declare_seeded(
+        "W17.full",
+        "body armour, legs, boots and helmet",
+        "nobody enters the last pit without armour; every fight is played",
+    );
     let mut seed = connect_character(clients, 0xb9, FIGHTER).await?;
+    full_row_w02::grant_armour(&seed).await?;
+    harness_support::seed_logout(&mut seed).await?;
+    drop(seed);
+    let mut seed = connect_character(clients, 0xb9, FIGHTER).await?;
+    full_row_w02::wear_armour(&mut seed).await?;
     let earlier = carried(&seed)?;
     character_prep::grant_items(&seed, &[(PLATINUM, FEE_IN_PLATINUM)]).await?;
     harness_support::seed_logout(&mut seed).await?;

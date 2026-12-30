@@ -712,6 +712,13 @@ async fn boss_reward(steps: &mut Steps, clients: &SeamClients<'_>) {
         steps.blocked(BOSS_STEPS, "boss-reward-has-rows");
         return;
     };
+    let room = steps
+        .check("boss-reward-room", 15, free_one_slot(&mut client))
+        .await;
+    if room.is_none() {
+        steps.blocked(BOSS_STEPS, "boss-reward-room");
+        return;
+    }
     let one = TakeRequest {
         death: page.death,
         ordinal: first.ordinal,
@@ -751,10 +758,13 @@ async fn boss_reward(steps: &mut Steps, clients: &SeamClients<'_>) {
             .await;
     }
     let relogged = steps
-        .check("boss-reward-relog", 40, async {
-            harness_support::seed_logout(&mut client).await?;
+        .check("boss-reward-relog", 140, async {
+            let world = full_row_w02::lever_world(clients)?;
+            let chest = full_row_w03::logout_outside_zone(&mut client, world).await?;
             wait_character_released(clients, 1).await?;
-            connect_world(clients, 0xb7).await
+            let mut client = connect_world(clients, 0xb7).await?;
+            full_row_w03::return_to_chest(&mut client, world, chest).await?;
+            Ok(client)
         })
         .await;
     let Some(mut client) = relogged else {
@@ -769,11 +779,7 @@ async fn boss_reward(steps: &mut Steps, clients: &SeamClients<'_>) {
             .await;
     }
     steps
-        .check(
-            "boss-reward-logout",
-            15,
-            harness_support::seed_logout(&mut client),
-        )
+        .check("boss-reward-logout", 120, leave_chest(&mut client, clients))
         .await;
 }
 
@@ -799,6 +805,43 @@ async fn earn_reward(clients: &SeamClients<'_>) -> TestResult<EarnedReward> {
         &page,
     )?;
     Ok(EarnedReward { client, page })
+}
+
+async fn leave_chest(client: &mut DevClientSession, clients: &SeamClients<'_>) -> TestResult {
+    let world = full_row_w02::lever_world(clients)?;
+    full_row_w03::logout_outside_zone(client, world).await?;
+    Ok(())
+}
+
+/// The potions of the fight fill the backpack: put one stack down, as a player does before
+/// taking a reward.
+async fn free_one_slot(client: &mut DevClientSession) -> TestResult {
+    let held = client.inventory().ok_or("backpack missing")?.entries.len();
+    let stack = client
+        .inventory()
+        .and_then(|bag| bag.entries.last())
+        .map(|entry| entry.handle)
+        .ok_or("backpack is empty")?;
+    let at = client.world_spatial().actor_position;
+    let intent = oteryn_dev_client::ItemMoveIntent {
+        source: stack,
+        destination: oteryn_dev_client::ItemMoveDestination::Ground(
+            oteryn_protocol_oteryn::item_view::WorldTilePosition {
+                x: at.x,
+                y: at.y,
+                floor: at.floor,
+            },
+        ),
+    };
+    let moved = client.move_item(&intent).await?;
+    require(
+        moved.outcome == oteryn_dev_client::ItemMoveOutcome::Moved,
+        &moved,
+    )?;
+    character_prep::await_state(client, "the dropped potions", |client, _| {
+        (client.inventory()?.entries.len() < held).then_some(())
+    })
+    .await
 }
 
 async fn browse(client: &mut DevClientSession, death: [u8; 16]) -> TestResult<BrowseReply> {

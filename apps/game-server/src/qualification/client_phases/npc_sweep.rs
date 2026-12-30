@@ -12,7 +12,7 @@ use super::*;
 use oteryn_dev_client::{DevClientSession, EntityKind, EntityRef, client_runtime::npc_shop};
 use oteryn_gameplay_content::content::{
     blessing_catalogue::BlessingCatalogue,
-    npc_catalogue::{quest_access, quest_shops, travel as travel_catalogue},
+    npc_catalogue::{quest_access, quest_shops, subtype_trades, travel as travel_catalogue},
 };
 use oteryn_gameplay_npc::npc_talk::{NpcTalkBook, TalkNpc, talk as book_talk};
 use oteryn_protocol_oteryn::npc_service::{
@@ -25,6 +25,8 @@ use std::num::NonZeroU32;
 const BATCH_VARIABLE: &str = "OTERYN_E2E_NPC_SWEEP_BATCH";
 const CHARACTER: usize = 0;
 const LEVEL: u32 = 100;
+/// Purchases stay in the bag until the next admission clears it (20 slots, gold included).
+const CARRIED_PURCHASES: usize = 12;
 const STEP_DEADLINE: Duration = Duration::from_secs(180);
 
 /// The talk entries the node builds from the same content (npc_talk.rs `from_model`).
@@ -44,9 +46,16 @@ pub(super) fn talk_book(content: &Path) -> TestResult<NpcTalkBook> {
 pub(super) fn greeting(book: &NpcTalkBook, npc: &str) -> &'static str {
     book.get(npc)
         .and_then(|entry| {
-            ["hi", "hello", "djanni'hah", "hi maryza", "charach"]
-                .into_iter()
-                .find(|word| entry.matches_greeting(word))
+            [
+                "hi",
+                "hello",
+                "djanni'hah",
+                "hi maryza",
+                "charach",
+                "sniffler",
+            ]
+            .into_iter()
+            .find(|word| entry.matches_greeting(word))
         })
         .unwrap_or("hi")
 }
@@ -87,6 +96,18 @@ impl std::fmt::Display for LateReply {
 }
 
 impl std::error::Error for LateReply {}
+
+/// A trade that the shop refused without settling it.
+#[derive(Debug)]
+struct RefusedTrade(String);
+
+impl std::fmt::Display for RefusedTrade {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for RefusedTrade {}
 
 fn stale_exchange(error: &(dyn std::error::Error + 'static)) -> bool {
     error.is::<LateReply>() || error.is::<tokio::time::error::Elapsed>()
@@ -187,6 +208,16 @@ struct Service {
     offers: Vec<Offer>,
     #[serde(default)]
     routes: Vec<Route>,
+}
+
+#[derive(Deserialize)]
+struct RegionalTrades {
+    services: BTreeMap<String, RegionalShop>,
+}
+
+#[derive(Deserialize)]
+struct RegionalShop {
+    offers: Vec<Offer>,
 }
 
 #[derive(Deserialize)]
@@ -320,7 +351,33 @@ impl Census {
                 services.extend(read_family(root, &entry.path())?);
             }
         }
-        let services = keyed(services, |service: &Service| &service.identity)?;
+        let mut services = keyed(services, |service: &Service| &service.identity)?;
+        // The served catalogue adds these source offers to the authored service
+        // (crates/gameplay/content/src/content/npc_catalogue/subtype_trades.rs:195).
+        let regional: RegionalTrades = serde_json::from_str(subtype_trades::REGIONAL_DATA)?;
+        for (key, shop) in regional.services {
+            if let Some(service) = services.get_mut(&key)
+                && service.offers.is_empty()
+            {
+                service.offers = shop.offers;
+            }
+        }
+        // An authored count that names the full charges is one charged Item on the wire
+        // (`subtype_trades::normalize`).
+        let charges = item_sweep::full_charges(&root.join("content/items/definitions"))?;
+        for offer in services
+            .values_mut()
+            .flat_map(|service| &mut service.offers)
+        {
+            let full = offer
+                .item
+                .key
+                .strip_prefix("oteryn:item.tibia.i")
+                .and_then(|id| charges.get(&id.parse().ok()?));
+            if full == Some(&u64::from(offer.count)) {
+                offer.count = 1;
+            }
+        }
         let bound: BTreeSet<&str> = npcs
             .values()
             .flat_map(|npc| npc.services.iter().map(|service| service.key.as_str()))
@@ -815,6 +872,27 @@ impl Fixture<'_> {
         if changed.rows_affected() != 1 {
             return Err("fixture last position missing after owner logout".into());
         }
+        // Declared fixture data: quest tracks without a receipt and seeded stock.
+        sqlx::query("SET LOCAL session_replication_role=replica")
+            .execute(&mut *tx)
+            .await?;
+        // Goods of earlier offers leave the fixture here. Dropping them on the ground would fill
+        // the NPC's tile (20 items) and every later admission would load that pile.
+        sqlx::query(
+            "WITH cleared AS (
+                DELETE FROM game_item_container_entries e USING game_item_instances i
+                WHERE e.item_instance_id=i.item_instance_id
+                    AND e.character_id=encode($1,'hex')::uuid AND e.world_id=encode($2,'hex')::uuid
+                    AND i.definition_production_key NOT IN
+                        ('oteryn:item.tibia.i3031','oteryn:item.tibia.i3035','oteryn:item.tibia.i3043')
+                RETURNING e.item_instance_id)
+             DELETE FROM game_item_instances USING cleared
+             WHERE game_item_instances.item_instance_id=cleared.item_instance_id",
+        )
+        .bind(character)
+        .bind(world)
+        .execute(&mut *tx)
+        .await?;
         let carried_gold: i64 = sqlx::query_scalar(
             "SELECT COALESCE(sum(i.quantity * CASE i.definition_production_key
                 WHEN 'oteryn:item.tibia.i3031' THEN 1 WHEN 'oteryn:item.tibia.i3035' THEN 100
@@ -889,9 +967,6 @@ impl Fixture<'_> {
             }
         }
         if sell.is_some() || crystal != 0 {
-            sqlx::query("SET LOCAL session_replication_role=replica")
-                .execute(&mut *tx)
-                .await?;
             // A previous placement may have killed the released fixture and
             // transferred its backpack to a corpse. Seed an empty starter bag
             // before adding the stock for this independent placement.
@@ -1035,12 +1110,15 @@ impl Fixture<'_> {
                 .as_ref()
                 .is_err_and(|error| stale_exchange(error.as_ref()))
             {
-                // A cancelled exchange may still have a reply on the wire.
-                // Drop this connection before the next step can send a command.
-                self.client = None;
-                self.focused = false;
+                // A cancelled exchange may still have a reply on the wire: leave the world before
+                // the next step can send a command. A refused logout drops the connection.
+                if let Err(error) = within_step(self.release()).await {
+                    evidence(&format!("npc_sweep dropped connection: {error}"));
+                }
             }
-            if !rows.emit(row, action.cause(), result) {
+            // Another greeting text still opened the conversation: the later steps can run.
+            let opened = matches!(action, Action::Greet(_)) && self.focused;
+            if !rows.emit(row, action.cause(), result) && !opened {
                 failures.push(step);
             }
         }
@@ -1079,9 +1157,8 @@ impl Fixture<'_> {
                 } else {
                     *expected
                 };
-                check_reply(&reply, expected, &player_name(clients).await?)?;
                 self.focused = true;
-                Ok(())
+                check_reply(&reply, expected, &player_name(clients).await?)
             }
             Action::Farewell(expected) => {
                 let player = player_name(clients).await?;
@@ -1147,9 +1224,17 @@ impl Fixture<'_> {
                 if sell.is_none()
                     && self.focused
                     && let Some(client) = self.client.as_mut()
+                    && client
+                        .inventory()
+                        .is_some_and(|bag| bag.entries.len() < CARRIED_PURCHASES)
                     && i128::from(offer.unit_price) <= gold(balances(client).await?)
                 {
-                    return trade(client, actor, offer, *occurrence).await;
+                    match trade(client, actor, offer, *occurrence).await {
+                        // The goods of earlier purchases can use up the bag or the capacity: only
+                        // a refused purchase is asked again, with a cleared bag.
+                        Err(error) if error.is::<RefusedTrade>() => {}
+                        verdict => return verdict,
+                    }
                 }
                 let client = self
                     .enter(
@@ -1437,14 +1522,6 @@ async fn trade(
     }
     let before_gold = gold(balances(client).await?);
     let before_units = units(client, definition)?;
-    let prior_stacks: BTreeMap<_, _> = client
-        .inventory()
-        .ok_or("wire inventory missing")?
-        .entries
-        .iter()
-        .filter(|item| item.item_definition_ref == definition)
-        .map(|item| (item.handle.get(), item.count.get()))
-        .collect();
     let request = wire::NpcTradeIntent {
         npc_actor: actor,
         catalogue_revision: revision,
@@ -1459,7 +1536,9 @@ async fn trade(
     )
     .await??;
     if disposition != NpcIntentDisposition::Ok {
-        return Err(format!("shop {side:?} returned {disposition:?}").into());
+        return Err(Box::new(RefusedTrade(format!(
+            "shop {side:?} returned {disposition:?}"
+        ))));
     }
     let (gold_delta, item_delta) = offer.direction.deltas(offer.unit_price, offer.count);
     let after_gold = gold(balances(client).await?);
@@ -1475,56 +1554,6 @@ async fn trade(
         }
         client.service_liveness(Duration::from_millis(50)).await?;
         client.take_events();
-    }
-    if side == NpcTradeSide::Buy {
-        // Free backpack slots with normal wire item moves so later offers start with capacity.
-        discard_purchase(client, definition, &prior_stacks).await?;
-    }
-    Ok(())
-}
-
-async fn discard_purchase(
-    client: &mut DevClientSession,
-    definition: NonZeroU32,
-    prior_stacks: &BTreeMap<u64, u32>,
-) -> TestResult {
-    use oteryn_dev_client::client_runtime::inventory::MoveRequest;
-    use oteryn_dev_client::{ItemMoveDestination, ItemMoveOutcome};
-    use oteryn_protocol_oteryn::item_view::WorldTilePosition;
-
-    let ground = client.world_spatial().actor_position;
-    let destination = ItemMoveDestination::Ground(WorldTilePosition {
-        x: ground.x,
-        y: ground.y,
-        floor: ground.floor,
-    });
-    let inventory = client
-        .inventory()
-        .ok_or("wire inventory missing after purchase")?;
-    let mut moves = Vec::new();
-    for item in &inventory.entries {
-        if item.item_definition_ref == definition {
-            let count = item.count.get();
-            let added =
-                count.saturating_sub(prior_stacks.get(&item.handle.get()).copied().unwrap_or(0));
-            if added != 0 {
-                moves.push(MoveRequest {
-                    source: item.handle,
-                    destination,
-                    count: Some(added),
-                });
-            }
-        }
-    }
-    for request in moves {
-        let dropped = tokio::time::timeout(
-            Duration::from_secs(5),
-            client.session_mut().move_item_counted(request),
-        )
-        .await??;
-        if dropped.outcome != ItemMoveOutcome::Moved {
-            return Err(format!("fixture purchase cleanup refused: {dropped:?}").into());
-        }
     }
     Ok(())
 }

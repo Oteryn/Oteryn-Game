@@ -169,6 +169,36 @@ pub(super) async fn approach_chest(
     walk(client, world, &path).await
 }
 
+/// Reward chests stand in no-logout zones: walk to the nearest tile outside and log out there.
+/// Returns the tile at the chest.
+pub(super) async fn logout_outside_zone(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+) -> TestResult<TilePos> {
+    let at = tile(client.world_spatial().actor_position)?;
+    let path = route(world, at, |goal| {
+        world
+            .base()
+            .tile(goal.x, goal.y, goal.floor)
+            .is_some_and(|tile| !tile.no_logout())
+    })
+    .ok_or("step=logout observed=no-route-out-of-the-no-logout-zone")?;
+    walk(client, world, &path).await?;
+    full_row_p05::logout_after_combat(client).await?;
+    Ok(at)
+}
+
+pub(super) async fn return_to_chest(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+    chest: TilePos,
+) -> TestResult {
+    let at = tile(client.world_spatial().actor_position)?;
+    let path = route(world, at, |goal| goal == chest)
+        .ok_or("step=return-to-chest observed=no-route")?;
+    walk(client, world, &path).await
+}
+
 /// Copy one earned reward of a released character as an uncollected group minted eight days ago,
 /// and return the death of the copy. The commands on it are played.
 async fn seed_expired_copy(
@@ -471,10 +501,7 @@ async fn journey(
         }
     }
 
-    let logout = client.session_mut().logout().await?;
-    if logout.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-        return Err(format!("step=logout observed={logout:?}").into());
-    }
+    let chest = logout_outside_zone(&mut client, world).await?;
     drop(client);
     let expired = match repeated_collection {
         Some(_) => Some(seed_expired_copy(clients, 1, death).await?),
@@ -489,14 +516,12 @@ async fn journey(
         return Err("step=fresh-admission observed=reward-chest-snapshot-changed-without-accepted-collection".into());
     }
     row.pass("fresh-admission-durable-state", after.entries.len());
+    return_to_chest(&mut fresh, world, chest).await?;
     let refusal = match expired {
         Some(expired) => Some(expired_group_is_refused(&mut fresh, expired, &after).await),
         None => None,
     };
-    let cleanup = fresh.session_mut().logout().await?;
-    if cleanup.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-        return Err(format!("step=fresh-logout observed={cleanup:?}").into());
-    }
+    logout_outside_zone(&mut fresh, world).await?;
 
     if let Some(refusal) = refusal {
         row.pass("expiry-refusal", refusal?);
