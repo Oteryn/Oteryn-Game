@@ -94,3 +94,17 @@ fn grave_danger_survey_cannot_advance_after_jack() -> Result<(), String> {
     }
     Ok(())
 }
+
+#[test]
+fn grave_danger_zelos_after_jacks_door() -> Result<(), String> {
+    let loaded = loader::load_embedded_quest_state("content-1").map_err(|e| format!("{e:?}"))?;
+    let catalogue = loaded.catalogue();
+    let mut tracks = BTreeMap::from([(QUESTLINE.to_owned(), 2)]);
+    let kill = "oteryn:quest-death/questpc7-grave-reported-king_zelos";
+    assert!(commit(catalogue, &mut tracks, kill).is_err());
+    commit(catalogue, &mut tracks, ACCESS)?;
+    commit(catalogue, &mut tracks, kill)?;
+    assert_eq!(tracks[QUESTLINE], 4);
+    assert!(commit(catalogue, &mut tracks, kill).is_err());
+    Ok(())
+}

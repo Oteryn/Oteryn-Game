@@ -631,6 +631,31 @@
       ]
     },
     {
+      "key": "oteryn:quest-death/questpc7-grave-reported-king_zelos",
+      "quest": "oteryn:quest.grave_danger_quest",
+      "creature": "oteryn:creature.king_zelos",
+      "stage": "oteryn:quest-progress/crystalserver/quest/u12_20/grave_danger/bosses/king_zelos_door",
+      "stage_value": 1,
+      "counter": "oteryn:quest-progress/quest/u12_20/grave_danger/questline",
+      "required": 4,
+      "minimum": {
+        "x": 33435,
+        "y": 31537,
+        "floor": -13
+      },
+      "maximum": {
+        "x": 33451,
+        "y": 31553,
+        "floor": -13
+      },
+      "sources": [
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "content/world/placements/region-z13-x130-y123.b3:1:sha256:5965b12007c00102756aa63e0f8624e378ea10bc4f90fad68c237b29cc521d56",
+        "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/grave_danger/grave_danger_access.lua"
+      ]
+    },
+    {
       "key": "oteryn:quest-death/questpc7-grave-scarlett_etzel",
       "quest": "oteryn:quest.grave_danger_quest",
       "creature": "oteryn:creature.scarlett_etzel",

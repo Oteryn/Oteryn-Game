@@ -650,6 +650,8 @@ pub(super) async fn exercise(
             .find(|o| o.key == format!("oteryn:quest-death/questpc7-grave-{name}"))
             .ok_or("native objective")?;
         let target = if *name == "king_zelos" {
+            water::access(owner, a).await?;
+            owner.refresh_quest_session(a.game_session_id, true).await;
             let target = drive_ritual(owner, a, &rows, report_case).await?;
             if let Some(target) = target {
                 target

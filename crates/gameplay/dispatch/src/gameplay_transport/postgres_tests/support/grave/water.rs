@@ -180,6 +180,38 @@ pub(super) async fn exercise(
         value(owner, a, oteryn_gameplay_quests::quest::grave_danger::DOOR).await?,
         1
     );
+    access(owner, a).await?;
+    owner.refresh_quest_session(a.game_session_id, true).await;
+    let lever = callback(rows, "zelos-lever")?;
+    let pad = lever
+        .effects
+        .encounter
+        .as_ref()
+        .ok_or("Zelos")?
+        .players
+        .iter()
+        .find(|p| p.from.y == lever.selector.position.map_or(0, |p| p.y))
+        .ok_or("pad")?;
+    move_ritual_player(owner, a, go(pad.from)).await?;
+    let king = drive_ritual(owner, a, rows, None).await?.ok_or("king")?;
+    super::super::questpc7_native_deaths_fixtures::lethal_creature(
+        owner,
+        a,
+        king,
+        21200,
+        "oteryn:creature.king_zelos",
+    )
+    .await?;
+    assert_eq!(value(owner, a, QUESTLINE).await?, 4);
+    step(
+        owner,
+        a,
+        oteryn_protocol_oteryn::world_spatial::StepDirection::North,
+    )
+    .await?;
+    report(owner, a, "report").await?;
+    assert_eq!(value(owner, a, QUESTLINE).await?, 5);
+    assert_eq!(value(owner, a, OUTFIT).await?, 1);
     Ok(())
 }
 
@@ -232,4 +264,24 @@ async fn use_site_tool(
     .await?;
     *admitted = next;
     Ok((disposition, actual))
+}
+pub(super) async fn access(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    a: &mut AdmittedSession,
+) -> TestResult {
+    use super::super::classic_quests_fixtures::{install, talk};
+    use oteryn_gameplay_quests::quest::grave_danger::{DOOR, NPC};
+    let [jack] = install(owner, a, [NPC]).await?;
+    let next = a.continuity.next_command_id;
+    for (offset, words) in ["hi", "report", "ultimate", "threat"]
+        .into_iter()
+        .enumerate()
+    {
+        assert_eq!(value(owner, a, QUESTLINE).await?, 2);
+        assert_ne!(value(owner, a, DOOR).await?, 1);
+        talk(owner, a, jack, next + u64::try_from(offset)?, words).await?;
+    }
+    assert_eq!(value(owner, a, QUESTLINE).await?, 3);
+    assert_eq!(value(owner, a, DOOR).await?, 1);
+    Ok(())
 }

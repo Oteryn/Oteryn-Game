@@ -112,6 +112,13 @@ fn triggered(message: &str, reply: Reply) -> bool {
     })
 }
 
+/// Jack's threat reply admits the first attempt and subsequent rematches.
+#[must_use]
+pub fn admitted(tracks: &std::collections::BTreeMap<String, i64>) -> bool {
+    tracks.get(DOOR) == Some(&1)
+        && tracks.get(QUESTLINE).is_some_and(|stage| *stage >= ADMITTED)
+}
+
 #[must_use]
 pub fn matches_report(message: &str) -> bool {
     let message = message.to_ascii_lowercase();

@@ -9840,12 +9840,21 @@
         "y": 31546,
         "floor": -13
       },
-      "storage": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u12_20/grave_danger/bosses/king_zelos_door",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "read_only": true
+        }
+      ],
       "offerings": [],
-      "return_on_failure": false,
+      "return_on_failure": true,
       "failure_message": null,
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/grave_danger/movements_teleport_king_zelos.lua:3-14"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/grave_danger/movements_teleport_king_zelos.lua:3-14",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/grave_danger/grave_danger_access.lua"
       ]
     },
     {

@@ -2525,7 +2525,10 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 .get(&session)
                 .and_then(|entry| entry.copy.as_ref())
                 .and_then(|copy| copy.read_tracks(catalogue))
-                .is_some_and(|tracks| objective.active(&tracks))
+                .is_some_and(|tracks| {
+                    grave_danger::admitted(&tracks)
+                        || (tracks.get(grave_danger::DOOR) == Some(&1) && objective.active(&tracks))
+                })
         })
     }
 
