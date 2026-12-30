@@ -465,10 +465,11 @@ fn reveal(
         tr!("Reveal one gem. Its mods are drawn at random.").into()
     };
     commands.entity(entity).try_insert(HoverText(hint));
+    let line = art::priced(commands, skins, block, art::GOLD);
     label(
         commands,
         skins,
-        block,
+        line,
         price.map_or("-".to_owned(), |price| {
             lfmt!("{} gold", wording::price(price))
         }),
@@ -535,6 +536,9 @@ fn show_details(commands: &mut Commands, draw: &Draw, holder: Entity, gem: &Deta
                 ..default()
             },
         );
+        if let Some(icon) = art::modifier(line.modifier) {
+            parts::icon(commands, skins, row, icon, 35.);
+        }
         // The mod leads to its place in the workshop.
         let name = button(
             commands,

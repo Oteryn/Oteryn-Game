@@ -232,15 +232,15 @@ impl Window {
         let bar = self.tabs.entity;
         self.tabs.show(commands, state.tab, |commands, tab| {
             let entries = [
-                (Picture::None, tr!("Wheel of Destiny")),
-                (Picture::None, tr!("Gem Atelier")),
-                (Picture::None, tr!("Fragment Workshop")),
+                (art::optional(art::WHEEL_TAB), tr!("Wheel of Destiny")),
+                (art::optional(art::GEMS_TAB), tr!("Gem Atelier")),
+                (art::optional(art::WORKSHOP_TAB), tr!("Fragment Workshop")),
             ];
             let spec = TabsSpec {
                 selected: *tab,
                 width: 319.,
                 height: 34.,
-                icon: 0.,
+                icon: 32.,
             };
             let bar = tabs(commands, skins, bar, &entries, spec);
             commands.entity(bar).observe(opened);
@@ -315,18 +315,21 @@ impl Window {
             preset: panel.preset_fields[0].clone(),
         };
         self.funds.show(commands, next, |commands, shown| {
-            for (name, amount, hint) in [
+            for (picture, name, amount, hint) in [
                 (
+                    art::GOLD,
                     tr!("Gold"),
                     shown.gold,
                     tr!("Your gold in the bank and carried"),
                 ),
                 (
+                    art::FRAGMENTS[0],
                     tr!("Lesser"),
                     shown.fragments[0],
                     tr!("Lesser fragments, carried and in the Supply Stash"),
                 ),
                 (
+                    art::FRAGMENTS[1],
                     tr!("Greater"),
                     shown.fragments[1],
                     tr!("Greater fragments, carried and in the Supply Stash"),
@@ -348,7 +351,8 @@ impl Window {
                         ChildOf(funds),
                     ))
                     .id();
-                label(commands, skins, field, name, Some(DIM));
+                let name_line = art::priced(commands, skins, field, picture);
+                label(commands, skins, name_line, name, Some(DIM));
                 label(
                     commands,
                     skins,

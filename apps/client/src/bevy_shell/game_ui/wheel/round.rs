@@ -1,6 +1,7 @@
 //! The round picture of the 36 slices: which slice lies under a point, and its pixels, drawn here.
-//! Rings, angles and the shares of a slice are those of OTClient's `wheel.lua`; its pictures come
-//! without a usable licence and are not used.
+//! Angles and the shares of a slice are those of OTClient's `wheel.lua`; its pictures come
+//! without a usable licence and are not used. The player's own pictures are in `art`.
+pub(super) mod art;
 use bevy::{
     asset::RenderAssetUsages,
     image::ImageSampler,
@@ -13,8 +14,9 @@ use std::{f32::consts::TAU, sync::LazyLock};
 /// The side of the square picture.
 pub(super) const SIZE: u32 = 522;
 const CENTRE: f32 = 261.;
-/// The outer radii of the rings, from the middle out.
-const RINGS: [f32; 5] = [53., 106., 160., 215., 261.];
+/// The outer radii of the rings, from the middle out: the middles of the lines in the original
+/// picture, so that a click meets the slice that is drawn there.
+const RINGS: [f32; 5] = [52., 104., 156., 208., 261.];
 
 /// Ring, number clockwise from the right, and how many slices the ring has, by slice.
 const PLACES: [(u8, u8, u8); 36] = [
@@ -91,6 +93,19 @@ pub(super) struct Look {
     pub selected: Option<usize>,
     pub hover: Option<usize>,
 }
+impl Look {
+    /// How strong the colour of a slice is at this share of its depth. OTClient tints an open
+    /// slice weakly and the filled part of it fully.
+    fn tint(&self, index: usize, share: u8) -> f32 {
+        let filled = u32::from(self.points[index]) * 255
+            > u32::from(share) * u32::from(SLOT_CAPACITIES[index]);
+        match (filled, self.open[index]) {
+            (true, _) => 0.8,
+            (false, true) => 0.3,
+            (false, false) => 0.08,
+        }
+    }
+}
 
 /// For each pixel its slice, how far it lies from the slice's inner edge (0 to 255) and whether
 /// it belongs to the line between two slices.
@@ -131,14 +146,7 @@ pub(super) fn draw(look: &Look) -> Image {
         };
         let index = usize::from(index);
         let color = COLORS[usize::from(SLOT_DOMAINS[index])];
-        let filled = u32::from(look.points[index]) * 255
-            > u32::from(share) * u32::from(SLOT_CAPACITIES[index]);
-        // OTClient tints an open slice weakly and the filled part of it fully.
-        let tint = match (filled, look.open[index]) {
-            (true, _) => 0.8,
-            (false, true) => 0.3,
-            (false, false) => 0.08,
-        };
+        let tint = look.tint(index, share);
         let mut rgb = color.map(|part| 24. * (1. - tint) + f32::from(part) * tint);
         if look.hover == Some(index) {
             rgb = rgb.map(|part| part + (255. - part) * 0.3);
@@ -168,6 +176,10 @@ pub(super) fn draw(look: &Look) -> Image {
         pixels.extend(rgb.map(|part| part as u8));
         pixels.push(255);
     }
+    image(pixels)
+}
+
+fn image(pixels: Vec<u8>) -> Image {
     let mut image = Image::new(
         Extent3d {
             width: SIZE,

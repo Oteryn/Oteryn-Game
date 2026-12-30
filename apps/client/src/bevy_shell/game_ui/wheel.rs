@@ -1,5 +1,6 @@
 //! The Wheel of Destiny window with the tabs Wheel, Gem Atelier and Fragment Workshop, laid out
 //! as OTClient's `game_wheel`. The server owns every rule, price and outcome.
+mod art;
 mod atelier;
 mod perks;
 mod presets;
@@ -15,6 +16,7 @@ use super::{
     modal::ModalGuard,
     parts::{self, Answer, List, Picture},
 };
+use crate::bevy_shell::local_art::LocalArt;
 use crate::play::{NewWheelPreset, PlayLink, WheelChange, WheelControl};
 use bevy::{
     input::{ButtonState, keyboard::KeyboardInput},
@@ -144,6 +146,8 @@ struct State {
     hold: Option<(WheelChange, Duration)>,
     /// The drawn gems, by quality.
     images: Vec<Handle<Image>>,
+    /// The player's own pictures of the wheel, when the folder has them.
+    faces: Option<round::art::Faces>,
 }
 impl State {
     /// A window opens on the wheel with nothing chosen, as OTClient's does.
@@ -153,6 +157,7 @@ impl State {
             window: Some(window),
             touched: true,
             images: std::mem::take(&mut self.images),
+            faces: self.faces.take(),
             ..default()
         };
     }
@@ -290,6 +295,7 @@ fn project(
     mut state: ResMut<State>,
     mut focus: ResMut<InputFocus>,
     mut images: ResMut<Assets<Image>>,
+    local: Option<Res<LocalArt>>,
     mut lists: Query<&mut List>,
     parents: Query<&ChildOf>,
     guard: ModalGuard,
@@ -334,6 +340,7 @@ fn project(
         state.images = (0..3)
             .map(|quality| images.add(wording::gem_image(quality)))
             .collect();
+        state.faces = local.and_then(|local| round::art::Faces::load(&local));
     }
     if state.window.is_none() {
         let window = shell::build(&mut commands, &skins);

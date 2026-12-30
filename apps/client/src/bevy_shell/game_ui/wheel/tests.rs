@@ -14,6 +14,8 @@ use bevy::{
 };
 use oteryn_client_runtime::wheel_presentation as wire;
 use oteryn_client_ui::wheel_allocation::{atelier, wheel};
+#[path = "tests/art.rs"]
+mod art_tests;
 #[path = "tests/atelier_rules.rs"]
 mod atelier_rules;
 mod batch16_clicks;
@@ -116,6 +118,14 @@ fn fixture_with_modal(
     panel: WheelPanel,
     display: Option<Display>,
 ) -> Result<Fixture, Box<dyn std::error::Error>> {
+    fixture_with_art(panel, display, None)
+}
+/// The window with the player's own pictures in `folder`.
+fn fixture_with_art(
+    panel: WheelPanel,
+    display: Option<Display>,
+    folder: Option<&std::path::Path>,
+) -> Result<Fixture, Box<dyn std::error::Error>> {
     let (link, commands, outbox) = play_channel();
     link.use_shared_frontend();
     publish(&outbox, panel);
@@ -131,6 +141,9 @@ fn fixture_with_modal(
         .init_resource::<InputFocus>()
         .insert_non_send(owner)
         .add_systems(Startup, crate::bevy_shell::ui::setup);
+    if let Some(folder) = folder {
+        app.insert_resource(LocalArt::at(folder));
+    }
     super::super::modal::install(&mut app);
     parts::install(&mut app);
     install(&mut app);

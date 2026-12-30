@@ -2,7 +2,7 @@
 //! perks the build gives at the right.
 mod facts;
 use super::{
-    parts::{Cells, HoverText, ListSpec, Tile, list, progress, tile},
+    parts::{Cells, HoverText, ListSpec, LocalPicture, Tile, list, progress, tile},
     shell::{DIM, boxed, button, group, label, scrolling},
     *,
 };
@@ -33,8 +33,9 @@ struct Holders {
 
 pub(super) struct View {
     round: Entity,
-    look: Option<round::Look>,
-    corners: Region<Vec<(usize, bool, String)>>,
+    look: Option<(round::Look, Vec<round::art::Corner>)>,
+    icons: Region<Vec<[Option<LocalPicture>; 2]>>,
+    corners: Region<(bool, Vec<(usize, bool, String)>)>,
     chosen: Region<Chosen>,
     steps: Region<Steps>,
     information: Region<Information>,
@@ -146,17 +147,19 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins, page: Entity) -> Vie
         ))
         .observe(clicked)
         .id();
-    let corners = group(
-        commands,
-        middle,
-        Node {
+    let over = |commands: &mut Commands| {
+        let node = Node {
             position_type: PositionType::Absolute,
             width: percent(100.),
             height: percent(100.),
             ..default()
-        },
-    );
-    commands.entity(corners).try_insert(Pickable::IGNORE);
+        };
+        let layer = group(commands, middle, node);
+        commands.entity(layer).try_insert(Pickable::IGNORE);
+        layer
+    };
+    let icons = over(commands);
+    let corners = over(commands);
     let right = column(commands, 213.);
     let gains = group(
         commands,
@@ -173,6 +176,7 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins, page: Entity) -> Vie
     View {
         round: picture,
         look: None,
+        icons: Region::new(icons),
         corners: Region::new(corners),
         chosen: Region::new(chosen),
         steps: Region::new(steps),
@@ -199,13 +203,21 @@ impl View {
                 )
             })
             .collect();
-        self.corners.show(commands, next, |commands, perks| {
-            for (domain, (stage, selected, name)) in perks.iter().enumerate() {
-                if !name.is_empty() {
-                    corner(commands, skins, corners, domain, (*stage, *selected, name));
+        let dressed = diagram::metadata(panel)
+            .zip(state.faces.as_ref())
+            .is_some_and(|(reply, faces)| faces.has_corners(&reply.vocation));
+        self.corners
+            .show(commands, (dressed, next), |commands, (dressed, perks)| {
+                for (domain, (stage, selected, name)) in perks.iter().enumerate() {
+                    if !name.is_empty() {
+                        if *dressed {
+                            dressed_corner(commands, skins, corners, domain, (*stage, name));
+                        } else {
+                            corner(commands, skins, corners, domain, (*stage, *selected, name));
+                        }
+                    }
                 }
-            }
-        });
+            });
         let column = self.chosen.entity;
         self.chosen
             .show(commands, chosen(panel, state), |commands, chosen| {
@@ -309,13 +321,56 @@ impl View {
             },
             hover: state.hover,
         };
-        if self.look.as_ref() != Some(&look) {
+        let corners: Vec<_> = facts::gains(panel, state)
+            .revelations
+            .iter()
+            .enumerate()
+            .map(|(domain, (_, points, wanted, stage))| round::art::Corner {
+                stage: *stage,
+                share: u8::try_from(points.min(wanted) * 255 / (*wanted).max(1)).unwrap_or(255),
+                selected: state.pick == Pick::Perk(domain),
+            })
+            .collect();
+        let faces = reply.zip(state.faces.as_ref());
+        let icons = faces
+            .filter(|(reply, faces)| faces.fits(&reply.vocation))
+            .map(|(reply, _)| art::slices(reply))
+            .unwrap_or_default();
+        let next = (look, corners);
+        if self.look.as_ref() != Some(&next) {
+            let (look, corners) = &next;
+            let picture = faces
+                .and_then(|(reply, faces)| faces.draw(&reply.vocation, look, corners))
+                .unwrap_or_else(|| round::draw(look));
             commands
                 .entity(self.round)
-                .try_insert(ImageNode::new(images.add(round::draw(&look))));
-            self.look = Some(look);
+                .try_insert(ImageNode::new(images.add(picture)));
+            self.look = Some(next);
         }
+        let layer = self.icons.entity;
+        self.icons.show(commands, icons, |commands, icons| {
+            for (index, icons) in icons.iter().enumerate() {
+                art::slice(commands, draw.skins, layer, index, *icons);
+            }
+        });
     }
+}
+
+/// The corner whose disc, ornament and mark stand in the picture: only its button and icon.
+fn dressed_corner(
+    commands: &mut Commands,
+    skins: &Skins,
+    parent: Entity,
+    domain: usize,
+    (stage, name): (usize, &str),
+) {
+    let entity = corner_button(commands, parent, domain, name);
+    let caption = Picture::Letters(STAGES[stage.min(3)].into(), Color::WHITE);
+    let icon = match art::revelation(name) {
+        Some(icon) => Picture::Local(icon, Box::new(caption)),
+        None => caption,
+    };
+    parts::picture(commands, skins, entity, &icon, 34.);
 }
 
 /// The round button of a revelation perk in a corner of the picture.
@@ -326,15 +381,36 @@ fn corner(
     domain: usize,
     (stage, selected, name): (usize, bool, &str),
 ) {
-    let (left, top) = DOMAIN_CORNERS[domain];
-    let edge = |near: bool| if near { px(18.) } else { px(522. - 18. - 46.) };
     let [red, green, blue] = round::COLORS[domain];
     let ground = if stage > 0 {
         Color::srgb_u8(red, green, blue)
     } else {
         Color::srgb_u8(red / 4, green / 4, blue / 4)
     };
-    let entity = commands
+    let entity = corner_button(commands, parent, domain, name);
+    commands.entity(entity).try_insert((
+        BackgroundColor(ground),
+        BorderColor::all(if selected {
+            Color::WHITE
+        } else {
+            Color::srgb_u8(16, 16, 16)
+        }),
+    ));
+    label(
+        commands,
+        skins,
+        entity,
+        STAGES[stage.min(3)],
+        Some(Color::WHITE),
+    );
+}
+
+const STAGES: [&str; 4] = ["-", "I", "II", "III"];
+
+fn corner_button(commands: &mut Commands, parent: Entity, domain: usize, name: &str) -> Entity {
+    let (left, top) = DOMAIN_CORNERS[domain];
+    let edge = |near: bool| if near { px(18.) } else { px(522. - 18. - 46.) };
+    commands
         .spawn((
             bevy::ui_widgets::Button,
             Control(Kind::Perk(domain)),
@@ -351,23 +427,10 @@ fn corner(
                 align_items: AlignItems::Center,
                 ..default()
             },
-            BackgroundColor(ground),
-            BorderColor::all(if selected {
-                Color::WHITE
-            } else {
-                Color::srgb_u8(16, 16, 16)
-            }),
             ChildOf(parent),
         ))
         .observe(activate)
-        .id();
-    let caption = match stage {
-        0 => "-",
-        1 => "I",
-        2 => "II",
-        _ => "III",
-    };
-    label(commands, skins, entity, caption, Some(Color::WHITE));
+        .id()
 }
 
 pub(super) fn vessel_tiles(

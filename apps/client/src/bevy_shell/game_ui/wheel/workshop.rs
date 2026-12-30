@@ -293,9 +293,23 @@ fn show_details(commands: &mut Commands, skins: &Skins, holder: Entity, details:
             Node {
                 width: px(64.),
                 flex_shrink: 0.,
+                flex_direction: FlexDirection::Column,
                 ..default()
             },
         );
+        let circle = parts::picture(
+            commands,
+            skins,
+            name,
+            &art::optional(art::CIRCLES[index]),
+            54.,
+        );
+        if let Some(icon) = art::modifier(details.modifier) {
+            let [_, _, side, _] = icon.cell.unwrap_or_default();
+            let side = side as f32;
+            let at = ((54. - side) / 2.).floor();
+            art::put(commands, skins, circle, icon, [at, at, side]);
+        }
         let caption = lfmt!("Grade {}", wording::GRADES[index]);
         label(commands, skins, name, caption, color);
         let text = group(
@@ -349,14 +363,20 @@ fn show_details(commands: &mut Commands, skins: &Skins, holder: Entity, details:
     } else {
         tr!("greater")
     };
-    for (text, short) in [
-        (lfmt!("{} gold", wording::price(cost.gold)), cost.short[0]),
+    for (picture, text, short) in [
         (
+            art::GOLD,
+            lfmt!("{} gold", wording::price(cost.gold)),
+            cost.short[0],
+        ),
+        (
+            art::FRAGMENTS[usize::from(details.modifier.0 != 0)],
             lfmt!("{} {kind} fragments", cost.fragments, kind = kind),
             cost.short[1],
         ),
     ] {
-        label(commands, skins, row, text, short.then_some(SHORT));
+        let line = art::priced(commands, skins, row, picture);
+        label(commands, skins, line, text, short.then_some(SHORT));
     }
 }
 
@@ -396,6 +416,18 @@ fn fill(event: On<FillCell>, state: Res<State>, skins: Res<Skins>, mut commands:
     ] {
         let line = label(&mut commands, &skins, column, text, color);
         commands.entity(line).try_insert(Pickable::IGNORE);
+    }
+    if let Some(icon) = art::modifier(modifier) {
+        let [_, _, side, _] = icon.cell.unwrap_or_default();
+        let side = side as f32;
+        // At the right end of the last line; the cell is 118 wide and 82 high.
+        art::put(
+            &mut commands,
+            &skins,
+            column,
+            icon,
+            [114. - side, 78. - side, side],
+        );
     }
 }
 
