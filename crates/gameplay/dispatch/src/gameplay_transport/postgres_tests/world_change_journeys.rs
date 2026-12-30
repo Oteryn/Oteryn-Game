@@ -1280,12 +1280,27 @@ async fn jars(
         .ok_or("boss")?;
     // Native spawn.x32922_y32741_z11 in spawns-40000-41999.json.
     let reward = ((32923, 32741, 11), "oteryn:creature.sandstone_scorpion");
-    let actors = cohort(o, mummy::KEY, o.reset_epoch + 1, vec![home, reward]).await?;
+    let priest = ((32940, 32743, 12), "oteryn:creature.death_priest");
+    let actors = cohort(o, mummy::KEY, o.reset_epoch + 1, vec![home, reward, priest]).await?;
+    let priest_visible = async |o: &ComposedFreshAdmission<'_, '_, '_>| {
+        o.runtime
+            .lock()
+            .await
+            .spawn_point_creatures()
+            .iter()
+            .any(|(_, at, actor)| (at.x, at.y, at.floor) == priest.0 && actor.is_some())
+    };
+    let world_id = p.world_id;
     let visible =
         async |o: &ComposedFreshAdmission<'_, '_, '_>, state, epoch| -> TestResult<bool> {
+            let day = h
+                .root
+                .world_changes(world_id, epoch)
+                .await?
+                .ok_or("World day")?;
             let mut runtime = o.runtime.lock().await;
             let rewards = crate::gameplay_transport::world_change_reward::RewardSpawns::new(
-                &runtime, state, epoch,
+                &runtime, state, &day,
             )
             .map_err(debug)?;
             runtime
@@ -1301,6 +1316,7 @@ async fn jars(
     kill_actor(o, p, actors[0], 30).await?;
     let dead = ordered(o, p, o.reset_epoch).await?;
     assert!(dead.boss_defeated);
+    assert!(priest_visible(o).await);
     assert_eq!(dead.defeated_guards, 0);
     assert!(!mummy::active_spawn(dead, Death::Boss));
     for slot in 0..mummy::RULES.guard_count {
@@ -1315,7 +1331,9 @@ async fn jars(
     let fresh = ordered(o, p, next).await?;
     assert_eq!(fresh, Default::default());
     assert!(!visible(o, fresh, next).await?);
+    assert!(!priest_visible(o).await);
     assert!(!visible(o, fresh, next).await?);
+    assert!(!priest_visible(o).await);
     assert_eq!(entry_credits(h, p).await?, remaining);
     project(o, fresh, opened + mummy::BARRIER_MS + 1, true, false)?;
     Ok(())

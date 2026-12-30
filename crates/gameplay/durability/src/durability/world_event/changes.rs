@@ -382,6 +382,8 @@ pub(super) async fn record(
             .map_err(|_| DurabilityError::InvalidStoredState)?;
         let previous: DailyWorldChanges =
             serde_json::from_value(decision).map_err(|_| DurabilityError::InvalidStoredState)?;
+        selected.after_ordered_boss =
+            counters::ordered_use::defeated_at_save(tx, world, previous_epoch).await?;
         selected.lake_state = previous
             .lake_state
             .at_save(tally(tx, world, previous_epoch, ContributionKind::Corpses).await?);

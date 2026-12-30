@@ -22,7 +22,7 @@ pub(in crate::node) fn project(
 ) -> Result<(), crate::foundation::CarrierError> {
     runtime.install_world_event_leech(day.lightbearer_reward_until_ms)?;
     use oteryn_gameplay_dispatch::gameplay_transport::world_change_reward::RewardSpawns;
-    let rewards = RewardSpawns::new(runtime, ordered, day.reset_epoch)?;
+    let rewards = RewardSpawns::new(runtime, ordered, day)?;
     if !day.world_counters {
         runtime.project_world_spawn_cohorts(|base, at, _| rewards.point(base, at))?;
         return Ok(());

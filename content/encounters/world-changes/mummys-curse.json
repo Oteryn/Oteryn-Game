@@ -15,6 +15,13 @@
     "oteryn:npc.guide_thelandil",
     "oteryn:npc.guide_tiko"
   ],
+  "undead": [
+    "oteryn:creature.death_priest",
+    "oteryn:creature.elder_mummy",
+    "oteryn:creature.ghoulish_hyaena",
+    "oteryn:creature.grave_guard",
+    "oteryn:creature.tomb_servant"
+  ],
   "reward": "oteryn:creature.sandstone_scorpion",
   "reward_homes": [
     [32923, 32741, 11],

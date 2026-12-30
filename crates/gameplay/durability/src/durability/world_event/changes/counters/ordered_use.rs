@@ -254,18 +254,37 @@ pub(super) async fn projection(
 ) -> Result<State, DurabilityError> {
     let scope =
         Scope::channel(scope, epoch, mummy_event()).ok_or(DurabilityError::InvalidStoredState)?;
+    snapshot(tx, scope.world, epoch, scope.event).await
+}
+
+pub(in crate::durability::world_event::changes) async fn defeated_at_save(
+    tx: &mut Transaction<'_, Postgres>,
+    world: WorldId,
+    epoch: u64,
+) -> Result<bool, DurabilityError> {
+    Ok(snapshot(tx, world, epoch, mummy_event())
+        .await?
+        .boss_defeated)
+}
+
+async fn snapshot(
+    tx: &mut Transaction<'_, Postgres>,
+    world: WorldId,
+    epoch: u64,
+    event: Event,
+) -> Result<State, DurabilityError> {
     let value: Option<Json<State>> = sqlx::query_scalar(
         "SELECT state FROM game_world_change_ordered_use WHERE world_id=encode($1,'hex')::uuid
         AND change_key=$2 AND reset_epoch=$3::text::numeric FOR SHARE",
     )
-    .bind(scope.world.as_bytes().as_slice())
-    .bind(scope.event.key)
+    .bind(world.as_bytes().as_slice())
+    .bind(event.key)
     .bind(epoch.to_string())
     .fetch_optional(&mut **tx)
     .await?;
     let state = value.map(|Json(state)| state).unwrap_or_default();
     state
-        .validate(scope.event.rules)
+        .validate(event.rules)
         .map_err(|_| DurabilityError::InvalidStoredState)?;
     Ok(state)
 }

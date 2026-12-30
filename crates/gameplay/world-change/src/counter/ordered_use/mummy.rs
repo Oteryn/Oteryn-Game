@@ -83,6 +83,7 @@ pub struct Bindings {
     pub premium: bool,
     pub keyword: String,
     pub guides: Vec<String>,
+    pub undead: Vec<String>,
     pub reward: String,
     pub reward_homes: Vec<Cell>,
     pub entrances: [Entrance; 2],
