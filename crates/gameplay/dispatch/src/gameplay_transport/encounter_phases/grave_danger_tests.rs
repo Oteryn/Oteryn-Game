@@ -447,7 +447,7 @@ fn scarlett_live_armor_window_and_thirty_second_reuse() -> Result<(), CarrierErr
     assert_eq!(live["window_ms"], 8000);
     let mut fight = start(config, 30_000, &[at(112, 113)], at(112, 112))?;
     solve(&mut fight, SECOND, 0);
-    assert!(fight.tick(SECOND)?);
+    assert!(fight.tick(3 * SECOND)?);
     assert_eq!(fight.grave.scarlett.locked_until, Some(9 * SECOND));
     assert!(fight.tick(9 * SECOND)?);
     solve(&mut fight, 31 * SECOND - 1, 0);

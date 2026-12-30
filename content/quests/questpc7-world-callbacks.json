@@ -10332,6 +10332,7 @@
                   },
                   "armor_item": 31482,
                   "armor_cooldown_ms": 30000,
+                  "lock_from_use": true,
                   "window_ms": 8000,
                   "shuffle_after_ms": 10000,
                   "squares_min": {
