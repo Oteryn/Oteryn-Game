@@ -198,6 +198,15 @@ async fn use_marker(
     admitted: &mut AdmittedSession,
     p: Position,
 ) -> TestResult<UseDisposition> {
+    use_marker_command(owner, admitted, p, admitted.continuity.next_command_id).await
+}
+
+async fn use_marker_command(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    p: Position,
+    command: u64,
+) -> TestResult<UseDisposition> {
     let map = owner.bundle_map().ok_or("map")?;
     let key = oteryn_world_bundle::bundle::placement_key(p.floor, p.x, p.y, 1)
         .ok_or("placement")?;
@@ -211,7 +220,7 @@ async fn use_marker(
     let reply = super::quest_world_callbacks_fixtures::wire(
         owner,
         admitted,
-        admitted.continuity.next_command_id,
+        command,
         2,
         payload,
     )
@@ -441,6 +450,7 @@ pub(super) async fn exercise(
     in_season: bool,
     scenario: TrialScenario,
 ) -> TestResult {
+    let premium = owner.premium_coordinator.take().ok_or("trial Premium fixture")?;
     let competitive = !matches!(scenario, TrialScenario::Personal);
     let winner = matches!(scenario, TrialScenario::Winner);
     // 10:00 Berlin on the first day of an event, and the same time one day earlier.
@@ -595,6 +605,22 @@ pub(super) async fn exercise(
     assert_eq!(position(owner, admitted).await?, start());
     assert_eq!(journal(h).await?, before_journal);
     assert_eq!(item(h).await?, before);
+    // Even a real Shapechanger and the Casper journal entry cannot admit a free account.
+    for _ in 0..2 {
+        super::m44_source_lifecycle_fixtures::wait_for_world_action(owner, admitted).await?;
+        assert_eq!(
+            use_marker(owner, admitted, pos(&d["start"])?).await?,
+            UseDisposition::Rejected,
+            "free trial entry"
+        );
+        assert_eq!(position(owner, admitted).await?, start());
+        assert_eq!(journal(h).await?, before_journal);
+        assert_eq!(item(h).await?, before);
+    }
+    owner.premium_coordinator = Some(premium);
+    owner.admit_premium(super::fixture::id(40), admitted.game_session_id);
+    super::m44_source_lifecycle_fixtures::wait_for_world_action(owner, admitted).await?;
+    let entry_command = admitted.continuity.next_command_id;
     let entrance = use_marker(owner, admitted, pos(&d["start"])?).await?;
     if !in_season {
         assert_eq!(entrance, UseDisposition::Rejected);
@@ -604,6 +630,13 @@ pub(super) async fn exercise(
         return Ok(());
     }
     assert_eq!(entrance, UseDisposition::Committed);
+    let after_entry = journal(h).await?;
+    assert_eq!(
+        use_marker_command(owner, admitted, pos(&d["start"])?, entry_command).await?,
+        entrance
+    );
+    assert_eq!(journal(h).await?, after_entry);
+    assert_eq!(item(h).await?, before);
     let central = pos(&d["central"])?;
     assert_eq!(position(owner, admitted).await?, central);
     let normal = owner

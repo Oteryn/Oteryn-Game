@@ -90,7 +90,9 @@ async fn play(h: &Harness) -> TestResult {
         .map_err(debug)?;
     deps.runtime = tokio::sync::Mutex::new(runtime);
 
+    let premium = super::qengine_endgame_stories_fixtures::current_premium(h).await?;
     let mut owner = deps.owner(h, &authority);
+    owner.premium_coordinator = Some(&premium);
     super::quest_world_callbacks_fixtures::scenario::install_rooms(&mut owner, &room, true);
     owner.reset_epoch = 1;
     owner.active_generation = Some(generation);
