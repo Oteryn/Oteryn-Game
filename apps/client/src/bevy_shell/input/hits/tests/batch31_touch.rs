@@ -144,7 +144,8 @@ const TAPS: [(Option<u8>, TileCoord); 5] = [
 fn by_mouse(size: [u32; 2], mode: Option<u8>, tile: TileCoord) -> TestResult<Vec<Asked>> {
     let entry = match mode {
         Some(1) => "Look",
-        Some(3) => "Use",
+        // The menu calls the use of a corpse Open, as OTClient's `createThingMenu`.
+        Some(3) => "Open",
         _ => {
             let mut client = client(size, MouseScheme::LeftSmart)?;
             let point = client.tile_pixel(tile)?;
@@ -181,13 +182,22 @@ fn a_tap_in_each_mode_sends_what_the_mouse_sends_and_nothing_after_it() -> TestR
                     assert!(early.is_empty(), "the button of mode {index}: {early:?}");
                 }
                 client.tap(2, point)?;
-                let tapped = asked(&mut client);
-                assert_eq!(tapped, [expected], "{size:?}: a tap in mode {mode:?}");
+                let tapped = [expected];
+                assert_eq!(
+                    asked(&mut client),
+                    tapped,
+                    "{size:?}: a tap in mode {mode:?}"
+                );
                 // The mouse has no button of its own for the follow mode; its key is Ctrl+F.
                 if mode != Some(2) {
+                    // Open and Use of an item are the same message to the server.
+                    let clicked = match mode {
+                        Some(3) => [Asked::World(Action::Open, Target::Item(corpse_handle()?))],
+                        _ => tapped,
+                    };
                     assert_eq!(
                         by_mouse(size, mode, tile)?,
-                        tapped,
+                        clicked,
                         "mode {mode:?} by mouse"
                     );
                 }

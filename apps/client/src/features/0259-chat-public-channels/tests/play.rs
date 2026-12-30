@@ -103,6 +103,17 @@ fn public_channel_commands_leave_the_outbox_and_server_state_updates_the_panel()
                 let (link, incoming, outbox) = play_channel();
                 let task = tokio::spawn(run_session(peer, incoming, outbox));
                 wait_for(&link, |panel| panel.selected).await?;
+                // The names of the rooms are off by default, as in OTClient.
+                assert!(
+                    panel_text(&link.chat_public_panel())
+                        .lines()
+                        .any(|line| line == "Other Player: welcome")
+                );
+                crate::play::mailbox::lock(&link.mailbox)
+                    .chat_public
+                    .console
+                    .presentation
+                    .mode_labels = true;
                 let event = oteryn_input_actions::NormalizedInputEvent::Key {
                     code: oteryn_input_actions::KeyCode::new(6)?,
                     state: oteryn_input_actions::ButtonState::Pressed,
@@ -200,11 +211,23 @@ fn a_late_result_keeps_the_notice_of_the_channel_that_closed() -> Result<(), Err
     // The line went to Local Chat, to the player Bob or to the room that closed afterwards.
     for (line, disposition, refusal) in [
         ("hello", ChatDisposition::Ok, ""),
-        ("hello", ChatDisposition::Muted, " Wait 9 seconds before speaking"),
+        (
+            "hello",
+            ChatDisposition::Muted,
+            " Wait 9 seconds before speaking",
+        ),
         ("*Bob* hi", ChatDisposition::Ok, ""),
-        ("*Bob* hi", ChatDisposition::NotOnline, " The named player is not online"),
+        (
+            "*Bob* hi",
+            ChatDisposition::NotOnline,
+            " The named player is not online",
+        ),
         ("room", ChatDisposition::Ok, ""),
-        ("room", ChatDisposition::RoomNotOpen, " Open the room before speaking"),
+        (
+            "room",
+            ChatDisposition::RoomNotOpen,
+            " Open the room before speaking",
+        ),
     ] {
         let (link, mut commands, outbox) = play_channel();
         let mut rooms = ChatRoomSet::default();
@@ -218,12 +241,11 @@ fn a_late_result_keeps_the_notice_of_the_channel_that_closed() -> Result<(), Err
         link.chat_text(line.into());
         link.chat_request(Mode::Say, "");
         assert!(link.chat_panel().pending, "{line}");
-        let sent = std::iter::from_fn(|| commands.try_recv().ok()).find_map(|command| {
-            match command {
+        let sent =
+            std::iter::from_fn(|| commands.try_recv().ok()).find_map(|command| match command {
                 crate::combat_input::PlayCommand::ChatPublic(intent) => Some(intent),
                 _ => None,
-            }
-        });
+            });
         let intent = sent.ok_or("nothing was sent")?;
         link.chat_open_entry(&help);
         outbox.chat_public_state(ChatRoomSet::default(), Vec::new());

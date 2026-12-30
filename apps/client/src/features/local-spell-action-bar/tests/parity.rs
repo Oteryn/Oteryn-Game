@@ -241,13 +241,14 @@ fn cursor_position_item_uses_real_play_queue_without_second_click()
     view.tick(&link).map_err(|_| "tick")?;
     assert!(
         commands.try_recv().is_err(),
-        "outside the window must not start crosshair targeting"
+        "outside the map nothing is used"
     );
+    // The crosshair of OTClient takes over there, until the player picks a target or cancels it.
     assert!(
         crate::play::mailbox::lock(&link.mailbox)
             .world_context
-            .targeting
-            .is_none()
+            .cancel_targeting(),
+        "outside the map the player picks the target"
     );
     let position = oteryn_session::ActorPosition {
         x: 100,

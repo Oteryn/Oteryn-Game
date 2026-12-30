@@ -209,6 +209,12 @@ fn dragged_channel_mirror_tracks_live_history_and_closes_with_original() -> Resu
                     outbox,
                 ));
                 wait_for(&link, |panel| panel.selected && !panel.lines.is_empty()).await?;
+                // Without the levels of the speakers, which the open chat would ask the server for.
+                let display = link.chat_panel().console.display;
+                link.console_display(oteryn_client_ui::chat::ConsoleDisplay {
+                    levels: false,
+                    ..display
+                })?;
                 link.open_chat();
                 link.chat_console_tab(ConsoleTab::Private);
                 assert!(!link.chat_console_drop(ConsoleTab::Private, 400, 1100));

@@ -3,7 +3,10 @@
 //! `window_of` before this passes.
 use super::{batch26_every_button::windows, *};
 use crate::{
-    bevy_shell::{click_harness::options_page::named, input::ChatComposer},
+    bevy_shell::{
+        click_harness::{options_page::named, player_keys::PlayerKey},
+        input::ChatComposer,
+    },
     play::{FeatureForm, feature_0007_chat::protocol::bevy_chat_fixture, preference_bindings},
 };
 use bevy::{
@@ -247,7 +250,15 @@ fn game() -> TestResult<Client> {
 /// Presses one default key in a new client.
 fn opens_its_own(id: &str, chord: &str) -> TestResult {
     let mut client = game()?;
-    client.app.world_mut().resource_mut::<InputFocus>().clear();
+    if edits(chord) {
+        // The chat field keeps these keys while the chat is on; Escape turns it off.
+        client.player_key(PlayerKey::ESCAPE)?;
+        client.wait("the keyboard back with the game", |app| {
+            app.world().resource::<InputFocus>().get().is_none()
+        })?;
+    } else {
+        client.app.world_mut().resource_mut::<InputFocus>().clear();
+    }
     let wanted = window_of(id);
     if let Some(window) = wanted
         && opened(&mut client.app).contains(window)
