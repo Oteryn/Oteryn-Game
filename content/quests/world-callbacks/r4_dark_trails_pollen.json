@@ -33,6 +33,7 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
         "reset_after_ms": 120000,
         "item_reward": {
@@ -84,6 +85,7 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
         "reset_after_ms": 120000,
         "item_reward": {
@@ -135,6 +137,7 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
         "reset_after_ms": 120000,
         "item_reward": {
@@ -186,6 +189,7 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
         "reset_after_ms": 120000,
         "item_reward": {
@@ -237,6 +241,7 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
         "reset_after_ms": 120000,
         "item_reward": {
@@ -288,6 +293,7 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
         "reset_after_ms": 120000,
         "item_reward": {
@@ -339,6 +345,7 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
         "reset_after_ms": 120000,
         "item_reward": {
@@ -390,6 +397,7 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
         "reset_after_ms": 120000,
         "item_reward": {
@@ -441,6 +449,7 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
         "reset_after_ms": 120000,
         "item_reward": {
@@ -492,6 +501,7 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
         "reset_after_ms": 120000,
         "item_reward": {
@@ -543,6 +553,7 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
         "reset_after_ms": 120000,
         "item_reward": {
@@ -594,6 +605,7 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
         "reset_after_ms": 120000,
         "item_reward": {
@@ -645,6 +657,7 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
         "reset_after_ms": 120000,
         "item_reward": {
@@ -696,6 +709,7 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
         "reset_after_ms": 120000,
         "item_reward": {
@@ -747,6 +761,7 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
         "reset_after_ms": 120000,
         "item_reward": {
@@ -798,6 +813,7 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
         "reset_after_ms": 120000,
         "item_reward": {
@@ -849,6 +865,7 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
         "reset_after_ms": 120000,
         "item_reward": {
@@ -900,6 +917,7 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
         "reset_after_ms": 120000,
         "item_reward": {
@@ -951,6 +969,7 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
         "reset_after_ms": 120000,
         "item_reward": {
@@ -1002,6 +1021,7 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
         "reset_after_ms": 120000,
         "item_reward": {
@@ -1053,6 +1073,7 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
         "reset_after_ms": 120000,
         "item_reward": {
@@ -1104,6 +1125,7 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
         "reset_after_ms": 120000,
         "item_reward": {
@@ -1155,6 +1177,7 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
         "reset_after_ms": 120000,
         "item_reward": {
@@ -1206,6 +1229,7 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
         "reset_after_ms": 120000,
         "item_reward": {
@@ -1257,6 +1281,7 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
         "reset_after_ms": 120000,
         "item_reward": {
@@ -1308,6 +1333,7 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
         "reset_after_ms": 120000,
         "item_reward": {
@@ -1359,6 +1385,7 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
         "reset_after_ms": 120000,
         "item_reward": {
@@ -1410,6 +1437,7 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
         "reset_after_ms": 120000,
         "item_reward": {
@@ -1461,6 +1489,7 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
         "reset_after_ms": 120000,
         "item_reward": {
@@ -1512,6 +1541,7 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
         "reset_after_ms": 120000,
         "item_reward": {
@@ -1563,6 +1593,7 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
         "reset_after_ms": 120000,
         "item_reward": {
@@ -1614,6 +1645,7 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
         "reset_after_ms": 120000,
         "item_reward": {
@@ -1665,6 +1697,7 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
         "reset_after_ms": 120000,
         "item_reward": {
@@ -1716,6 +1749,7 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
         "reset_after_ms": 120000,
         "item_reward": {
@@ -1767,6 +1801,7 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
         "reset_after_ms": 120000,
         "item_reward": {
@@ -1818,6 +1853,7 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
         "reset_after_ms": 120000,
         "item_reward": {
@@ -1869,6 +1905,7 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
         "reset_after_ms": 120000,
         "item_reward": {
@@ -1920,6 +1957,7 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
         "reset_after_ms": 120000,
         "item_reward": {
@@ -1971,6 +2009,7 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
         "reset_after_ms": 120000,
         "item_reward": {
@@ -2022,6 +2061,7 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
         "reset_after_ms": 120000,
         "item_reward": {
@@ -2073,6 +2113,7 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
         "reset_after_ms": 120000,
         "item_reward": {
@@ -2124,6 +2165,7 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
         "reset_after_ms": 120000,
         "item_reward": {
@@ -2175,6 +2217,7 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
         "reset_after_ms": 120000,
         "item_reward": {
@@ -2226,6 +2269,7 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
         "reset_after_ms": 120000,
         "item_reward": {
@@ -2277,6 +2321,7 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
         "reset_after_ms": 120000,
         "item_reward": {
@@ -2328,6 +2373,7 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
         "reset_after_ms": 120000,
         "item_reward": {
@@ -2379,6 +2425,7 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
         "reset_after_ms": 120000,
         "item_reward": {
@@ -2430,6 +2477,7 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
         "reset_after_ms": 120000,
         "item_reward": {
@@ -2481,6 +2529,7 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
         "reset_after_ms": 120000,
         "item_reward": {
@@ -2532,6 +2581,7 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
         "reset_after_ms": 120000,
         "item_reward": {
@@ -2583,6 +2633,7 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
         "reset_after_ms": 120000,
         "item_reward": {
@@ -2634,6 +2685,7 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
         "reset_after_ms": 120000,
         "item_reward": {
@@ -2685,6 +2737,7 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
         "reset_after_ms": 120000,
         "item_reward": {
@@ -2736,6 +2789,7 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
         "reset_after_ms": 120000,
         "item_reward": {
@@ -2787,6 +2841,7 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
         "reset_after_ms": 120000,
         "item_reward": {
@@ -2838,6 +2893,7 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
         "reset_after_ms": 120000,
         "item_reward": {
@@ -2889,6 +2945,7 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
         "reset_after_ms": 120000,
         "item_reward": {
@@ -2940,6 +2997,7 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
         "reset_after_ms": 120000,
         "item_reward": {
@@ -2991,6 +3049,7 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
         "reset_after_ms": 120000,
         "item_reward": {
@@ -3042,6 +3101,7 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
         "reset_after_ms": 120000,
         "item_reward": {
@@ -3093,6 +3153,7 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
         "reset_after_ms": 120000,
         "item_reward": {
@@ -3144,6 +3205,7 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
         "reset_after_ms": 120000,
         "item_reward": {
@@ -3195,6 +3257,7 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
         "reset_after_ms": 120000,
         "item_reward": {
@@ -3246,6 +3309,7 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
         "reset_after_ms": 120000,
         "item_reward": {
@@ -3297,6 +3361,7 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
         "reset_after_ms": 120000,
         "item_reward": {
@@ -3348,6 +3413,7 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
         "reset_after_ms": 120000,
         "item_reward": {
@@ -3399,6 +3465,7 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21088,
         "transform": 21090,
         "reset_after_ms": 120000,
         "item_reward": {

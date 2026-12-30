@@ -382,10 +382,10 @@ async fn scenario(h: &Harness, recipes: bool) -> TestResult {
     );
     assert_eq!(track(h, &sewer).await?, 21);
     assert_eq!(track(h, &bank).await?, 21);
-    assert_eq!(
+    assert!(matches!(
         use_object(o, a, extra.position, extra.ordinal).await?,
-        UseDisposition::Rejected
-    );
+        UseDisposition::NothingToUse | UseDisposition::Rejected
+    ));
     assert_eq!(track(h, &bank).await?, 21);
     relocate(o, a, start).await?;
     say(o, a, jacob, 190, &["hi", "mission", "ok", "bye"]).await?;
@@ -452,10 +452,10 @@ async fn gather(
         used += 1;
         assert_eq!(track(h, key).await?, initial + used);
         if used == required {
-            assert_eq!(
+            assert!(matches!(
                 use_object(o, a, site.position, site.ordinal).await?,
-                UseDisposition::Rejected
-            );
+                UseDisposition::NothingToUse | UseDisposition::Rejected
+            ));
             assert_eq!(track(h, key).await?, initial + used);
             break;
         }

@@ -40,6 +40,7 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21040,
         "transform": 21792,
         "reset_after_ms": 120000,
         "magic": {
@@ -98,6 +99,7 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21039,
         "transform": 21792,
         "reset_after_ms": 120000,
         "magic": {
@@ -156,6 +158,7 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21039,
         "transform": 21792,
         "reset_after_ms": 120000,
         "magic": {
@@ -214,6 +217,7 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21039,
         "transform": 21792,
         "reset_after_ms": 120000,
         "magic": {
@@ -272,6 +276,7 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21039,
         "transform": 21792,
         "reset_after_ms": 120000,
         "magic": {
@@ -330,6 +335,7 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21040,
         "transform": 21792,
         "reset_after_ms": 120000,
         "magic": {
@@ -388,6 +394,7 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21039,
         "transform": 21792,
         "reset_after_ms": 120000,
         "magic": {
@@ -446,6 +453,7 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21039,
         "transform": 21792,
         "reset_after_ms": 120000,
         "magic": {
@@ -504,6 +512,7 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21039,
         "transform": 21792,
         "reset_after_ms": 120000,
         "magic": {
@@ -562,6 +571,7 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21040,
         "transform": 21792,
         "reset_after_ms": 120000,
         "magic": {
@@ -620,6 +630,7 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21039,
         "transform": 21792,
         "reset_after_ms": 120000,
         "magic": {
@@ -678,6 +689,7 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21039,
         "transform": 21792,
         "reset_after_ms": 120000,
         "magic": {
@@ -736,6 +748,7 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21040,
         "transform": 21792,
         "reset_after_ms": 120000,
         "magic": {
@@ -794,6 +807,7 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21040,
         "transform": 21792,
         "reset_after_ms": 120000,
         "magic": {
@@ -852,6 +866,7 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21039,
         "transform": 21792,
         "reset_after_ms": 120000,
         "magic": {
@@ -910,6 +925,7 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21039,
         "transform": 21792,
         "reset_after_ms": 120000,
         "magic": {
@@ -968,6 +984,7 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21040,
         "transform": 21792,
         "reset_after_ms": 120000,
         "magic": {
@@ -1026,6 +1043,7 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21039,
         "transform": 21792,
         "reset_after_ms": 120000,
         "magic": {
@@ -1084,6 +1102,7 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21040,
         "transform": 21792,
         "reset_after_ms": 120000,
         "magic": {
@@ -1142,6 +1161,7 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21039,
         "transform": 21792,
         "reset_after_ms": 120000,
         "magic": {
@@ -1200,6 +1220,7 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21039,
         "transform": 21792,
         "reset_after_ms": 120000,
         "magic": {
@@ -1258,6 +1279,7 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21039,
         "transform": 21792,
         "reset_after_ms": 120000,
         "magic": {
@@ -1316,6 +1338,7 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21040,
         "transform": 21792,
         "reset_after_ms": 120000,
         "magic": {
@@ -1374,6 +1397,7 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21039,
         "transform": 21792,
         "reset_after_ms": 120000,
         "magic": {
@@ -1432,6 +1456,7 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21039,
         "transform": 21792,
         "reset_after_ms": 120000,
         "magic": {
@@ -1490,6 +1515,7 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21039,
         "transform": 21792,
         "reset_after_ms": 120000,
         "magic": {
@@ -1548,6 +1574,7 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21039,
         "transform": 21792,
         "reset_after_ms": 120000,
         "magic": {
@@ -1606,6 +1633,7 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21040,
         "transform": 21792,
         "reset_after_ms": 120000,
         "magic": {
@@ -1664,6 +1692,7 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21039,
         "transform": 21792,
         "reset_after_ms": 120000,
         "magic": {
@@ -1722,6 +1751,7 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21039,
         "transform": 21792,
         "reset_after_ms": 120000,
         "magic": {
@@ -1780,6 +1810,7 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21040,
         "transform": 21792,
         "reset_after_ms": 120000,
         "magic": {
@@ -1838,6 +1869,7 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21040,
         "transform": 21792,
         "reset_after_ms": 120000,
         "magic": {
@@ -1896,6 +1928,7 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21039,
         "transform": 21792,
         "reset_after_ms": 120000,
         "magic": {
@@ -1954,6 +1987,7 @@
       "offerings": [],
       "return_on_failure": false,
       "effects": {
+        "requires_form": 21040,
         "transform": 21792,
         "reset_after_ms": 120000,
         "magic": {
