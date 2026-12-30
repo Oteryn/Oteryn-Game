@@ -22,9 +22,49 @@ pub fn contribution(key: &str) -> bool {
     key.starts_with(WORLD.offer_prefix)
 }
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Milestone {
+    track: String,
+    minimum: i64,
+    achievement: String,
+}
+
+static MILESTONES: std::sync::LazyLock<Result<Vec<Milestone>, serde_json::Error>> =
+    std::sync::LazyLock::new(|| {
+        serde_json::from_str(include_str!(
+            "../../../../../content/quests/native-facts/bewitched-milestones.json"
+        ))
+    });
+
+pub fn milestones(changes: &[super::QuestTrackChange]) -> impl Iterator<Item = &'static str> + '_ {
+    MILESTONES
+        .iter()
+        .flatten()
+        .filter(move |row| {
+            changes.iter().any(|change| {
+                change.track == row.track
+                    && change.before < row.minimum
+                    && change.after >= row.minimum
+            })
+        })
+        .map(|row| row.achievement.as_str())
+}
+
 pub(super) fn retain_predecessor(catalogue: &mut super::QuestStateCatalogue) -> Result<(), String> {
     if catalogue.track(FAVOUR).is_none() {
         return Ok(());
+    }
+    for row in MILESTONES.as_ref().map_err(|e| e.to_string())? {
+        if catalogue.track(&row.track).is_none_or(|track| {
+            track.quest != QUEST || row.minimum <= track.initial || row.minimum > track.max
+        }) || !row.achievement.starts_with("oteryn:achievement/")
+        {
+            return Err(format!(
+                "invalid contribution milestone {}",
+                row.achievement
+            ));
+        }
     }
     let track_is_new = |track: &str| track.starts_with(WORLD.track_prefix);
     let prior = super::QuestStateCatalogue::new(

@@ -3080,13 +3080,17 @@ impl DurabilityRoot {
                             &mut tx, fence.character_id, &[achievement], "oteryn:quest-encounter-death", occurrence.as_bytes(),
                         ).await?;
                     }
-                    if let Some(world) = &callback && !world.achievements.is_empty()
+                    if let Some(world) = &callback
+                        && (!world.achievements.is_empty() || oteryn_gameplay_quests::quest::bewitched::contribution(&world.key))
                         && world.effects.achievement_at.as_ref().is_none_or(|guard| changes.iter().any(|change|
                             change.track == guard.track && change.after == guard.minimum && change.before < change.after)) {
                         let (cause, ordinal) = request.cause.key();
                         let occurrence = serde_json::to_vec(&(cause, ordinal, &world.key)).map_err(|_| DurabilityError::InvalidStoredState)?;
                         let occurrence = sha2::Sha256::digest(&occurrence);
-                        let keys: Vec<_> = world.achievements.iter().map(String::as_str).collect();
+                        let mut keys: Vec<_> = world.achievements.iter().map(String::as_str).collect();
+                        if oteryn_gameplay_quests::quest::bewitched::contribution(&world.key) {
+                            keys.extend(oteryn_gameplay_quests::quest::bewitched::milestones(&changes));
+                        }
                         super::super::account_achievement::grant_missing(&mut tx, fence.character_id, &keys, "oteryn:quest-world-reward", &occurrence).await?;
                     }
                     let completes = completes && !chance_missed;
