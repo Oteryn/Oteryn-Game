@@ -69,7 +69,13 @@ impl PlayLink {
                     name: fields.get(10).cloned().unwrap_or_default(),
                     level: (level != 0).then_some(level),
                     vocation_mask: mask as u8,
-                    target: target as u8,
+                    // The form names the one activity to show; the filter keeps the hidden ones.
+                    hidden_targets: match target {
+                        1 => 6,
+                        2 => 5,
+                        3 => 3,
+                        _ => 0,
+                    },
                     only_open: open == 1,
                 };
                 mailbox.discovery.teams.selected_row = 0;

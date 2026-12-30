@@ -10,10 +10,12 @@ use oteryn_client_ui::team_finder_leader::{LeaderListing, TeamTarget};
 use oteryn_client_ui_bevy as source;
 
 mod controls;
+mod table;
 use controls::{
-    active_tab, button, buttons, caption, groove, input, label, note, pane, right_caption, row,
-    tab_bar,
+    TabIcon, active_tab, button, buttons, caption, check, groove, input, label, note, pane,
+    right_caption, row, switch_tab, tab_bar,
 };
+use table::{APPLICANTS, Row, TEAMS, result_list};
 
 pub(super) const LISTING_FIELDS: usize = 9;
 
@@ -58,6 +60,11 @@ struct Button {
 
 impl Button {
     fn project(&self, commands: &mut Commands, key: Key, kind: Kind, value: &str, enabled: bool) {
+        self.control(commands, key, kind, value, enabled);
+        commands.entity(self.text).try_insert(Text::new(value));
+    }
+    /// The action and the name of the button without its caption.
+    fn control(&self, commands: &mut Commands, key: Key, kind: Kind, value: &str, enabled: bool) {
         let mut entity = commands.entity(self.entity);
         entity.try_insert((
             Control { key, kind },
@@ -68,26 +75,27 @@ impl Button {
         } else {
             entity.try_insert(InteractionDisabled);
         }
-        commands.entity(self.text).try_insert(Text::new(value));
     }
 }
 
-struct Page {
+struct Page<const N: usize> {
     entity: Entity,
     /// This page's buttons in the row at the foot of the window.
     footer: Entity,
     list: Entity,
     status: Entity,
-    rows: Vec<Button>,
+    rows: Vec<Row>,
     listing_handles: Vec<u64>,
     feedback: Entity,
-    buttons: [Button; 8],
+    buttons: [Button; N],
 }
 
 pub(super) struct Widgets {
     header: Entity,
-    join: Page,
-    manage: Page,
+    join: Page<10>,
+    /// The marks of the check boxes: open slots only, boss, hunt and quest.
+    marks: [Entity; 4],
+    manage: Page<8>,
     leader_feedback: Entity,
     close: Button,
 }
@@ -146,14 +154,15 @@ pub(super) fn build(
     commands
         .entity(footer)
         .try_insert(Name::new("team_finder.footer"));
-    let join = join_page(commands, skins, join_body, footer, search);
+    let (join, marks) = join_page(commands, skins, join_body, footer, search);
     let (manage, leader_feedback) = manage_page(commands, skins, manage_body, footer, listing);
-    let close = button(commands, skins, footer, Some(43.));
+    let close = button(commands, skins, footer, 43.);
     (
         root,
         Widgets {
             header,
             join,
+            marks,
             manage,
             leader_feedback,
             close,
@@ -168,10 +177,10 @@ fn join_page(
     page: Entity,
     footer: Entity,
     search: [&str; 2],
-) -> Page {
+) -> (Page<10>, [Entity; 4]) {
     let tabs = tab_bar(commands, page);
-    active_tab(commands, skins, tabs, || tr!("Join Team"));
-    let switch = button(commands, skins, tabs, Some(128.));
+    active_tab(commands, skins, tabs, TabIcon::Join, || tr!("Join Team"));
+    let switch = switch_tab(commands, skins, tabs, TabIcon::Manage, tr!("Manage Team"));
     let filter = pane(commands, skins, page, || tr!("Filters"));
     commands
         .entity(filter)
@@ -183,43 +192,89 @@ fn join_page(
             node.margin = UiRect::bottom(px(5.));
         });
     // The keyboard reaches the name first; Tibia draws the level left of it.
-    let fields = commands
+    let halves = commands
         .spawn((
             Node {
                 flex_direction: FlexDirection::RowReverse,
                 justify_content: JustifyContent::SpaceBetween,
-                flex_wrap: FlexWrap::Wrap,
                 column_gap: px(10.),
-                row_gap: px(5.),
                 ..default()
             },
             ChildOf(filter),
         ))
         .id();
+    let [right, left] = std::array::from_fn(|_| {
+        commands
+            .spawn((
+                Node {
+                    flex_direction: FlexDirection::Column,
+                    justify_content: JustifyContent::SpaceBetween,
+                    row_gap: px(5.),
+                    ..default()
+                },
+                ChildOf(halves),
+            ))
+            .id()
+    });
     let [name, level] = search;
-    for (field, value, width) in [(Field::Name, name, 260.), (Field::Level, level, 50.)] {
-        let caption: fn() -> &'static str = match field {
-            Field::Level => || tr!("Level"),
-            _ => || tr!("Name"),
-        };
-        let line = row(commands, fields);
-        right_caption(commands, skins, line, caption, 90.);
-        input(commands, skins, line, field, value.to_owned(), width);
-    }
-    let filters = row(commands, filter);
-    let [search, capacity, activity] = buttons(commands, skins, filters, 128.);
-    caption(commands, skins, filter, || {
+    let line = row(commands, right);
+    right_caption(commands, skins, line, || tr!("Name"), 60.);
+    input(commands, skins, line, Field::Name, name.to_owned(), 260.);
+    let search = button(commands, skins, line, 86.);
+    let line = row(commands, right);
+    // The box stands under the field, behind the width of its caption.
+    space_of(commands, line, 60.);
+    let (open, open_mark) = check(commands, skins, line);
+
+    let line = row(commands, left);
+    right_caption(commands, skins, line, || tr!("Level"), 94.);
+    input(commands, skins, line, Field::Level, level.to_owned(), 50.);
+    let line = row(commands, left);
+    right_caption(commands, skins, line, || tr!("Activity"), 94.);
+    let boxes = commands
+        .spawn((
+            Node {
+                width: px(170.),
+                flex_wrap: FlexWrap::Wrap,
+                row_gap: px(1.),
+                ..default()
+            },
+            ChildOf(line),
+        ))
+        .id();
+    let [(boss, boss_mark), (hunt, hunt_mark), (quest, quest_mark)] =
+        std::array::from_fn(|_| check(commands, skins, boxes));
+
+    let (list, status) = result_list(commands, skins, page, "team_finder.teams", &TEAMS);
+    let info = commands
+        .spawn((
+            Name::new("team_finder.info"),
+            source::frame(skins.inset.clone(), [1.; 4]),
+            Node {
+                min_height: px(50.),
+                margin: UiRect::top(px(5.)),
+                padding: px(7.).all(),
+                flex_shrink: 0.,
+                flex_direction: FlexDirection::Column,
+                justify_content: JustifyContent::Center,
+                align_items: AlignItems::Center,
+                row_gap: px(5.),
+                ..default()
+            },
+            ChildOf(page),
+        ))
+        .id();
+    caption(commands, skins, info, || {
         tr!(
             "Search this page by leader name and level (blank = any level). Filters apply to each page."
         )
     });
-    let (list, status) = result_list(commands, skins, page, "team_finder.teams");
-    let feedback = note(commands, skins, page);
+    let feedback = note(commands, skins, info);
     let footer = footer_part(commands, footer);
     let [apply, cancel] = buttons(commands, skins, footer, 86.);
     space(commands, footer);
     let [refresh, next] = buttons(commands, skins, footer, 43.);
-    Page {
+    let page = Page {
         entity: page,
         footer,
         list,
@@ -228,9 +283,10 @@ fn join_page(
         rows: Vec::new(),
         listing_handles: Vec::new(),
         buttons: [
-            switch, search, capacity, activity, refresh, next, apply, cancel,
+            switch, search, open, boss, hunt, quest, refresh, next, apply, cancel,
         ],
-    }
+    };
+    (page, [open_mark, boss_mark, hunt_mark, quest_mark])
 }
 
 /// The listing on the left half and the members on the right half, as on Tibia's own page.
@@ -240,10 +296,12 @@ fn manage_page(
     page: Entity,
     footer: Entity,
     listing: &[String; LISTING_FIELDS],
-) -> (Page, Entity) {
+) -> (Page<8>, Entity) {
     let tabs = tab_bar(commands, page);
-    let switch = button(commands, skins, tabs, Some(128.));
-    active_tab(commands, skins, tabs, || tr!("Manage Team"));
+    let switch = switch_tab(commands, skins, tabs, TabIcon::Join, tr!("Join Team"));
+    active_tab(commands, skins, tabs, TabIcon::Manage, || {
+        tr!("Manage Team")
+    });
     let halves = commands
         .spawn((
             Node {
@@ -329,7 +387,13 @@ fn manage_page(
 
     let members = pane(commands, skins, right, || tr!("Members"));
     grow(commands, members, "team_finder.members");
-    let (list, status) = result_list(commands, skins, members, "team_finder.applicants");
+    let (list, status) = result_list(
+        commands,
+        skins,
+        members,
+        "team_finder.applicants",
+        &APPLICANTS,
+    );
     let feedback = note(commands, skins, members);
     let decisions = row(commands, members);
     let [invite, accept, decline] = buttons(commands, skins, decisions, 86.);
@@ -390,6 +454,17 @@ fn space(commands: &mut Commands, parent: Entity) {
     ));
 }
 
+fn space_of(commands: &mut Commands, parent: Entity, width: f32) {
+    commands.spawn((
+        Node {
+            width: px(width),
+            flex_shrink: 0.,
+            ..default()
+        },
+        ChildOf(parent),
+    ));
+}
+
 fn page_root(commands: &mut Commands, dialog: Entity, tab: Tab, name: &'static str) -> Entity {
     commands
         .spawn((
@@ -406,39 +481,6 @@ fn page_root(commands: &mut Commands, dialog: Entity, tab: Tab, name: &'static s
             ChildOf(dialog),
         ))
         .id()
-}
-
-/// The list takes the height that the other parts of its page leave.
-fn result_list(
-    commands: &mut Commands,
-    skins: &Skins,
-    page: Entity,
-    name: &'static str,
-) -> (Entity, Entity) {
-    let list = commands
-        .spawn((
-            ScrollArea,
-            Name::new(name),
-            Node {
-                flex_grow: 1.,
-                flex_basis: px(0.),
-                min_height: px(0.),
-                border: px(1.).all(),
-                overflow: Overflow::scroll_y(),
-                flex_direction: FlexDirection::Column,
-                ..default()
-            },
-            BackgroundColor(Color::srgb_u8(64, 64, 64)),
-            BorderColor {
-                top: Color::srgb_u8(20, 20, 20),
-                left: Color::srgb_u8(20, 20, 20),
-                bottom: Color::srgb_u8(117, 117, 117),
-                right: Color::srgb_u8(117, 117, 117),
-            },
-            ChildOf(page),
-        ))
-        .id();
-    (list, label(commands, skins, list, ""))
 }
 
 /// Shows a line of text; an empty line takes no space.
@@ -466,7 +508,7 @@ fn visibility(commands: &mut Commands, entity: Entity, visible: bool) {
         });
 }
 
-impl Page {
+impl<const N: usize> Page<N> {
     fn project(
         &mut self,
         commands: &mut Commands,
@@ -525,17 +567,29 @@ impl Page {
 
         // Grow with the page, then reuse the same row controls for later replies.
         while self.rows.len() < names.len() {
-            self.rows.push(button(commands, skins, self.list, None));
+            let columns: &[table::Column] = match tab {
+                Tab::Join => &TEAMS,
+                Tab::Manage => &APPLICANTS,
+            };
+            self.rows
+                .push(table::row(commands, skins, self.list, columns));
         }
+        let cells = panel.visible_cells();
         for (index, row) in self.rows.iter().enumerate() {
             let name = names.get(index);
-            visibility(commands, row.entity, name.is_some());
+            visibility(commands, row.button.entity, name.is_some());
+            row.show(
+                commands,
+                index,
+                index == panel.selected_row,
+                cells.get(index).map_or(&[], Vec::as_slice),
+            );
             let value = match name {
                 Some(name) if index == panel.selected_row => format!("> {name}"),
                 Some(name) => name.clone(),
                 None => String::new(),
             };
-            row.project(
+            row.button.control(
                 commands,
                 key,
                 Kind::Select(index),
@@ -632,17 +686,39 @@ impl Widgets {
             let [
                 manage,
                 search,
-                capacity,
-                activity,
+                open,
+                boss,
+                hunt,
+                quest,
                 refresh,
                 next,
                 apply,
                 cancel,
             ] = &self.join.buttons;
-            let mut open = panel.filter.clone();
-            open.only_open = !open.only_open;
-            let mut target = panel.filter.clone();
-            target.target = (target.target.min(3) + 1) % 4;
+            let mut only_open = panel.filter.clone();
+            only_open.only_open = !only_open.only_open;
+            let without = |activity: u8| {
+                let mut filter = panel.filter.clone();
+                filter.hidden_targets ^= activity;
+                Kind::Filter(filter)
+            };
+            let hidden = panel.filter.hidden_targets;
+            let ticked = [
+                panel.filter.only_open,
+                hidden & 1 == 0,
+                hidden & 2 == 0,
+                hidden & 4 == 0,
+            ];
+            for (mark, ticked) in self.marks.iter().zip(ticked) {
+                let image = if ticked {
+                    &skins.checked
+                } else {
+                    &skins.unchecked
+                };
+                commands
+                    .entity(*mark)
+                    .try_insert(ImageNode::new(image.clone()));
+            }
             let selected = match &panel.result {
                 Some(TeamFinderResult::Browse { listings, .. }) => panel
                     .visible_indices()
@@ -668,27 +744,10 @@ impl Widgets {
                     tr!("Search"),
                     ready,
                 ),
-                (
-                    capacity,
-                    Kind::Filter(open),
-                    if panel.filter.only_open {
-                        tr!("Open slots only")
-                    } else {
-                        tr!("All capacities")
-                    },
-                    ready,
-                ),
-                (
-                    activity,
-                    Kind::Filter(target),
-                    [
-                        tr!("All activities"),
-                        tr!("Boss"),
-                        tr!("Hunt"),
-                        tr!("Quest"),
-                    ][usize::from(panel.filter.target.min(3))],
-                    ready,
-                ),
+                (open, Kind::Filter(only_open), tr!("Open slots only"), ready),
+                (boss, without(1), tr!("Boss"), ready),
+                (hunt, without(2), tr!("Hunt"), ready),
+                (quest, without(4), tr!("Quest"), ready),
                 (refresh, Kind::Browse(false), tr!("Refresh"), ready),
                 (
                     next,

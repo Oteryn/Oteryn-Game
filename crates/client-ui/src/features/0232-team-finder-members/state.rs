@@ -78,9 +78,10 @@ impl Panel {
 pub struct TeamFilter {
     pub name: String,
     pub level: Option<u16>,
-    /// Zero includes every vocation/target.
+    /// Zero includes every vocation.
     pub vocation_mask: u8,
-    pub target: u8,
+    /// The activities the player has unticked: 1 boss, 2 hunt, 4 quest.
+    pub hidden_targets: u8,
     pub only_open: bool,
 }
 impl Panel {
@@ -100,18 +101,50 @@ impl Panel {
                             && (self.filter.vocation_mask == 0
                                 || self.filter.vocation_mask & row.listing.vocation_mask != 0)
                             && (!self.filter.only_open || row.occupied_slots < row.listing.slots)
-                            && (self.filter.target == 0
-                                || self.filter.target
-                                    == match row.listing.target {
-                                        TeamTarget::Boss(_) => 1,
-                                        TeamTarget::Hunt { .. } => 2,
-                                        TeamTarget::Quest(_) => 3,
-                                    })
+                            && self.filter.hidden_targets
+                                & match row.listing.target {
+                                    TeamTarget::Boss(_) => 1,
+                                    TeamTarget::Hunt { .. } => 2,
+                                    TeamTarget::Quest(_) => 4,
+                                }
+                                == 0
                     })
                     .map(|(index, _)| index)
                     .collect()
             }
             Some(TeamFinderResult::Applicants { members, .. }) => (0..members.len()).collect(),
+            None => Vec::new(),
+        }
+    }
+    /// The columns of the shown rows: activity, level, size, leader and status of a team, or name,
+    /// level, vocation and status of an applicant.
+    pub fn visible_cells(&self) -> Vec<Vec<String>> {
+        match &self.result {
+            Some(TeamFinderResult::Browse { listings, .. }) => self
+                .visible_indices()
+                .into_iter()
+                .filter_map(|index| listings.get(index))
+                .map(|row| {
+                    vec![
+                        target_label(row.listing.target),
+                        format!("{}–{}", row.listing.min_level, row.listing.max_level),
+                        format!("{}/{}", row.occupied_slots, row.listing.slots),
+                        row.name.clone(),
+                        membership_label(row.status).into(),
+                    ]
+                })
+                .collect(),
+            Some(TeamFinderResult::Applicants { members, .. }) => members
+                .iter()
+                .map(|row| {
+                    vec![
+                        row.name.clone(),
+                        row.level.to_string(),
+                        vocation_label(row.vocation).into(),
+                        membership_label(row.status).into(),
+                    ]
+                })
+                .collect(),
             None => Vec::new(),
         }
     }
@@ -155,6 +188,18 @@ pub(super) fn target_label(target: crate::team_finder_leader::TeamTarget) -> Str
         TeamTarget::Boss(id) => lfmt!("Boss #{}", id),
         TeamTarget::Hunt { kind, area } => lfmt!("Hunt #{} in area #{}", kind, area),
         TeamTarget::Quest(id) => lfmt!("Quest #{}", id),
+    }
+}
+
+/// The base vocation of the ids that the server sends with an applicant (`client_vocation`).
+fn vocation_label(id: u8) -> &'static str {
+    match id {
+        1 | 11 => tr!("Knight"),
+        2 | 12 => tr!("Paladin"),
+        3 | 13 => tr!("Sorcerer"),
+        4 | 14 => tr!("Druid"),
+        5 | 15 => tr!("Monk"),
+        _ => "",
     }
 }
 

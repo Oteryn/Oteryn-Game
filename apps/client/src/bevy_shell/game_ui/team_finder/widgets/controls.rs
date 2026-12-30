@@ -1,4 +1,5 @@
 use super::*;
+use crate::bevy_shell::game_ui::parts::{self, LocalPicture, Symbol};
 
 pub(super) fn input(
     commands: &mut Commands,
@@ -88,7 +89,6 @@ pub(super) fn tab_bar(commands: &mut Commands, page: Entity) -> Entity {
             Node {
                 height: px(36.),
                 padding: px(1.).all(),
-                column_gap: px(2.),
                 flex_shrink: 0.,
                 ..default()
             },
@@ -98,28 +98,78 @@ pub(super) fn tab_bar(commands: &mut Commands, page: Entity) -> Entity {
         .id()
 }
 
-/// The open page's tab: 200 pixels wide, drawn pressed.
+/// The pictures of the two pages from the player's own folder.
+#[derive(Clone, Copy)]
+pub(super) enum TabIcon {
+    Join,
+    Manage,
+}
+impl TabIcon {
+    const fn picture(self) -> LocalPicture {
+        LocalPicture::whole(
+            match self {
+                Self::Join => "images/social/icon-findpartygroup.png",
+                Self::Manage => "images/social/icon-createpartygroup.png",
+            },
+            32,
+            32,
+        )
+    }
+}
+
+/// The tab of the other page: a 34 pixel square with its picture, or its caption without one.
+pub(super) fn switch_tab(
+    commands: &mut Commands,
+    skins: &Skins,
+    bar: Entity,
+    icon: TabIcon,
+    caption: &str,
+) -> Button {
+    let tab = button(commands, skins, bar, 34.);
+    let art = icon.picture().art;
+    commands.entity(tab.entity).try_insert(Symbol {
+        pictures: [art, art],
+        size: [34., 34.],
+        hover: caption.into(),
+    });
+    tab
+}
+
+/// The open page's tab: 150 pixels wide with picture and caption, drawn pressed.
 pub(super) fn active_tab(
     commands: &mut Commands,
     skins: &Skins,
     bar: Entity,
+    icon: TabIcon,
     value: fn() -> &'static str,
 ) {
     let tab = commands
         .spawn((
             source::frame(skins.buttons.down.clone(), [1.; 4]),
             Node {
-                width: px(200.),
+                min_width: px(150.),
                 height: px(34.),
                 flex_shrink: 0.,
-                justify_content: JustifyContent::Center,
                 align_items: AlignItems::Center,
                 ..default()
             },
+            Name::new("team_finder.open_tab"),
             ChildOf(bar),
         ))
         .id();
-    caption(commands, skins, tab, value);
+    parts::exact(commands, skins, tab, icon.picture());
+    let rest = commands
+        .spawn((
+            Node {
+                flex_grow: 1.,
+                padding: UiRect::horizontal(px(5.)),
+                justify_content: JustifyContent::Center,
+                ..default()
+            },
+            ChildOf(tab),
+        ))
+        .id();
+    caption(commands, skins, rest, value);
 }
 
 /// A framed part with its title in the frame's head.
@@ -206,54 +256,57 @@ pub(super) fn buttons<const N: usize>(
     parent: Entity,
     width: f32,
 ) -> [Button; N] {
-    std::array::from_fn(|_| button(commands, skins, parent, Some(width)))
+    std::array::from_fn(|_| button(commands, skins, parent, width))
 }
 
-/// A button at least this wide, or a row of a list without a width.
-pub(super) fn button(
-    commands: &mut Commands,
-    skins: &Skins,
-    parent: Entity,
-    width: Option<f32>,
-) -> Button {
+/// A check box, drawn as the page's own state, and its mark.
+pub(super) fn check(commands: &mut Commands, skins: &Skins, parent: Entity) -> (Button, Entity) {
+    let entity = commands
+        .spawn((
+            bevy::ui_widgets::Button,
+            bevy::picking::hover::Hovered::default(),
+            TabIndex(0),
+            Node {
+                min_width: px(80.),
+                ..source::checkbox_row(false)
+            },
+            ChildOf(parent),
+        ))
+        .observe(activate)
+        .id();
+    let mark = commands
+        .spawn((
+            source::checkbox_indicator(skins.unchecked.clone()),
+            ChildOf(entity),
+        ))
+        .id();
+    let text = commands
+        .spawn((
+            source::text("", source::font(skins.font.clone(), false)),
+            ChildOf(entity),
+        ))
+        .id();
+    (Button { entity, text }, mark)
+}
+
+/// A button at least this wide; a longer translation widens it.
+pub(super) fn button(commands: &mut Commands, skins: &Skins, parent: Entity, width: f32) -> Button {
     let mut entity = commands.spawn(source::button(skins.buttons.clone(), 128.));
-    let node = match width {
-        // A longer translation widens its button.
-        Some(width) => Node {
-            min_width: px(width),
-            min_height: px(20.),
-            padding: UiRect::horizontal(px(4.)),
-            border: px(1.).all(),
-            flex_shrink: 0.,
-            justify_content: JustifyContent::Center,
-            align_items: AlignItems::Center,
-            ..default()
-        },
-        None => Node {
-            width: percent(100.),
-            min_height: px(16.),
-            padding: UiRect::axes(px(2.), px(1.)),
-            flex_shrink: 0.,
-            align_items: AlignItems::Center,
-            ..default()
-        },
-    };
-    entity.try_insert(node);
+    entity.try_insert(Node {
+        min_width: px(width),
+        min_height: px(20.),
+        padding: UiRect::horizontal(px(4.)),
+        border: px(1.).all(),
+        flex_shrink: 0.,
+        justify_content: JustifyContent::Center,
+        align_items: AlignItems::Center,
+        ..default()
+    });
     let child = entity.observe(activate).id();
     commands.entity(parent).add_child(child);
     let text = commands
         .spawn(source::button_caption("", skins.font.clone()))
         .id();
-    if width.is_none() {
-        commands.entity(text).try_insert((
-            TextLayout::default(),
-            Node {
-                max_width: percent(100.),
-                flex_shrink: 1.,
-                ..default()
-            },
-        ));
-    }
     commands.entity(child).add_child(text);
     Button {
         entity: child,

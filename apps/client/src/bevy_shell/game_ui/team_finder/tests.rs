@@ -189,7 +189,7 @@ fn team_search_filter_application_cancel_and_paging() -> Result {
         encode_result(&page(MemberStatus::None)).map_err(|error| format!("{error:?}"))?,
     );
     app.update();
-    assert!(shown(&mut app, "Boss #1; No application"));
+    assert!(row(&mut app, "Boss #1; No application"));
     let filter = TeamFilter {
         name: "second".into(),
         level: Some(25),
@@ -210,12 +210,7 @@ fn team_search_filter_application_cancel_and_paging() -> Result {
     app.update();
     click(&mut app, Kind::Filter(TeamFilter::default()))?;
     app.update();
-    assert!(
-        app.world_mut()
-            .query::<&Text>()
-            .iter(app.world())
-            .any(|t| t.0.contains("Second") && t.0.contains("2 free"))
-    );
+    assert!(row(&mut app, "Second — 10–100; 2 free"));
     assert_eq!(
         app.world()
             .resource::<State>()
@@ -317,6 +312,15 @@ fn listing_texts(app: &mut App, values: [&str; 9]) {
         }
     }
 }
+/// Whether a row of a list, named with all its values and `>` before the selected one, has this.
+pub(super) fn row(app: &mut App, value: &str) -> bool {
+    app.world_mut()
+        .query::<(&Name, &Control)>()
+        .iter(app.world())
+        .any(|(name, control)| {
+            matches!(control.kind, Kind::Select(_)) && name.as_str().contains(value)
+        })
+}
 pub(super) fn shown(app: &mut App, value: &str) -> bool {
     app.world_mut()
         .query::<&Text>()
@@ -355,7 +359,7 @@ fn manage_team_decides_applicants_and_publishes_and_removes_the_listing() -> Res
     );
     app.update();
     assert!(shown(&mut app, "Social — Manage Team"));
-    assert!(shown(&mut app, "Ally — level 50; Application pending"));
+    assert!(row(&mut app, "Ally — level 50; Application pending"));
     click(&mut app, Kind::Decide(3))?;
     let sent = command(&mut rx)?;
     assert_eq!((sent.capability, sent.command_type), (232, 446));
@@ -599,7 +603,7 @@ fn manage_team_keeps_the_listing_draft_across_selection_queries_and_rejection() 
     listing_texts(&mut app, draft);
     click(&mut app, Kind::Select(1))?;
     app.update();
-    assert!(shown(&mut app, "> Brave"));
+    assert!(row(&mut app, "> Brave"));
     assert_eq!(editors(&mut app), typed);
     click(&mut app, Kind::Applicants(false))?;
     command(&mut rx)?;
