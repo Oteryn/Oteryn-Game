@@ -83,6 +83,11 @@ pub(super) fn project(
         tr!("Weekly Results"),
         skins.font.clone(),
     );
+    let banner = super::super::parts::exact(&mut commands, &skins, frame, pictures::RESULTS);
+    commands
+        .entity(banner)
+        .entry::<Node>()
+        .and_modify(|mut node| node.align_self = AlignSelf::Center);
     commands
         .spawn((
             source::text(

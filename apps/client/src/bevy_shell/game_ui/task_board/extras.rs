@@ -118,6 +118,7 @@ pub(super) fn filtered(
             ),
             None,
         );
+        mark(&mut rows, Mark::after(pictures::SOULSEALS));
         for fight in reply
             .entries
             .iter()
@@ -154,6 +155,7 @@ pub(super) fn filtered(
         lfmt!("Bounty points: {}", reply.bounty_points),
         None,
     );
+    mark(&mut rows, Mark::after(pictures::BOUNTY_POINTS));
     let choices = model::creature_choices(panel);
     for (i, list) in reply.bounty.lists.iter().enumerate() {
         let Ok(slot) = u8::try_from(i) else {

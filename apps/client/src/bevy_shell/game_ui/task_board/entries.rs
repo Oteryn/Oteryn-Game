@@ -65,8 +65,8 @@ fn bounty_card(
     bit: u8,
     button: Option<String>,
 ) -> Card {
-    let mut lines = vec![
-        lfmt!("{}/{} kills", progress, offer.required),
+    let mut lines: Vec<Line> = vec![
+        lfmt!("{}/{} kills", progress, offer.required).into(),
         tr(model::rarity_name(offer.grade)).into(),
     ];
     if elite {
@@ -79,16 +79,21 @@ fn bounty_card(
     if !rarity.is_empty() {
         lines.push(tr!("Rarity bonus").into());
     }
-    lines.push(lfmt!("Reward: {} XP", offer.experience));
-    lines.push(lfmt!("Bounty points: {}", offer.points));
+    lines.push(lfmt!("Reward: {} XP", offer.experience).into());
+    let points = lfmt!("Bounty points: {}", offer.points);
+    lines.push(Line::marked(points, Mark::after(pictures::BOUNTY_POINTS)));
     if offer.dust > 0 {
-        lines.push(format!("{}: {}", tr!("Dust (Premium)"), offer.dust));
+        let dust = format!("{}: {}", tr!("Dust (Premium)"), offer.dust);
+        lines.push(Line::marked(dust, Mark::after(pictures::DUST)));
     }
     Card {
         title: model::creature_name(&offer.race),
         picture: Picture::Creature(offer.race.clone()),
         lines,
         button,
+        rarity: Some((offer.grade, !rarity.is_empty())),
+        known: !bestiary.is_empty(),
+        reward: None,
     }
 }
 
@@ -107,9 +112,11 @@ fn bounty_setup(rows: &mut Vec<Entry>, panel: &TaskBoardPanel, confirm: bool) {
         };
         let toggle = can_toggle.then_some(Kind::Elite(elite != Some(true)));
         setup(rows, label, toggle, false);
+        mark(rows, Mark::before(pictures::ELITE));
     }
     let tokens = lfmt!("Reroll Tokens: {} / {}", b.rerolls, model::REROLL_TOKEN_CAP);
     setup(rows, tokens, None, false);
+    mark(rows, Mark::after(pictures::REROLLS));
     daily_claim(rows, panel);
     if unopened(b) {
         setup(rows, tr!("Open bounty"), Some(Kind::OpenBounty), false);
@@ -240,31 +247,38 @@ fn weekly_entries(rows: &mut Vec<Entry>, panel: &TaskBoardPanel) {
         } else {
             model::creature_name(&task.race)
         };
-        let mark = if known { " | Bestiary complete" } else { "" };
-        let mut lines = vec![lfmt!("{}/{} kills", task.current, task.required)];
+        let bestiary = if known { " | Bestiary complete" } else { "" };
+        let kills = lfmt!("{}/{} kills", task.current, task.required);
+        let mut lines: Vec<Line> = vec![if task.current >= task.required {
+            Line::marked(kills, Mark::before(pictures::CHECK))
+        } else {
+            kills.into()
+        }];
         if known {
             lines.push(tr!("Bestiary complete").into());
         }
         let card = Card {
             title: name.clone(),
             picture: if any {
-                Picture::Unknown
+                Picture::Local(pictures::ANY_CREATURE, Box::new(Picture::Unknown))
             } else {
                 Picture::Creature(task.race.clone())
             },
             lines,
-            button: None,
+            known,
+            ..default()
         };
-        let text = format!("{name}: {}/{}{mark}", task.current, task.required);
+        let text = format!("{name}: {}/{}{bestiary}", task.current, task.required);
         place(rows, Place::Card(card), text, None);
     }
     if !w.deliveries.is_empty() {
         entry(rows, tr!("Delivery Tasks"), None);
     }
     for (slot, task) in (0..).zip(&w.deliveries) {
-        let mut lines = vec![lfmt!("{}/{} items", task.current, task.required)];
+        let mut lines: Vec<Line> = vec![lfmt!("{}/{} items", task.current, task.required).into()];
         if task.delivered {
-            lines.push(tr!("Delivered").into());
+            let check = Mark::before(pictures::CHECK);
+            lines.push(Line::marked(tr!("Delivered"), check));
         }
         // Without the shared item numbers the reply names a donor item, which has no picture here.
         let appearance = panel
@@ -279,6 +293,7 @@ fn weekly_entries(rows: &mut Vec<Entry>, panel: &TaskBoardPanel) {
             }),
             lines,
             button: (!task.delivered).then(|| tr!("Deliver").into()),
+            ..default()
         };
         let text = format!(
             "Item {}: {}/{}{}",
@@ -312,6 +327,7 @@ fn weekly_entries(rows: &mut Vec<Entry>, panel: &TaskBoardPanel) {
 
 fn talisman_entries(rows: &mut Vec<Entry>, r: &model::task_board::full::Reply) {
     entry(rows, lfmt!("Bounty points: {}", r.bounty_points), None);
+    mark(rows, Mark::after(pictures::BOUNTY_POINTS));
     let seller = tr!("Jewellers sell Bounty Talismans for 5,000 gold.");
     entry(rows, seller, None);
     let names = [
@@ -320,15 +336,20 @@ fn talisman_entries(rows: &mut Vec<Entry>, r: &model::task_board::full::Reply) {
         ("Loot", tr!("Loot")),
         ("Bestiary", tr!("Bestiary")),
     ];
-    for (path, (value, (name, title))) in (0..).zip(r.talisman.iter().zip(names)) {
+    let paths = r.talisman.iter().zip(names).zip(pictures::TALISMAN);
+    for (path, ((value, (name, title)), symbol)) in (0..).zip(paths) {
         // The reply carries hundredths of one percent (300 is 3.00%).
         let bonus = format!("{}.{:02}%", value.bonus / 100, value.bonus % 100);
         let open = value.level < model::talisman::MAX_LEVEL;
         let card = Card {
             title: title.into(),
-            picture: Picture::None,
-            lines: vec![lfmt!("Level {}", value.level), lfmt!("Bonus: {}", bonus)],
+            picture: Picture::Local(symbol, Box::default()),
+            lines: vec![
+                lfmt!("Level {}", value.level).into(),
+                lfmt!("Bonus: {}", bonus).into(),
+            ],
             button: open.then(|| lfmt!("Upgrade ({} bounty points)", value.next_cost)),
+            ..default()
         };
         let text = format!(
             "Talisman {} ({name}): level {}, bonus {bonus}, next cost {}",
@@ -352,21 +373,26 @@ fn shop_entries(rows: &mut Vec<Entry>, r: &model::task_board::full::Reply) {
     for offer in &r.shop {
         let price = u64::from(offer.price);
         let affordable = r.points >= price;
-        let mut lines = vec![lfmt!("{} task points", price)];
+        let cost = lfmt!("{} task points", price);
+        let mut lines = vec![Line::marked(cost, Mark::after(pictures::TASK_POINTS))];
         if offer.bought {
-            lines.push(tr!("Already owned").into());
+            let check = Mark::before(pictures::CHECK);
+            lines.push(Line::marked(tr!("Already owned"), check));
         } else if !affordable {
-            lines.push(lfmt!("{} points short", price - r.points));
+            lines.push(lfmt!("{} points short", price - r.points).into());
         }
         let card = Card {
             title: model::shop_offer_name(offer),
             picture: match offer.kind {
                 1 | 2 => Picture::Look(offer.primary),
                 0 | 3 => Picture::item_key(&format!("oteryn:item.tibia.i{}", offer.primary), 1),
+                4 => Picture::Local(pictures::PROMOTION, Box::default()),
                 _ => Picture::None,
             },
             lines,
             button: Some(tr!("Buy").into()),
+            reward: Some(offer.kind),
+            ..default()
         };
         let buy = (!offer.bought && affordable).then_some(Kind::Buy(offer.index));
         let text = model::shop_offer_text(offer, r.points);

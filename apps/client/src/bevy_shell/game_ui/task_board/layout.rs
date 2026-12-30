@@ -8,9 +8,38 @@ use bevy::ui::{Checked, InteractionDisabled};
 pub(super) struct Card {
     pub title: String,
     pub picture: Picture,
-    pub lines: Vec<String>,
+    pub lines: Vec<Line>,
     /// The caption of the button; a card without one is only read.
     pub button: Option<String>,
+    /// The rarity of a bounty and whether the bonus chance raised it.
+    pub rarity: Option<(u8, bool)>,
+    /// The Bestiary entry of the creature is finished.
+    pub known: bool,
+    /// The kind of a shop reward.
+    pub reward: Option<u8>,
+}
+/// One line of a card.
+pub(super) struct Line {
+    text: String,
+    mark: Option<Mark>,
+}
+impl Line {
+    pub(super) fn marked(text: impl Into<String>, mark: Mark) -> Self {
+        Self {
+            text: text.into(),
+            mark: Some(mark),
+        }
+    }
+}
+impl From<String> for Line {
+    fn from(text: String) -> Self {
+        Self { text, mark: None }
+    }
+}
+impl From<&str> for Line {
+    fn from(text: &str) -> Self {
+        text.to_owned().into()
+    }
 }
 /// Where a row stands on the page.
 #[derive(Default)]
@@ -354,7 +383,10 @@ pub(super) fn rows(
             _ if row.button => {
                 // A button that waits keeps its place, and presses nothing.
                 let action = action.unwrap_or(Kind::Cancel);
-                let entity = widget(commands, skins, parent, state, &row.text, Some(action));
+                let entity =
+                    pictures::beside(commands, skins, parent, row.mark, |commands, parent| {
+                        widget(commands, skins, parent, state, &row.text, Some(action))
+                    });
                 if matches!(row.place, Place::Choice) {
                     commands
                         .entity(entity)
@@ -368,7 +400,9 @@ pub(super) fn rows(
                 }
                 entity
             }
-            _ => widget(commands, skins, parent, state, &row.text, None),
+            _ => pictures::beside(commands, skins, parent, row.mark, |commands, parent| {
+                widget(commands, skins, parent, state, &row.text, None)
+            }),
         };
         delivery_market::attach(commands, entity, state, row.delivery_market, panel);
     }
@@ -382,11 +416,12 @@ fn framed_card(
     (card, action): (&Card, Option<Kind>),
 ) -> Entity {
     let wide = matches!(state.tab, Tab::Bounty | Tab::Shop);
+    let width = if wide { WIDE_CARD } else { CARD };
     let entity = commands
         .spawn((
             source::frame(skins.inset.clone(), [1.; 4]),
             Node {
-                width: px(if wide { WIDE_CARD } else { CARD }),
+                width: px(width),
                 padding: px(GAP).all(),
                 flex_direction: FlexDirection::Column,
                 align_items: AlignItems::Center,
@@ -397,13 +432,22 @@ fn framed_card(
             ChildOf(parent),
         ))
         .id();
+    if let Some(rarity) = card.rarity {
+        pictures::plate(commands, skins, entity, width, rarity);
+    }
+    if let Some(kind) = card.reward {
+        pictures::corner(commands, skins, entity, kind);
+    }
     widget(commands, skins, entity, state, &card.title, None);
     if card.picture != Picture::None {
         let edge = if wide { 64. } else { 32. };
-        picture(commands, skins, entity, &card.picture, edge);
+        let shown = (&card.picture, card.known);
+        pictures::creature(commands, skins, entity, shown, edge);
     }
     for line in &card.lines {
-        widget(commands, skins, entity, state, line, None);
+        pictures::beside(commands, skins, entity, line.mark, |commands, parent| {
+            widget(commands, skins, parent, state, &line.text, None)
+        });
     }
     if let Some(caption) = &card.button {
         // The buttons of one row of cards stand at the same height.

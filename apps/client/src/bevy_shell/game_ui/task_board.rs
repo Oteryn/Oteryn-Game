@@ -8,6 +8,7 @@ mod batch34_results;
 mod delivery_market;
 mod extras;
 mod layout;
+mod pictures;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -21,12 +22,13 @@ use super::{
     window_focus::{DefaultButton, KeepFocus},
 };
 use bevy::{prelude::*, ui_widgets::Activate};
-use layout::{Card, Place};
+use layout::{Card, Line, Place};
 use oteryn_client_ui::localization::tr;
 use oteryn_client_ui::task_board::{
     self as model, FullIntent, TaskBoardPanel, WeeklyDeliveryConfirmation,
 };
 use oteryn_client_ui_bevy as source;
+use pictures::Mark;
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 enum Tab {
     #[default]
@@ -78,6 +80,8 @@ struct Entry {
     /// Drawn as a button also while it has nothing to do.
     button: bool,
     place: Place,
+    /// Beside a row that is not a card.
+    mark: Option<Mark>,
     /// The delivered item, named by its number until the server has told its name.
     delivery_market: Option<u32>,
 }
@@ -90,8 +94,15 @@ fn place(rows: &mut Vec<Entry>, place: Place, text: impl Into<String>, action: O
         button: action.is_some(),
         action,
         place,
+        mark: None,
         delivery_market: None,
     });
+}
+/// Puts a small picture beside the row added last.
+fn mark(rows: &mut [Entry], mark: Mark) {
+    if let Some(row) = rows.last_mut() {
+        row.mark = Some(mark);
+    }
 }
 fn completed(panel: &TaskBoardPanel) -> bool {
     panel.weekly.as_ref().is_some_and(|r| {
