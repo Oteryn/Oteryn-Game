@@ -157,7 +157,7 @@ pub(super) async fn daily_boost(
                 .await?;
         let wall = match query.reply {
             Some(DailyRewardReply::Wall(wall)) => wall,
-            _ => return Err("daily reward wall was not decoded".into()),
+            _ => return Err(format!("daily reward wall was not decoded: {query:?}").into()),
         };
         if wall.claim_enabled {
             let claim = client_runtime::daily_reward::send(
