@@ -151,7 +151,6 @@ pub(super) fn install(app: &mut App) {
                 mirror,
                 widgets::tab_colors,
                 widgets::placeholder,
-                widgets::typing_status,
                 widgets::composer_feedback,
                 widgets::auto_release,
                 keys::hold_focus,

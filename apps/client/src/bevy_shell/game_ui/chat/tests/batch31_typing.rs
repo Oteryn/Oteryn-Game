@@ -61,6 +61,14 @@ fn told(played: &mut Answered, expected: &[[u8; 2]]) -> TestResult {
         std::thread::yield_now();
     }
     assert_eq!(played.sent(COMMAND_TYPE_PLAYER_TYPING), expected);
+    // OTClient tells the server only; the player reads nothing of it.
+    let texts = crate::bevy_shell::game_ui::live_client_tests::batch17_script::visible_texts(
+        &mut played.client.app,
+    );
+    assert!(
+        !texts.iter().any(|text| text.contains("Typing")),
+        "{texts:?}"
+    );
     Ok(())
 }
 

@@ -331,17 +331,6 @@ pub(super) fn setup(
         console_clicks::bind("toggleChat", Action::ComposerMode),
     );
     commands.entity(chat_mode).try_insert(ChatModeButton);
-    let typing = commands
-        .spawn((
-            ComposerTypingStatus,
-            source::text("", source::font(skins.font.clone(), false)),
-            chat_font(11.),
-            Node {
-                display: Display::None,
-                ..default()
-            },
-        ))
-        .id();
     // The client's answer to a line it could not send lies over the end of the log, above
     // the input: it is no message, so it is not in the log.
     let feedback = commands
@@ -363,7 +352,7 @@ pub(super) fn setup(
         .id();
     commands
         .entity(compose)
-        .add_children(&[mode, frame, typing, feedback, chat_mode]);
+        .add_children(&[mode, frame, feedback, chat_mode]);
     // The read-only copy of a tab takes the right half of the console (`toggleReadOnlyMode`).
     let mirror = commands
         .spawn((
@@ -587,30 +576,6 @@ pub(super) fn overflow_colors(
 }
 #[derive(Component)]
 pub(super) struct Placeholder;
-
-#[derive(Component)]
-pub(super) struct ComposerTypingStatus;
-
-pub(super) fn typing_status(
-    owner: NonSend<HostOwner>,
-    mut widgets: Query<(&mut Text, &mut Node), With<ComposerTypingStatus>>,
-) {
-    let feedback = owner
-        .play
-        .as_ref()
-        .and_then(|play| play.link.composer_typing_feedback());
-    let value = feedback.unwrap_or_default();
-    for (mut text, mut node) in &mut widgets {
-        if text.0 != value {
-            value.clone_into(&mut text.0);
-            node.display = if value.is_empty() {
-                Display::None
-            } else {
-                Display::Flex
-            };
-        }
-    }
-}
 
 #[derive(Component)]
 pub(super) struct ComposerFeedback;

@@ -520,17 +520,12 @@ fn chat_input_sends_typing() -> Result<(), Box<dyn std::error::Error>> {
                 oteryn_session::CommandStatus::Accepted,
             );
             app.update();
-            let expected = if typing {
-                "Typing started"
-            } else {
-                "Typing stopped"
-            };
             assert!(
-                app.world_mut()
+                !app.world_mut()
                     .query::<&Text>()
                     .iter(app.world())
-                    .any(|text| text.0 == expected),
-                "missing {expected}"
+                    .any(|text| text.0.contains("Typing")),
+                "the typing state is no text"
             );
         }
         assert!(commands.try_recv().is_err());
