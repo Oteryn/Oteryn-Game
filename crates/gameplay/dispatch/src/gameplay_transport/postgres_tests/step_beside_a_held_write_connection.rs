@@ -113,6 +113,8 @@ async fn exercise(
     let (unlisted, passes) = step(StepDirection::West).await;
     assert_eq!((unlisted?, passes), (StepDisposition::Moved, 0));
     drop(held);
+    // The steps above took longer than the proof of the owner lasts.
+    prove(owner).await?;
 
     // The next tile to the east is on the list: the step reads it, and with nothing there it commits.
     let (scope, pin, base) = {
