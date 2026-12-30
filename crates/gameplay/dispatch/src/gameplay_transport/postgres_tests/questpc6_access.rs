@@ -276,6 +276,16 @@ fn stateless_callback(name: &str, trigger: Position, destination: Position) -> T
                     expected: vec![],
                 },
             ], &[])?
+        } else if callback.selector.unique == Some(2253) {
+            super::quest_world_callbacks_fixtures::world_with_extra(
+                &callback,
+                trigger,
+                100,
+                1,
+                &[(destination, 2576), (pos((32933, 32281, -13)), 2576)],
+                &[],
+                None,
+            )?
         } else {
             world(&callback, trigger)?
         };
@@ -339,7 +349,7 @@ fn stateless_callback(name: &str, trigger: Position, destination: Position) -> T
             .bind(generation.identity().server_artifact_digest().as_slice())
             .bind(generation.identity().client_artifact_digest().as_slice())
             .bind(activated.frame_binding().digest().as_slice()).execute(&h.pool).await?;
-        if guardian {
+        if guardian || callback.selector.unique == Some(2253) {
             super::full_world_support::publish_pvp_field_policy(
                 &h,
                 fence.item_fence().runtime_scope,
@@ -534,6 +544,32 @@ fn stateless_callback(name: &str, trigger: Position, destination: Position) -> T
             .await?;
             assert_eq!(counts, (1, 1), "one Guardian discovery after replay");
         }
+        if callback.selector.unique == Some(2253) {
+            use oteryn_protocol_oteryn::world_spatial::{
+                StepDirection, StepDisposition, decode_step_result, encode_step_intent,
+            };
+            let map = owner.bundle_map().ok_or("maze")?;
+            assert!(map.facts.movement_speech_since(0).is_empty());
+            owner.clock_origin = owner
+                .clock_origin
+                .checked_sub(std::time::Duration::from_secs(2))
+                .ok_or("clock")?;
+            let north = encode_step_intent(StepDirection::North);
+            let moved = wire(&owner, &mut admitted, command + 1, 1, north.clone()).await?;
+            assert_eq!(
+                decode_step_result(&moved).map_err(debug)?,
+                StepDisposition::Moved
+            );
+            let repeat = wire(&owner, &mut admitted, command + 1, 1, north).await?;
+            assert_eq!(repeat, moved);
+            let cues = owner
+                .bundle_map()
+                .ok_or("maze")?
+                .facts
+                .movement_speech_since(0);
+            assert_eq!(cues.len(), 1, "clock speech on first entry only");
+            assert_eq!(cues[0].1.speaker, deps.actor);
+        }
         println!(
             "POSTGRES_CASE_COMPLETED {name} duration={:?}",
             started.elapsed()
@@ -579,6 +615,20 @@ fn dreamer_guardian_step_replay() -> TestResult {
             "dreamers_challenge_quest/maze_2254",
             pos((32933, 32269, -13)),
             pos((32753, 32344, -14)),
+        )
+    })
+}
+
+#[test]
+fn dreamer_clock_step_replay() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run("clock-step", || {
+        stateless_callback(
+            "dreamers_challenge_quest/maze_2253",
+            pos((32976, 32271, -14)),
+            pos((32933, 32282, -13)),
         )
     })
 }

@@ -557,6 +557,42 @@ impl Journey<'_, '_, '_> {
                     "underwater path at {destination:?}"
                 );
             }
+            if destination == pos(32933, 32282, 13) {
+                let mut cursor = self
+                    .owner
+                    .bundle_map()
+                    .ok_or("world")?
+                    .facts
+                    .movement_speech_since(0)
+                    .last()
+                    .map_or(0, |entry| entry.0);
+                for y in [32281, 32282, 32281] {
+                    let at = pos(32933, y, 13);
+                    self.walk(at, 0).await?;
+                    self.arrived(at).await?;
+                    let cues = self
+                        .owner
+                        .bundle_map()
+                        .ok_or("world")?
+                        .facts
+                        .movement_speech_since(cursor);
+                    assert_eq!(cues.len(), usize::from(y == 32281), "clock step {at:?}");
+                    if let Some((id, line)) = cues.first() {
+                        cursor = *id;
+                        assert_eq!(line.speaker, self.admitted.runtime_actor.ok_or("actor")?);
+                        assert_eq!(line.talk_type, 36);
+                        assert!(matches!(
+                            line.text.as_str(),
+                            "YOU ARE DREAMING!" | "WAKE UP!" | "TIC TAC" | "TAC" | "TIC"
+                        ));
+                        assert_eq!(line.position.floor, at.floor);
+                        assert!(
+                            line.position.x.abs_diff(at.x) <= 3
+                                && line.position.y.abs_diff(at.y) <= 3
+                        );
+                    }
+                }
+            }
             self.check("dream maze STEP").await?;
         }
         self.lucid_dreamer(1).await?;
