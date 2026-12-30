@@ -61,6 +61,76 @@ fn m03_postgres_registered_pits_entry_requires_live_premium_and_replays() -> h::
         .map_err(Into::into)
 }
 
+/// W16: a bundle Channel stands in the bundle frame of the active reset map, while its
+/// activation keeps the entry room's frame. The frame of any other map stays refused.
+async fn bundle_frame_is_current(
+    f: &h::Harness,
+    entry: &super::QuestWorldContext,
+) -> h::TestResult {
+    let map = |digit: &str| format!("sha256:{}", digit.repeat(64));
+    let mut tx = f.pool.begin().await?;
+    let mut bundle = entry.clone();
+    bundle.placement_context =
+        sqlx::query_scalar("SELECT game_elemental_bundle_frame(encode($1,'hex')::uuid,$2)")
+            .bind(h::id(h::WORLD).as_slice())
+            .bind(map("a"))
+            .fetch_one(&mut *tx)
+            .await?;
+    assert!(super::context_facts_are_current(&mut tx, h::fence(1)?, entry).await?);
+    assert!(
+        !super::context_facts_are_current(&mut tx, h::fence(1)?, &bundle).await?,
+        "without a reset map the World has no bundle frame"
+    );
+    sqlx::query(
+        "INSERT INTO game_world_reset_epochs(world_id,reset_epoch,target_digest,map_revision,\
+          server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month) \
+         SELECT world_id,0,server_artifact_digest,$2,server_artifact_digest,client_artifact_digest,\
+          frame_binding_digest,'TIBIA_SERVER_SAVE_BERLIN_06',1,clock_timestamp(),\
+          to_char(game_server_save_day(clock_timestamp()),'YYYY-MM') \
+         FROM game_content_activations WHERE world_id=encode($1,'hex')::uuid",
+    )
+    .bind(h::id(h::WORLD).as_slice())
+    .bind(map("a"))
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query("INSERT INTO game_world_reset_active VALUES(encode($1,'hex')::uuid,0)")
+        .bind(h::id(h::WORLD).as_slice())
+        .execute(&mut *tx)
+        .await?;
+    assert!(super::context_facts_are_current(&mut tx, h::fence(1)?, entry).await?);
+    assert!(super::context_facts_are_current(&mut tx, h::fence(1)?, &bundle).await?);
+    // The quest and floor drop triggers use the same two frames (migration 5348).
+    for (digit, admitted) in [("a", true), ("b", false)] {
+        let current: (bool, bool, bool) = sqlx::query_as(
+            "WITH frame AS (SELECT a.*,game_elemental_bundle_frame(a.world_id,$2) AS bundle \
+              FROM game_content_activations a WHERE a.world_id=encode($1,'hex')::uuid) \
+             SELECT game_quest_context_frame_current(world_id,jsonb_build_object('reset_epoch',0,\
+               'map_revision',$2::text,'placement_context',(SELECT jsonb_agg(get_byte(bundle,n) ORDER BY n) \
+               FROM generate_series(0,31) n)),server_artifact_digest,client_artifact_digest,frame_binding_digest),\
+              game_floor_ground_frame_current(world_id,jsonb_build_object('map_revision',$2::text,\
+               'native_room_placement_context',bundle),server_artifact_digest,client_artifact_digest,\
+               frame_binding_digest),\
+              game_floor_ground_frame_current(world_id,jsonb_build_object('map_revision',$2::text,\
+               'native_room_placement_context',frame_binding_digest),server_artifact_digest,\
+               client_artifact_digest,frame_binding_digest) FROM frame",
+        )
+        .bind(h::id(h::WORLD).as_slice())
+        .bind(map(digit))
+        .fetch_one(&mut *tx)
+        .await?;
+        assert_eq!(current, (admitted, admitted, true), "map {digit}");
+    }
+    bundle.placement_context =
+        sqlx::query_scalar("SELECT game_elemental_bundle_frame(encode($1,'hex')::uuid,$2)")
+            .bind(h::id(h::WORLD).as_slice())
+            .bind(map("b"))
+            .fetch_one(&mut *tx)
+            .await?;
+    assert!(!super::context_facts_are_current(&mut tx, h::fence(1)?, &bundle).await?);
+    tx.rollback().await?;
+    Ok(())
+}
+
 async fn exercise(f: &h::Harness) -> h::TestResult {
     // Standard cold bootstrap fixture, with level80 instead of the harness's level50.
     // It never changes a live progression row or bypasses a revision receipt.
@@ -120,6 +190,7 @@ async fn exercise(f: &h::Harness) -> h::TestResult {
         movement_revision: 1,
         party: Vec::new(),
     };
+    bundle_frame_is_current(f, &context).await?;
     let callbacks = oteryn_gameplay_quests::quest::world_callbacks::load()?;
     let callback = callbacks
         .iter()
