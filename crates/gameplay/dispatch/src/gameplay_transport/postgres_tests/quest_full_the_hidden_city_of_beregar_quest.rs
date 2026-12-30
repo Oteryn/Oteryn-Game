@@ -101,6 +101,15 @@ async fn install_world(
         "z11-x127-y123"
     );
     station.bounds = (32689, 31490, 32719, 31498);
+    let mut maze = crop!(
+        Position {
+            x: 32687,
+            y: 31470,
+            floor: -13
+        },
+        "z13-x127-y122"
+    );
+    maze.bounds = (32681, 31454, 32693, 31473);
     let map = native_scene_with_appearances(
         native,
         vec![
@@ -120,13 +129,14 @@ async fn install_world(
                 },
                 "z13-x127-y123"
             ),
+            maze,
             crop!(
                 Position {
-                    x: 32687,
-                    y: 31470,
-                    floor: -13
+                    x: 32638,
+                    y: 31960,
+                    floor: -10
                 },
-                "z13-x127-y122"
+                "z10-x127-y124"
             ),
             tunnel,
             cave,
@@ -135,7 +145,8 @@ async fn install_world(
         ],
         &[],
         &[
-            1272, 1608, 1613, 1624, 1949, 5815, 7132, 7813, 7921, 9120, 9126,
+            1272, 1608, 1613, 1624, 1949, 5815, 7121, 7122, 7123, 7124, 7125, 7126, 7127, 7128,
+            7129, 7130, 7132, 7813, 7921, 8914, 9120, 9126,
         ],
     )?;
     let start = local(entry);
@@ -455,6 +466,61 @@ async fn crane(
                 floor: -13
             }
         );
+        pathfinder(owner, a, h).await?;
+    }
+    Ok(())
+}
+
+async fn pathfinder(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    a: &mut AdmittedSession,
+    h: &Harness,
+) -> TestResult {
+    use super::classic_quest_native_fixtures::use_object;
+    use super::l6_native_signs_fixtures::relocate;
+    let actor = a.runtime_actor.ok_or("maze actor")?;
+    let pos = |x, y| Position { x, y, floor: -13 };
+    let wagon = pos(32688, 31471);
+    let awards = || {
+        sqlx::query_scalar::<_,i64>("SELECT count(*) FROM game_account_achievements WHERE achievement_key='oteryn:achievement/unlikely_pathfinder'").fetch_one(&h.pool)
+    };
+    assert_ne!(
+        use_object(owner, a, wagon, 2).await?,
+        UseDisposition::Committed
+    );
+    assert_eq!(awards().await?, 0);
+    // Native starting forms 7129, 7127, 7125, 7123. Crystal cycles 7121..7130.
+    for (x, y, turns) in [
+        (32689, 31470, 5),
+        (32691, 31464, 8),
+        (32685, 31465, 7),
+        (32683, 31455, 1),
+    ] {
+        relocate(owner, actor, a.game_session_id, pos(x, y + 1)).await?;
+        for turn in 0..turns {
+            assert_eq!(
+                use_object(owner, a, pos(x, y), 1).await?,
+                UseDisposition::Committed,
+                "lever {x} turn {turn}"
+            );
+        }
+    }
+    for _ in 0..2 {
+        relocate(owner, actor, a.game_session_id, pos(32687, 31470)).await?;
+        assert_eq!(
+            use_object(owner, a, wagon, 2).await?,
+            UseDisposition::Committed
+        );
+        assert_eq!(
+            super::l6_paradox_native_fixtures::at(owner, a).await?,
+            Position {
+                x: 32638,
+                y: 31960,
+                floor: -10
+            }
+        );
+        assert_eq!(awards().await?, 1);
+        owner.admit_quest_session(a).await;
     }
     Ok(())
 }
