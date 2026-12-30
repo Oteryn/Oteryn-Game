@@ -92,13 +92,11 @@ pub(super) fn project(
                 max_width: percent(96.),
                 max_height: percent(94.),
                 padding: UiRect {
-                    top: px(30.),
-                    bottom: px(20.),
-                    left: px(20.),
-                    right: px(20.),
+                    top: px(29.),
+                    ..px(16.).all()
                 },
                 flex_direction: FlexDirection::Column,
-                row_gap: px(10.),
+                row_gap: px(5.),
                 ..default()
             },
         ))
@@ -118,7 +116,7 @@ pub(super) fn project(
                 min_height: px(0.),
                 overflow: Overflow::scroll_y(),
                 flex_direction: FlexDirection::Column,
-                row_gap: px(9.),
+                row_gap: px(5.),
                 ..default()
             },
             bevy::ui_widgets::ScrollArea,
@@ -131,12 +129,12 @@ pub(super) fn project(
             Node {
                 width: percent(100.),
                 flex_shrink: 0.,
-                column_gap: px(6.),
-                row_gap: px(3.),
+                column_gap: px(5.),
+                row_gap: px(5.),
                 flex_wrap: FlexWrap::Wrap,
                 align_items: AlignItems::Center,
-                padding: UiRect::top(px(8.)),
-                border: UiRect::top(px(1.)),
+                padding: UiRect::top(px(10.)),
+                border: UiRect::top(px(2.)),
                 ..default()
             },
             BorderColor::all(Color::srgb_u8(33, 33, 33)),
@@ -148,7 +146,7 @@ pub(super) fn project(
             Name::new("prey.details"),
             source::frame(skin.inset.clone(), [1.; 4]),
             Node {
-                min_height: px(100.),
+                min_height: px(106.),
                 width: percent(100.),
                 flex_shrink: 0.,
                 padding: px(7.).all(),
@@ -397,7 +395,7 @@ pub(super) fn project(
             let slots = commands
                 .spawn(Node {
                     width: percent(100.),
-                    column_gap: px(9.),
+                    column_gap: px(6.),
                     flex_shrink: 0.,
                     ..default()
                 })
@@ -413,12 +411,15 @@ pub(super) fn project(
                         source::frame(skin.inset.clone(), [1.; 4]),
                         Node {
                             flex_direction: FlexDirection::Column,
-                            width: px(210.),
+                            width: px(218.),
                             flex_grow: 1.,
                             min_width: px(0.),
-                            height: px(320.),
-                            row_gap: px(4.),
-                            padding: UiRect::axes(px(7.), px(5.)),
+                            height: px(329.),
+                            row_gap: px(5.),
+                            padding: UiRect {
+                                top: px(5.),
+                                ..px(7.).all()
+                            },
                             ..default()
                         },
                     ))
@@ -451,22 +452,28 @@ pub(super) fn project(
                 commands
                     .entity(title)
                     .try_insert(TextLayout::justify(Justify::Center));
+                // The creatures of an offer fill the place; a hunt has frames of its own.
+                let (edge, inset) = if picking || slot.state == 0 {
+                    (1., 3.)
+                } else {
+                    (0., 0.)
+                };
                 let face = commands
                     .spawn((
                         Name::new(format!("prey.face.{id}")),
                         BackgroundColor(Color::srgb_u8(59, 59, 59)),
                         BorderColor::all(Color::srgb_u8(29, 29, 29)),
                         Node {
-                            width: px(195.),
+                            width: px(204.),
                             max_width: percent(100.),
-                            height: px(195.),
+                            height: if slot.state == 2 { Val::Auto } else { px(204.) },
                             flex_shrink: 0.,
-                            border: px(1.).all(),
-                            padding: px(3.).all(),
+                            border: px(edge).all(),
+                            padding: px(inset).all(),
                             flex_direction: FlexDirection::Column,
                             align_items: AlignItems::Center,
                             justify_content: JustifyContent::Center,
-                            row_gap: px(5.),
+                            row_gap: px(if slot.state == 2 { 2. } else { 5. }),
                             ..default()
                         },
                     ))
@@ -498,15 +505,25 @@ pub(super) fn project(
                         .entity(availability)
                         .try_insert(FreeReroll(slot.free_reroll_at));
                 }
-                // One below the other as long as each is as wide as the card.
+                // The button that sends the choice stands at the right end.
                 let choices = commands
                     .spawn((
                         Node {
                             width: percent(100.),
                             flex_shrink: 0.,
+                            flex_direction: if slot.state == 1 {
+                                FlexDirection::RowReverse
+                            } else {
+                                FlexDirection::Row
+                            },
+                            justify_content: if slot.state == 1 {
+                                JustifyContent::FlexEnd
+                            } else {
+                                JustifyContent::FlexStart
+                            },
                             flex_wrap: FlexWrap::Wrap,
-                            row_gap: px(3.),
-                            column_gap: px(3.),
+                            row_gap: px(2.),
+                            column_gap: px(2.),
                             ..default()
                         },
                         ChildOf(root),
@@ -562,68 +579,7 @@ pub(super) fn project(
                     );
                 }
                 if slot.state == 2 {
-                    let bonus = bonus_name(slot.bonus);
-                    let creature = commands
-                        .spawn((
-                            Node {
-                                align_items: AlignItems::Center,
-                                ..default()
-                            },
-                            ChildOf(face),
-                        ))
-                        .id();
-                    let portrait = commands
-                        .spawn(Node {
-                            width: px(100.),
-                            height: px(100.),
-                            align_items: AlignItems::Center,
-                            justify_content: JustifyContent::Center,
-                            ..default()
-                        })
-                        .id();
-                    commands.entity(creature).add_child(portrait);
-                    portraits::attach_sized(&mut commands, portrait, &slot.selected, 100.);
-                    let banner = bonus_banner(slot.bonus);
-                    parts::exact(&mut commands, &skin, creature, banner);
-                    let summary = label(
-                        &mut commands,
-                        &skin,
-                        face,
-                        &format!(
-                            "{} · {bonus} +{}% · {}/10 · {:02}:{:02}",
-                            creature_label(&slot.selected),
-                            slot.percent,
-                            slot.grade,
-                            slot.hunting_seconds / 3600,
-                            (slot.hunting_seconds / 60) % 60
-                        ),
-                    );
-                    commands
-                        .entity(summary)
-                        .try_insert(TextLayout::justify(Justify::Center));
-                    let track = commands
-                        .spawn((
-                            Node {
-                                width: px(160.),
-                                height: px(5.),
-                                ..default()
-                            },
-                            BackgroundColor(Color::srgb_u8(19, 19, 19)),
-                        ))
-                        .id();
-                    let progress = commands
-                        .spawn((
-                            Node {
-                                width: percent(f32::from(slot.grade.min(10)) * 10.),
-                                height: percent(100.),
-                                ..default()
-                            },
-                            BackgroundColor(Color::srgb_u8(212, 164, 58)),
-                            crate::bevy_shell::local_art::skin::Dress::Progress,
-                        ))
-                        .id();
-                    commands.entity(track).add_child(progress);
-                    commands.entity(face).add_child(track);
+                    hunted::show(&mut commands, &skin, face, slot);
                 }
                 if picking {
                     catalogue::attach(&mut commands, &skin, face, id, &state.search);
@@ -667,8 +623,6 @@ pub(super) fn project(
                                 overflow: Overflow::scroll_y(),
                                 flex_wrap: FlexWrap::Wrap,
                                 align_content: AlignContent::FlexStart,
-                                row_gap: px(3.),
-                                column_gap: px(3.),
                                 ..default()
                             },
                         ))
@@ -681,7 +635,7 @@ pub(super) fn project(
                                 .spawn((
                                     Name::new(format!("prey.candidate.{id}.{index}")),
                                     Candidate(format!("{} · {}", local("Select", "Wybierz"), name)),
-                                    source::button(skin.buttons.clone(), 60.),
+                                    source::button(skin.buttons.clone(), 68.),
                                     Action {
                                         generation,
                                         panel: panel.clone(),
@@ -689,8 +643,8 @@ pub(super) fn project(
                                     },
                                 ))
                                 .try_insert(Node {
-                                    width: px(60.),
-                                    height: px(60.),
+                                    width: px(68.),
+                                    height: px(68.),
                                     flex_shrink: 0.,
                                     flex_direction: FlexDirection::Column,
                                     align_items: AlignItems::Center,
@@ -708,7 +662,7 @@ pub(super) fn project(
                                     mark,
                                 ));
                             }
-                            portraits::attach_sized(&mut commands, candidate, creature, 43.);
+                            portraits::attach_sized(&mut commands, candidate, creature, 50.);
                             let short = if name.chars().count() > 7 {
                                 format!("{}…", name.chars().take(6).collect::<String>())
                             } else {
@@ -767,6 +721,23 @@ pub(super) fn project(
                     };
                     button(&mut commands, &skin, place, generation, &panel, kind, &text);
                 }
+                if slot.state == 1 && !picking {
+                    let choose = button(
+                        &mut commands,
+                        &skin,
+                        choices,
+                        generation,
+                        &panel,
+                        Kind::ChooseAny(id),
+                        local(
+                            "Choose creature · 5 Wildcards",
+                            "Wybierz dowolne stworzenie · 5 kart",
+                        ),
+                    );
+                    commands
+                        .entity(choose)
+                        .try_insert(Name::new(format!("prey.wildcard.choose.{id}")));
+                }
                 if slot.state != 0 {
                     offered_today(&mut commands, &skin, root, generation, &panel, id);
                     label(
@@ -790,23 +761,6 @@ pub(super) fn project(
                             &format!("{} {tier}", local("Difficulty", "Trudność")),
                         );
                     }
-                }
-                if slot.state == 1 && !picking {
-                    let choose = button(
-                        &mut commands,
-                        &skin,
-                        root,
-                        generation,
-                        &panel,
-                        Kind::ChooseAny(id),
-                        local(
-                            "Choose creature · 5 Wildcards",
-                            "Wybierz dowolne stworzenie · 5 kart",
-                        ),
-                    );
-                    commands
-                        .entity(choose)
-                        .try_insert(Name::new(format!("prey.wildcard.choose.{id}")));
                 }
             }
         } else {

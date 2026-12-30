@@ -2,7 +2,7 @@
 use super::{Action, Intent, Kind, prey_reply};
 use crate::bevy_shell::{
     click_harness::{SIZES, TestResult, options_page::named, player_keys::PlayerKey, scenario},
-    game_ui::live_client_tests::Live,
+    game_ui::live_client_tests::{Live, batch36_layout::SCREENS},
 };
 use bevy::prelude::*;
 use oteryn_session::{
@@ -240,5 +240,39 @@ fn slot_two_rerolls_its_bonus_and_list_and_switches_auto_and_lock() -> TestResul
         live.client.wait("the ninth creature", |app| {
             named(app, "prey.candidate.2.9").is_some()
         })
+    })
+}
+
+#[test]
+fn the_prey_window_has_the_sizes_of_the_original() -> TestResult {
+    scenario(|| {
+        for size in SCREENS {
+            let mut live = open(size, &offering()?)?;
+            live.client.wait("the offer", |app| {
+                named(app, "prey.candidate.2.1").is_some()
+            })?;
+            let window = live.measures("prey.frame", 698., 522.)?;
+            let mut edge = window.min.x + 16.;
+            for slot in 1..=3 {
+                let card = live.measures(&format!("prey.slot.{slot}"), 218., 329.)?;
+                assert!((card.min.x - edge).abs() <= 1., "{size:?} {slot}: {card:?}");
+                assert!((card.min.y - window.min.y - 29.).abs() <= 1., "{size:?}");
+                edge = card.max.x + 6.;
+            }
+            live.measures("prey.creature.1", 134., 134.)?;
+            live.measures("prey.bonus.1", 66., 134.)?;
+            live.measures("prey.time.1", 204., 20.)?;
+            live.measures("prey.face.2", 204., 204.)?;
+            let first = live.measures("prey.candidate.2.1", 68., 68.)?;
+            let third = live.measures("prey.candidate.2.3", 68., 68.)?;
+            let fourth = live.measures("prey.candidate.2.4", 68., 68.)?;
+            assert!((third.min.y - first.min.y).abs() <= 1., "{size:?}");
+            assert!((fourth.min.y - first.max.y).abs() <= 1., "{size:?}");
+            live.measures("prey.details", 666., 106.)?;
+            let footer = live.measures("prey.footer", 666., 32.)?;
+            assert!((window.max.y - footer.max.y - 16.).abs() <= 1., "{size:?}");
+            live.texts_fit("prey.frame")?;
+        }
+        Ok(())
     })
 }

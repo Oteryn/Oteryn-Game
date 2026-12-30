@@ -7,7 +7,7 @@ fn prey_toolbar_centres_three_cards_and_refreshes_once() -> TestResult {
     let (mut app, mut commands) = fixture()?;
     let frame = named(&mut app, "prey.frame")?;
     let geometry = app.world().get::<Node>(frame).ok_or("frame")?;
-    assert_eq!((geometry.width, geometry.height), (px(688.), px(520.)));
+    assert_eq!((geometry.width, geometry.height), (px(698.), px(522.)));
     let overlay = app.world().resource::<State>().root.ok_or("layer")?;
     let node = app.world().get::<Node>(overlay).ok_or("overlay")?;
     assert_eq!(node.justify_content, JustifyContent::Center);
@@ -53,16 +53,16 @@ fn prey_grid_marks_the_localized_choice_without_sending_it() -> TestResult {
             app.update();
             let candidate = named(&mut app, "prey.candidate.2.1")?;
             let tile = app.world().get::<Node>(candidate).ok_or("tile")?;
-            assert_eq!((tile.width, tile.height), (px(60.), px(60.)));
+            assert_eq!((tile.width, tile.height), (px(68.), px(68.)));
             let card = named(&mut app, "prey.slot.2")?;
             assert_eq!(
                 app.world().get::<Node>(card).ok_or("card")?.height,
-                px(320.)
+                px(329.)
             );
             let detail = named(&mut app, "prey.details")?;
             assert_eq!(
                 app.world().get::<Node>(detail).ok_or("detail")?.min_height,
-                px(100.)
+                px(106.)
             );
             app.world_mut().trigger(Activate { entity: candidate });
             app.update();

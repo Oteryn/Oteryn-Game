@@ -46,6 +46,6 @@ fn without_the_folder_the_actions_keep_their_width() -> TestResult {
     }
     let choose = named(&mut app, "prey.wildcard.choose.2")?;
     let node = app.world().get::<Node>(choose).ok_or("choose")?;
-    assert_eq!(node.width, px(195.));
+    assert_eq!(node.width, px(204.));
     Ok(())
 }

@@ -15,6 +15,7 @@ use oteryn_client_ui::prey::{Intent, PreyPanel, creature_label};
 use oteryn_client_ui_bevy as source;
 use std::time::{Duration, Instant};
 mod catalogue;
+mod hunted;
 pub(super) mod portraits;
 #[cfg(test)]
 mod tests;
@@ -220,7 +221,7 @@ fn symbol(kind: &Kind, text: &str) -> Option<Symbol> {
                 58,
                 45,
             ),
-            [64., 56.],
+            [66., 66.],
         ),
         Kind::Send(Intent::BonusReroll { .. }) => (
             pair(
@@ -229,7 +230,7 @@ fn symbol(kind: &Kind, text: &str) -> Option<Symbol> {
                 35,
                 52,
             ),
-            [64., 56.],
+            [66., 66.],
         ),
         Kind::Choose(..) | Kind::Pick(_) => (
             pair(
@@ -238,7 +239,7 @@ fn symbol(kind: &Kind, text: &str) -> Option<Symbol> {
                 44,
                 35,
             ),
-            [64., 56.],
+            [66., 66.],
         ),
         Kind::ChooseAny(_) => (
             pair(
@@ -247,7 +248,7 @@ fn symbol(kind: &Kind, text: &str) -> Option<Symbol> {
                 64,
                 64,
             ),
-            [68., 68.],
+            [66., 66.],
         ),
         _ => return None,
     };
@@ -516,10 +517,21 @@ fn button(
     text: &str,
 ) -> Entity {
     let disabled = !affordable(panel, &kind);
+    let footer = matches!(
+        kind,
+        Kind::ToggleTracker | Kind::Store | Kind::Refresh | Kind::Close
+    );
     let width = match &kind {
         Kind::ToggleTracker | Kind::Store => 178.,
-        Kind::Refresh | Kind::Close => 84.,
-        _ => 195.,
+        Kind::Refresh => 84.,
+        Kind::Close => {
+            if polish() {
+                61.
+            } else {
+                43.
+            }
+        }
+        _ => 204.,
     };
     let portrait = matches!(kind, Kind::Select(..));
     let symbol = symbol(&kind, text);
@@ -530,7 +542,7 @@ fn button(
     };
     let child = commands
         .spawn((
-            source::button(skin.buttons.clone(), 195.),
+            source::button(skin.buttons.clone(), 204.),
             Action {
                 generation,
                 panel: panel.clone(),
@@ -541,8 +553,18 @@ fn button(
             width: px(width),
             max_width: percent(100.),
             min_width: px(0.),
-            min_height: if portrait { px(36.) } else { px(21.) },
-            padding: UiRect::axes(px(5.), px(3.)),
+            min_height: px(if portrait {
+                36.
+            } else if footer {
+                20.
+            } else {
+                21.
+            }),
+            padding: if footer {
+                px(2.).all()
+            } else {
+                UiRect::axes(px(5.), px(3.))
+            },
             border: px(1.).all(),
             flex_shrink: 0.,
             align_items: AlignItems::Center,

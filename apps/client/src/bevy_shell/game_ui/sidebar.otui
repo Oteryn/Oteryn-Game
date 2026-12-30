@@ -227,7 +227,7 @@ NewMainWindow
   size: 735 575
 NewMainWindow
   id: prey
-  size: 688 520
+  size: 698 522
 
 MiniWindow
   id: analyserSelector

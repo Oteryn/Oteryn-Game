@@ -51,7 +51,7 @@ pub(super) fn attach(commands: &mut Commands, skin: &Skins, face: Entity, slot: 
             source::frame(skin.inset.clone(), [1.; 4]),
             Node {
                 width: percent(100.),
-                min_height: px(25.),
+                min_height: px(21.),
                 flex_shrink: 0.,
                 ..default()
             },
