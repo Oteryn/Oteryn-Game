@@ -1,4 +1,4 @@
-//! Slice. Royal Rescue's crane and the mine side rewards are outside this route.
+//! Native route through the mine, crane station, Pythius and boots.
 //! Premium characters travel from Mistrock through Fenrock to the lair at
 //! levels 99 and 100 with a pick and mug. A level 130 character takes the
 //! mine missions and defeats Pythius. Travel between distant sites is staged.
@@ -361,7 +361,9 @@ async fn crane(
         "load"
     );
     for x in [32717, 32715, 32712, 32709, 32706, 32703, 32700] {
-        relocate(owner, actor, a.game_session_id, at(x.min(32716), 31491)).await?;
+        // The north wall occupies the tile directly above the last bend.
+        let stand = if x == 32703 { 32702 } else { x.min(32716) };
+        relocate(owner, actor, a.game_session_id, at(stand, 31491)).await?;
         assert_eq!(
             use_object(owner, a, at(x, 31492), 1).await?,
             Committed,
