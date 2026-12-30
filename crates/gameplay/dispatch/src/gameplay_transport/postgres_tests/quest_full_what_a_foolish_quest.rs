@@ -391,6 +391,13 @@ async fn exercise(
         .find(|s| s.track.ends_with("/questline"))
         .ok_or("phase")?
         .track;
+    let near = |x, y| {
+        at(
+            START.x.wrapping_add_signed(x),
+            START.y.wrapping_add_signed(y),
+            START.floor,
+        )
+    };
     // Stage dialogue participants near Bozo. Mirabell stays in Edron.
     let [
         bozo,
@@ -426,66 +433,18 @@ async fn exercise(
             MIRABELL,
             at(START.x - 1, START.y - 1, START.floor),
             at(START.x, START.y + 1, START.floor),
-            at(
-                START.x.wrapping_add_signed(-1),
-                START.y.wrapping_add_signed(0),
-                START.floor,
-            ),
-            at(
-                START.x.wrapping_add_signed(0),
-                START.y.wrapping_add_signed(-1),
-                START.floor,
-            ),
-            at(
-                START.x.wrapping_add_signed(-1),
-                START.y.wrapping_add_signed(1),
-                START.floor,
-            ),
-            at(
-                START.x.wrapping_add_signed(1),
-                START.y.wrapping_add_signed(1),
-                START.floor,
-            ),
-            at(
-                START.x.wrapping_add_signed(1),
-                START.y.wrapping_add_signed(-1),
-                START.floor,
-            ),
-            at(
-                START.x.wrapping_add_signed(2),
-                START.y.wrapping_add_signed(0),
-                START.floor,
-            ),
-            at(
-                START.x.wrapping_add_signed(2),
-                START.y.wrapping_add_signed(1),
-                START.floor,
-            ),
-            at(
-                START.x.wrapping_add_signed(2),
-                START.y.wrapping_add_signed(-1),
-                START.floor,
-            ),
-            at(
-                START.x.wrapping_add_signed(0),
-                START.y.wrapping_add_signed(2),
-                START.floor,
-            ),
-            at(
-                START.x.wrapping_add_signed(1),
-                START.y.wrapping_add_signed(2),
-                START.floor,
-            ),
-            at(
-                START.x.wrapping_add_signed(-1),
-                START.y.wrapping_add_signed(2),
-                START.floor,
-            ),
-            at(
-                START.x.wrapping_add_signed(0),
-                START.y.wrapping_add_signed(-2),
-                START.floor,
-            ),
+            near(-1, 0),
+            near(0, -1),
+            near(-1, 1),
+            near(1, 1),
+            near(1, -1),
+            near(2, 0),
+            near(2, 1),
+            near(2, -1),
+            near(0, 2),
+            near(1, 2),
+            near(-1, 2),
+            near(0, -2),
         ],
     )
     .await?;
@@ -916,6 +875,11 @@ async fn exercise(
     verify!(29,128=>0);
     mission!(30, "yes");
     mission!(31, "yes");
+    verify!(31,130=>10);
+    // The Orc King's first greeting summons his guards and ends the conversation.
+    let first_visit = a.continuity.next_command_id;
+    super::grizzly_npc_fixtures::wire::talk(owner, a, recipients[6], &[(first_visit, "hi")])
+        .await?;
     verify!(31,130=>10);
     for (remaining, recipient) in (0..10).rev().zip(recipients) {
         say!(recipient, "cookie", "yes");
