@@ -921,7 +921,7 @@ fn every_pass_of_a_due_background_step_waits_for_the_busy_holder() -> TestResult
 
         let (held, single) = tokio::join!(
             hold_holder(&root, hold),
-            root.with_background_operation(pass(false))
+            super::DurabilityRoot::with_background_holder(pass(false))
         );
         held?;
         assert!(single.is_err(), "one attempt meets the held holder");
@@ -930,7 +930,7 @@ fn every_pass_of_a_due_background_step_waits_for_the_busy_holder() -> TestResult
         for _ in 0..3 {
             let (held, step) = tokio::join!(
                 hold_holder(&root, hold),
-                root.with_background_operation(pass(true))
+                super::DurabilityRoot::with_background_holder(pass(true))
             );
             held?;
             step?;

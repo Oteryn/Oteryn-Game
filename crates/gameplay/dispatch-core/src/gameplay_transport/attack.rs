@@ -924,6 +924,13 @@ impl ChannelAttackStates {
         let named = |actor: ExactActorRef, generation: u64| {
             actor.placement_identity() == target_ref.identity && generation == target_ref.generation
         };
+        // The named entity comes from anywhere on the Channel.
+        let in_view = |other: ExactActorRef| {
+            matches!(
+                (runtime.read_actor_position(actor), runtime.read_actor_position(other)),
+                (Ok(from), Ok(to)) if sees(from.position(), to.position())
+            )
+        };
         if visible
             .players
             .iter()
@@ -931,7 +938,7 @@ impl ChannelAttackStates {
             || visible
                 .npcs
                 .iter()
-                .any(|npc| named(npc.actor, npc.generation))
+                .any(|npc| named(npc.actor, npc.generation) && in_view(npc.actor))
         {
             return AttackIntentDisposition::TargetNotACreature;
         }

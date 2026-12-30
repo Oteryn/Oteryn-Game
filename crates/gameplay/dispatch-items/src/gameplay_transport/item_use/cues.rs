@@ -83,6 +83,7 @@ pub const fn of_drink(fluid: u8) -> Cue {
 }
 
 /// Only after the use committed. Best effort: a cue that cannot be shown changes nothing.
+/// A staff ghost shows none: the others must not learn who stands there.
 pub fn publish(
     chat: &ChatRuntime,
     runtime: &ChannelRuntimeV1,
@@ -91,7 +92,8 @@ pub fn publish(
     session: GameSessionId,
     cue: Cue,
 ) {
-    if states.is_dead(actor) {
+    let ghost = runtime.actor_staff_visibility(actor);
+    if states.is_dead(actor) || ghost.is_ok_and(|(ghost, _, _)| ghost) {
         return;
     }
     if let Some(words) = cue.words {
