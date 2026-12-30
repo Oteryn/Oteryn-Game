@@ -18,6 +18,7 @@ fn renegade_orc_credit_depends_only_on_quest_door() {
     assert!(!active(&BTreeMap::new()).contains(&transition));
     assert!(!active(&BTreeMap::from([(questline.into(), 2)])).contains(&transition));
     let mut tracks = BTreeMap::from([(questline.into(), 2), (door.into(), 0)]);
+    assert!(!active_with_storage(&tracks, &BTreeMap::new()).contains(&transition));
     assert!(active(&tracks).contains(&transition));
     tracks.insert(door.into(), 1);
     assert!(!active(&tracks).contains(&transition));

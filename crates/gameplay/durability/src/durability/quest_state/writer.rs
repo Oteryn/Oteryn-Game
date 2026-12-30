@@ -2237,6 +2237,12 @@ impl DurabilityRoot {
                         if let Some(death)=&native {(!death.admit(&mut tx,fence,&catalogue).await?).then_some(QuestRefusal::StageMismatch)} else {None}
 
                     } else {refusal};
+                    let refusal = refusal.or_else(|| {
+                        (native.is_some()
+                            && oteryn_gameplay_quests::quest::source_deaths::rule(&transition.key)
+                                .is_some_and(|rule| !rule.has_required_storage(&stored)))
+                            .then_some(QuestRefusal::StageMismatch)
+                    });
                     let mut grizzly_plan = None;
                     let refusal = if let (None, Some(action)) = (refusal, &grizzly_action) {
                         match grizzly::evaluate(&mut tx, character, &stored, &state, action,
