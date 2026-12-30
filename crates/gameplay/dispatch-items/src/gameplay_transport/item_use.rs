@@ -41,8 +41,7 @@ use crate::foundation::{
 use crate::gameplay_transport::host::{ItemsHost, ItemsOwner};
 use crate::gameplay_transport::item_craft::retry_item_use_holder;
 use crate::interaction_chest_use::entry_chest;
-use crate::spell::actor_conditions::eat_food;
-use crate::spell::cast::CharacterCastFacts;
+use crate::spell::{actor_conditions::eat_food, cast::CharacterCastFacts};
 use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::ChannelSpellStates;
 use oteryn_gameplay_dispatch_core::gameplay_transport::character_home_town::TELEPORT_EFFECT;
 use oteryn_gameplay_dispatch_core::gameplay_transport::connection::{
@@ -66,9 +65,7 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::session_ingress::pending_
 use oteryn_gameplay_dispatch_core::gameplay_transport::{
     AdmissionRetryBudget, command_write, use_admission,
 };
-use oteryn_gameplay_items::concoctions::Concoction;
-use oteryn_gameplay_items::food_words::food_words;
-use oteryn_gameplay_items::hotkey_search::HotkeyRefusal;
+use oteryn_gameplay_items::{concoctions::Concoction, hotkey_search::HotkeyRefusal};
 use oteryn_protocol_oteryn::world_map::MapDefinition;
 use oteryn_protocol_oteryn::world_object::UseDisposition;
 use oteryn_simulation_determinism::{
@@ -77,8 +74,7 @@ use oteryn_simulation_determinism::{
 use sha2::{Digest, Sha256};
 use std::future::Future;
 use std::num::{NonZeroU32, NonZeroU64};
-use std::sync::Arc;
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
 
 #[cfg(any(test, feature = "test-support"))]
 thread_local! {
@@ -333,14 +329,8 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
                 self.owner_now().get(),
             );
         }
-        cues::publish(
-            &self.states.chat,
-            runtime,
-            states,
-            actor,
-            session,
-            cues::of_drink(effect.fluid),
-        );
+        let fluid = effect.fluid;
+        cues::publish_drink(&self.states.chat, runtime, states, actor, session, fluid);
     }
 
     #[allow(clippy::result_unit_err)]
@@ -1188,7 +1178,7 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
             {
                 let effect = Some(Effect::Food {
                     seconds: food.regeneration_seconds,
-                    speech: food_words(&item.definition.production_key),
+                    speech: cues::food_words(&item.definition.production_key),
                 });
                 (ItemUseKind::Food, effect, ItemUseFlaskPlan::None)
             }
