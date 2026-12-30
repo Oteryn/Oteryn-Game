@@ -271,9 +271,7 @@ async fn tevon(
 ) -> TestResult {
     use super::classic_quests_fixtures::{install_positions, talk_expecting};
     use crate::foundation::{CommandId, CommandRef};
-    use crate::gameplay_transport::connection::{FreshAdmissionAuthority, UseCommand};
-    use oteryn_protocol_oteryn::npc_service::NpcIntentDisposition::{Ok as Accepted, Rejected};
-    use oteryn_protocol_oteryn::npc_service::NpcTalkIntent;
+    use oteryn_protocol_oteryn::npc_service::NpcIntentDisposition::Ok as Accepted;
     const DOOR: &str = "oteryn:quest-progress/quest/u10_90/ferumbras_ascension/tarbaz_door";
     super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
         h,
@@ -308,58 +306,15 @@ async fn tevon(
     )
     .await?;
     talk_expecting(o, a, npc, 8001, "hi", Accepted).await?;
-    assert_eq!(
-        o.npc_talk(
-            player.0,
-            UseCommand {
-                game_session_id: player.1,
-                command_id: 8002,
-                item_fence: Some(
-                    o.current_quest_fence(player.1)
-                        .await
-                        .map_err(|()| "fence")?
-                        .ok_or("fence")?
-                        .item_fence()
-                )
-            },
-            NpcTalkIntent {
-                npc_actor: npc,
-                text: "tevon".into()
-            }
-        )
-        .await
-        .disposition,
-        Rejected
-    );
+    // Ordinary chat accepts the word out of order, but the door must refuse access.
+    talk_expecting(o, a, npc, 8002, "tevon", Accepted).await?;
     assert_eq!(value(o, a, DOOR).await?, -1);
     talk_expecting(o, a, npc, 8003, "mission", Accepted).await?;
     assert_eq!(value(o, a, DOOR).await?, -1);
     talk_expecting(o, a, npc, 8004, "tevon", Accepted).await?;
     o.refresh_quest_session(a.game_session_id, false).await;
     assert_eq!(value(o, a, DOOR).await?, 1);
-    assert_eq!(
-        o.npc_talk(
-            player.0,
-            UseCommand {
-                game_session_id: player.1,
-                command_id: 8005,
-                item_fence: Some(
-                    o.current_quest_fence(player.1)
-                        .await
-                        .map_err(|()| "fence")?
-                        .ok_or("fence")?
-                        .item_fence()
-                )
-            },
-            NpcTalkIntent {
-                npc_actor: npc,
-                text: "tevon".into()
-            }
-        )
-        .await
-        .disposition,
-        Rejected
-    );
+    talk_expecting(o, a, npc, 8005, "tevon", Accepted).await?;
     assert_eq!(value(o, a, DOOR).await?, 1);
     eprintln!("POSTGRES_CASE_COMPLETED tevon_requires_the_soul_and_both_topics");
     Ok(())
