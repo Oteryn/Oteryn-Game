@@ -890,7 +890,7 @@ async fn exercise(
     stock!(5909, 5);
     mission!(34, "yes");
     verify!(34,5909=>0,142=>1);
-    apply!("age-cloth", 142, -1);
+    apply!("age-cloth", 142, 1);
     verify!(34,142=>0,143=>1);
     mission!(35, "yes");
     verify!(35,143=>0,144=>1,894=>0);
@@ -904,6 +904,17 @@ async fn exercise(
     .await?;
     verify!(35,144=>1,894=>0);
     use_selected(owner, a, 144, None, UseDisposition::Committed).await?;
+    {
+        let runtime = owner.runtime.lock().await;
+        let states = owner.states.spell_states.lock().await;
+        let state = states
+            .get(&runtime, a.runtime_actor.ok_or("actor")?, a.game_session_id)
+            .ok_or("player state")?;
+        let now = owner.owner_now().get();
+        let conditions = state.owned_conditions();
+        assert_eq!(conditions.outfit_at(now), Some(65));
+        assert_eq!(conditions.outfit_at(now + 10_000_000), None);
+    }
     let cmd = a.continuity.next_command_id;
     super::grizzly_npc_fixtures::wire::talk_with_final_reply(
         owner,
