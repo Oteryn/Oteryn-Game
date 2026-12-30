@@ -1073,7 +1073,7 @@ mod knowledge_gate_tests {
             changes: boss
                 .map(|boss| QuestTrackChange {
                     track: format!(
-                        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/{boss}_killed"
+                        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/{boss}"
                     ),
                     before: 0,
                     after: 1,
@@ -1092,14 +1092,19 @@ mod knowledge_gate_tests {
         let forgotten = "oteryn:quest.forgotten_knowledge_quest";
         let requirement = knowledge::requirement(3, 3)?;
         assert!(requirement.is_some());
-        let boss_only = earned(forgotten, false, Some("lady_tenebris"))?;
+        let killed = earned(forgotten, false, Some("lady_tenebris_killed"))?;
+        assert!(!quest_learning_permits(3, 3, requirement, &killed));
+        let final_shrine = earned(forgotten, true, Some("last_lore_learned"))?;
+        assert!(!quest_learning_permits(3, 3, requirement, &final_shrine));
+        assert!(quest_learning_permits(18, 3, None, &final_shrine));
+        let boss_only = earned(forgotten, false, Some("lady_tenebris_learned"))?;
         assert!(quest_learning_permits(3, 3, requirement, &boss_only));
         let completed_only = earned(forgotten, true, None)?;
         assert!(quest_learning_permits(3, 3, requirement, &completed_only));
         let neither = QuestStateCopy::default();
         assert!(!knows_shrines(&neither));
         assert!(!quest_learning_permits(3, 3, requirement, &neither));
-        let wrong_boss = earned(forgotten, false, Some("lloyd"))?;
+        let wrong_boss = earned(forgotten, false, Some("lloyd_learned"))?;
         assert!(!quest_learning_permits(3, 3, requirement, &wrong_boss));
         let heart = earned("oteryn:quest.heart_of_destruction_quest", true, None)?;
         assert!(quest_learning_permits(
@@ -1114,7 +1119,7 @@ mod knowledge_gate_tests {
             assert!(!quest_learning_permits(family, 3, rule, &neither));
             assert!(!quest_learning_permits(family, 3, rule, &completed_only));
         }
-        let dragon_king = earned(forgotten, false, Some("dragonking"))?;
+        let dragon_king = earned(forgotten, false, Some("dragonking_learned"))?;
         assert!(quest_learning_permits(21, 3, None, &dragon_king));
         for tier in [1, 2] {
             let rule = knowledge::requirement(3, tier)?;

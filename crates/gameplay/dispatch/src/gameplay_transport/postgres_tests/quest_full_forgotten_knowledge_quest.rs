@@ -24,6 +24,16 @@ use oteryn_gameplay_quests::quest::{
 use oteryn_protocol_oteryn::{world_object::UseDisposition, world_spatial::StepDirection};
 use std::{sync::Arc, time::Instant};
 
+const SHRINE: Position = Position {
+    x: 32788,
+    y: 32831,
+    floor: -14,
+};
+const BESIDE: Position = Position {
+    y: SHRINE.y + 1,
+    ..SHRINE
+};
+
 fn entrance() -> TestResult<Callback> {
     world::callback("forgotten-knowledge/portal-violet-entry")
 }
@@ -66,10 +76,12 @@ async fn temple_world(
     });
     // Native definitions supply unplaced lever states and the timed gate.
     let generation = owner.active_generation.ok_or("generation")?;
+    let mut objects = super::questpc7_forgotten_story_fixtures::objects()?;
+    objects.extend([(SHRINE, 25101), (BESIDE, 100)]);
     let map = world::world_with_native_items(
         &callback,
         trigger,
-        &super::questpc7_forgotten_story_fixtures::objects()?,
+        &objects,
         generation.native_gameplay().ok_or("native")?,
         &[],
     )?;
@@ -410,6 +422,11 @@ async fn energy(
     a: &mut AdmittedSession,
     rows: &[Callback],
 ) -> TestResult {
+    position_fixture(owner, a, BESIDE).await?;
+    assert_ne!(
+        use_at(owner, a, SHRINE, 25101).await?,
+        UseDisposition::Committed
+    );
     let portal = callback(rows, "replica-portal")?;
     let gate = death_objectives::shared()
         .map_err(debug)?
@@ -554,6 +571,19 @@ async fn energy(
     source_damage(owner, a, boss, &phase.boss, sequence, true).await?;
 
     assert_eq!(value(owner, a, track).await?, 1);
+    let learned = track.replace("_killed", "_learned");
+    position_fixture(owner, a, BESIDE).await?;
+    assert_ne!(value(owner, a, &learned).await?, 1);
+    assert_eq!(
+        use_at(owner, a, SHRINE, 25101).await?,
+        UseDisposition::Committed
+    );
+    assert_eq!(value(owner, a, &learned).await?, 1);
+    assert_ne!(
+        use_at(owner, a, SHRINE, 25101).await?,
+        UseDisposition::Committed
+    );
+    assert_eq!(value(owner, a, &learned).await?, 1);
     let knowledge: serde_json::Value = serde_json::from_str(include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../../../content/quests/imbuement-unlocks.json"
@@ -562,7 +592,7 @@ async fn energy(
         .as_array()
         .ok_or("unlock rules")?
         .iter()
-        .find(|r| r["track"] == track.as_str())
+        .find(|r| r["track"] == learned.as_str())
         .ok_or("Lloyd imbuements")?;
     // Cloud Fabric, Electrify, Swiftness and Punch share this permanent proof.
     assert_eq!(reward["families"], serde_json::json!([5, 10, 17, 24]));
