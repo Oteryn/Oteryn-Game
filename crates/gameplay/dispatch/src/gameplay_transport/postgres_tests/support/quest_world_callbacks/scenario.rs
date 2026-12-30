@@ -2897,6 +2897,8 @@ fn scenario_case(
                 17 // Two players, Nilavarna, both naga waves, Timira and her peaceful NPC.
             } else if phosphorus_difficulty {
                 32 // High difficulty adds Augurs and recurring Protectors to the hall.
+            } else if full_shards {
+                super::super::magnolia_fixtures::full_journey_capacity()
             } else if full_asura
                 || full_bewitched
                 || annual_vintage

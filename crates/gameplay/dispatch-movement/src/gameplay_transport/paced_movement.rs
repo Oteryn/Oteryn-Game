@@ -417,6 +417,14 @@ impl PendingStepReward for PendingStepPublication {
             self.at = arrival;
         }
         if let Some(map) = owner.host.bundle_map() {
+            owner.states.quest_callbacks.step_on_reinforcement_portal(
+                runtime,
+                map,
+                self.actor,
+                self.session,
+                self.at.position(),
+                self.now,
+            );
             states.stage_special_movement_step(
                 runtime,
                 map,

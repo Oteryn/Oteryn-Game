@@ -34,6 +34,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         let now = self.owner_now().get();
         let scope = runtime.encounter_owner_scope();
         let mut show_escape = false;
+        let mut portals_active = false;
         for visit in visits.returns.iter_mut().map(|pending| &mut pending.visit) {
             let (Some(attempt), [(player, session)]) =
                 (&mut visit.moonsnow, visit.participants.as_slice())
@@ -54,6 +55,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 say(self, *session, FLOCK.collapse);
             }
             show_escape |= attempt.escape_open;
+            portals_active |= runtime.moonsnow_first_life(attempt.boss);
             if runtime.moonsnow_revival_due(attempt.boss) {
                 if states
                     .apply_creature_damage_kind(
@@ -77,10 +79,11 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                         map.facts.emit_movement_effect(at, FLOCK.effect);
                     }
                 }
-            } else if attempt.bring_birds(runtime, &mut visit.creatures, now) {
+            } else if attempt.bring_birds(runtime, &mut visit.creatures, now, map) {
                 say(self, *session, FLOCK.feast);
             }
         }
+        visits.sync_reinforcement_portals(map, portals_active);
         crate::gameplay_transport::quest_callbacks::encounter::escape_sources::sync(
             map,
             show_escape,
