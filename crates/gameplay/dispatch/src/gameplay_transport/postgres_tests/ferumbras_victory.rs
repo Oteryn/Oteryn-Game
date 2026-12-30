@@ -7,6 +7,8 @@ use super::{
     questpc7_native_deaths_fixtures::lethal_creature_with_quest_reactions,
 };
 
+use oteryn_gameplay_quests::quest::world_callbacks::Position;
+
 const SHELL: &str = "oteryn:creature.ferumbras_mortal_shell";
 
 #[test]
@@ -88,5 +90,71 @@ async fn victory(
         );
     }
     eprintln!("POSTGRES_CASE_COMPLETED ferumbras_victory");
+    Ok(())
+}
+
+#[test]
+fn habitat_credit_is_distinct_across_paired_tiles() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack("habitats", 256 << 20, || {
+        quest_npc_scenario(
+            Position {
+                x: 33625,
+                y: 32665,
+                floor: -12,
+            },
+            Some(150),
+            true,
+            16,
+            |o, a, _| Box::pin(habitats(o, a)),
+        )
+    })
+}
+
+async fn habitats(
+    o: &mut ComposedFreshAdmission<'_, '_, '_>,
+    a: &mut AdmittedSession,
+) -> TestResult {
+    use super::questpc7_ferumbras_fixtures::value;
+    use crate::foundation::{CommandId, CommandRef};
+    use oteryn_gameplay_quests::quest::quest_scripts::{Action, at_creature_step};
+    const COUNT: &str = "oteryn:quest-progress/fa/habitat/matches";
+    let player = (a.runtime_actor.ok_or("actor")?, a.game_session_id);
+    let mut next = 90000;
+    let mut distinct = 0;
+    for y in [32665, 32683, 32701, 32719] {
+        for x in [33626, 33633] {
+            distinct += 1;
+            for offset in [0, 1] {
+                let at = Position {
+                    x,
+                    y: y + offset,
+                    floor: -12,
+                };
+                let row = at_creature_step(at)
+                    .into_iter()
+                    .flat_map(|(_, s)| &s.then)
+                    .flat_map(|s| &s.actions)
+                    .find_map(|act| match act {
+                        Action::Credit { callback, .. }
+                            if callback.contains("ferumbras-habitat/match") =>
+                        {
+                            Some(callback)
+                        }
+                        _ => None,
+                    })
+                    .ok_or("room credit")?;
+                let command = CommandRef::new(player.1, CommandId::new(next).map_err(debug)?);
+                next += 1;
+                o.owe_credit_for_test(player, command, row);
+                o.pay_due_script_debts().await;
+                o.refresh_quest_session(a.game_session_id, false).await;
+                assert_eq!(value(o, a, COUNT).await?, distinct, "at {at:?}");
+            }
+        }
+    }
+    eprintln!("POSTGRES_CASE_COMPLETED habitat_credit_is_distinct_across_paired_tiles");
     Ok(())
 }
