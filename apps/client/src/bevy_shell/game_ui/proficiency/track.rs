@@ -162,7 +162,7 @@ fn open(event: On<Activate>, owner: NonSend<HostOwner>, guard: ModalGuard, track
     };
     if track.0 == owner.generation()
         && guard.allows(event.entity)
-        && !owner.modal_active()
+        && !owner.input_locked()
         && !play.view.gameplay_input_blocked(&play.link)
     {
         play.link.open_equipped_proficiency(track.1);

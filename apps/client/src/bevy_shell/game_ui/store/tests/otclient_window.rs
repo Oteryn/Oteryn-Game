@@ -257,10 +257,14 @@ fn a_polish_player_reads_and_uses_the_store_in_polish() -> TestResult {
     scenario(|| {
         with_language(Language::Pl, || {
             for size in SIZES {
+                let mut home = Live::opened_by(size, "store", &batch16_clicks::CAPABILITIES, &[])?;
+                batch16_clicks::home_in(&mut home, "Ostatnio dodane", "750 monet")?;
+                assert!(!home.says("Recently Added"), "{size:?}");
+                drop(home);
                 let mut live = Live::opened_by(size, "store", &[STORE], &[])?;
                 browsed(&mut live, &stock())?;
                 live.shows("6 monet")?;
-                for caption in ["Szukaj", "Historia", "Ostatnio dodane"] {
+                for caption in ["Szukaj", "Historia"] {
                     live.shows(caption)?;
                 }
                 press(&mut live, "Cosmetics")?;

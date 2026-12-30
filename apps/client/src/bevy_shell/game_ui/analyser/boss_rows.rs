@@ -66,7 +66,7 @@ fn open(
     let Ok(BossLink(generation, key)) = links.get(event.entity) else {
         return;
     };
-    if !guard.allows(event.entity) || owner.modal_active() || owner.generation() != *generation {
+    if !guard.allows(event.entity) || owner.input_locked() || owner.generation() != *generation {
         return;
     }
     let Some(play) = &owner.play else { return };

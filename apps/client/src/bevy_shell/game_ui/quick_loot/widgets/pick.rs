@@ -121,7 +121,7 @@ fn choose(
     };
     if *key != target.key
         || key.generation != owner.generation()
-        || owner.modal_active()
+        || owner.input_locked()
         || play.view.gameplay_input_blocked(&play.link)
         || play.link.quick_loot_panel() != *panel
         || panel.pending.is_some()
@@ -174,7 +174,7 @@ pub(in crate::bevy_shell::game_ui::quick_loot) fn watch(
         .snapshot
         .as_ref()
         .is_some_and(|(key, _)| *key == picking.target.key);
-    if !current || owner.modal_active() || escape && guard.allows(picking.overlay) {
+    if !current || owner.input_locked() || escape && guard.allows(picking.overlay) {
         end(&mut commands, &state, &mut pick);
     }
 }

@@ -330,7 +330,7 @@ fn closed(
         && guard.allows(event.entity)
         && owner.phase == Phase::Playing
         && owner.generation() == close.generation
-        && !owner.modal_active()
+        && !owner.input_locked()
     {
         close_tab(&mut owner, houses.as_deref_mut(), close.from);
     }
@@ -346,7 +346,7 @@ pub(super) fn escape(
 ) {
     if !keys.is_some_and(|keys| keys.just_pressed(KeyCode::Escape))
         || owner.phase != Phase::Playing
-        || owner.modal_active()
+        || owner.input_locked()
     {
         return;
     }

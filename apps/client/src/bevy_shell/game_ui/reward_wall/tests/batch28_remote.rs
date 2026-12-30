@@ -162,6 +162,8 @@ fn a_token_collects_the_reward_once_away_from_the_shrine() -> TestResult {
             played.press("Refresh")?;
             refreshed(&mut played)?;
             played.press(REMOTE)?;
+            // A day behind the question cannot be chosen, so OK still collects today's reward.
+            played.press_named("reward_wall.free.3")?;
             played.press("OK")?;
             assert!(
                 played

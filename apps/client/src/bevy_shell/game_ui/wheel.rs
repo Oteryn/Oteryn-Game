@@ -277,7 +277,7 @@ fn alters(kind: &Kind) -> bool {
 fn acting<'a>(owner: &'a HostOwner, state: &State) -> Option<&'a PlayLink> {
     let play = owner.play.as_ref()?;
     (state.generation == owner.generation()
-        && !owner.modal_active()
+        && !owner.input_locked()
         && !play.view.gameplay_input_blocked(&play.link))
     .then_some(&play.link)
 }
@@ -317,7 +317,7 @@ fn project(
     let Some(link) = link.filter(|_| open) else {
         return;
     };
-    if !owner.modal_active() && guard.allows_focus(state.window.as_ref().map(|window| window.root))
+    if !owner.input_locked() && guard.allows_focus(state.window.as_ref().map(|window| window.root))
     {
         link.wheel_poll_preview();
     }
@@ -507,7 +507,7 @@ fn perform(
         state.saving = None;
         state.hold = None;
         if state.generation == owner.generation()
-            && !owner.modal_active()
+            && !owner.input_locked()
             && let Some(play) = &owner.play
         {
             play.link

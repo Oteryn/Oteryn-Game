@@ -42,7 +42,7 @@ pub(super) fn open(
         return;
     }
     let pixel = (point.as_dvec2() * SIZE.as_dvec2()).as_ivec2();
-    let Some(at) = play.view.minimap_marker_edit_position(pixel.x, pixel.y) else {
+    let Some(at) = play.view.minimap_position(pixel.x, pixel.y) else {
         return;
     };
     let key = (

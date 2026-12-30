@@ -82,7 +82,7 @@ pub(super) fn activate(
     let Ok(action) = actions.get(event.entity) else {
         return;
     };
-    if action.generation != owner.generation() || owner.modal_active() {
+    if action.generation != owner.generation() || owner.input_locked() {
         return;
     }
     let Some(play) = &owner.play else {
@@ -127,6 +127,11 @@ pub(super) fn activate(
     if matches!(action.kind, Kind::Close) {
         cancel(&play.link);
         state.reset_gallery();
+        return;
+    }
+    // OK was pressed and the outfit follows the answer about the familiar: exactly what the
+    // player confirmed goes out then.
+    if state.familiar.confirming() {
         return;
     }
     if let Kind::Familiar(control) = &action.kind {

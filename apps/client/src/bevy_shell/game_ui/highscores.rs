@@ -273,7 +273,7 @@ fn finish(
         return;
     };
     if !guard.allows(entity)
-        || owner.modal_active()
+        || owner.input_locked()
         || action.generation != owner.generation()
         || state.generation != Some(action.generation)
         || action.revision != state.revision

@@ -74,7 +74,7 @@ pub(super) fn finish(
 pub(super) fn perform(owner: &HostOwner, state: &mut State, action: Action, search: &str) -> bool {
     if state.key != Some(action.key)
         || owner.generation() != action.key.generation
-        || owner.modal_active()
+        || owner.input_locked()
     {
         return false;
     }
@@ -420,7 +420,7 @@ pub(super) fn finish_character_filter(owner: &HostOwner, state: &mut State) {
     let Some(play) = owner.play.as_ref() else {
         return;
     };
-    if action.key.generation != owner.generation() || owner.modal_active() {
+    if action.key.generation != owner.generation() || owner.input_locked() {
         state.character_filter = None;
         return;
     }

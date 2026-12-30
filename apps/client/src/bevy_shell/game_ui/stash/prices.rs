@@ -46,7 +46,7 @@ pub(super) fn hover(
         return;
     };
     let prefs = &owner.settings.preferences;
-    let target = (prefs.tooltips_enabled && state.amount.is_none() && !owner.modal_active())
+    let target = (prefs.tooltips_enabled && state.amount.is_none() && !owner.input_locked())
         .then(|| {
             rows.iter()
                 .find(|(_, _, hovered, _, _)| hovered.get())

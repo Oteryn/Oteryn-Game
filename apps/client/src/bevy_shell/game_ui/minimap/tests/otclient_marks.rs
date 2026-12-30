@@ -113,6 +113,52 @@ fn a_mark_tells_its_description_and_its_menu_deletes_it() -> ClientResult {
     })
 }
 
+/// Far out a mark covers many tiles, and each pixel of it is still that mark.
+#[test]
+fn a_remembered_mark_of_a_map_that_is_zoomed_out_is_met_on_every_pixel() -> ClientResult {
+    const CAMP: (i32, i32, i16) = (108, 104, 7);
+    scenario(|| {
+        let mut client = Client::new(SIZES[0], |owner, _| {
+            let play = owner.play.as_mut().ok_or("play")?;
+            enable_live_minimap(&mut play.view)?;
+            let mut preferences = play.view.preferences().clone();
+            preferences.minimap.add_mark(crate::play::MinimapMark {
+                x: CAMP.0,
+                y: CAMP.1,
+                floor: CAMP.2,
+                label: "Imported camp".into(),
+            })?;
+            owner.settings.apply(preferences.clone());
+            Ok(play.view.set_preferences(preferences)?)
+        })?;
+        for _ in 0..2 {
+            client.click("zoom out", |app| named(app, "minimap-zoom-out"))?;
+        }
+        assert_eq!(camera(&client.app)?.3, 4);
+        let pixels: Vec<_> = {
+            let owner = client.app.world().non_send::<HostOwner>();
+            let view = &owner.play.as_ref().ok_or("play")?.view;
+            let all = (0..SIZE.y as i32).flat_map(|y| (0..SIZE.x as i32).map(move |x| (x, y)));
+            let drawn: Vec<_> = all
+                .filter(|(x, y)| view.minimap_mark_label(*x, *y).is_some())
+                .collect();
+            for (x, y) in &drawn {
+                assert_eq!(view.minimap_position(*x, *y), Some(CAMP), "{x}, {y}");
+            }
+            drawn
+        };
+        assert_eq!(pixels.len(), 16);
+        let (_, place) = client.shown("the minimap", image)?;
+        for (x, y) in [pixels[0], pixels[15]] {
+            let part = (Vec2::new(x as f32, y as f32) + 0.5) / SIZE.as_vec2();
+            client.player_right_click_at(place.min + part * place.size())?;
+            assert_eq!(client.menu_rows(), ["Delete mark", "Edit mark"]);
+            client.player_click_at(Vec2::splat(4.))?;
+        }
+        Ok(())
+    })
+}
+
 #[test]
 fn a_click_on_another_floor_says_that_there_is_no_way() -> ClientResult {
     scenario(|| {

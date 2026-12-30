@@ -214,7 +214,8 @@ pub(super) fn route(
     }
 }
 /// Escape closes the front window, Enter confirms it unless the chat sends its text, and the
-/// arrows step through its list: none of them may act in the game as well.
+/// arrows step through its list: none of them may act in the game as well. A window that waits for
+/// a key takes them all, as `editKeybindKeyDown` of OTClient grabs the keyboard.
 pub(super) fn belongs_to_window(
     guard: &ModalGuard,
     event: &NormalizedInputEvent,
@@ -230,6 +231,9 @@ pub(super) fn belongs_to_window(
     else {
         return false;
     };
+    if editor.is_none() && guard.captures_keys() {
+        return true;
+    }
     match code.get() {
         41 => guard.window_open(),
         40 | 88 => editor != Some(true) && guard.window_open(),
@@ -311,7 +315,12 @@ fn chat_takes(owner: &HostOwner, event: &NormalizedInputEvent) -> bool {
                 .is_some_and(|play| play.link.chat_panel().console.dialog.open);
     }
     match code.get() {
-        79..=82 => !(plain || control),
+        // Shift with Up and Down is the chat's own history; Alt is free for turning.
+        79..=82 => {
+            let turning = *modifiers == Modifiers::one(Modifier::Alt)
+                && owner.settings.preferences.rotation_modifier == "ALT";
+            !(plain || control || turning)
+        }
         // Ctrl+A clears the field, Ctrl+C, X and V use the clipboard.
         4 | 6 | 25 | 27 if control => true,
         58..=69 | 104..=115 => false,

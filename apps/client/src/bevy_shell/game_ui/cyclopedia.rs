@@ -607,7 +607,7 @@ fn perform(
 ) {
     if control.generation != owner.generation()
         || control.serial != state.serial
-        || owner.modal_active()
+        || owner.input_locked()
     {
         return;
     }
@@ -873,7 +873,7 @@ fn finish_filter(
                 || control.serial != state.serial
                 || !guard.allows(source)
         })
-        || owner.modal_active()
+        || owner.input_locked()
         || !panel.open
         || state.tab != Tab::Items
         || !panel.holdings_selected

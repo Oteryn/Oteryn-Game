@@ -38,7 +38,7 @@ pub(super) fn install(app: &mut App) {
 }
 fn available(owner: &HostOwner) -> bool {
     owner.phase == Phase::Playing
-        && !owner.modal_active()
+        && !owner.input_locked()
         && owner
             .play
             .as_ref()

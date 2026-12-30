@@ -138,7 +138,7 @@ struct State {
     pending: Option<submission::Pending>,
 }
 pub(super) fn open_quests(owner: &mut HostOwner) {
-    if owner.modal_active() {
+    if owner.input_locked() {
         return;
     }
     if let Some(play) = &owner.play {
@@ -147,7 +147,7 @@ pub(super) fn open_quests(owner: &mut HostOwner) {
     }
 }
 pub(super) fn open_spells(owner: &mut HostOwner) {
-    if owner.modal_active() {
+    if owner.input_locked() {
         return;
     }
     if let Some(play) = &owner.play {
@@ -221,7 +221,7 @@ fn project(
         );
         return;
     }
-    if !owner.modal_active() {
+    if !owner.input_locked() {
         play.link.refresh_quest_allowance();
     }
     let QuestCache {
@@ -281,7 +281,7 @@ fn project(
         } else {
             widgets::build(&mut commands, &skin, overlay, key, quests)
         };
-        if !owner.modal_active() {
+        if !owner.input_locked() {
             focus.set(built.search, FocusCause::Navigated);
         }
         state.widgets = Some(built);
@@ -466,7 +466,7 @@ fn sort_menu(
     let Ok((action, node, place)) = buttons.get(source) else {
         return;
     };
-    if !matches!(action.kind, Kind::Sort) || owner.modal_active() || !guard.allows(source) {
+    if !matches!(action.kind, Kind::Sort) || owner.input_locked() || !guard.allows(source) {
         return;
     }
     let below = (place.translation + Vec2::new(-node.size().x, node.size().y) / 2.)
@@ -525,7 +525,7 @@ fn keyboard(
     mut owner: NonSendMut<HostOwner>,
     mut state: ResMut<State>,
 ) {
-    if owner.modal_active()
+    if owner.input_locked()
         || (!guard.allows_focus(None)
             && !overlays.single().is_ok_and(|overlay| guard.allows(overlay)))
     {

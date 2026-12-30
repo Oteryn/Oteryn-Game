@@ -63,12 +63,17 @@ impl Mailbox {
     }
 
     /// Drops the waiting actions and hands their panels back, because no answer comes for them.
-    fn drop_queued(&mut self) {
+    pub(in crate::play::mailbox) fn drop_queued_actions(&mut self) {
         for queued in std::mem::take(&mut self.action_queue.0) {
             match queued {
                 Queued::Move(_) if self.move_in_flight() => {}
                 Queued::Move(_) => self.item_movement.pending = false,
-                Queued::Command(command) => self.settle_retired_scope(command),
+                Queued::Command(command) if self.scope_pending => {
+                    self.settle_retired_scope(command);
+                }
+                Queued::Command(command) => {
+                    self.settle_unsent(command, super::logout::unsent::Fate::NotSent);
+                }
             }
         }
     }
@@ -80,7 +85,7 @@ impl Mailbox {
         }
         if self.inventory_shutdown || self.world_input_blocked() {
             // What was meant for the character before its death or logout is void.
-            self.drop_queued();
+            self.drop_queued_actions();
             return;
         }
         while let Some(front) = self.action_queue.0.front() {
@@ -94,7 +99,7 @@ impl Mailbox {
                 }
                 Some(Queued::Command(command)) => {
                     if commands.send(command).is_err() {
-                        self.action_queue.0.clear();
+                        self.drop_queued_actions();
                     }
                 }
                 None => return,

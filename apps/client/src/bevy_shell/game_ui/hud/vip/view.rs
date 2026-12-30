@@ -201,7 +201,7 @@ pub(super) fn project(
         }
     }
     let highlighted = rows.iter().find(|(entity, _, over, _, _)| {
-        over.get() && !owner.modal_active() && guard.allows(*entity)
+        over.get() && !owner.input_locked() && guard.allows(*entity)
     });
     let target = highlighted.filter(|_| owner.settings.preferences.tooltips_enabled);
     let now = time.elapsed();

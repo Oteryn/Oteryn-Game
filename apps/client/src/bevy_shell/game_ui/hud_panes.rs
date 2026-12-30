@@ -231,8 +231,8 @@ enum TitleButton {
 }
 #[derive(Component, Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) struct SidebarArrow {
-    side: Side,
-    add: bool,
+    pub(super) side: Side,
+    pub(super) add: bool,
 }
 
 #[cfg(feature = "live-ui")]

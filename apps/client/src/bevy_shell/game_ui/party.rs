@@ -51,7 +51,7 @@ fn invite_allowed(panel: &PartyPanel) -> bool {
 }
 fn available(owner: &HostOwner) -> bool {
     owner.phase == Phase::Playing
-        && !owner.modal_active()
+        && !owner.input_locked()
         && owner
             .play
             .as_ref()

@@ -125,7 +125,7 @@ pub(super) fn limit(
     panel: &oteryn_client_ui::npc_shop::NpcShopPanel,
 ) -> Option<u32> {
     if state.generation != Some(owner.generation())
-        || owner.modal_active()
+        || owner.input_locked()
         || state.pending.is_some()
         || !panel.live.selected
         || panel.pending

@@ -114,6 +114,61 @@ fn a_held_key_walks_on_without_platform_repeats_and_falls_back_to_the_older_key(
 }
 
 #[test]
+fn a_key_that_the_player_bound_to_a_direction_stops_walking_on_release() -> TestResult {
+    const I: u16 = 12;
+    let mut f = fixture_with(1., false, false, |_, _, _| Ok(()))?;
+    {
+        let mut owner = f.app.world_mut().non_send_mut::<HostOwner>();
+        let mut preferences = owner.settings.preferences.clone();
+        preferences.rebind("0013-paced-movement-move-north", "I")?;
+        owner.settings.apply(preferences);
+    }
+    press_key(&mut f, key(I, true, false))?;
+    assert_eq!(steps(&mut f)?, [StepDir::North]);
+    press_key(&mut f, key(I, false, false))?;
+    std::thread::sleep(std::time::Duration::from_millis(210));
+    for y in [99, 98] {
+        f.outbox.bevy_step_moved(100, y, FLOOR);
+        assert!(steps(&mut f)?.is_empty(), "a step left after the release");
+    }
+    Ok(())
+}
+
+#[test]
+fn alt_and_an_arrow_turn_the_character_while_the_player_writes() -> TestResult {
+    use crate::{bevy_shell::input::route_keyboard, combat_input::PlayCommand};
+    use oteryn_input_actions::{Modifier, Modifiers};
+    for (name, turns) in [("ALT", 1), ("CTRL", 0)] {
+        let mut f = fixture_with(1., false, false, |outbox, _, _| {
+            outbox.bevy_target_walk_selected();
+            Ok(())
+        })?;
+        {
+            let mut owner = f.app.world_mut().non_send_mut::<HostOwner>();
+            let mut preferences = owner.settings.preferences.clone();
+            preferences.rotation_modifier = name.into();
+            owner.settings.apply(preferences.clone());
+            let play = owner.play.as_mut().ok_or("play")?;
+            play.view.set_preferences(preferences)?;
+            for pressed in [true, false] {
+                let event = chord(82, Modifiers::one(Modifier::Alt), pressed, false)?;
+                route_keyboard(&mut owner, event, false, Some(true));
+            }
+        }
+        let mut seen = 0;
+        for command in sent(&mut f)? {
+            let PlayCommand::ServerMechanic(turn) = command else {
+                return Err("a command other than a turn left the client".into());
+            };
+            assert_eq!(turn.payload, [26, 2, 8, 1], "a turn to the north");
+            seen += 1;
+        }
+        assert_eq!(seen, turns, "{name}");
+    }
+    Ok(())
+}
+
+#[test]
 fn an_arrow_with_shift_or_alt_does_not_walk() -> TestResult {
     use oteryn_input_actions::{Modifier, Modifiers};
     let mut f = fixture_with(1., false, false, |_, _, _| Ok(()))?;

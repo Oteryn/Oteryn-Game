@@ -328,7 +328,7 @@ fn tool_activate(
         return;
     };
     if !guard.allows(event.entity)
-        || owner.modal_active()
+        || owner.input_locked()
         || control.generation != owner.generation()
         || control.generation != request.generation
         || control.tool != request.tool

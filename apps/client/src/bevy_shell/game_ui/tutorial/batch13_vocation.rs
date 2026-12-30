@@ -3,6 +3,7 @@ use super::Choice;
 use crate::bevy_shell::{
     click_harness::{SIZES, TestResult, player_keys::button_captioned, scenario},
     game_ui::live_client_tests::Live,
+    owner::HostOwner,
 };
 use bevy::prelude::*;
 use oteryn_session::{
@@ -69,6 +70,50 @@ fn a_vocation_is_chosen_only_after_the_player_confirms_it() -> TestResult {
             live.server.accept(2, &chosen.encode().ok_or("choice")?)?;
             live.client.wait("the cards gone", |app| cards(app) == 0)?;
         }
+        Ok(())
+    })
+}
+
+#[test]
+fn a_refused_vocation_leaves_the_hotkey_preset_of_the_player() -> TestResult {
+    scenario(|| {
+        let mut live = Live::new(
+            SIZES[0],
+            &CAPABILITIES,
+            &[DomainSnapshot {
+                domain_id: tutorial_notices::STATE_DOMAIN_TUTORIAL_NOTICES,
+                revision: 0,
+                snapshot_type: 1,
+                payload: tutorial_notices::TUTORIAL_NOTICES_SNAPSHOT,
+            }],
+        )?;
+        {
+            let world = live.client.app.world_mut();
+            let mut owner = world.non_send_mut::<HostOwner>();
+            let hotkeys = &mut owner.settings.preferences;
+            hotkeys.add_hotkey_profile("Knight")?;
+            hotkeys.select_hotkey_profile("Default")?;
+        }
+        let preset = |live: &Live| {
+            let owner = live.client.app.world().non_send::<HostOwner>();
+            owner.settings.preferences.hotkey_contexts.selected.clone()
+        };
+        live.server
+            .command(1, COMMAND_TYPE_TUTORIAL_VOCATION, &[])?;
+        let offer = Observation {
+            offered: true,
+            chosen: 0,
+        };
+        live.server.accept(1, &offer.encode().ok_or("offer")?)?;
+        live.client.wait("the five cards", |app| cards(app) == 5)?;
+        for card in ["Select Knight", "Confirm Knight"] {
+            live.client.click(card, |app| button_captioned(app, card))?;
+        }
+        live.server
+            .command(2, COMMAND_TYPE_TUTORIAL_VOCATION, &[KNIGHT])?;
+        live.server.refuse(2, &[])?;
+        live.shows("The server refused the vocation choice")?;
+        assert_eq!(preset(&live), "Default");
         Ok(())
     })
 }

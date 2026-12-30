@@ -61,26 +61,35 @@ pub(super) fn spells(outbox: &Outbox) -> TestResult {
 
 /// An open backpack with two carried items; the potion is the second.
 pub(super) fn backpack(owner: &mut HostOwner, outbox: &Outbox) -> TestResult {
+    backpack_with(owner, outbox, [(7, 42, 0), (POTION, 43, 0)])
+}
+
+/// An open backpack with these items: handle, definition and subtype.
+fn backpack_with(
+    owner: &mut HostOwner,
+    outbox: &Outbox,
+    [first, second]: [(u64, u32, u32); 2],
+) -> TestResult {
     // The battle list would share the sidebar's height with the container.
     owner
         .settings
         .preferences
         .visible_panels
         .retain(|panel| panel != "battle");
-    let item = |handle: u64, definition: u32| -> TestResult<ItemEntry> {
+    let item = |(handle, definition, sub_type): (u64, u32, u32)| -> TestResult<ItemEntry> {
         Ok(ItemEntry {
             appearance_id: 0,
             handle: handle.try_into()?,
             item_definition_ref: definition.try_into()?,
             count: 1.try_into()?,
-            sub_type: 0,
+            sub_type,
         })
     };
     PlayLink::bevy_items_fixture(
         outbox,
         Some(CharacterInventory {
             // The open container is this backpack, so its items are carried.
-            main_backpack: Some(item(BACKPACK, 44)?),
+            main_backpack: Some(item((BACKPACK, 44, 0))?),
             entries: Vec::new(),
             equipment: Vec::new(),
         }),
@@ -90,7 +99,7 @@ pub(super) fn backpack(owner: &mut HostOwner, outbox: &Outbox) -> TestResult {
                 container_handle: BACKPACK.try_into()?,
                 parent_handle: None,
                 capacity: 8,
-                entries: vec![item(7, 42)?, item(POTION, 43)?],
+                entries: vec![item(first)?, item(second)?],
                 browse: None,
             }],
         }),
@@ -208,6 +217,54 @@ fn item_dragged_to_a_slot_stays_carried_and_is_used_by_the_slot_key() -> TestRes
                 }),
             }
         );
+        Ok(())
+    })
+}
+
+/// Two mugs of one definition: the slot uses the drink that was dropped last.
+#[test]
+fn another_subtype_dropped_on_a_slot_replaces_the_one_it_had() -> TestResult {
+    const BEER: u64 = 7;
+    const WATER: u64 = 8;
+    scenario(|| {
+        let mut client = Client::new(SIZES[0], |owner, outbox| {
+            assert!(show_bar(owner)?.bind_action_key(4, "F5"));
+            backpack_with(owner, outbox, [(BEER, 43, 3), (WATER, 43, 1)])
+        })?;
+        for mug in [BEER, WATER] {
+            client.drag(
+                ("the mug", |app: &mut App| {
+                    let world = app.world_mut();
+                    world
+                        .query::<(Entity, &super::super::super::ItemDragSource)>()
+                        .iter(world)
+                        .find(|(_, source)| source.item.handle.get() == mug)
+                        .map(|(entity, _)| entity)
+                }),
+                ("slot 5", |app: &mut App| slot(app, 4).ok()),
+            )?;
+            client.click("With crosshair", |app| {
+                button_captioned(app, "With crosshair")
+            })?;
+            client.click("Ok", |app| button_captioned(app, "Ok"))?;
+            client.wait("the closed window", |app| {
+                !app.world().resource::<editor::EditorState>().active()
+            })?;
+        }
+        let target = creature(5, 102, 99);
+        {
+            let mut owner = client.app.world_mut().non_send_mut::<HostOwner>();
+            let view = &mut owner.play.as_mut().ok_or("play")?.view;
+            *view = view.clone().with_entities(vec![target])?;
+        }
+        client.drain();
+        client.player_key(PlayerKey::F5)?;
+        client.player_tile_click(target.position.x, target.position.y)?;
+        let used = client.command("world context", |command| match command {
+            PlayCommand::WorldContext(command) => Some(command.action),
+            _ => None,
+        })?;
+        assert_eq!(used, Action::UseOn(WATER.try_into()?));
         Ok(())
     })
 }

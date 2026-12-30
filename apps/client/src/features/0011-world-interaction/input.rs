@@ -329,9 +329,13 @@ fn send_world_context(
     link: &PlayLink,
     command: Command,
 ) -> bool {
+    let replaces = !matches!(command.action, Action::Look);
     let command = crate::combat_input::PlayCommand::WorldContext(command);
     if !mailbox.send_in_order(&link.commands, command) {
         return false;
+    }
+    if replaces {
+        mailbox.held_walks_replaced = true;
     }
     mailbox.world_context.pending = true;
     mailbox

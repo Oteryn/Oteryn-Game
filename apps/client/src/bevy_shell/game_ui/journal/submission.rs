@@ -68,7 +68,7 @@ pub(super) fn finish(
     if !visible
         || state.key != Some(pending.action.key)
         || owner.generation() != pending.action.key.generation
-        || owner.modal_active()
+        || owner.input_locked()
         || !guard.allows(pending.source)
         || fields.iter().count() != pending.fields.len()
         || pending

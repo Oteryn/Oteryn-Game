@@ -30,36 +30,27 @@ impl MarkerIcon {
 impl Marker {
     // Indices are Crystal's MAPMARK_* IDs. Preserve the original palette for IDs 0–3.
     pub(crate) const ICONS: [MarkerIcon; 20] = [
-        MarkerIcon::new("Tick",        180, [0b0001, 0b0001, 0b1010, 0b0100]),
-        MarkerIcon::new("Question",      5, [0b0110, 0b0001, 0b0010, 0b0010]),
-        MarkerIcon::new("Exclamation",  30, [0b0110, 0b0110, 0b0000, 0b0110]),
-        MarkerIcon::new("Star",         210, [0b0100, 0b1111, 0b0110, 0b1010]),
-        MarkerIcon::new("Cross",       181, [0b1001, 0b0110, 0b0110, 0b1001]),
-        MarkerIcon::new("Temple",      215, [0b0110, 0b1111, 0b1001, 0b1111]),
-        MarkerIcon::new("Kiss",        185, [0b0101, 0b1111, 0b1111, 0b0110]),
-        MarkerIcon::new("Shovel",      174, [0b0001, 0b0010, 0b0110, 0b1100]),
-        MarkerIcon::new("Sword",       179, [0b0001, 0b1010, 0b0100, 0b1010]),
-        MarkerIcon::new("Flag",        131, [0b1111, 0b1111, 0b1000, 0b1000]),
-        MarkerIcon::new("Lock",        204, [0b0110, 0b1001, 0b1111, 0b1111]),
-        MarkerIcon::new("Bag",         168, [0b0110, 0b0010, 0b0110, 0b1111]),
-        MarkerIcon::new("Skull",       214, [0b1111, 0b1001, 0b1111, 0b0110]),
-        MarkerIcon::new("Dollar",      205, [0b0111, 0b1100, 0b0011, 0b1110]),
-        MarkerIcon::new("Red north",   180, [0b0110, 0b1111, 0b0110, 0b0110]),
-        MarkerIcon::new("Red south",   180, [0b0110, 0b0110, 0b1111, 0b0110]),
-        MarkerIcon::new("Red east",    180, [0b0010, 0b1111, 0b1111, 0b0010]),
-        MarkerIcon::new("Red west",    180, [0b0100, 0b1111, 0b1111, 0b0100]),
-        MarkerIcon::new("Green north",  30, [0b0110, 0b1111, 0b0110, 0b0110]),
-        MarkerIcon::new("Green south",  30, [0b0110, 0b0110, 0b1111, 0b0110]),
+        MarkerIcon::new("Tick", 180, [0b0001, 0b0001, 0b1010, 0b0100]),
+        MarkerIcon::new("Question", 5, [0b0110, 0b0001, 0b0010, 0b0010]),
+        MarkerIcon::new("Exclamation", 30, [0b0110, 0b0110, 0b0000, 0b0110]),
+        MarkerIcon::new("Star", 210, [0b0100, 0b1111, 0b0110, 0b1010]),
+        MarkerIcon::new("Cross", 181, [0b1001, 0b0110, 0b0110, 0b1001]),
+        MarkerIcon::new("Temple", 215, [0b0110, 0b1111, 0b1001, 0b1111]),
+        MarkerIcon::new("Kiss", 185, [0b0101, 0b1111, 0b1111, 0b0110]),
+        MarkerIcon::new("Shovel", 174, [0b0001, 0b0010, 0b0110, 0b1100]),
+        MarkerIcon::new("Sword", 179, [0b0001, 0b1010, 0b0100, 0b1010]),
+        MarkerIcon::new("Flag", 131, [0b1111, 0b1111, 0b1000, 0b1000]),
+        MarkerIcon::new("Lock", 204, [0b0110, 0b1001, 0b1111, 0b1111]),
+        MarkerIcon::new("Bag", 168, [0b0110, 0b0010, 0b0110, 0b1111]),
+        MarkerIcon::new("Skull", 214, [0b1111, 0b1001, 0b1111, 0b0110]),
+        MarkerIcon::new("Dollar", 205, [0b0111, 0b1100, 0b0011, 0b1110]),
+        MarkerIcon::new("Red north", 180, [0b0110, 0b1111, 0b0110, 0b0110]),
+        MarkerIcon::new("Red south", 180, [0b0110, 0b0110, 0b1111, 0b0110]),
+        MarkerIcon::new("Red east", 180, [0b0010, 0b1111, 0b1111, 0b0010]),
+        MarkerIcon::new("Red west", 180, [0b0100, 0b1111, 0b1111, 0b0100]),
+        MarkerIcon::new("Green north", 30, [0b0110, 0b1111, 0b0110, 0b0110]),
+        MarkerIcon::new("Green south", 30, [0b0110, 0b0110, 0b1111, 0b0110]),
     ];
-}
-
-#[cfg(bevy_shell)]
-impl crate::play::PlayView {
-    pub(crate) fn minimap_marker_edit_position(&self, x: i32, y: i32) -> Option<(i32, i32, i16)> {
-        let map = lock(&self.minimap);
-        map.marker_at_pixel(x, y)
-            .or_else(|| map.position(x, y))
-    }
 }
 
 impl Minimap {
@@ -164,7 +155,11 @@ impl Minimap {
         at(&self.quest_markers) && !at(&self.markers)
     }
 
-    fn check_marker_target(&self, position: (i32, i32, i16), path: Option<&Path>) -> io::Result<()> {
+    fn check_marker_target(
+        &self,
+        position: (i32, i32, i16),
+        path: Option<&Path>,
+    ) -> io::Result<()> {
         if let Some(path) = path {
             self.require_cache_owner(path)?;
         } else if self.world.is_some() {

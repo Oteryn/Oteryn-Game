@@ -63,7 +63,7 @@ pub(super) fn perform(
     action: Action,
     values: [String; 5],
 ) -> bool {
-    if owner.modal_active()
+    if owner.input_locked()
         || state.key != Some(action.key)
         || owner.generation() != action.key.generation
     {

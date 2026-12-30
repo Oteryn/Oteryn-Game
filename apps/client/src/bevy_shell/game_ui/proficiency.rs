@@ -360,7 +360,7 @@ fn answered(
 
 fn perform(owner: &mut HostOwner, state: &mut State, kind: Kind) {
     if owner.phase != Phase::Playing
-        || owner.modal_active()
+        || owner.input_locked()
         || state.generation != owner.generation()
     {
         return;

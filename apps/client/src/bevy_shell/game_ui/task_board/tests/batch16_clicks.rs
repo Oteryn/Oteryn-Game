@@ -258,8 +258,12 @@ fn the_second_bounty_is_taken_and_its_reward_claimed_when_done() -> TestResult {
                 &["75/75 kills", "Claim reward"],
             )?;
 
+            // The open question about a reroll gives way, so Enter claims and never rerolls.
+            press(&mut live, "Reroll (1 token)")?;
+            live.shows("Reroll these tasks for 1 token?")?;
             press(&mut live, "Claim reward")?;
             live.shows("Claim reward for completing the bounty task?")?;
+            assert!(!live.says("Reroll these tasks for 1 token?"));
             live.client.player_key(PlayerKey::ENTER)?;
             let claim = [8, 9, 16, 0, 26, 0];
             let id = live.asks_for("the reward", COMMAND_TYPE_TASK_BOARD, &claim)?;

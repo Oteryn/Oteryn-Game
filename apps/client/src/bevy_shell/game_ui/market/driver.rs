@@ -15,7 +15,7 @@ pub(super) fn drive(owner: NonSend<HostOwner>, mut state: ResMut<State>) {
     let panel = play.link.market_panel();
     if !panel.open
         || !panel.selected
-        || owner.modal_active()
+        || owner.input_locked()
         || key.generation != owner.generation()
         || state.seen.as_ref() != Some(&panel)
         || play.link.market_shortcut_busy()

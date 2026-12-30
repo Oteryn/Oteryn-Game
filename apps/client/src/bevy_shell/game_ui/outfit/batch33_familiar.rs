@@ -4,8 +4,9 @@ use crate::bevy_shell::{
     game_ui::live_client_tests::Live,
 };
 use oteryn_protocol_oteryn::appearance::{
-    Binding, CAPABILITY_APPEARANCE_V1, Catalogue, Context, EntityRef, Look, OutfitOption,
-    SNAPSHOT_TYPE_APPEARANCE, STATE_DOMAIN_APPEARANCE, Snapshot,
+    Binding, CAPABILITY_APPEARANCE_V1, COMMAND_TYPE_APPEARANCE_CHANGE, Catalogue,
+    Change as OutfitChange, Context, EntityRef, Look, OutfitOption, SNAPSHOT_TYPE_APPEARANCE,
+    STATE_DOMAIN_APPEARANCE, Selected, Selection, Snapshot,
     familiar::{CAPABILITY_FAMILIAR_APPEARANCE_V1, CHANGE, Change, Choice, QUERY, View},
 };
 use oteryn_session::test_support::wire::{CommandStatus, DomainSnapshot};
@@ -32,7 +33,7 @@ fn view(root_revision: u64, selected: usize) -> TestResult<Vec<u8>> {
 }
 
 /// The looks of "Knight" and "Ally", whom the server of [`Live`] shows, and the own wardrobe.
-fn looks() -> TestResult<Vec<u8>> {
+fn looks(selected: Option<Selected>) -> TestResult<Vec<u8>> {
     let context = Context {
         content_generation: [17; 32],
         cosmetics_digest: [2; 32],
@@ -64,12 +65,12 @@ fn looks() -> TestResult<Vec<u8>> {
         catalogue: Catalogue {
             context,
             root_revision: 4,
-            selected: None,
+            selected,
             palette: vec![[255; 3]],
             outfits: vec![OutfitOption {
                 key: "knight".into(),
                 look_type: 131,
-                permitted_addons: 0,
+                permitted_addons: 1,
             }],
             mounts: Vec::new(),
         },
@@ -102,7 +103,7 @@ fn save(live: &mut Live) -> TestResult<u64> {
 #[test]
 fn the_second_familiar_is_saved_only_by_the_answer_of_the_server() -> TestResult {
     scenario(|| {
-        let looks = looks()?;
+        let looks = looks(None)?;
         for size in SIZES {
             let mut live = Live::new(
                 size,
@@ -144,6 +145,52 @@ fn the_second_familiar_is_saved_only_by_the_answer_of_the_server() -> TestResult
             live.shows("Paladin Familiar (saved)")?;
             assert!(!live.says(SAVED));
         }
+        Ok(())
+    })
+}
+
+/// OK sends the familiar first and the outfit after its answer. What the player presses in
+/// between is no part of the confirmed look.
+#[test]
+fn ok_sends_the_outfit_that_was_confirmed_and_no_later_choice() -> TestResult {
+    scenario(|| {
+        let looks = looks(Some(Selected {
+            selection: Selection {
+                outfit_key: "knight".into(),
+                colours: [0; 4],
+                addons: 0,
+                mount_key: None,
+            },
+            revision: 1,
+            provenance: "content-1".into(),
+        }))?;
+        let mut live = Live::new(
+            SIZES[0],
+            &[
+                6,
+                CAPABILITY_APPEARANCE_V1,
+                CAPABILITY_FAMILIAR_APPEARANCE_V1,
+            ],
+            &[DomainSnapshot {
+                domain_id: STATE_DOMAIN_APPEARANCE,
+                revision: 1,
+                snapshot_type: SNAPSHOT_TYPE_APPEARANCE,
+                payload: &looks,
+            }],
+        )?;
+        live.client.press_chord("Ctrl+Alt+A")?;
+        let (id, _) = live.request(QUERY)?;
+        live.reply(id, CommandStatus::Accepted, &view(4, 0)?)?;
+        press(&mut live, "Familiar")?;
+        live.shows(SAVED)?;
+        press(&mut live, "Paladin Familiar")?;
+        live.shows(CHOSEN)?;
+        let id = save(&mut live)?;
+        press(&mut live, "Addon 1")?;
+        live.reply(id, CommandStatus::Accepted, &view(5, 1)?)?;
+        let (_, payload) = live.request(COMMAND_TYPE_APPEARANCE_CHANGE)?;
+        let change = OutfitChange::decode(&payload).map_err(|error| format!("{error:?}"))?;
+        assert_eq!(change.selection.addons, 0, "Addon 1 was pressed after OK");
         Ok(())
     })
 }

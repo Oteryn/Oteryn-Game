@@ -67,7 +67,7 @@ fn activate(
     let Ok(control) = controls.get(event.entity) else {
         return;
     };
-    if control.generation != owner.generation() || owner.modal_active() {
+    if control.generation != owner.generation() || owner.input_locked() {
         return;
     }
     let Some(play) = &mut owner.play else {

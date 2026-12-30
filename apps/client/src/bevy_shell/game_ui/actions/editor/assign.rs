@@ -230,7 +230,10 @@ pub(super) fn apply(
             true
         }
         Edit::Clear => {
-            *draft = None;
+            // The multi-action window stays open and goes on collecting into an empty draft.
+            if let Some(actions) = draft {
+                actions.clear();
+            }
             link.clear_bar_action(slot);
             link.assign_spell_slot(slot, None)
         }

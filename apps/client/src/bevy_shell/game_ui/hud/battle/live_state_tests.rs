@@ -431,6 +431,15 @@ fn actor_live_refusal(follow: bool, refusal: &'static str) -> TestResult {
                 for empty in EMPTY {
                     assert!(!has_text(app.world_mut(), empty), "{empty}");
                 }
+                // The next round asks only for what has its answer.
+                until(&mut app, "both answers", |world| {
+                    world
+                        .get_non_send::<HostOwner>()
+                        .and_then(|owner| owner.play.as_ref())
+                        .map(|play| play.link.actor_live_state())
+                        .is_some_and(|state| !state.follow_pending && !state.shield_pending)
+                })
+                .await?;
 
                 app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs(2)));
                 app.update();

@@ -142,6 +142,13 @@ fn select_all_marks_every_line_and_ctrl_c_copies_them() -> TestResult {
         let copied = copy_marked(&mut client)?;
         assert!(copied.contains(FIRST) && copied.contains(SECOND));
         assert!(copied.contains('\n'));
+
+        // The menu's Copy takes the same lines, whichever of them was clicked.
+        client.app.world_mut().resource_mut::<Copied>().0.clear();
+        pick(&mut client, SECOND, "Copy")?;
+        client.wait("the lines copied by the menu", |app| {
+            app.world().resource::<Copied>().0 == copied
+        })?;
         Ok(())
     })
 }

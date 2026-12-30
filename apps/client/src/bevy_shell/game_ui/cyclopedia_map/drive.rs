@@ -147,7 +147,7 @@ pub(super) fn donate(
     let (Some(donation), Some(view), Some(play)) = (state.donate, state.view, &owner.play) else {
         return;
     };
-    if !guard.allows(view.amount) || owner.modal_active() {
+    if !guard.allows(view.amount) || owner.input_locked() {
         state.donate = None;
         return;
     }

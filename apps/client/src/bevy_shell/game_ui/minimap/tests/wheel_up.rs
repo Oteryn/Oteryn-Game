@@ -73,7 +73,7 @@ fn the_wheel_zooms_close_enough_to_see_single_tiles() -> TestResult {
         (78, 34, (101, 200, 7)),
         (45, 66, (99, 201, 7)),
     ] {
-        assert_eq!(view.minimap_marker_edit_position(x, y), Some(tile));
+        assert_eq!(view.minimap_position(x, y), Some(tile));
     }
     Ok(())
 }

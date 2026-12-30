@@ -335,7 +335,7 @@ pub(super) fn hint(
     let target = tips
         .iter()
         .find(|(.., hovered)| hovered.get())
-        .filter(|_| prefs.tooltips_enabled && !owner.modal_active());
+        .filter(|_| prefs.tooltips_enabled && !owner.input_locked());
     let over = target.map(|(entity, ..)| entity);
     if dwell.over.map(|(entity, _)| entity) != over {
         dwell.over = over.map(|entity| (entity, time.elapsed()));

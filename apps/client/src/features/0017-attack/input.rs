@@ -66,7 +66,7 @@ impl crate::play::PlayView {
         if taken {
             return None;
         }
-        self.scene.actor_leaving(tile)
+        self.scene.actor_leaving(tile, self.floor)
     }
 
     #[cfg(bevy_shell)]
@@ -143,7 +143,7 @@ impl PlayLink {
         } else {
             PlayCommand::Combat(CombatCommand::Attack(target))
         };
-        oteryn_client_ui::target_move::cancel(&mut mailbox.target_walk);
+        mailbox.replace_walk();
         let sent = self.commands.send(command).is_ok();
         if sent {
             mailbox.battle.sending(if attacking {
@@ -191,8 +191,15 @@ impl PlayLink {
 impl crate::play::mailbox::Mailbox {
     pub(in crate::play) fn cancel_walk_for_combat(&mut self, command: CombatCommand) {
         if matches!(command, CombatCommand::Attack(_) | CombatCommand::Stop) {
-            oteryn_client_ui::target_move::cancel(&mut self.target_walk);
+            self.replace_walk();
         }
+    }
+
+    /// The player's newer action ends the walk that was asked for before it, and the walks that
+    /// the view still holds back.
+    fn replace_walk(&mut self) {
+        oteryn_client_ui::target_move::cancel(&mut self.target_walk);
+        self.held_walks_replaced = true;
     }
 }
 

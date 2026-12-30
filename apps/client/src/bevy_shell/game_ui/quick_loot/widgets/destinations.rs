@@ -409,7 +409,7 @@ fn choose(
     if !guard.allows(event.entity)
         || *key != picker.key
         || key.generation != owner.generation()
-        || owner.modal_active()
+        || owner.input_locked()
         || play.view.gameplay_input_blocked(&play.link)
         || play.link.quick_loot_panel() != *panel
         || panel.pending.is_some()

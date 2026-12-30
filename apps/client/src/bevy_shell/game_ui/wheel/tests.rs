@@ -507,7 +507,11 @@ fn wheel_shortcut_and_stale_controls_are_fenced() -> TestResult {
     step(&mut app, 14, ADD)?;
     assert_eq!(panel(&app)?.points[14], 11);
     app.update();
-    app.world_mut().non_send_mut::<HostOwner>().open_graphics();
+    let _dialog = {
+        let owner = app.world().non_send::<HostOwner>();
+        let play = owner.play.as_ref().ok_or("play")?;
+        play.link.bevy_server_modal_fixture()
+    };
     step(&mut app, 14, ADD)?;
     click(&mut app, 14, PointerButton::Secondary)?;
     assert_eq!(panel(&app)?.points[14], 11);

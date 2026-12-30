@@ -139,7 +139,7 @@ fn escape(
     if !keys
         .as_ref()
         .is_some_and(|keys| keys.just_pressed(KeyCode::Escape))
-        || owner.modal_active()
+        || owner.input_locked()
         || state.generation != owner.generation()
         || !state.root.is_some_and(|root| guard.allows(root))
     {
@@ -361,7 +361,7 @@ fn activate(
 fn perform(owner: &HostOwner, state: &mut State, control: &Control) {
     if control.generation != owner.generation()
         || control.serial != state.serial
-        || owner.modal_active()
+        || owner.input_locked()
         || owner.phase != Phase::Playing
     {
         return;

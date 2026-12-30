@@ -865,7 +865,7 @@ fn filter_activate(
     mut commands: Commands,
     skins: Res<Skins>,
 ) {
-    if !guard.allows(event.entity) || owner.modal_active() {
+    if !guard.allows(event.entity) || owner.input_locked() {
         return;
     }
     let Ok(control) = controls.get(event.entity) else {

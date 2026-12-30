@@ -66,7 +66,7 @@ pub(super) fn advance(
     let Some(play) = owner
         .play
         .as_ref()
-        .filter(|_| idle(panel) && !owner.modal_active())
+        .filter(|_| idle(panel) && !owner.input_locked())
     else {
         return false;
     };

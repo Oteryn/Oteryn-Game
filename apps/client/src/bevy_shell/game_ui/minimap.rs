@@ -305,6 +305,7 @@ fn click(
         return;
     }
     focus.clear();
+    play.view.drop_replaced_walks(&play.link);
     play.view.minimap_click(
         f64::from(point.x) * f64::from(SIZE.x),
         f64::from(point.y) * f64::from(SIZE.y),

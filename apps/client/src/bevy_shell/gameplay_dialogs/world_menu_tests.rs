@@ -453,9 +453,17 @@ fn the_menu_keeps_its_entries_while_the_last_use_waits_for_the_server() -> TestR
 fn the_own_character_offers_the_prey_window_and_sharing_before_leaving() -> TestResult {
     scenario(|| {
         let own = actor(EntityKind::Player, entity(1), "Self", [100, 100]);
-        let mut client = client(SIZES[0], vec![own], |owner, outbox| {
+        // As a session tells it: the own character is no creature around the player.
+        let mut client = client(SIZES[0], Vec::new(), |owner, outbox| {
             let play = owner.play.as_mut().ok_or("play")?;
             play.view.set_own_identity([1; 16]);
+            play.view
+                .set_presentations(vec![oteryn_session::VisibleAppearance {
+                    entity: own,
+                    look: None,
+                    light: None,
+                    forge_stacks: None,
+                }])?;
             outbox.bevy_prey_initialize(true);
             party_of(owner, outbox, &["Self", "Friend"])
         })?;
@@ -464,6 +472,7 @@ fn the_own_character_offers_the_prey_window_and_sharing_before_leaving() -> Test
         let at = |caption: &str| rows.iter().position(|row| row == caption);
         assert!(at("Enable Shared Experience").is_some(), "{rows:?}");
         assert!(at("Enable Shared Experience") < at("Leave Party"));
+        assert!(at("Copy Name").is_some(), "{rows:?}");
         client.choose("Prey Dialog")?;
         assert!(client.link()?.prey_panel().open);
         Ok(())

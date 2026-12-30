@@ -370,7 +370,7 @@ fn perform(
         return;
     };
     if owner.phase != Phase::Playing
-        || owner.modal_active()
+        || owner.input_locked()
         || owner.generation() != state.generation
     {
         return;

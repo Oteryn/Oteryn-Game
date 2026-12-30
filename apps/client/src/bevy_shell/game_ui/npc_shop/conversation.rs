@@ -58,7 +58,7 @@ fn escape(
     mut state: ResMut<State>,
 ) {
     if !keys.is_some_and(|keys| keys.just_pressed(KeyCode::Escape))
-        || owner.modal_active()
+        || owner.input_locked()
         || !panels.iter().any(|panel| guard.allows(panel))
     {
         return;
@@ -80,7 +80,7 @@ fn set_text(editor: &mut EditableText, value: &str) {
     editor.queue_edit(bevy::text::TextEdit::TextEnd(false));
 }
 fn current(owner: &HostOwner, generation: u64, actor: EntityRef) -> Option<DialoguePanel> {
-    if owner.generation() != generation || owner.modal_active() {
+    if owner.generation() != generation || owner.input_locked() {
         return None;
     }
     let panel = owner.play.as_ref()?.link.npc_dialogue_panel();

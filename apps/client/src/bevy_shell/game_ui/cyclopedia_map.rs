@@ -252,7 +252,7 @@ fn keyboard(
     guard: ModalGuard,
 ) {
     if owner.phase == Phase::Playing
-        && !owner.modal_active()
+        && !owner.input_locked()
         && let Some(play) = &owner.play
         && let Some(view) = &state.view
         && guard.allows(view.overlay)
@@ -299,7 +299,7 @@ fn follow(
 /// Whether a control of the tab may act now.
 fn ready(owner: &HostOwner, state: &State, guard: &ModalGuard, entity: Entity) -> bool {
     owner.phase == Phase::Playing
-        && !owner.modal_active()
+        && !owner.input_locked()
         && state.view.is_some()
         && state.generation == owner.generation()
         && guard.allows(entity)
@@ -519,7 +519,10 @@ fn clicked(
         return;
     }
     match event.button {
-        PointerButton::Primary => play.view.map_walk(at),
+        PointerButton::Primary => {
+            play.view.drop_replaced_walks(&play.link);
+            play.view.map_walk(at);
+        }
         PointerButton::Secondary => {
             if let Some(binding) = play.view.minimap_marker_edit_binding(at) {
                 play.view.request_minimap_marker_edit(at, binding);

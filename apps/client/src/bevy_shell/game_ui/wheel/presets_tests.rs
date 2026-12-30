@@ -144,7 +144,7 @@ fn wheel_preset_edits_survive_preview_and_stale_actions_are_fenced() -> TestResu
     assert!(!link.wheel_preset_bound(&expected, 3, [String::new(), String::new()]));
     assert_eq!(link.wheel_panel(), changed);
     app.update();
-    app.world_mut().non_send_mut::<HostOwner>().open_graphics();
+    let _dialog = self::link(&app)?.bevy_server_modal_fixture();
     act(&mut app, Action::Export)?;
     assert!(app.world().resource::<State>().dialog.is_none());
     Ok(())

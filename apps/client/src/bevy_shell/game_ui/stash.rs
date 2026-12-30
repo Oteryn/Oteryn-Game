@@ -104,7 +104,7 @@ pub(super) fn install(app: &mut App) {
         );
 }
 fn valid(owner: &HostOwner, state: &State) -> bool {
-    !owner.modal_active()
+    !owner.input_locked()
         && owner.generation() == state.generation
         && owner.play.as_ref().is_some_and(|play| {
             !play.view.gameplay_input_blocked(&play.link)
@@ -114,7 +114,7 @@ fn valid(owner: &HostOwner, state: &State) -> bool {
 fn perform(owner: &HostOwner, state: &mut State, kind: Kind) {
     if matches!(kind, Kind::Previous | Kind::Next) {
         if state.amount.is_none()
-            && !owner.modal_active()
+            && !owner.input_locked()
             && owner.generation() == state.generation
             && let (Some(play), Some(displayed)) = (&owner.play, &state.panel)
             && !play.view.gameplay_input_blocked(&play.link)
@@ -493,7 +493,7 @@ fn auto_confirm(owner: &HostOwner, panel: &mut Option<StashPanel>) {
     }
     if owner.settings.preferences.gameplay.confirm_stow_container {
         play.link.stash_container_prompt(quoted);
-    } else if !owner.modal_active() && !play.view.gameplay_input_blocked(&play.link) {
+    } else if !owner.input_locked() && !play.view.gameplay_input_blocked(&play.link) {
         play.link
             .stash_container_request(quoted, ContainerRequest::Confirm { preview: id });
     } else {
@@ -540,7 +540,7 @@ fn project(
     fields: Query<(Entity, &EditableText, Has<Search>), StashFields>,
     held: Query<(), (With<Control>, With<Pressed>)>,
 ) {
-    if !owner.modal_active()
+    if !owner.input_locked()
         && let Some(play) = &owner.play
         && !play.view.gameplay_input_blocked(&play.link)
     {

@@ -26,7 +26,7 @@ pub(super) fn project_tools(
         || state
             .request
             .is_some_and(|request| request.generation != owner.generation())
-        || (!owner.modal_active()
+        || (!owner.input_locked()
             && state.root.is_some_and(|root| guard.allows(root))
             && keys
                 .as_ref()

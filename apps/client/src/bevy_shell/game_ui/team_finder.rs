@@ -248,7 +248,7 @@ fn perform(
         return false;
     };
     if owner.phase != Phase::Playing
-        || owner.modal_active()
+        || owner.input_locked()
         || owner.generation() != *generation
         || control.key != state.key
     {
@@ -276,7 +276,7 @@ fn activate(
     }
     if let Ok((control, false)) = controls.get(event.entity) {
         state.pending_editor_action = None;
-        if control.key != state.key || owner.modal_active() {
+        if control.key != state.key || owner.input_locked() {
             return;
         }
         if waiting_for_editor(control, &fields) {

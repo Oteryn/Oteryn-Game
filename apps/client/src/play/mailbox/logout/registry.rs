@@ -327,6 +327,7 @@ impl ExchangeRegistry {
         }
         crate::play::activity_scope::settle_commands(mailbox);
         super::unsent::drop_waiting_clicks(mailbox);
+        mailbox.drop_queued_actions();
         if !owned.contains(&ExchangeSlot::ItemMove) {
             mailbox.item_movement.pending = false;
             mailbox.containers.bulk = Default::default();

@@ -29,7 +29,7 @@ fn waiting(pending: &Pending, fields: &Editors) -> Option<bool> {
 fn current(owner: &HostOwner, state: &State, pending: &Pending) -> bool {
     if owner.generation() != pending.action.generation
         || state.generation != Some(pending.action.generation)
-        || owner.modal_active()
+        || owner.input_locked()
         || state.side != pending.side
         || state.selection != Some(pending.quote)
     {

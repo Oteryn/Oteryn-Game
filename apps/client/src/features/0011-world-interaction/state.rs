@@ -30,6 +30,28 @@ impl PlayView {
         }
         item.and_then(item_target)
     }
+
+    /// The own character on `tile`. The session keeps it out of the creatures around it, so it is
+    /// known by its own appearance only.
+    #[cfg(bevy_shell)]
+    pub(crate) fn own_context_creature(
+        &self,
+        tile: TileCoord,
+    ) -> Option<(oteryn_session::EntityRef, Option<String>)> {
+        let own = self.scene.own_identity()?;
+        let entry = self
+            .appearances
+            .iter()
+            .find(|entry| tile == self.own && entry.entity.entity.identity == own)?;
+        let name = entry
+            .entity
+            .display_name
+            .as_ref()
+            .and_then(|name| name.as_str().ok())
+            .filter(|name| !name.is_empty())
+            .map(str::to_owned);
+        Some((entry.entity.entity, name))
+    }
 }
 
 /// The identity of an item on the map, if the server gave it one.

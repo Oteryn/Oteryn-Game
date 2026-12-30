@@ -374,15 +374,18 @@ fn checkbox(
     commands.entity(entity).add_children(&[indicator, text]);
     entity
 }
+/// The page, the picked key binding, the search text, the help topic and the preset to remove.
+type Shown<'a> = (
+    Page,
+    Option<&'static str>,
+    &'a str,
+    Option<&'a (crate::play::help::Topic, String)>,
+    Option<&'a str>,
+);
 pub(super) fn page(
     commands: &mut Commands,
     parent: Entity,
-    (page, binding, search, help): (
-        Page,
-        Option<&'static str>,
-        &str,
-        Option<&(crate::play::help::Topic, String)>,
-    ),
+    (page, binding, search, help, removing): Shown<'_>,
     skins: &Skins,
     checks: &CheckSkins,
     draft: &crate::play::ReferencePreferences,
@@ -421,7 +424,7 @@ pub(super) fn page(
         crate::bevy_shell::diagnostics::options_section(commands, parent, skins);
     }
     if page.edits_hotkey_set() {
-        super::profiles::build(commands, parent, skins, draft);
+        super::profiles::build(commands, parent, skins, draft, removing);
     }
     if page.lists_bindings() {
         let action_bar = page == Page::ActionBarHotkeys;

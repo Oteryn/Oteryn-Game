@@ -14,6 +14,8 @@ struct State {
     hint_pending: bool,
     polled_backpack: Option<oteryn_session::ItemHandle>,
     preview: Option<u8>,
+    /// The confirmed choice and its name until the server has answered it.
+    submitted: Option<(u8, String)>,
     panel: Option<Entity>,
     rendered: Option<VocationPanel>,
 }
@@ -28,8 +30,10 @@ struct Choice {
 struct RetryOffer(u64);
 
 pub(super) fn install(app: &mut App) {
-    app.init_resource::<State>()
-        .add_systems(Update, project.after(super::super::project));
+    app.init_resource::<State>().add_systems(
+        Update,
+        (project, take_preset).chain().after(super::super::project),
+    );
 }
 fn project(
     mut commands: Commands,
@@ -246,6 +250,28 @@ fn retry_offer(
     }
 }
 
+/// The hotkey preset follows only a choice that the server has taken.
+fn take_preset(mut owner: NonSendMut<HostOwner>, mut state: ResMut<State>) {
+    if state.submitted.is_none() {
+        return;
+    }
+    let panel = owner
+        .play
+        .as_ref()
+        .map(|play| play.link.tutorial_vocation_panel());
+    if panel.as_ref().is_some_and(|panel| panel.pending) {
+        return;
+    }
+    let chosen = panel
+        .and_then(|panel| panel.observation)
+        .map_or(0, |observation| observation.chosen);
+    if let Some((id, name)) = state.submitted.take()
+        && id == chosen
+    {
+        select_preset(&mut owner, &name);
+    }
+}
+
 /// The player's hotkey preset named after the vocation comes with the choice.
 fn select_preset(owner: &mut HostOwner, vocation: &str) {
     let mut preferences = owner.settings.preferences.clone();
@@ -260,7 +286,7 @@ fn select_preset(owner: &mut HostOwner, vocation: &str) {
 fn activate(
     event: On<Activate>,
     buttons: Query<&Choice>,
-    mut owner: NonSendMut<HostOwner>,
+    owner: NonSend<HostOwner>,
     guard: ModalGuard,
     mut state: ResMut<State>,
 ) {
@@ -275,11 +301,10 @@ fn activate(
             if state.preview.take() == Some(choice.id) {
                 let panel = play.link.tutorial_vocation_panel();
                 play.link.tutorial_vocation_request(Some(choice.id));
-                if let Some((_, name)) =
-                    choices(&panel).into_iter().find(|(id, _)| *id == choice.id)
-                {
-                    select_preset(&mut owner, name);
-                }
+                state.submitted = choices(&panel)
+                    .into_iter()
+                    .find(|(id, _)| *id == choice.id)
+                    .map(|(id, name)| (id, name.to_string()));
             }
         } else {
             state.preview = Some(choice.id);
@@ -545,9 +570,26 @@ mod tests {
             return Err("vocation command".into());
         };
         assert_eq!(command.payload, [4]);
-        let owner = app.world().non_send::<HostOwner>();
+        let preset = |app: &App| {
+            let owner = app.world().non_send::<HostOwner>();
+            owner.settings.preferences.hotkey_contexts.selected.clone()
+        };
+        app.update();
+        assert_eq!(preset(&app), "Default", "the server has not answered");
+        let taken = oteryn_session::tutorial_vocation::Observation {
+            offered: false,
+            chosen: 4,
+        };
+        outbox.bevy_tutorial_vocation_result(&oteryn_session::GatedCommandResult {
+            command_id: 2,
+            server_sequence: 2,
+            status: oteryn_session::CommandStatus::Accepted,
+            payload: taken.encode().ok_or("choice")?,
+        });
+        app.update();
         assert_eq!(
-            owner.settings.preferences.hotkey_contexts.selected, "Paladin",
+            preset(&app),
+            "Paladin",
             "the preset named after the vocation comes with it"
         );
         Ok(())

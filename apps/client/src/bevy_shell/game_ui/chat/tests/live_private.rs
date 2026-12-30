@@ -285,3 +285,45 @@ fn a_starred_name_sends_a_private_message_to_that_player_and_keeps_the_name() ->
         Ok(())
     })
 }
+
+/// The text field belongs to the selected tab: a refused private line never becomes a draft of
+/// Local Chat, where the next Enter would say it aloud.
+#[test]
+fn a_refused_private_line_does_not_return_to_local_chat() -> TestResult {
+    scenario(|| {
+        let refuse = |live: &mut Live, id: u64| -> TestResult {
+            let intent = chat::encode_chat_intent(&ChatIntent::Private {
+                recipient_name: "Ally".into(),
+                text: "secret".into(),
+            })
+            .map_err(|error| format!("{error:?}"))?;
+            live.server
+                .command(id, chat::COMMAND_TYPE_CHAT_INTENT, &intent)?;
+            let refused = chat::encode_chat_intent_result(&ChatIntentResult {
+                disposition: ChatDisposition::Rejected,
+                wait_seconds: 0,
+            })
+            .map_err(|error| format!("{error:?}"))?;
+            live.server.accept(id, &refused)?;
+            live.client.wait("the answer", |app| {
+                app.world().resource::<ChatState>().awaiting.is_empty()
+            })
+        };
+        let mut live = console(SIZES[0])?;
+        deliver(&mut live, 1, from_ally("psst")?)?;
+        live.client
+            .wait("the ally's tab", |app| tab(app, &ally()).is_some())?;
+        for (id, stays) in [(1, true), (2, false)] {
+            live.client
+                .click("the ally's tab", |app| tab(app, &ally()))?;
+            say(&mut live, if stays { "secret" } else { "" })?;
+            if !stays {
+                live.client.click("Local Chat", |app| tab(app, &LOCAL))?;
+            }
+            refuse(&mut live, id)?;
+            let text = composer(&mut live.client.app).map(|(_, text)| text);
+            assert_eq!(text.as_deref(), Some(if stays { "secret" } else { "" }));
+        }
+        Ok(())
+    })
+}

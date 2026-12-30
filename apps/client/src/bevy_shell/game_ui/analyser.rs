@@ -48,7 +48,7 @@ fn refresh(
     owner: NonSend<HostOwner>,
     displayed: Res<DisplayedBossPage>,
 ) {
-    if !guard.allows(event.entity) || owner.modal_active() {
+    if !guard.allows(event.entity) || owner.input_locked() {
         return;
     }
     let Ok(control) = controls.get(event.entity) else {
@@ -168,7 +168,7 @@ fn configure(
     owner: NonSend<HostOwner>,
     mut pending: ResMut<ConfigPending>,
 ) {
-    if !guard.allows(event.entity) || owner.modal_active() {
+    if !guard.allows(event.entity) || owner.input_locked() {
         return;
     }
     let Ok(control) = controls.get(event.entity) else {
@@ -195,7 +195,7 @@ fn finish_configuration(
     while let Some((entity, generation, tool, kind)) = pending.0.pop_front() {
         let panel = play.link.analyser_panel();
         if generation != owner.generation()
-            || owner.modal_active()
+            || owner.input_locked()
             || !guard.allows(entity)
             || !panel.open
             || !panel.open_tools.contains(&tool)
@@ -365,7 +365,7 @@ pub(super) fn install(app: &mut App) {
     tracker::install(app);
 }
 pub(super) fn open(owner: &HostOwner, tool: Tool) {
-    if owner.modal_active() {
+    if owner.input_locked() {
         return;
     }
     if let Some(play) = &owner.play
@@ -382,7 +382,7 @@ fn activate(
     guard: ModalGuard,
     owner: NonSend<HostOwner>,
 ) {
-    if !guard.allows(event.entity) || owner.modal_active() {
+    if !guard.allows(event.entity) || owner.input_locked() {
         return;
     }
     let Ok(control) = controls.get(event.entity) else {
@@ -428,7 +428,7 @@ fn keyboard(
     }
     // Escape closes the front window before an analyser of the sidebar.
     if escape
-        && !owner.modal_active()
+        && !owner.input_locked()
         && guard.allows_focus(None)
         && overlays.iter().any(|(overlay, tool)| {
             let mut entity = focus.get();

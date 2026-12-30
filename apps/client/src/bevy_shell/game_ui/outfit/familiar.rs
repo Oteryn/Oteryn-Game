@@ -88,6 +88,9 @@ impl State {
 }
 
 impl Editor {
+    pub(super) fn confirming(&self) -> bool {
+        self.confirming
+    }
     /// The name in the window's familiar row.
     pub(super) fn chosen(&self) -> Option<String> {
         self.draft.as_deref().map(appearance_name)

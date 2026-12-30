@@ -37,7 +37,7 @@ pub(super) fn project(
         }
         commands.entity(entity).despawn();
     }
-    let Some(dialog) = due.filter(|_| !owner.modal_active()) else {
+    let Some(dialog) = due.filter(|_| !owner.input_locked()) else {
         return;
     };
     let root = commands
@@ -97,7 +97,7 @@ pub(super) fn project(
         .with_child(source::button_caption(tr!("Close"), skins.font.clone()))
         .observe(
             move |event: On<Activate>, owner: NonSend<HostOwner>, guard: ModalGuard| {
-                if !owner.modal_active() && guard.allows(event.entity) {
+                if !owner.input_locked() && guard.allows(event.entity) {
                     dialog.dismiss(&owner);
                 }
             },
