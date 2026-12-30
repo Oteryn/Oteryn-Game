@@ -2844,7 +2844,10 @@ pub(super) fn verify_harmony_evidence(
     // The server writes the line only for a multiplied roll. Without a charge the hit has none, and
     // a line that is there failed the exact multiplier above.
     if !seen && charges > 0 {
-        return Err(format!("C12 missing Harmony evidence: {marker}").into());
+        return Err(format!(
+            "C12 missing Harmony evidence: {marker}charges={charges} base={damage:?}"
+        )
+        .into());
     }
     Ok(())
 }

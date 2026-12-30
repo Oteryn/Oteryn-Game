@@ -2,6 +2,7 @@
 
 These checks deliberately do not claim to execute a native player journey.
 """
+import re
 import unittest
 from pathlib import Path
 
@@ -12,25 +13,54 @@ USE_COUNTS = {
     "client_row_i09": 2, "client_row_i11": 2, "client_row_i12": 1,
     "client_row_m06": 1, "client_row_m07": 1, "client_row_m08": 1,
     "client_row_w19a": 1,
-    "full_row_g08": 1, "full_row_g09": 1, "full_row_g36": 1,
+    "full_row_g08": 1, "full_row_g09": 1, "full_row_g36": 3,
     "full_row_i10": 1,
     "full_row_i11": 4,  # Millstone, mixing helper, baking, and oven refusal.
-    "full_row_i14": 2,  # Missing-variant hotkey and keg refill.
+    "full_row_i14": 3,  # Missing-variant hotkey and keg refill.
     "full_row_m06": 1, "full_row_m08": 2, "full_row_m09": 1,
-    "full_row_w07": 1, "full_row_w09": 1, "full_row_w19a": 1,
-    "full_row_w19b": 1, "full_row_w19d": 1, "full_row_w19e": 1,
+    "full_row_w07": 6, "full_row_w09": 6, "full_row_w19a": 1,
+    "full_row_w19b": 5, "full_row_w19d": 2, "full_row_w19e": 4,
     "q01_native_item_use": 3,  # M09.client drives its coin and fishing uses through this module.
 }
+
+# The session owner itself, and the shared helpers that send through it.
+SHARED_USE_HELPERS = {
+    "character_prep": ("use_item_unless_busy", "use_payload_unless_busy"),
+    "full_row_w19b": ("use_settled",),
+}
+USE_CALLS = (
+    r"\.world_context_use\(",
+    r"\bcharacter_prep::use_(?:item|payload)_unless_busy\(",
+    r"(?<!fn )(?<![\w.])use_(?:item|settled|core_on_obelisk|exit)\(",
+)
 
 
 class RowCommandRoutes(unittest.TestCase):
     def test_all_reviewed_use_calls_use_the_core_session_owner(self):
-        self.assertEqual(sum(USE_COUNTS.values()), 32)
+        self.assertEqual(sum(USE_COUNTS.values()), 53)
         for name, count in USE_COUNTS.items():
             with self.subTest(row=name):
                 source = (PHASES / f"{name}.rs").read_text()
-                self.assertEqual(source.count(".world_context_use("), count)
-                self.assertNotRegex(source, r"gated_command\(\s*(?:\w+::)*CAPABILITY_ITEM_USE_V1")
+                self.assertEqual(sum(len(re.findall(call, source)) for call in USE_CALLS), count)
+                self.assertNotRegex(source, r"(?:gated_command|settled_reply)\(\s*(?:\w+::)*CAPABILITY_ITEM_USE_V1")
+
+    def test_shared_use_helpers_send_through_the_core_session_owner(self):
+        for name, helpers in SHARED_USE_HELPERS.items():
+            source = (PHASES / f"{name}.rs").read_text()
+            for helper in helpers:
+                with self.subTest(helper=helper):
+                    body = source.split(f"fn {helper}(", 1)[1].split("\n}\n", 1)[0]
+                    self.assertEqual(body.count(".world_context_use("), 1)
+                    self.assertNotIn("CAPABILITY_ITEM_USE_V1", body)
+        for name, helper in (
+            ("full_row_w19b", "use_item"),
+            ("full_row_w07", "use_core_on_obelisk"),
+            ("full_row_w07", "use_exit"),
+        ):
+            with self.subTest(helper=helper):
+                source = (PHASES / f"{name}.rs").read_text()
+                body = source.split(f"fn {helper}(", 1)[1].split("\n}\n", 1)[0]
+                self.assertEqual(body.count("use_settled("), 1)
 
     def test_m09_capture_uses_only_the_shared_native_item_use_journeys(self):
         source = (PHASES / "client_row_m09.rs").read_text()
@@ -42,14 +72,14 @@ class RowCommandRoutes(unittest.TestCase):
     def test_both_bed_calls_use_capability_11(self):
         for name in ("client_row_s07", "full_row_s07"):
             source = (PHASES / f"{name}.rs").read_text()
-            self.assertRegex(source, r"gated_command\(\s*(?:\w+::)*CAPABILITY_WORLD_INTERACTION_V1,\s*COMMAND_TYPE_BED_SLEEP_INTENT")
+            self.assertRegex(source, r"(?:gated_command|settled_reply)\(\s*(?:\w+::)*CAPABILITY_WORLD_INTERACTION_V1,\s*COMMAND_TYPE_BED_SLEEP_INTENT")
             self.assertNotIn("CAPABILITY_ITEM_USE_V1", source)
 
     def test_core_achievements_are_not_sent_as_capability_zero(self):
         for name in ("client_row_p11", "full_row_p11"):
             with self.subTest(row=name):
                 source = (PHASES / f"{name}.rs").read_text()
-                self.assertNotRegex(source, r"gated_command\(\s*0,")
+                self.assertNotRegex(source, r"(?:gated_command|settled_reply)\(\s*0,")
                 self.assertIn(".account_achievements(", source)
                 self.assertIn("decode_account_achievements_query(&[0x08])", source)
                 self.assertIn("next_command_id()", source)
@@ -60,13 +90,13 @@ class RowCommandRoutes(unittest.TestCase):
             with self.subTest(row=name):
                 source = (PHASES / f"{name}.rs").read_text()
                 probe = (
-                    r"\.gated_command\((?:wire::)?CAPABILITY_SERVER_SAVE_COUNTDOWN_V1, 1, &\[\]\)"
+                    r"\.settled_reply\((?:wire::)?CAPABILITY_SERVER_SAVE_COUNTDOWN_V1, 1, &\[\]\)"
                     r"\s*\.await"
                 )
                 self.assertRegex(source, r"let refusal =[^;]+" + probe + r";")
                 self.assertNotRegex(
                     source,
-                    r"gated_command\([^)]*CAPABILITY_SERVER_SAVE_COUNTDOWN_V1[^)]*\)\s*\.await\?",
+                    r"(?:gated_command|settled_reply)\([^)]*CAPABILITY_SERVER_SAVE_COUNTDOWN_V1[^)]*\)\s*\.await\?",
                 )
                 self.assertRegex(source, r"matches!\(refusal, Err\([^)]*SessionError::CapabilityNotSelected")
                 self.assertIn("client.next_command_id() != next_command", source)
