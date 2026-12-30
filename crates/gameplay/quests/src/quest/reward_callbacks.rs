@@ -672,6 +672,9 @@ pub struct RewardCallback {
     /// Sample the exact original fresh Ground corpse instead of a live creature.
     #[serde(default, skip_serializing_if = "is_false")]
     pub fresh_corpse: bool,
+    /// Additional original species for the same fresh-corpse action and receipt.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fresh_corpse_alternates: Vec<String>,
     pub keywords: Vec<String>,
     /// Earlier donor branches consume these words before this reward can match.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -1814,7 +1817,11 @@ pub fn reads_corpse_of(creature: &str) -> bool {
     embedded_callbacks().is_ok_and(|callbacks| {
         callbacks.iter().any(|callback| {
             (callback.fresh_corpse || callback.corpse_target.is_some())
-                && callback.creature_target.as_deref() == Some(creature)
+                && (callback.creature_target.as_deref() == Some(creature)
+                    || callback
+                        .fresh_corpse_alternates
+                        .iter()
+                        .any(|race| race == creature))
         })
     })
 }
@@ -2472,6 +2479,15 @@ fn validate_document_with_capacity(
                 .as_ref()
                 .is_some_and(|target| !target.valid(c))
             || (c.fresh_corpse && c.creature_target.is_none())
+            || (!c.fresh_corpse_alternates.is_empty()
+                && (!c.fresh_corpse
+                    || c.npc_tool_target().is_some()
+                    || c.fresh_corpse_alternates.len() > 4
+                    || c.fresh_corpse_alternates.iter().enumerate().any(|(i, race)| {
+                        !slug(race, "oteryn:creature.", b"_", 160)
+                            || Some(race) == c.creature_target.as_ref()
+                            || c.fresh_corpse_alternates[..i].contains(race)
+                    })))
             || (c.direct_corpse_use()
                 && (c.world_claim.is_some()
                     || c.corpse_target.is_some()

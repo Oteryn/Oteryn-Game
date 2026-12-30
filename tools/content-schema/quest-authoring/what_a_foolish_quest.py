@@ -428,6 +428,9 @@ def npc_callbacks():
             reply, carried_item=item(135)["item"], creature_target="oteryn:creature." + species,
             fresh_corpse=True, per_occurrence_mint=True,
             take=[item(135)], give=dict(item(filled), contents=[]))
+        if species == "quara_constrictor":
+            rows[-1]["fresh_corpse_alternates"] = ["oteryn:creature.quara_constrictor_scout"]
+            rows[-1]["sources"].append(SPOILER)
     for row in rows:
         if item(126)["item"] in [entry["item"] for entry in [*row["take"], row["give"] or {"item": None}]]:
             row["sources"] = [*row["sources"], FLASK]
