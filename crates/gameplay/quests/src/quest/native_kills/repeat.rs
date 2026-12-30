@@ -56,3 +56,21 @@ pub fn charges_at_death(boss: &str) -> bool {
 pub fn death_cooldown(key: &str) -> Option<&'static entry_cooldowns::EntryCooldown> {
     entry_cooldowns::of_boss(&for_transition(key)?.boss)
 }
+
+#[test]
+fn repeat_win_is_still_active_after_permanent_credit() -> Result<(), String> {
+    for (key, rule) in &table::get().repeat {
+        let counter = super::counter(key).ok_or("missing counter")?;
+        let tracks = [(counter.track.to_owned(), counter.maximum)]
+            .into_iter()
+            .collect();
+        assert!(super::active_encounter(&tracks).contains(key));
+        assert!(!super::active(&tracks).contains(key));
+        assert_eq!(
+            death_cooldown(key).map(|row| row.boss_key),
+            Some(rule.boss.as_str())
+        );
+        assert_eq!(counter.transition().effects.len(), 1 + rule.reset.len());
+    }
+    Ok(())
+}

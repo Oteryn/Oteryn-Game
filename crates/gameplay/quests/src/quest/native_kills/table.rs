@@ -186,7 +186,12 @@ fn loaded() -> &'static Result<Table, String> {
 
 /// The lookups cannot report an invalid document, so the loader refuses it first.
 pub(in crate::quest) fn check() -> Result<(), String> {
-    loaded().as_ref().map(|_| ()).map_err(Clone::clone)
+    for (_, repeat) in &loaded().as_ref().map_err(Clone::clone)?.repeat {
+        if crate::quest::entry_cooldowns::of_boss(&repeat.boss).is_none() {
+            return Err(format!("missing room cooldown for {}", repeat.boss));
+        }
+    }
+    Ok(())
 }
 
 pub(super) fn get() -> &'static Table {
