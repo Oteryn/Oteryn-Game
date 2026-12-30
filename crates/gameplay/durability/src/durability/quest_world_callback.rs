@@ -22,6 +22,7 @@ mod selected_tool;
 mod skinning;
 mod tool_reads;
 mod vampire_coffin;
+mod written_input;
 pub(crate) use selected_tool::SelectedQuestTool;
 pub use selected_tool::{QuestWorldToolContext, SurveyUse};
 #[path = "quest_world_callback/survey.rs"]
@@ -1919,9 +1920,23 @@ pub(super) async fn consume_npc_inputs(
             replacement: None,
         };
         lock_location(tx, &input).await?;
-        let plain:bool=sqlx::query_scalar("SELECT NOT (EXISTS(SELECT 1 FROM game_item_keys WHERE item_instance_id=$1::uuid) OR EXISTS(SELECT 1 FROM game_item_active_timed_states WHERE item_instance_id=$1::uuid) OR EXISTS(SELECT 1 FROM game_item_texts WHERE item_instance_id=$1::uuid) OR EXISTS(SELECT 1 FROM game_item_imbuements WHERE item_instance_id=$1::uuid) OR EXISTS(SELECT 1 FROM game_item_container_entries WHERE parent_item_instance_id=$1::uuid) OR EXISTS(SELECT 1 FROM game_item_nested_entries WHERE parent_item_instance_id=$1::uuid))")
-            .bind(&input.item).fetch_one(&mut **tx).await?;
-        if !plain {
+        let source = written_input::source(&request.transition_key, &input);
+        let admissible: bool = sqlx::query_scalar(
+            "SELECT NOT (
+                EXISTS(SELECT 1 FROM game_item_keys WHERE item_instance_id=$1::uuid)
+                OR EXISTS(SELECT 1 FROM game_item_active_timed_states WHERE item_instance_id=$1::uuid)
+                OR (EXISTS(SELECT 1 FROM game_item_texts WHERE item_instance_id=$1::uuid)
+                    AND ($2::text IS NULL OR NOT game_quest_nested_text_matches(encode($3,'hex')::uuid,$1::uuid,$2)))
+                OR EXISTS(SELECT 1 FROM game_item_imbuements WHERE item_instance_id=$1::uuid)
+                OR EXISTS(SELECT 1 FROM game_item_container_entries WHERE parent_item_instance_id=$1::uuid)
+                OR EXISTS(SELECT 1 FROM game_item_nested_entries WHERE parent_item_instance_id=$1::uuid))",
+        )
+        .bind(&input.item)
+        .bind(source)
+        .bind(fence.character_id.as_bytes().as_slice())
+        .fetch_one(&mut **tx)
+        .await?;
+        if !admissible {
             return Ok(false);
         }
         *required -= count;
@@ -1934,7 +1949,16 @@ pub(super) async fn consume_npc_inputs(
         .fetch_one(&mut **tx)
         .await?;
     for input in inputs {
-        let proof=serde_json::to_vec(&serde_json::json!({"npc_program_digest":plan.program_digest,"selected_rules":plan.selected_rule_keys,"effects":plan.effects,"before":input.before,"location":input.location,"count":input.count})).map_err(|_|DurabilityError::InvalidStoredState)?;
+        let mut evidence = serde_json::json!({
+            "npc_program_digest": plan.program_digest, "selected_rules": plan.selected_rule_keys,
+            "effects": plan.effects, "before": input.before,
+            "location": input.location, "count": input.count
+        });
+        if let Some(source) = written_input::source(&request.transition_key, &input) {
+            evidence["authored_source"] = source.into();
+        }
+        let proof =
+            serde_json::to_vec(&evidence).map_err(|_| DurabilityError::InvalidStoredState)?;
         if proof.len() > 16384 {
             return Ok(false);
         }
@@ -2062,6 +2086,30 @@ pub(super) async fn completion_claims_are_current(
     fence: CurrentCharacterGameplayFence,
     callback: &Callback,
 ) -> Result<bool, DurabilityError> {
+    use oteryn_gameplay_content::content::visit_spawn;
+    if callback.key == visit_spawn::ENTRY
+        && !sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS (SELECT 1 FROM game_quest_callback_carried(encode($1,'hex')::uuid,encode($2,'hex')::uuid) c
+             JOIN game_item_instances i ON i.item_instance_id=c.item
+             WHERE i.lifecycle=1 AND i.quantity>0 AND i.definition_production_key=$3)",
+        )
+        .bind(fence.character_id.as_bytes().as_slice())
+        .bind(fence.runtime_scope.world_id().as_bytes().as_slice())
+        .bind(visit_spawn::REQUIRED_ITEM)
+        .fetch_one(&mut **tx)
+        .await?
+    {
+        return Ok(false);
+    }
+    if !super::reward_claim_mint::bundled_letters::allows_standalone(
+        tx,
+        fence.character_id,
+        &callback.key,
+    )
+    .await?
+    {
+        return Ok(false);
+    }
     let mut claimed_rewards = callback.effects.required_claimed_rewards.clone();
     if let Some(completion) = callback
         .effects

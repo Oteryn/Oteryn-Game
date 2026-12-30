@@ -1,5 +1,9 @@
 {
   "source": "Crystal spellbook.lua:54, Crystal svargrond_arena.lua:175-190 and item.cpp:3265-3269",
+  "readable_documents": [
+    ["oteryn:item.tibia.i2822", "definition-r1"],
+    ["oteryn:item.tibia.i2823", "definition-r1"]
+  ],
   "spellbook_item_ids": [
     3059,
     6120,

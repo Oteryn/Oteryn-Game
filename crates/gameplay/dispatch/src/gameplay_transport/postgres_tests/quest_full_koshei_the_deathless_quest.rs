@@ -102,6 +102,21 @@ async fn journey(admin: String) -> TestResult {
     owner.rooms = crate::gameplay_transport::SeamRooms::new(Some(&world_room), Some(&world_room));
     let catalogue = oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
         .map_err(debug)?;
+    // The final claim set can retain the exact prior hash even when the
+    // intermediate authored binding includes a corrected reply.
+    let prior = [
+        197, 201, 252, 19, 75, 150, 184, 183, 67, 137, 230, 212, 189, 89, 92, 39, 61, 138, 224,
+        141, 185, 178, 137, 117, 141, 14, 198, 90, 153, 80, 214, 190,
+    ];
+    assert!(
+        catalogue.catalogue().definition_hash(QUEST) == Some(prior)
+            || oteryn_gameplay_quests::quest::npc_rules::legacy_defaults(
+                catalogue.catalogue(),
+                QUEST,
+                &prior
+            )
+            .is_some()
+    );
     owner.quest_catalogue = Some(std::sync::Arc::new(catalogue.catalogue().clone()));
 
     let journal = oteryn_gameplay_quests::quest::log::loader::load_embedded_quest_log(&catalogue)?;
@@ -395,6 +410,7 @@ async fn commission(
 }
 
 async fn seal(
+    expired: [u8; 16],
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
 ) -> TestResult {
@@ -405,7 +421,10 @@ async fn seal(
         .await
         .visible_corpses()
         .into_iter()
-        .find(|corpse| corpse.item.production_key == "oteryn:item.tibia.i7535")
+        .find(|corpse| {
+            corpse.item.item_instance_id != expired
+                && corpse.item.production_key == "oteryn:item.tibia.i7535"
+        })
         .ok_or("the committed encounter kill must produce the fresh Koshei corpse")?;
     let index = owner
         .active_generation
@@ -641,6 +660,45 @@ async fn play(
             .await?;
     }
 
+    {
+        let mut runtime = owner.runtime.lock().await;
+        let sources = world
+            .activation_spawns(|key| {
+                let policy = runtime.companion_policy(key).ok()?;
+                Some((
+                    u64::try_from(policy.maximum_health).ok()?,
+                    policy.blocked_by_nearby_players,
+                ))
+            })
+            .ok_or("source Koshei spawn policy")?;
+        assert_eq!(
+            runtime
+                .begin_activation_spawn_sources(sources)
+                .map_err(debug)?,
+            1
+        );
+        let progress = runtime.realize_activation_spawn_window(0).map_err(debug)?;
+        assert_eq!((progress.realized, progress.remaining), (1, 0));
+        assert!(matches!(
+            runtime.spawn_point_creatures().as_slice(),
+            [(_, _, None)]
+        ));
+    }
+    move_to(owner, admitted, STAGING).await?;
+    assert_ne!(
+        use_object(owner, admitted, TOMB_STATUE, 1).await?,
+        UseDisposition::Committed
+    );
+    assert!(matches!(
+        owner
+            .runtime
+            .lock()
+            .await
+            .spawn_point_creatures()
+            .as_slice(),
+        [(_, _, None)]
+    ));
+    assert_eq!(State::read(h).await?, expected);
     commission(owner, admitted, h, &mut expected).await?;
     super::reward_journey_fixtures::assert_hidden_journal(owner, admitted, journal_index).await?;
 
@@ -677,31 +735,6 @@ async fn play(
     assert_eq!(State::read(h).await?, expected);
 
     super::questpc7_native_deaths_fixtures::prepare_native_hunter(owner, admitted).await?;
-    let native_boss = {
-        let mut runtime = owner.runtime.lock().await;
-        let sources = world
-            .activation_spawns(|key| {
-                let policy = runtime.companion_policy(key).ok()?;
-                Some((
-                    u64::try_from(policy.maximum_health).ok()?,
-                    policy.blocked_by_nearby_players,
-                ))
-            })
-            .ok_or("source Koshei spawn policy")?;
-        assert_eq!(
-            runtime
-                .begin_activation_spawn_sources(sources)
-                .map_err(debug)?,
-            1
-        );
-        let progress = runtime.realize_activation_spawn_window(0).map_err(debug)?;
-        assert_eq!((progress.realized, progress.remaining), (1, 0));
-        let points = runtime.spawn_point_creatures();
-        let [(_, _, Some(boss))] = points.as_slice() else {
-            return Err("one live Koshei from the shipped spawn table".into());
-        };
-        *boss
-    };
     let potion_fence = owner
         .current_quest_fence(admitted.game_session_id)
         .await
@@ -732,8 +765,38 @@ async fn play(
     expected.mission[2] = 1;
     let session = admitted.game_session_id;
     assert_eq!(State::read(h).await?, expected);
+    let first = owner.runtime.lock().await.spawn_point_creatures()[0]
+        .2
+        .ok_or("first visit")?;
+    let entry = super::koshei_the_deathless_journey_fixtures::callback()?;
+    let room = entry.effects.encounter.as_ref().ok_or("tomb room")?;
+    let [min, max] = room.areas().next().ok_or("tomb bounds")?;
+    let edge = (min.x..=max.x)
+        .find(|&x| {
+            walkable(owner, at(x, max.y, max.floor)) && walkable(owner, at(x, max.y + 1, max.floor))
+        })
+        .ok_or("walkable southern tomb exit")?;
+    move_to(owner, admitted, at(edge, max.y, max.floor)).await?;
+    let leaving = admitted.continuity.next_command_id;
+    step(owner, admitted, leaving, StepDirection::South).await?;
+    step(owner, admitted, leaving, StepDirection::South).await?;
+    {
+        let runtime = owner.runtime.lock().await;
+        assert!(!runtime.contains_live_creature(first));
+        assert!(runtime.spawn_point_creatures()[0].2.is_none());
+    }
+    assert_eq!(State::read(h).await?, expected);
+    move_to(owner, admitted, STAGING).await?;
+    assert_eq!(
+        use_object(owner, admitted, TOMB_STATUE, 1).await?,
+        UseDisposition::Committed
+    );
     let boss = {
         let runtime = owner.runtime.lock().await;
+        let native_boss = runtime.spawn_point_creatures()[0]
+            .2
+            .ok_or("unoccupied native point")?;
+        assert_ne!(native_boss, first);
         let visible = runtime.visible_entities();
         let mut matching = visible.creatures.into_iter().filter(|creature| {
             runtime.matches_live_creature_identity(creature.actor, CREATURE.as_bytes())
@@ -766,7 +829,107 @@ async fn play(
     expected.mission[3] = 1;
     assert_eq!(State::read(h).await?, expected);
 
-    seal(owner, admitted).await?;
+    use oteryn_protocol_oteryn::chat::{ChatLine, ChatSpeechMode};
+    owner
+        .states
+        .chat
+        .admit(session, "Visitor", owner.owner_now());
+    let taunts = || {
+        owner
+            .states
+            .chat
+            .drain(session)
+            .into_iter()
+            .filter(|line| {
+                matches!(line, ChatLine::Local {mode: ChatSpeechMode::MonsterSay, text, ..}
+            if text == "YOU FOOL! NOW DIE AND SERVE ME IN HELL!")
+            })
+            .count()
+    };
+    // Let the first body expire, then defeat the successor and seal only that body.
+    let expired = owner
+        .runtime
+        .lock()
+        .await
+        .visible_corpses()
+        .into_iter()
+        .find(|body| body.item.production_key == "oteryn:item.tibia.i7535")
+        .ok_or("first fresh corpse")?
+        .item
+        .item_instance_id;
+    owner.drain_corpse_deadlines().await;
+    assert!(
+        owner.runtime.lock().await.spawn_point_creatures()[0]
+            .2
+            .is_none()
+    );
+    assert_eq!(taunts(), 0, "fresh remains cannot trigger the expiry taunt");
+    let remaining: i64 = sqlx::query_scalar(
+        "SELECT greatest(0,expires_at_unix_ms-floor(extract(epoch FROM clock_timestamp())*1000)::bigint)
+         FROM game_spell_field_temporal_schedules
+         WHERE item_instance_id=encode($1,'hex')::uuid AND source_stage=1 AND source_ordinal=0"
+    )
+    .bind(expired.as_slice())
+    .fetch_one(&h.pool)
+    .await?;
+    tokio::time::sleep(std::time::Duration::from_millis(
+        u64::try_from(remaining)? + 1,
+    ))
+    .await;
+    owner.drain_corpse_deadlines().await;
+    assert_eq!(taunts(), 1);
+    let revived = {
+        let runtime = owner.runtime.lock().await;
+        let defender = runtime.spawn_point_creatures()[0]
+            .2
+            .ok_or("unsealed corpse must wake")?;
+        assert_ne!(defender, boss.actor);
+        runtime
+            .visible_entities()
+            .creatures
+            .into_iter()
+            .find(|r| r.actor == defender)
+            .ok_or("missing successor")?
+    };
+    owner.drain_corpse_deadlines().await;
+    assert_eq!(
+        owner.runtime.lock().await.spawn_point_creatures()[0].2,
+        Some(revived.actor)
+    );
+    assert_eq!(taunts(), 0);
+    super::elvenbane_combat_fixtures::fight_until_lethal(
+        owner,
+        admitted,
+        revived.actor,
+        revived.generation,
+        super::annihilator_combat::PALADIN_POTION,
+        580,
+        ChaseMode::Chase,
+    )
+    .await?;
+    assert_eq!(
+        owner.drain_kill_rewards(session).await,
+        DrainOutcome::Drained
+    );
+    assert_eq!(State::read(h).await?, expected);
+
+    let callbacks = oteryn_gameplay_quests::quest::reward_callbacks::load_for(
+        owner
+            .quest_catalogue
+            .as_deref()
+            .ok_or("missing catalogue")?,
+    )?;
+    let reply = callbacks
+        .iter()
+        .find(|row| row.key == "oteryn:quest-reward/koshei/tomb-seal")
+        .ok_or("seal reply")?;
+    assert_eq!(
+        reply.reply,
+        [
+            "At least I have it back, my precious amulet. I am glad you didn't use it! I allow you to ....ahh....enter door ..... ahh"
+        ]
+    );
+    seal(expired, owner, admitted).await?;
     expected.mission[4] = 1;
     expected.items[4] = 0;
     assert_eq!(State::read(h).await?, expected);

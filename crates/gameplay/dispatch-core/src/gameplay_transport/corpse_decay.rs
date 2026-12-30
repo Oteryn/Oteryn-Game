@@ -271,6 +271,25 @@ impl AdmissionOwners<'_, '_, '_> {
             .is_ok_and(|owner| owner.generation() == fence.scope_ownership_generation)
             && runtime.binding().runtime_scope() == fence.runtime_scope
         {
+            for corpse in schedule.corpses.iter().filter(|row| row.unsealed_visit) {
+                if let Some((actor, session, at)) = self
+                    .states
+                    .quest_callbacks
+                    .wake_visit(&mut runtime, corpse.corpse_item_instance_id)
+                {
+                    self.states.chat.publish_private_monster_speech(
+                        &runtime,
+                        actor,
+                        session,
+                        oteryn_protocol_oteryn::world_spatial::ActorPosition {
+                            x: at.x,
+                            y: at.y,
+                            floor: at.floor,
+                        },
+                        oteryn_gameplay_content::content::visit_spawn::TAUNT,
+                    );
+                }
+            }
             if !compares {
                 for item in &gone {
                     let _ = runtime.set_corpse_item_ground_position(*item, None);

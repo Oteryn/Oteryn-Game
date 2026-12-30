@@ -2972,7 +2972,7 @@ fn validate_document(
             || callback
                 .success_message
                 .as_ref()
-                .is_some_and(|s| s.is_empty() || s.len() > 256 || s.contains(['\n', '\r', '\0']))
+                .is_some_and(|s| s.is_empty() || s.len() > 1_020 || s.contains(['\n', '\r', '\0']))
             || callback
                 .native_rule
                 .is_some_and(|rule| !valid_native_callback(callback, rule))

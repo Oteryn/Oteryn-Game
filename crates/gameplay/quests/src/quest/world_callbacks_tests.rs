@@ -260,7 +260,7 @@ mod tests {
                     floor: -7,
                 },
                 3506,
-                "Porgol stole your books on necromancy",
+                "Dear Muriel! My apprentice behaves strangely lately.",
             ),
             (
                 "oteryn:quest-callback/isle-of-the-mists-book",

@@ -214,6 +214,35 @@ async fn play(w: &mut Walk<'_, '_, '_, '_>) -> TestResult {
             children,
             [3324, 3436, 3567].map(|id| (format!("oteryn:item.tibia.i{id}"), 1))
         );
+        let texts: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM game_item_nested_entries e JOIN game_item_texts t USING(item_instance_id)
+             WHERE e.parent_item_instance_id=encode($1,'hex')::uuid",
+        )
+        .bind(instance)
+        .fetch_one(&w.h.pool)
+        .await?;
+        assert_eq!(texts, 0);
+        let facts: Value = serde_json::from_str(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../../content/interactions/reward-keys.json"
+        )))?;
+        let rule = facts["unresolved_carriers"]
+            .as_array()
+            .and_then(|rows| rows.iter().find(|row| row["claim"] == key))
+            .ok_or("missing authored carrier reconciliation")?;
+        let mut expected = rule["items"]
+            .as_array()
+            .ok_or("reconciled bag")?
+            .iter()
+            .map(|row| {
+                (
+                    format!("oteryn:item.tibia.i{}", row[0]),
+                    row[1].as_i64().unwrap_or_default(),
+                )
+            })
+            .collect::<Vec<_>>();
+        expected.sort();
+        assert_eq!(children, expected);
     }
     Ok(())
 }

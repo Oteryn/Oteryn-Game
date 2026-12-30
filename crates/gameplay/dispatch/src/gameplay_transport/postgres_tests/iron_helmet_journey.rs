@@ -232,7 +232,9 @@ async fn play(h: &Harness) -> TestResult {
         .success_message
         .ok_or("authored Porgol account text")?;
     assert!(
-        feedback.contains(&ChatLine::System { text: message }),
+        feedback.contains(&ChatLine::System {
+            text: message.clone()
+        }),
         "{feedback:?}"
     );
     assert!(claims().await?.is_empty());
@@ -261,7 +263,27 @@ async fn play(h: &Harness) -> TestResult {
             WHERE e.parent_item_instance_id=encode($1,'hex')::uuid ORDER BY e.placement_ordinal LIMIT 21")
             .bind(loot.item_instance_id.as_slice()).fetch_all(&h.pool).await?)
     };
+    let check_letter = async || -> TestResult {
+        let letters: Vec<String> = sqlx::query_scalar(
+            "SELECT t.text FROM game_item_nested_entries e
+            JOIN game_item_texts t USING(item_instance_id)
+            WHERE e.parent_item_instance_id=encode($1,'hex')::uuid LIMIT 2",
+        )
+        .bind(loot.item_instance_id.as_slice())
+        .fetch_all(&h.pool)
+        .await?;
+        let [letter] = letters.as_slice() else {
+            return Err("expected one written account in the reward".into());
+        };
+        assert_eq!(
+            letter.split_whitespace().collect::<Vec<_>>().join(" "),
+            message
+        );
+        Ok(())
+    };
+    assert!(message.starts_with("Dear Muriel!") && message.ends_with("Your friend, Arcian"));
     assert_eq!(contents().await?, chest.contents);
+    check_letter().await?;
     assert_eq!(claims().await?, [CLAIM]);
 
     // The donor's per-character once claim is the completion marker for this reward-only quest.
@@ -288,6 +310,7 @@ async fn play(h: &Harness) -> TestResult {
     assert_hidden_journal(&owner, &mut admitted, journal_index).await?;
     assert_eq!(backpack().await?, rewarded);
     assert_eq!(contents().await?, chest.contents);
+    check_letter().await?;
     assert_eq!(claims().await?, [CLAIM]);
 
     assert_eq!(
@@ -296,6 +319,7 @@ async fn play(h: &Harness) -> TestResult {
     );
     assert_eq!(backpack().await?, rewarded);
     assert_eq!(contents().await?, chest.contents);
+    check_letter().await?;
     assert_eq!(claims().await?, [CLAIM]);
     Ok(())
 }

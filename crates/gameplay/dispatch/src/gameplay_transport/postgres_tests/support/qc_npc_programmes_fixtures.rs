@@ -23,7 +23,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 const STEEL_QUOTE: &str = FAVOR_QUOTE;
 const AMULET_QUOTE: &str =
-    "Me can do unbroken but Big Ben want gold 5000 and all four pieces. Yes?";
+    "Me can do unbroken but Big Ben want gold 5000 and Big Ben need a lil' time to make it unbroken. Yes or no??";
 const FAVOR_QUOTE: &str = "Firy steel it is. Need green ones' breath to melt. Or red even better. Me can make from shield. Lil' one want to trade?";
 const FAVOR_CONFIRM: &str = "Wait. Me work no cheap is. Do favour for me first, yes?";
 const FAVOR_START: &str = "Me need gift for woman. We dance, so me want to give her bast skirt. But she big is. So I need many to make big one. Bring three okay? Me wait.";
@@ -211,7 +211,7 @@ async fn exercise_conversation(
                 wire.line("amulet", AMULET_QUOTE).await?;
                 assert!(wire.talk("soul orb", false).await?.is_some());
             }
-            wire.line("yes", "Well, well. I do that! Big Ben makes li'l amulet unbroken with big hammer in big hands! No worry! Come back after sun hits the horizon 24 times and ask me for amulet.").await?;
+            wire.line("yes", "Well, well, I do that! Big Ben makes lil' amulet unbroken with big hammer in big hands! No worry! Come back after sun hits the horizon 24 times and ask me for amulet.").await?;
             assert_eq!(quantity(h, SHIELD).await?, 1);
             assert_eq!(quantity(h, STEEL).await?, 0);
             for item in FRAGMENTS {

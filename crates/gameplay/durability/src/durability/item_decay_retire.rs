@@ -142,6 +142,8 @@ impl DecayRetireStep {
 /// One live corpse of a scope and its durable decay deadline.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CorpseDecayDeadline {
+    /// The first corpse stage expired without a committed seal.
+    pub unsealed_visit: bool,
     pub corpse_item_instance_id: [u8; 16],
     pub definition: super::item_mint::TypedDefinitionRef,
     pub materialized_at_unix_ms: i64,
@@ -978,6 +980,7 @@ mod tests {
                 let mut position = vec![0; 8];
                 position.extend_from_slice(&stored_floor.to_be_bytes());
                 let corpse = CorpseDecayDeadline {
+                    unsealed_visit: false,
                     corpse_item_instance_id: id(1),
                     definition: super::super::item_mint::TypedDefinitionRef {
                         family: "Item".into(),

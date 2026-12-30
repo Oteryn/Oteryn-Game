@@ -2,5 +2,9 @@
   "oteryn:reward-claim.quest.u8_4.the_hidden_city_of_beregar.bpthe_undeath_stare": {
     "minimum_free_centi_oz": 8200,
     "source": "https://github.com/zimbadev/crystalserver/blob/201189f8/data-global/startup/tables/chest.lua#L2709-L2716"
+  },
+  "oteryn:reward-claim.kv.ironhelmet": {
+    "minimum_free_centi_oz": 16200,
+    "source": "https://github.com/zimbadev/crystalserver/blob/201189f8/data-global/startup/tables/chest.lua#L1895-L1903"
   }
 }

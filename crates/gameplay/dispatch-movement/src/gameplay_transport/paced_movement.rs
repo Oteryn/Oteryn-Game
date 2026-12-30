@@ -249,11 +249,11 @@ impl StepPublication<'_> {
         if self.hicks {
             drunk::speech(owner, runtime, self.actor, self.session, self.origin);
         }
-        owner.states.quest_callbacks.retire_koshei_visit(
+        owner.states.quest_callbacks.leave_native_visit(
             runtime,
             self.actor,
             self.session,
-            Some(translated.position()),
+            translated.position(),
         );
         owner.states.chat.close_out_of_range(runtime, self.session);
         if !field_receipt_pending {
