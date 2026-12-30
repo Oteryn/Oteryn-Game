@@ -83,7 +83,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         if command.item_fence != Some(fence) {
             return UseDisposition::Rejected;
         }
-        {
+        let player_at = {
             let runtime = self.runtime.lock().await;
             if runtime.owner_fence().is_err()
                 || runtime.binding().runtime_scope() != fence.runtime_scope
@@ -117,7 +117,8 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             if map.facts.object_revision(resolved.placement_key) != target.expected_revision {
                 return UseDisposition::StaleState;
             }
-        }
+            at
+        };
         if self.states.spell_states.lock().await.is_dead(actor) {
             return UseDisposition::Rejected;
         }
@@ -169,6 +170,24 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         };
         if let Ok(mut records) = self.states.quest_callbacks.mummy.lock() {
             records.remove(&command.game_session_id);
+        }
+        let Some(use_result) = result else {
+            return UseDisposition::Rejected;
+        };
+        let result = Some(use_result.outcome);
+        if use_result.replay {
+            return disposition(result);
+        }
+        // Fandom Ornate Canopic Jar defines the effects. Crystal places failure on the user.
+        match use_result.outcome {
+            Outcome::Advanced | Outcome::Opened => {
+                map.facts
+                    .emit_movement_effect(resolved.pos, mummy::EXPLOSION);
+            }
+            Outcome::Failed => {
+                map.facts.emit_movement_effect(player_at, mummy::DEATH);
+            }
+            _ => {}
         }
         let message = match result {
             Some(Outcome::Failed) => Some(mummy::FAILED),

@@ -1162,6 +1162,10 @@ async fn jars(
     o.premium_coordinator = premium;
     cross_portal(o, p, 32942, 32782).await?;
     assert_eq!(entry_credits(h, p).await?, 0);
+    let effects = |o: &ComposedFreshAdmission<'_, '_, '_>| -> TestResult<Vec<_>> {
+        Ok(o.bundle_map().ok_or("map")?.facts.movement_effects_since(0))
+    };
+    assert!(effects(o)?.is_empty());
     let feedback = |o: &ComposedFreshAdmission<'_, '_, '_>, session, expected: &str| {
         let lines = o.states.chat.drain(session);
         assert!(
@@ -1177,6 +1181,10 @@ async fn jars(
         UseDisposition::Exhausted
     );
     feedback(o, p.game_session_id, "Waaaaaah");
+    let failed = effects(o)?;
+    assert_eq!(failed.len(), 1);
+    assert_eq!(failed[0].2, 18); // Fandom Death Effect
+
     assert_eq!(mummy::RULES.failed_cooldown_ms, 3_600_000);
     assert_eq!(
         jar_use(o, p, binding.jars[2]).await?,
@@ -1189,6 +1197,7 @@ async fn jars(
     );
     assert_eq!(ordered(o, p, o.reset_epoch).await?, Default::default());
     assert_eq!(entry_credits(h, p).await?, 0);
+    assert_eq!(effects(o)?, failed);
     // Advance the failed attempt by an hour; no progress, credits or draws are staged.
     let expired = sqlx::query("UPDATE game_world_change_use_cooldowns SET retry_at_ms=retry_at_ms-3600000 WHERE change_key=$1")
         .bind(mummy::KEY).execute(&h.pool).await?;
@@ -1199,6 +1208,11 @@ async fn jars(
     for (i, jar) in binding.jars.iter().rev().enumerate() {
         assert_eq!(jar_use(o, p, *jar).await?, UseDisposition::Committed);
         let state = ordered(o, p, o.reset_epoch).await?;
+        let cues = effects(o)?;
+        assert_eq!(cues.len(), i + 2);
+        let Position { x, y, floor } = cell(*jar)?;
+        assert_eq!(cues[i + 1].1, crate::map::overlay::TilePos { x, y, floor });
+        assert_eq!(cues[i + 1].2, 5); // Fandom Explosion Effect
         assert_eq!(usize::from(state.completed), i + 1);
         assert_eq!(entry_credits(h, p).await?, i64::from(state.completed));
         assert_eq!(state.opened_ms.is_some(), i + 1 == binding.jars.len());
@@ -1209,11 +1223,13 @@ async fn jars(
         "The great Pharaoh Horestis near Ankrahmun has risen from his slumber to crush all intruders.",
     );
     let open = ordered(o, p, o.reset_epoch).await?;
+    let delivered = effects(o)?;
     assert_eq!(
         jar_use(o, p, binding.jars[0]).await?,
         UseDisposition::RequirementNotMet
     );
     assert_eq!(ordered(o, p, o.reset_epoch).await?, open);
+    assert_eq!(effects(o)?, delivered);
     assert_eq!(entry_credits(h, p).await?, i64::from(open.completed));
     // variant-rules.json:12-13 awards Fearless after 50 successful uses.
     let fearless = "oteryn:achievement/fearless";

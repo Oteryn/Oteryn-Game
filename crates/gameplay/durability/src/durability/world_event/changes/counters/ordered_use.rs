@@ -134,9 +134,12 @@ impl Scope {
         command: CommandRef,
         step: u8,
         premium: &G,
-    ) -> Result<Option<Outcome>, DurabilityError> {
+    ) -> Result<Option<UseResult>, DurabilityError> {
         if let Some(receipt) = self.receipt(tx, command, step).await? {
-            return Ok(receipt);
+            return Ok(receipt.map(|outcome| UseResult {
+                outcome,
+                replay: true,
+            }));
         }
         if mummy::bindings()
             .ok_or(DurabilityError::InvalidStoredState)?
@@ -208,7 +211,7 @@ impl Scope {
         command: CommandRef,
         step: u8,
         outcome: Outcome,
-    ) -> Result<Option<Outcome>, DurabilityError> {
+    ) -> Result<Option<UseResult>, DurabilityError> {
         let session = command.game_session_id();
         let id = command.command_id().get().to_string();
         sqlx::query(
@@ -227,7 +230,10 @@ impl Scope {
         .bind(Json(outcome))
         .execute(&mut **tx)
         .await?;
-        Ok(Some(outcome))
+        Ok(Some(UseResult {
+            outcome,
+            replay: false,
+        }))
     }
 }
 
@@ -271,6 +277,11 @@ pub struct MummyDeath {
     pub member: Death,
 }
 
+pub struct UseResult {
+    pub outcome: Outcome,
+    pub replay: bool,
+}
+
 impl DurabilityRoot {
     #[allow(clippy::too_many_arguments)] // The Premium owner must join the fenced command.
     pub async fn use_mummy_jar<G: GrizzlyPremiumGate>(
@@ -282,7 +293,7 @@ impl DurabilityRoot {
         command: CommandRef,
         step: u8,
         premium: &G,
-    ) -> Result<Option<Outcome>, DurabilityError> {
+    ) -> Result<Option<UseResult>, DurabilityError> {
         let Some(scope) = Scope::channel(fence.runtime_scope, epoch, mummy_event()) else {
             return Ok(None);
         };

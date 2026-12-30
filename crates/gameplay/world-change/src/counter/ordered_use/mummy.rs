@@ -20,6 +20,8 @@ crate::content_constants! {
     failed: Key,
     cooldown: Key,
     opened: Key,
+    explosion: u16,
+    death: u16,
 }
 
 use std::sync::OnceLock;
@@ -28,6 +30,8 @@ use serde::Deserialize;
 
 use super::{Death, Rules, State};
 
+pub const EXPLOSION: u16 = FACTS.explosion;
+pub const DEATH: u16 = FACTS.death;
 pub const FAILED: &str = FACTS.failed;
 pub const COOLDOWN: &str = FACTS.cooldown;
 pub const OPENED: &str = FACTS.opened;

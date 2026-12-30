@@ -15,5 +15,7 @@
   "entry_credits": 1,
   "failed": "Waaaaaah",
   "cooldown": "You are too afraid to destroy this object",
-  "opened": "The great Pharaoh Horestis near Ankrahmun has risen from his slumber to crush all intruders."
+  "opened": "The great Pharaoh Horestis near Ankrahmun has risen from his slumber to crush all intruders.",
+  "explosion": 5,
+  "death": 18
 }
