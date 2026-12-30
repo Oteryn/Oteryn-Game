@@ -37,7 +37,7 @@ static MILESTONES: std::sync::LazyLock<Result<Vec<Milestone>, serde_json::Error>
         ))
     });
 
-pub fn milestones(changes: &[super::QuestTrackChange]) -> impl Iterator<Item = &'static str> + '_ {
+pub fn milestones(changes: &[super::QuestTrackChange]) -> impl Iterator<Item = &str> {
     MILESTONES
         .iter()
         .flatten()
