@@ -32,6 +32,206 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/grave_danger/globalevents_cobra_minis_gaffir.lua",
         "content/quests/world-callbacks/r4_boss_fights.json:15465-15479"
       ]
+    },
+    {
+      "key": "oteryn:quest-death/questpc7-grave-knight-count_vlarkorth",
+      "quest": "oteryn:quest.grave_danger_quest",
+      "creature": "oteryn:creature.count_vlarkorth",
+      "stage": "oteryn:quest-progress/quest/u12_20/grave_danger/questline",
+      "stage_value": 1,
+      "counter": "oteryn:quest-progress/quest/u12_20/grave_danger/graves/edron",
+      "required": 2,
+      "minimum": {
+        "x": 33448,
+        "y": 31428,
+        "floor": -13
+      },
+      "maximum": {
+        "x": 33464,
+        "y": 31446,
+        "floor": -13
+      },
+      "sources": [
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "content/world/placements/region-z13-x130-y122.b3:1:sha256:c4114f9f3e0ad968fee23d5c52176b3cb0ab04c85d0c7c81f45df506f4fb2d04",
+        "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5",
+        "https://tibia.fandom.com/wiki/Grave_Danger_Quest/Spoiler",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/grave_danger/grave_danger_access.lua"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_20/grave_danger/completed_graves",
+          "from": {
+            "kind": "between",
+            "minimum": 0,
+            "maximum": 11
+          },
+          "effect": {
+            "kind": "add",
+            "value": 1
+          }
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-death/questpc7-grave-knight-duke_krule",
+      "quest": "oteryn:quest.grave_danger_quest",
+      "creature": "oteryn:creature.duke_krule",
+      "stage": "oteryn:quest-progress/quest/u12_20/grave_danger/questline",
+      "stage_value": 1,
+      "counter": "oteryn:quest-progress/quest/u12_20/grave_danger/graves/thais",
+      "required": 2,
+      "minimum": {
+        "x": 33447,
+        "y": 31464,
+        "floor": -13
+      },
+      "maximum": {
+        "x": 33464,
+        "y": 31481,
+        "floor": -13
+      },
+      "sources": [
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "content/world/placements/region-z13-x130-y122.b3:1:sha256:c4114f9f3e0ad968fee23d5c52176b3cb0ab04c85d0c7c81f45df506f4fb2d04",
+        "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5",
+        "https://tibia.fandom.com/wiki/Grave_Danger_Quest/Spoiler",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/grave_danger/grave_danger_access.lua"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_20/grave_danger/completed_graves",
+          "from": {
+            "kind": "between",
+            "minimum": 0,
+            "maximum": 11
+          },
+          "effect": {
+            "kind": "add",
+            "value": 1
+          }
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-death/questpc7-grave-knight-earl_osam",
+      "quest": "oteryn:quest.grave_danger_quest",
+      "creature": "oteryn:creature.earl_osam",
+      "stage": "oteryn:quest-progress/quest/u12_20/grave_danger/questline",
+      "stage_value": 1,
+      "counter": "oteryn:quest-progress/quest/u12_20/grave_danger/graves/cormaya",
+      "required": 2,
+      "minimum": {
+        "x": 33479,
+        "y": 31429,
+        "floor": -13
+      },
+      "maximum": {
+        "x": 33497,
+        "y": 31446,
+        "floor": -13
+      },
+      "sources": [
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "content/world/placements/region-z13-x130-y122.b3:1:sha256:c4114f9f3e0ad968fee23d5c52176b3cb0ab04c85d0c7c81f45df506f4fb2d04",
+        "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5",
+        "https://tibia.fandom.com/wiki/Grave_Danger_Quest/Spoiler",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/grave_danger/grave_danger_access.lua"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_20/grave_danger/completed_graves",
+          "from": {
+            "kind": "between",
+            "minimum": 0,
+            "maximum": 11
+          },
+          "effect": {
+            "kind": "add",
+            "value": 1
+          }
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-death/questpc7-grave-knight-lord_azaram",
+      "quest": "oteryn:quest.grave_danger_quest",
+      "creature": "oteryn:creature.lord_azaram",
+      "stage": "oteryn:quest-progress/quest/u12_20/grave_danger/questline",
+      "stage_value": 1,
+      "counter": "oteryn:quest-progress/quest/u12_20/grave_danger/graves/ghostlands",
+      "required": 2,
+      "minimum": {
+        "x": 33416,
+        "y": 31463,
+        "floor": -13
+      },
+      "maximum": {
+        "x": 33432,
+        "y": 31481,
+        "floor": -13
+      },
+      "sources": [
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "content/world/placements/region-z13-x130-y122.b3:1:sha256:c4114f9f3e0ad968fee23d5c52176b3cb0ab04c85d0c7c81f45df506f4fb2d04",
+        "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5",
+        "https://tibia.fandom.com/wiki/Grave_Danger_Quest/Spoiler",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/grave_danger/grave_danger_access.lua"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_20/grave_danger/completed_graves",
+          "from": {
+            "kind": "between",
+            "minimum": 0,
+            "maximum": 11
+          },
+          "effect": {
+            "kind": "add",
+            "value": 1
+          }
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-death/questpc7-grave-knight-sir_baeloc",
+      "quest": "oteryn:quest.grave_danger_quest",
+      "creature": "oteryn:creature.sir_baeloc",
+      "stage": "oteryn:quest-progress/quest/u12_20/grave_danger/questline",
+      "stage_value": 1,
+      "counter": "oteryn:quest-progress/quest/u12_20/grave_danger/graves/darashia",
+      "required": 2,
+      "minimum": {
+        "x": 33414,
+        "y": 31426,
+        "floor": -13
+      },
+      "maximum": {
+        "x": 33433,
+        "y": 31449,
+        "floor": -13
+      },
+      "sources": [
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
+        "content/world/placements/region-z13-x130-y122.b3:1:sha256:c4114f9f3e0ad968fee23d5c52176b3cb0ab04c85d0c7c81f45df506f4fb2d04",
+        "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5",
+        "https://tibia.fandom.com/wiki/Grave_Danger_Quest/Spoiler",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/grave_danger/grave_danger_access.lua"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/quest/u12_20/grave_danger/completed_graves",
+          "from": {
+            "kind": "between",
+            "minimum": 0,
+            "maximum": 11
+          },
+          "effect": {
+            "kind": "add",
+            "value": 1
+          }
+        }
+      ]
     }
   ]
 }

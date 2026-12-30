@@ -146,20 +146,23 @@ pub fn capture_grave_objectives(
     let Ok(objectives) = death_objectives::load() else {
         return;
     };
-    let Some(rule) = objectives.iter().find(|rule| {
+    let matching = objectives.iter().filter(|rule| {
         death_objectives::is_grave_boss(&rule.key)
             && rule.matches(&entry.creature, at.x, at.y, at.floor)
-    }) else {
-        return;
-    };
+    });
     for snapshot in sessions {
+        // Different contributors can have different active objectives in one room.
+        let Some(rule) = matching.clone().find(|rule| {
+            snapshot.grave_objectives.contains(&rule.key.as_str())
+        }) else {
+            continue;
+        };
         // The Grave Danger knight hook owns contributor credit. Scarlett
         // keeps her separate Cobra objective's principal eligibility.
         if rule.creature == PROFILE.scarlett && snapshot.actor != entry.facts.principal.actor {
             continue;
         }
         if party.is_none_or(|party| party.contains(&(snapshot.actor, snapshot.session)))
-            && snapshot.grave_objectives.contains(&rule.key.as_str())
             && let Some(source) = NativeObjectiveDeath::capture_grave_boss(
                 runtime,
                 entry.target,

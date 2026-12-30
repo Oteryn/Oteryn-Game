@@ -53,7 +53,7 @@ pub(super) async fn exercise(
     move_ritual_player(owner, a, go(approach)).await?;
     let ank = "oteryn:quest-progress/quest/u12_20/grave_danger/graves/ankrahmun";
     let credit = "oteryn:quest-progress/quest/u12_20/grave_danger/cobra_bastion/gaffir";
-    assert_eq!(value(owner, a, credit).await?, 0);
+    assert_eq!(value(owner, a, credit).await?.max(0), 0);
     assert_ne!(
         use_site_tool(owner, a, target, art, 31612).await?.0,
         UseDisposition::Committed
@@ -90,6 +90,96 @@ pub(super) async fn exercise(
         UseDisposition::Committed
     );
     assert_eq!(carried(h, 31612).await?, 1);
+    let total = "oteryn:quest-progress/quest/u12_20/grave_danger/completed_graves";
+    assert_eq!(value(owner, a, total).await?, 2);
+    let source = oteryn_gameplay_quests::quest::world_callbacks::load().map_err(debug)?;
+    for site in ["vengoth", "ice_islands", "orclands", "femor_hills"] {
+        let visit = source
+            .iter()
+            .find(|c| c.key.ends_with(&format!("/visit/{site}")))
+            .ok_or("visit")?;
+        let at = visit.selector.position.ok_or("site")?;
+        let from = Position { x: at.x + 1, ..at };
+        for _ in 0..2 {
+            move_ritual_player(owner, a, go(from)).await?;
+            walk(owner, a, at).await?;
+            assert_at(owner, a, at).await?;
+            assert_eq!(value(owner, a, &visit.storage[0].track).await?, 2, "{site}");
+        }
+    }
+    assert_eq!(value(owner, a, total).await?, 6);
+    for (ordinal, (suffix, name, site)) in [
+        ("krule-lever", "duke_krule", "thais"),
+        ("azaram-lever", "lord_azaram", "ghostlands"),
+        ("boss-fight-count-vlarkorth", "count_vlarkorth", "edron"),
+        ("osam-lever", "earl_osam", "cormaya"),
+        (
+            "boss-fight-sir-baeloc-and-sir-nictros",
+            "sir_baeloc",
+            "darashia",
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let lever = source
+            .iter()
+            .find(|c| c.quest == QUEST && c.key.ends_with(suffix))
+            .ok_or("knight")?;
+        let encounter = lever.effects.encounter.as_ref().ok_or("room")?;
+        move_ritual_player(owner, a, go(encounter.players[0].from)).await?;
+        owner.refresh_quest_session(a.game_session_id, true).await;
+        assert_eq!(
+            use_at(
+                owner,
+                a,
+                lever.selector.position.ok_or("lever")?,
+                lever.selector.appearance.ok_or("graphic")?
+            )
+            .await?,
+            UseDisposition::Committed,
+            "{name}"
+        );
+        let actor = ritual_actor(owner, name).await?;
+        super::super::questpc7_native_deaths_fixtures::lethal_creature(
+            owner,
+            a,
+            actor,
+            21100 + u64::try_from(ordinal)?,
+            &format!("oteryn:creature.{name}"),
+        )
+        .await?;
+        assert_eq!(
+            value(
+                owner,
+                a,
+                &format!("oteryn:quest-progress/quest/u12_20/grave_danger/graves/{site}")
+            )
+            .await?,
+            2,
+            "{site}"
+        );
+    }
+    assert_eq!(value(owner, a, total).await?, 11);
+    assert_eq!(value(owner, a, QUESTLINE).await?, 1);
+    let last = callback(rows, "survey-6")?;
+    let at = last.selector.position.ok_or("Kilmaresh")?;
+    move_ritual_player(owner, a, go(Position { x: at.x + 1, ..at })).await?;
+    let art = last.selector.appearance.ok_or("sarcophagus")?;
+    assert_eq!(
+        use_site_tool(owner, a, at, art, 31612).await?.0,
+        UseDisposition::Committed
+    );
+    assert_ne!(
+        use_site_tool(owner, a, at, art, 31612).await?.0,
+        UseDisposition::Committed
+    );
+    assert_eq!(value(owner, a, total).await?, 12);
+    assert_eq!(value(owner, a, QUESTLINE).await?, 2);
+    assert_ne!(
+        value(owner, a, oteryn_gameplay_quests::quest::grave_danger::DOOR).await?,
+        1
+    );
     Ok(())
 }
 

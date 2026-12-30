@@ -86,7 +86,11 @@ fn callback<'a>(
 
 pub(super) fn objects() -> TestResult<Vec<(Position, u16)>> {
     let mut cells = std::collections::BTreeMap::new();
-    for c in callbacks()? {
+    let mut world = callbacks()?;
+    world.extend(oteryn_gameplay_quests::quest::world_callbacks::load()
+        .map_err(debug)?.into_iter().filter(|c| c.key.contains("/grave-danger/visit/")
+            || c.key.ends_with("/boss-fight-sir-baeloc-and-sir-nictros")));
+    for c in &world {
         if let Some(encounter) = &c.effects.encounter {
             // The sealed lever rooms are walked from the arrival tile to the exit passage.
             if matches!(
@@ -128,7 +132,7 @@ pub(super) fn objects() -> TestResult<Vec<(Position, u16)>> {
             }
         }
     }
-    for c in callbacks()? {
+    for c in world {
         if let Some(p) = c.selector.position {
             cells.insert(
                 (p.x, p.y, p.floor),

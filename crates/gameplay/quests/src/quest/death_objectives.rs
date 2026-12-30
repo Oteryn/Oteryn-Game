@@ -125,7 +125,7 @@ impl GuardianSpawn {
 
 impl DeathObjective {
     pub(crate) fn transition(&self) -> QuestTransition {
-        QuestTransition {
+        let mut transition = QuestTransition {
             key: self.key.clone(),
             quest: self.quest.clone(),
             completes: false,
@@ -154,7 +154,9 @@ impl DeathObjective {
             }))
             .chain(self.state_ops.iter().map(StateOperation::quest_effect))
             .collect(),
-        }
+        };
+        super::progress_thresholds::bind(&mut transition.effects);
+        transition
     }
 
     pub fn guardian_phase(&self) -> Option<GuardianPhase> {

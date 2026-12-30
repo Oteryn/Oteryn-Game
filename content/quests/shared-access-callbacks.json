@@ -2916,6 +2916,13 @@
           "maximum": 11,
           "set": 1,
           "increment": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_20/grave_danger/questline",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
         }
       ],
       "offerings": [],
@@ -2971,6 +2978,13 @@
           "maximum": 11,
           "set": 1,
           "increment": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_20/grave_danger/questline",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
         }
       ],
       "offerings": [],
@@ -3136,6 +3150,13 @@
           "maximum": 11,
           "set": 1,
           "increment": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_20/grave_danger/questline",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
         }
       ],
       "offerings": [],
@@ -3191,6 +3212,13 @@
           "maximum": 11,
           "set": 1,
           "increment": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_20/grave_danger/questline",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
         }
       ],
       "offerings": [],
