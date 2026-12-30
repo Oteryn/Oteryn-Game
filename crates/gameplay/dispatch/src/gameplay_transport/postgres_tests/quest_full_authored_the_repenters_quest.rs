@@ -485,11 +485,13 @@ async fn repenters(
     assert_eq!(carried(h, 19124).await?, 1);
     assert_eq!(experience(h).await?, start + 6400);
     let fire = "oteryn:quest-progress/chosen/repenters/fire/stage";
-    say(o, a, npc, 129, &["fire"]).await?;
+    talk_expecting(o, a, npc, 129, "bonus", NpcIntentDisposition::Rejected).await?;
+    assert_eq!(experience(h).await?, start + 6400);
+    say(o, a, npc, 130, &["fire"]).await?;
     assert_eq!(track(h, fire).await?, 1);
-    talk_expecting(o, a, npc, 130, "fire", NpcIntentDisposition::Rejected).await?;
+    talk_expecting(o, a, npc, 131, "fire", NpcIntentDisposition::Rejected).await?;
     assert_eq!(carried(h, 19107).await?, 1);
-    say(o, a, npc, 131, &["bye"]).await?;
+    say(o, a, npc, 132, &["bye"]).await?;
     // Fandom locates the cave at 127.128,123.76,14. Use its retained spawn.
     let cave: serde_json::Value = serde_json::from_str(include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
@@ -543,11 +545,17 @@ async fn repenters(
     assert_eq!(stage, 6);
     let xp = experience(h).await?;
     relocate(o, a, home).await?;
-    say(o, a, npc, 132, &["hi", "fire"]).await?;
+    say(o, a, npc, 133, &["hi", "fire"]).await?;
     assert_eq!(track(h, fire).await?, 7);
     assert_eq!(carried(h, 19149).await?, 0);
-    talk_expecting(o, a, npc, 134, "fire", NpcIntentDisposition::Rejected).await?;
+    talk_expecting(o, a, npc, 135, "fire", NpcIntentDisposition::Rejected).await?;
     assert_eq!(experience(h).await?, xp + 2200);
+    say(o, a, npc, 136, &["bonus"]).await?;
+    assert_eq!(experience(h).await?, xp + 4200);
+    assert!(sqlx::query_scalar::<_,bool>("SELECT completed_character_revision IS NOT NULL FROM game_character_quest_states WHERE quest_key='oteryn:quest.authored.the_repenters_quest'").fetch_one(&h.pool).await?);
+    talk_expecting(o, a, npc, 137, "bonus", NpcIntentDisposition::Rejected).await?;
+    assert_eq!(experience(h).await?, xp + 4200);
+    assert_eq!(sqlx::query_scalar::<_,i64>("SELECT count(*) FROM game_account_achievements WHERE achievement_key='oteryn:achievement/repenter'").fetch_one(&h.pool).await?,1);
     Ok(())
 }
 
