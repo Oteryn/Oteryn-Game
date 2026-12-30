@@ -16,7 +16,7 @@ pub fn messages(key: &str) -> Option<&'static Messages> {
         // Malformed embedded content is a build error.
         #[allow(clippy::expect_used)]
         serde_json::from_str(include_str!(
-            "../../../../../../content/feedback/chests.json"
+            "../../../../../../content/quests/feedback/chests.json"
         ))
         .expect("invalid chest feedback")
     });

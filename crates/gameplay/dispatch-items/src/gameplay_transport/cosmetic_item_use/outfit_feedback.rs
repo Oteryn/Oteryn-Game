@@ -8,7 +8,7 @@ pub(super) fn refusal(receipt: &ConsumeTransformResult) -> Option<&'static str> 
         // Malformed embedded content is a build error.
         #[allow(clippy::expect_used)]
         serde_json::from_str(include_str!(
-            "../../../../../../content/feedback/outfit-parts.json"
+            "../../../../../../content/quests/feedback/outfit-parts.json"
         ))
         .expect("invalid outfit part feedback")
     });
