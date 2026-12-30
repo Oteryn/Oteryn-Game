@@ -577,10 +577,10 @@ impl NativeSpawns {
                     .pending_due(pending)
                     .is_some_and(|due| due <= now && due <= eligible_through_us)
             })
-            .map(|pending| (pending.source().clone(), pending.proposal().clone()))
+            .map(|pending| (pending.source().clone(), pending.proposal().clone(), pending.selection()))
             .collect::<Vec<_>>();
         let mut prepared = Vec::new();
-        for (source, proposal) in work {
+        for (source, proposal, selection) in work {
             if !runtime.matches_live_creature_identity(proposal.issuer, source.creature.as_bytes())
             {
                 continue;
@@ -588,8 +588,7 @@ impl NativeSpawns {
             let context = source_room(source.kind)
                 .and_then(|kind| self.contexts.iter().find(|(key, _)| *key == kind))
                 .and_then(|(_, context)| context.clone());
-            let draw =
-                CallbackSpawnOwner::draw(source.content, &proposal, "selection").map_err(|_| ())?;
+            let draw = selection.map_err(|_| ())?;
             for location in locations(&source, draw)? {
                 for child in &source.children {
                     let token = child.native_source().ok_or(())?;

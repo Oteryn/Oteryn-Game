@@ -1,5 +1,7 @@
 //! Sixteen fixed source callback adapters sharing the existing native physical lifecycle.
 //! Immutable Source specs do not grant current map/scope authority. No Encounter interpreter.
+mod landing_sequence;
+
 use crate::content::{
     ProjectReferenceRecord as Record, ProjectV2AuthoringProfileData as Data,
     ProjectV2DefinitionRef as Ref, ProjectV2Draft, ProjectV2Family as Family,
@@ -220,6 +222,7 @@ struct SpawnsData {
     heart_cap: i64,
     shulgrax_cap: u32,
     landings: u64,
+    landing_sequence: [(u64, u64); 4],
     gaz_cap: u32,
     mazoran_cap: u32,
     plagirath_cap: u32,
@@ -682,6 +685,7 @@ enum Admission {
     Masterless(NativeEncounterSpawnSpec),
 }
 pub struct Pending {
+    landing: usize,
     token: u64,
     source: SourceCallbackSpawn,
     proposal: ProfileAbilityProposal,
@@ -864,6 +868,10 @@ impl CallbackSpawnOwner {
                 };
             }
         }
+        // Later defence rolls cannot start a second cycle for the same boss.
+        if s.kind == Kind::Maxxen && self.memos.iter().any(|m| m.actor == p.issuer && m.ability == p.ability) {
+            return Ok(false);
+        }
         if self.pending.len() >= 64 || self.memos.len() >= 1024 {
             return Err(AttackError::LedgerFull);
         }
@@ -913,6 +921,7 @@ impl CallbackSpawnOwner {
         }
         self.next = next;
         self.pending.push(Pending {
+            landing: 0,
             token,
             source: s.clone(),
             proposal: p.clone(),
@@ -976,7 +985,7 @@ impl CallbackSpawnOwner {
         }
         let actor = p.proposal.issuer;
         let total = r.native_summon_count(actor, None);
-        let draw = Self::draw(s.content, &p.proposal, "selection")?;
+        let draw = p.selection()?;
         if !self
             .memos
             .iter()
@@ -1558,6 +1567,7 @@ impl CallbackSpawnOwner {
                 }
             });
         }
+        self.next_landing(r, f, stamp, p, now)?;
         Ok(output)
     }
     pub fn drain_current(

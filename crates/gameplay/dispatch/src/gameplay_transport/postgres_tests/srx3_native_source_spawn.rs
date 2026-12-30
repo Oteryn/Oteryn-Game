@@ -142,6 +142,7 @@ fn source_spawn_case_with_gaz_heal(
             let child_key = format!("oteryn:creature.{child}");
             let started_at = owner.owner_now().get();
             let mut now = started_at;
+            let mut generators = Vec::new();
             let passes = 128;
             let think_interval_us = crate::ai_think::CREATURE_THINK_INTERVAL_MILLIS * 1_000;
             // Keep the former two-second budget per pass and drain every owner deadline
@@ -184,6 +185,22 @@ fn source_spawn_case_with_gaz_heal(
                     }
                     drop(states);
                     drop(runtime);
+                    if slug == "professor_maxxen" && created {
+                        let runtime = owner.runtime.lock().await;
+                        for actor in runtime.live_creatures_with_key(|key| key == child_key) {
+                            if generators.iter().any(|&(seen, _)| seen == actor) {
+                                continue;
+                            }
+                            let (x, y, delay) = [(33708,32051,0), (33714,32051,35), (33714,32042,30), (33708,32042,25)][generators.len()];
+                            let position = runtime.read_actor_position(actor).map_err(debug)?.position();
+                            assert_eq!((position.x,position.y), (x,y), "generator order");
+                            if let Some(&(_, last)) = generators.last() {
+                                assert_eq!(now - last, delay * 1_000_000, "no early or duplicate generator");
+                            }
+                            generators.push((actor, now));
+                        }
+                        created = generators.len() == 4;
+                    }
                     if selected && created {break 'passes;}
                     let next = next_native_melee_deadline(&owner).await?.max(now + 1);
                     if next >= time_limit {break 'passes;}
