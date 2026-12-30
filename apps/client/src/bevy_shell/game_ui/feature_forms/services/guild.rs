@@ -354,6 +354,7 @@ pub(super) fn leadership_content(link: &PlayLink) -> Content {
             usage: Usage::Shown,
             chosen: chosen.map(|member| hex(&member.character)),
             rows,
+            ..default()
         }],
     }
 }
