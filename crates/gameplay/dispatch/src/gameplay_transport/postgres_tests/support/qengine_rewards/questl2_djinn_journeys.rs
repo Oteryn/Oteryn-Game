@@ -234,12 +234,25 @@ pub(super) async fn exercise(
         .await?;
         assert_eq!(quantity(h, 3233).await?, 1);
         let tile = super::super::l6_paradox_native_fixtures::at(owner, admitted).await?;
-        assert_eq!(super::super::m39_bone_journey_fixtures::carried(h, 3233).await?, 0, "the tear appears under the player");
+        assert_eq!(
+            super::super::m39_bone_journey_fixtures::carried(h, 3233).await?,
+            0,
+            "the tear appears under the player"
+        );
         act!(faction, "tear-return", NpcIntentDisposition::Rejected);
         super::super::l6_world_pickups_fixtures::pickup_at(
-            owner, admitted, tile, "oteryn:item.tibia.i3233", 1, false,
-        ).await?;
-        assert_eq!(super::super::m39_bone_journey_fixtures::carried(h, 3233).await?, 1);
+            owner,
+            admitted,
+            tile,
+            "oteryn:item.tibia.i3233",
+            1,
+            false,
+        )
+        .await?;
+        assert_eq!(
+            super::super::m39_bone_journey_fixtures::carried(h, 3233).await?,
+            1
+        );
         act!(faction, "tear-return", NpcIntentDisposition::Ok);
         assert_eq!(quantity(h, 3233).await?, 0);
     } else {

@@ -649,6 +649,9 @@ pub struct CallbackEffects {
     /// A single portable Item minted into Ground custody on the native Use tile.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub floor_reward: Option<String>,
+    /// Mint beneath the user instead of the stationary source.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub floor_reward_at_actor: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shared_ritual: Option<super::SharedRitual>,
     /// Stage an immediate native wave with the fenced source callback.
@@ -1899,8 +1902,21 @@ pub(super) fn valid(callback: &Callback) -> bool {
     {
         return false;
     }
+    if effects.floor_reward_at_actor
+        && (effects.floor_reward.is_none()
+            || effects.transient_spawn.is_some()
+            || callback.trigger != Trigger::Use
+            || !callback.requires_world_admission
+            || callback.reversible
+            || !callback
+                .storage
+                .iter()
+                .any(|s| !s.preserve && s.set > s.maximum))
+    {
+        return false;
+    }
     if effects.floor_reward.as_ref().is_some_and(|item| {
-        effects.transient_spawn.is_none()
+        (!effects.floor_reward_at_actor && effects.transient_spawn.is_none())
             || !super::super::valid_quest_key(item)
             || !item
                 .strip_prefix("oteryn:item.tibia.i")
