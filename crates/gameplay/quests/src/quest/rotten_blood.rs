@@ -7,6 +7,7 @@
 //! cooldown and cleanse cooldown, and the first base Decaying Defender outfit.
 
 pub mod area_icons;
+pub mod charges;
 pub mod flames;
 
 use super::mechanic_tables::{self, Key, leaked};

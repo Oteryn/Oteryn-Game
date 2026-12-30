@@ -205,7 +205,8 @@ impl RottenAreaIconOwner {
                 }
             }
 
-            if in_upper_left_area(player.position)
+            // Native snapshots provide a per-area balance, including zero.
+            if (timers.area_count.is_some() || in_upper_left_area(player.position))
                 && now.saturating_sub(timers.last_area) >= AREA_STEP_SECONDS
             {
                 let count = timers

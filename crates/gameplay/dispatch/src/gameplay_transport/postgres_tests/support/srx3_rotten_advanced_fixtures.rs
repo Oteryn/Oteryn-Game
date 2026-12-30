@@ -32,6 +32,7 @@ pub(super) fn bakragore_deadline_case() -> TestResult {
 #[derive(Clone, Copy)]
 pub(super) enum Extra {
     None,
+    PartialCharges,
     PortalStep,
     Footprints,
     FootprintsRestart,
@@ -314,6 +315,11 @@ pub(super) fn scenario_with_step(
                 sqlx::query("INSERT INTO game_character_rotten_blood(character_id,child_flags) VALUES(encode($1,'hex')::uuid,15)")
                     .bind(super::fixture::id(41).as_slice()).execute(&mut *prior).await?;
             }
+            super::srx3_rotten_area_think_fixtures::import_balances(&mut prior, boss).await?;
+            if matches!(extra, Extra::PartialCharges) {
+                sqlx::query("UPDATE game_character_rotten_charges SET balance=99 WHERE creature=$1")
+                    .bind(boss).execute(&mut *prior).await?;
+            }
             prior.commit().await?;
             let seal = h.recovery.seal_current().map_err(debug)?;
             let authority = h
@@ -347,11 +353,23 @@ pub(super) fn scenario_with_step(
                 &mut frames,
             )
             .await?;
+            if matches!(extra, Extra::PartialCharges) {
+                assert!(matches!(reply, wire::BossActivityReply::Refused(_)));
+                assert!(barrier.is_none());
+                let charges: Vec<i16> = sqlx::query_scalar("SELECT balance FROM game_character_rotten_charges ORDER BY balance")
+                    .fetch_all(&h.pool).await?;
+                assert_eq!(charges, [99, 100, 100, 100]);
+                drop(owner);
+                drop(authority);
+                drop(seal);
+                return h.cleanup().await;
+            }
             assert!(
                 matches!(reply, wire::BossActivityReply::Accepted { .. }),
                 "actual {boss} source entry: {reply:?}"
             );
             assert!(barrier.is_some());
+            super::srx3_rotten_area_think_fixtures::assert_spent(&h, boss).await?;
             let fence = admitted.item_fence.ok_or("actual Instance fence")?;
             assert_eq!(fence.runtime_scope, instance);
             assert!(matches!(instance, RuntimeScopeRefV1::Instance { .. }));

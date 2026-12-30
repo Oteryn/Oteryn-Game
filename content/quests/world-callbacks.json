@@ -15814,7 +15814,7 @@
       "storage": [
         {
           "track": "oteryn:quest-progress/crystalserver/quest/u13_20/rotten_blood/putrefactory_task",
-          "minimum": 100,
+          "minimum": 0,
           "maximum": 2147483647,
           "set": 100,
           "preserve": true

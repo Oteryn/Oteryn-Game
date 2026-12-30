@@ -536,6 +536,7 @@ fn putrefactory_reservoirs_advance_the_gate_and_share_only_their_own_clock() -> 
         for value in [0, 15, 84, 85, 90, 99, 100] {
             let active = variants
                 .iter()
+                .filter(|_| charges::can_credit(value))
                 .filter(|c| {
                     c.activation.as_ref().is_some_and(|a| {
                         a.track == *track && (a.minimum..=a.maximum).contains(&value)

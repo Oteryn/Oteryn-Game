@@ -156,7 +156,9 @@ pub fn prepare_effects(
             last_hazard: u64::try_from(clocks[0]).map_err(|_| ())?,
             last_area: u64::try_from(clocks[1]).map_err(|_| ())?,
             last_cross: u64::try_from(clocks[2]).map_err(|_| ())?,
-            area_count: count("rotten-area")?,
+            area_count: target
+                .charge_area()
+                .map(|boss| fact.balance(boss.creature_key())),
             cross_count: count("white-cross")?,
         });
         // Party slices refer only to this immutable facts vector through evaluation.

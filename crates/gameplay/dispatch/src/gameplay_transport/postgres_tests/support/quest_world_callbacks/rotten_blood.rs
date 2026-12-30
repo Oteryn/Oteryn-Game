@@ -604,6 +604,9 @@ pub(in super::super) async fn reservoir(
             .ok_or("cooldown")?;
         assert!(clock > 0);
         assert_eq!(*previous.get_or_insert(clock), clock);
+        let balances: Vec<i16> = sqlx::query_scalar("SELECT balance FROM game_character_rotten_charges WHERE character_id=encode($1,'hex')::uuid")
+            .bind(fence.character_id.as_bytes().as_slice()).fetch_all(&h.pool).await?;
+        assert_eq!(balances, [15]);
     }
     Ok(())
 }
