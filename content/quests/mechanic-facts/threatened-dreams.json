@@ -37,6 +37,7 @@
   "empty_starlight_vial": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission03/empty_starlight_vial",
   "aurita_start": "oteryn:quest-transition/threatened-dreams/aurita-start",
   "npc_taegen": "oteryn:npc.taegen",
+  "herb_request": 122,
   "taegen_start": "oteryn:quest-transition/threatened-dreams/taegen-start",
   "npc_valindara": "oteryn:npc.valindara",
   "cloak_offer": "oteryn:quest-transition/threatened-dreams/cloak-offer",

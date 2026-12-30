@@ -1890,6 +1890,16 @@ async fn help_the_unlikely_couple(
     relocate(owner, actor, admitted.game_session_id, position).await?;
     talk(owner, admitted, taegen, 2501, "hi").await?;
     talk(owner, admitted, taegen, 2502, "mission").await?;
+    assert_eq!(quantity(h, NOTES).await?, 1);
+    assert_eq!(progress(owner, admitted, authority, COUPLE).await?, 2);
+    talk(owner, admitted, aurita, 2520, "hi").await?;
+    let spell = talk(owner, admitted, aurita, 2521, "mission").await?;
+    assert!(spell.iter().any(|line| line.contains("The spell works!")));
+    assert_eq!(quantity(h, NOTES).await?, 0);
+    talk(owner, admitted, aurita, 2522, "mission").await?;
+    talk(owner, admitted, taegen, 2523, "hi").await?;
+    let request = talk(owner, admitted, taegen, 2524, "mission").await?;
+    assert!(request.iter().any(|line| line.contains("raven herb")));
     assert_eq!(quantity(h, NOTES).await?, 0);
     assert_eq!(progress(owner, admitted, authority, COUPLE).await?, 3);
     talk(owner, admitted, taegen, 2503, "sun catcher").await?;

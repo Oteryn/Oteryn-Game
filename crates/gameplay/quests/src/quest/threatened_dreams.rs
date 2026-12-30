@@ -41,6 +41,7 @@ facts!(
     EMPTY_STARLIGHT_VIAL: str = empty_starlight_vial,
     AURITA_START: str = aurita_start,
     NPC_TAEGEN: str = npc_taegen,
+    HERB_REQUEST: u16 = herb_request,
     TAEGEN_START: str = taegen_start,
     NPC_VALINDARA: str = npc_valindara,
     CLOAK_OFFER: str = cloak_offer,
@@ -412,7 +413,8 @@ pub fn choose(
                 return Some(match couple {
                     ..COUPLE_STARTED => answer(58, 1, None),
                     COUPLE_STARTED => answer(65, 0, None),
-                    COUPLE_ITEM..=SUN_CATCHER => answer(70, 0, None),
+                    COUPLE_ITEM => return None,
+                    SUN_CATCHER => answer(70, 0, None),
                     _ => answer(75, 0, None),
                 });
             }
@@ -432,8 +434,8 @@ pub fn choose(
             if contains(text, "mission") {
                 return match couple {
                     ..COUPLE_STARTED => Some(answer(110, 1, None)),
-                    COUPLE_STARTED => Some(answer(117, 0, None)),
-                    COUPLE_ITEM => None,
+                    COUPLE_STARTED | COUPLE_ITEM => Some(answer(117, 0, None)),
+                    SUN_CATCHER => Some(answer(HERB_REQUEST, 2, None)),
                     _ => Some(answer(131, 0, None)),
                 };
             }

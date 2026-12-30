@@ -715,6 +715,8 @@ fn scenario(configured_admin: &str) -> TestResult {
             assert_eq!(progress(&owner, &admitted, &authority, couple).await?, 2);
             relocate(&owner, actor, session, home).await?;
             say!(aurita, "hi", "mission");
+            assert_eq!(quantity(&h, "oteryn:item.tibia.i25782").await?, 0);
+            assert_eq!(progress(&owner, &admitted, &authority, couple).await?, 3);
             say!(taegen, "hi", "mission");
             assert_eq!(quantity(&h, "oteryn:item.tibia.i25782").await?, 0);
             assert_eq!(progress(&owner, &admitted, &authority, couple).await?, 3);

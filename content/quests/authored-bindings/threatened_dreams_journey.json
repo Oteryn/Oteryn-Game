@@ -2566,14 +2566,15 @@
           }
         },
         {
-          "key": "taegen-notes",
+          "key": "aurita-notes",
           "completes": false,
           "trigger": {
             "kind": "npc_dialogue",
             "callback": {
-              "key": "oteryn:quest-reward/threatened-dreams/taegen-notes",
+              "key": "oteryn:quest-reward/threatened-dreams/aurita-notes",
+              "eligible_only": true,
               "quest": "oteryn:quest.threatened_dreams_quest",
-              "npc": "oteryn:npc.taegen",
+              "npc": "oteryn:npc.aurita",
               "keywords": [
                 "mission"
               ],
@@ -2603,11 +2604,10 @@
               "outfit": null,
               "achievement": null,
               "reply": [
-                "We are so happy. Now Aurita can take a walk on the beach. But I still can't visit her secret underwater grotto. To achieve this, we need something else: a very rare plant called raven herb. ...",
-                "If eaten it allows an air breathing creature to breathe underwater for a while. Please find this plant for me. But know that you'll only find it at night. It resembles a common fern but its leaves are of a lighter green."
+                "The spell works! I already took a walk on the beach last night in the moonlight. Please talk to Taegen now, he may have another request."
               ],
               "sources": [
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/taegen.lua:121-129",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/aurita.lua:68-74",
                 "https://tibia.fandom.com/?curid=81363&oldid=1202454#An_Unlikely_Couple"
               ],
               "msg_contains": true

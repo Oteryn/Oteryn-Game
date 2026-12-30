@@ -208,7 +208,29 @@
     {
       "npc": "oteryn:npc.taegen",
       "keywords": [
-        "mission",
+        "mission"
+      ],
+      "topic": 0,
+      "any_topic": true,
+      "next_topic": 2,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission03_1",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        }
+      ],
+      "msg_contains": true,
+      "reply": [
+        "We are so happy. Now Aurita can take a walk on the beach. But I still can't visit her secret underwater grotto. To achieve this, we need something else: a very rare plant called raven herb. ...",
+        "If eaten it allows an air breathing creature to breathe underwater for a while. Please find this plant for me. But know that you'll only find it at night."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.taegen",
+      "keywords": [
         "sun catcher"
       ],
       "topic": 0,
