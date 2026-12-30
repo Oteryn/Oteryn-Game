@@ -239,6 +239,7 @@ mod dialogue_snapshot;
 pub use dialogue_snapshot::UnissuedTalkRefusal;
 mod endgame;
 mod fire_feathered;
+mod greeting_access;
 mod greeting_encounter;
 mod grizzly;
 mod grizzly_shop;
@@ -404,6 +405,9 @@ pub async fn npc_bank_talk<H: NpcHost>(
         conversations.cancel_bank(session);
         bank_robbery::clear(admission, session);
         return refusal;
+    }
+    if !greeting_access::allowed(admission, actor, session, &intent).await {
+        return NpcTalkOutcome::only(NpcIntentDisposition::Rejected);
     }
     let amount_prompt = conversations.take_bank_amount(session);
     let yes = intent.text.trim_matches(' ').eq_ignore_ascii_case("yes");

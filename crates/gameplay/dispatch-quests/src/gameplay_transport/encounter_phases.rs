@@ -165,15 +165,11 @@ pub fn bind(
         });
     }
     if let Some(EncounterPhase::BossRoom(plan)) = &encounter.phase {
+        let mut fight = RoomFight::bind(runtime, encounter, plan, (actors, players), now_us)?;
+        source.clone_into(&mut fight.source);
         return Ok(ActivePhase {
             key,
-            fight: Fight::BossRoom(Box::new(RoomFight::bind(
-                runtime,
-                encounter,
-                plan,
-                (actors, players),
-                now_us,
-            )?)),
+            fight: Fight::BossRoom(Box::new(fight)),
             room: encounter.clone(),
             participants: players.to_vec(),
             credits,

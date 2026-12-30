@@ -994,3 +994,51 @@ fn grow_the_possessed_tree_again() -> Result<(), String> {
     assert_eq!(scripts.next_due(), None);
     Ok(())
 }
+
+#[test]
+fn summoned_ooze_splits_keep_their_exact_master() -> Result<(), Box<dyn Error>> {
+    run(|| {
+        const PARENT: &str = "oteryn:creature.plagirath";
+        const CHILD: &str = "oteryn:creature.disgusting_ooze";
+        let native = native_policies()?;
+        let mut runtime = channel(&native, 192)?;
+        let mut scripts = DeathScripts::default();
+        let health = maximum(&runtime, CHILD)?;
+        let whole = maximum(&runtime, PARENT)?;
+        let spec = NativeSummonAdmissionSpec::qualified(
+            PARENT,
+            CHILD,
+            health,
+            0,
+            4,
+            4,
+            native.source_digest(),
+        )
+        .map_err(debug)?;
+        let mut successes = 0;
+        for x in 33_000..33_060 {
+            let master = admit(&mut runtime, x + 100, PARENT, whole)?;
+            let stamp = runtime.issue_owner_work().map_err(debug)?;
+            let child = runtime
+                .admit_current_native_summon(stamp, master, &spec, cell(x))
+                .map_err(debug)?;
+            runtime
+                .install_creature_policy(child, CHILD)
+                .map_err(debug)?;
+            kill(&mut runtime, child, CHILD, health)?;
+            let notice = runtime
+                .next_source_creature_death()
+                .map_err(debug)?
+                .ok_or("death")?;
+            let born = run_script(&mut runtime, &mut scripts, child, &[], None)?;
+            assert!(runtime.begin_source_creature_death(&notice).is_err());
+            assert!(born.is_empty() || born.len() == 2);
+            for actor in born {
+                assert_eq!(runtime.native_summon_master(actor), Some(master));
+                successes += 1;
+            }
+        }
+        assert!(successes > 0 && successes < 120);
+        Ok(())
+    })
+}

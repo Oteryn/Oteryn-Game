@@ -1,5 +1,8 @@
 //! Core part of `gameplay_transport::encounter_phases::boss_room`, moved unchanged from `oteryn-gameplay-dispatch`.
 
+mod cast_hits;
+mod step_hit;
+
 use super::grave_danger::Hit;
 use super::grave_danger::mix;
 use super::grave_danger::relocate;
@@ -128,6 +131,7 @@ pub struct LostItem {
 #[derive(Debug)]
 pub struct Timed {
     until_us: u64,
+    step_hit: Option<(PlayerHitKind, u32)>,
     pub at: Position,
     pub item: u16,
     /// The object that stood there before; `None` for an object that the fight dropped.
@@ -219,6 +223,7 @@ pub enum Event {
 
 #[derive(Debug, Default)]
 pub struct RuleState {
+    cast_hits: Vec<(ExactActorRef, u64)>,
     fired: bool,
     deaths: u16,
     pub lost: i64,
@@ -298,6 +303,7 @@ pub struct RoomFight {
     hall: [Position; 2],
     born: u64,
     timed: Vec<Timed>,
+    last_step_hit: BTreeMap<GameSessionId, u64>,
     /// Players on a door that still wait for their answer, and until when.
     asked: Vec<(GameSessionId, u64)>,
     pub calls: Vec<DoorCall>,
@@ -305,6 +311,9 @@ pub struct RoomFight {
     deadline: u64,
     empty_since: Option<u64>,
     pub won: bool,
+    /// Only the lethal turn that completed the win list can supply room credit.
+    pub source: String,
+    pub(super) victory: Option<crate::foundation::CreatureDeathOccurrenceKey>,
     /// The tile of the open portal.
     portal_open: Option<MovementLocalPosition>,
     /// Where the creature fell whose death won the fight.
@@ -384,12 +393,15 @@ impl RoomFight {
             hall: [encounter.room_min, encounter.room_max],
             born: now_us,
             timed: Vec::new(),
+            last_step_hit: BTreeMap::new(),
             asked: Vec::new(),
             calls: Vec::new(),
             lost_items: Vec::new(),
             deadline: now_us.saturating_add(u64::from(room.limit_ms) * 1_000),
             empty_since: None,
             won: false,
+            source: String::new(),
+            victory: None,
             portal_open: None,
             won_at: None,
             swapped: Vec::new(),
@@ -433,6 +445,21 @@ impl RoomFight {
             return Err(CarrierError::ContentPinWorldMismatch);
         }
         Ok(self.won.then_some(self.players.as_slice()))
+    }
+
+    pub(super) fn record_death(
+        &mut self,
+        actor: ExactActorRef,
+        at: MovementLocalPosition,
+        now_us: u64,
+        death: crate::foundation::CreatureDeathOccurrenceKey,
+    ) -> bool {
+        let eligible = !self.won && now_us < self.deadline;
+        let won = self.projected_death(actor, at, now_us);
+        if eligible && won {
+            self.victory = Some(death);
+        }
+        won
     }
 
     /// Record one death of the fight; `true` once the fight is won.
@@ -1366,7 +1393,7 @@ impl RoomFight {
             return;
         };
         let waited = self.rules.iter().any(|rule| {
-            matches!(&rule.when, BossWhen::Cast { creature, spell: wanted }
+            matches!(&rule.when, BossWhen::Cast { creature, spell: wanted, .. }
                 if creature == member.creature && wanted == spell)
         });
         if !waited
@@ -1565,9 +1592,19 @@ impl RoomFight {
                         }
                         Some(*at)
                     }
-                    (BossWhen::Cast { creature, spell }, Event::Cast(caster, cast, at))
-                        if creature == caster && spell == cast =>
-                    {
+                    (
+                        BossWhen::Cast {
+                            creature,
+                            spell,
+                            unless_all_hit,
+                        },
+                        Event::Cast(caster, cast, at),
+                    ) if creature == caster && spell == cast => {
+                        if !unless_all_hit.is_empty()
+                            && state.all_hit(&self.members, unless_all_hit)
+                        {
+                            continue;
+                        }
                         Some(*at)
                     }
                     _ => continue,
@@ -2131,6 +2168,7 @@ impl RoomFight {
                         at,
                         item: *item,
                         before: None,
+                        step_hit: None,
                     });
                 }
             }
@@ -2139,6 +2177,7 @@ impl RoomFight {
                 from,
                 to,
                 for_ms,
+                step_hit,
             } => {
                 for at in self.places(turn, at, 1).into_iter().filter_map(tile_of) {
                     if !self.stands(turn.stage, at, *from) {
@@ -2151,6 +2190,9 @@ impl RoomFight {
                         at,
                         item: *to,
                         before: Some(*from),
+                        step_hit: step_hit
+                            .as_ref()
+                            .map(|hit| (PlayerHitKind::from_element(Some(&hit.kind)), hit.amount)),
                     });
                 }
             }

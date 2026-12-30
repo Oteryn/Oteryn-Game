@@ -3477,7 +3477,9 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/creaturescripts_bosses_kill.lua:1-150",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:506",
         "content/world/placements/region-z14-x131-y127.b3:1#(33593,32643,14)",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-crystal/scripts/spells/monster/mazoran_fire.lua:1-967"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-crystal/scripts/spells/monster/mazoran_fire.lua:1-967",
+        "https://tibia.fandom.com/wiki/Ferumbras%27_Ascension_Quest/Spoiler?oldid=1204031",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_mazoran_fire.lua:1-15"
       ],
       "effects": {
         "encounter": {
@@ -3642,7 +3644,11 @@
                           "for_ms": [
                             5000,
                             5000
-                          ]
+                          ],
+                          "step_hit": {
+                            "kind": "fire",
+                            "amount": 1500
+                          }
                         }
                       },
                       {
@@ -3667,7 +3673,11 @@
                           "for_ms": [
                             5000,
                             5000
-                          ]
+                          ],
+                          "step_hit": {
+                            "kind": "fire",
+                            "amount": 1500
+                          }
                         }
                       },
                       {
@@ -3692,7 +3702,11 @@
                           "for_ms": [
                             5000,
                             5000
-                          ]
+                          ],
+                          "step_hit": {
+                            "kind": "fire",
+                            "amount": 1500
+                          }
                         }
                       },
                       {
@@ -3717,7 +3731,11 @@
                           "for_ms": [
                             5000,
                             5000
-                          ]
+                          ],
+                          "step_hit": {
+                            "kind": "fire",
+                            "amount": 1500
+                          }
                         }
                       },
                       {
@@ -3742,7 +3760,11 @@
                           "for_ms": [
                             5000,
                             5000
-                          ]
+                          ],
+                          "step_hit": {
+                            "kind": "fire",
+                            "amount": 1500
+                          }
                         }
                       }
                     ]
@@ -3965,6 +3987,8 @@
       "success_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_ragiaz.lua:1-59",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/creaturescripts_death_dragon.lua:1-23",
+        "tibiawiki-fandom:Ferumbras' Ascension Quest/Spoiler:2026-08-29:Fighting Ragiaz",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/creaturescripts_bosses_kill.lua:1-150",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:498",
         "content/world/placements/region-z13-x130-y126.b3:1#(33455,32356,13)",
@@ -4120,6 +4144,36 @@
                   "item": 22761
                 },
                 "rules": [
+                  {
+                    "when": {
+                      "death": {
+                        "creature": "oteryn:creature.death_dragon"
+                      }
+                    },
+                    "delay_ms": 1000,
+                    "only_if": [
+                      {
+                        "alive": {
+                          "creature": "oteryn:creature.ragiaz"
+                        }
+                      }
+                    ],
+                    "actions": [
+                      {
+                        "spawn": {
+                          "creature": "oteryn:creature.death_dragon",
+                          "at": "here",
+                          "at_most": 4
+                        }
+                      },
+                      {
+                        "say": {
+                          "creature": "oteryn:creature.ragiaz",
+                          "text": "Ragiaz power revives his minion!"
+                        }
+                      }
+                    ]
+                  },
                   {
                     "when": {
                       "death": {
@@ -14819,7 +14873,9 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/creaturescripts_bosses_kill.lua:1-150",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:510",
         "content/world/placements/region-z11-x131-y127.b3:1#(33680,32740,11)",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/creaturescripts_zamulosh_clone.lua:1-20"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/creaturescripts_zamulosh_clone.lua:1-20",
+        "https://tibia.fandom.com/wiki/Ferumbras%27_Ascension_Quest/Spoiler?oldid=1204031",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/spells/monster/zamulosh_tp.lua:3-6"
       ],
       "effects": {
         "encounter": {
@@ -15003,11 +15059,6 @@
                                 "x": 33642,
                                 "y": 32756,
                                 "floor": -11
-                              },
-                              {
-                                "x": 33644,
-                                "y": 32756,
-                                "floor": -11
                               }
                             ]
                           }
@@ -15028,7 +15079,71 @@
                         }
                       }
                     ]
+                  },
+                  {
+                    "when": {
+                      "death": {
+                        "creature": "oteryn:creature.zamulosh3"
+                      }
+                    },
+                    "only_if": [
+                      {
+                        "alive": {
+                          "creature": "oteryn:creature.zamulosh"
+                        }
+                      }
+                    ],
+                    "actions": [
+                      {
+                        "spawn": {
+                          "creature": "oteryn:creature.zamulosh3",
+                          "at": "here",
+                          "at_most": 5
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "when": {
+                      "cast": {
+                        "creature": "oteryn:creature.zamulosh",
+                        "spell": "oteryn:ability.spell.zamulosh_tp",
+                        "unless_all_hit": [
+                          "oteryn:creature.zamulosh",
+                          "oteryn:creature.zamulosh2",
+                          "oteryn:creature.zamulosh3"
+                        ]
+                      }
+                    },
+                    "actions": [
+                      {
+                        "carry": {
+                          "moves": [
+                            {
+                              "min": {
+                                "x": 33634,
+                                "y": 32749,
+                                "floor": -11
+                              },
+                              "max": {
+                                "x": 33654,
+                                "y": 32765,
+                                "floor": -11
+                              },
+                              "to": {
+                                "x": 33644,
+                                "y": 32757,
+                                "floor": -11
+                              }
+                            }
+                          ]
+                        }
+                      }
+                    ]
                   }
+                ],
+                "joins": [
+                  "oteryn:creature.zamulosh2"
                 ]
               }
             }

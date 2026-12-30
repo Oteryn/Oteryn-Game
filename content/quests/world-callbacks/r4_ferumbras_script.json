@@ -25,8 +25,8 @@
           "preserve": true
         },
         {
-          "track": "oteryn:quest-progress/quest/u10_90/ferumbras_ascension/tarbaz_door",
-          "minimum": -1,
+          "track": "oteryn:quest-progress/fa/soul",
+          "minimum": 0,
           "maximum": 1,
           "set": 1
         }
@@ -41,19 +41,8 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mazarius.lua:97-108",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/door_quest.lua:243-250"
       ],
-      "state_ops": [
-        {
-          "track": "oteryn:quest-progress/fa/essence/since",
-          "from": {
-            "kind": "any"
-          },
-          "effect": {
-            "kind": "set_now"
-          }
-        }
-      ],
       "track_initials": {
-        "oteryn:quest-progress/quest/u10_90/ferumbras_ascension/tarbaz_door": -1
+        "oteryn:quest-progress/fa/soul": 0
       }
     },
     {
@@ -128,9 +117,15 @@
       "passages": [],
       "storage": [
         {
+          "track": "oteryn:quest-progress/fa/habitat/room-34315",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
           "track": "oteryn:quest-progress/fa/habitat/matches",
           "minimum": 0,
-          "maximum": 8,
+          "maximum": 7,
           "set": 1,
           "increment": true
         }
@@ -139,11 +134,307 @@
       "return_on_failure": false,
       "sources": [
         "oteryn-authored:ferumbras-ascension/habitat/match",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_lovely_monsters.lua:2-49",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:1047-1110"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_lovely_monsters.lua:2",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_lovely_monsters.lua:14-49",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:1047-1053"
       ],
       "track_initials": {
-        "oteryn:quest-progress/fa/habitat/matches": 0
+        "oteryn:quest-progress/fa/habitat/matches": 0,
+        "oteryn:quest-progress/fa/habitat/room-34315": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-habitat/match-34316",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33633,
+          "y": 32665,
+          "floor": -12
+        },
+        "ordinal": 0
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/habitat/room-34316",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/fa/habitat/matches",
+          "minimum": 0,
+          "maximum": 7,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/habitat/match",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_lovely_monsters.lua:3",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_lovely_monsters.lua:14-49",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:1055-1061"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/fa/habitat/matches": 0,
+        "oteryn:quest-progress/fa/habitat/room-34316": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-habitat/match-34317",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33626,
+          "y": 32683,
+          "floor": -12
+        },
+        "ordinal": 0
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/habitat/room-34317",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/fa/habitat/matches",
+          "minimum": 0,
+          "maximum": 7,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/habitat/match",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_lovely_monsters.lua:4",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_lovely_monsters.lua:14-49",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:1063-1069"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/fa/habitat/matches": 0,
+        "oteryn:quest-progress/fa/habitat/room-34317": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-habitat/match-34318",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33633,
+          "y": 32683,
+          "floor": -12
+        },
+        "ordinal": 0
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/habitat/room-34318",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/fa/habitat/matches",
+          "minimum": 0,
+          "maximum": 7,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/habitat/match",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_lovely_monsters.lua:5",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_lovely_monsters.lua:14-49",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:1071-1077"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/fa/habitat/matches": 0,
+        "oteryn:quest-progress/fa/habitat/room-34318": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-habitat/match-34319",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33626,
+          "y": 32701,
+          "floor": -12
+        },
+        "ordinal": 0
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/habitat/room-34319",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/fa/habitat/matches",
+          "minimum": 0,
+          "maximum": 7,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/habitat/match",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_lovely_monsters.lua:6",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_lovely_monsters.lua:14-49",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:1079-1085"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/fa/habitat/matches": 0,
+        "oteryn:quest-progress/fa/habitat/room-34319": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-habitat/match-34320",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33633,
+          "y": 32701,
+          "floor": -12
+        },
+        "ordinal": 0
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/habitat/room-34320",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/fa/habitat/matches",
+          "minimum": 0,
+          "maximum": 7,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/habitat/match",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_lovely_monsters.lua:7",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_lovely_monsters.lua:14-49",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:1087-1093"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/fa/habitat/matches": 0,
+        "oteryn:quest-progress/fa/habitat/room-34320": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-habitat/match-34321",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33626,
+          "y": 32719,
+          "floor": -12
+        },
+        "ordinal": 0
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/habitat/room-34321",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/fa/habitat/matches",
+          "minimum": 0,
+          "maximum": 7,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/habitat/match",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_lovely_monsters.lua:8",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_lovely_monsters.lua:14-49",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:1095-1101"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/fa/habitat/matches": 0,
+        "oteryn:quest-progress/fa/habitat/room-34321": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/authored-ferumbras-habitat/match-34322",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33633,
+          "y": 32719,
+          "floor": -12
+        },
+        "ordinal": 0
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/habitat/room-34322",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/fa/habitat/matches",
+          "minimum": 0,
+          "maximum": 7,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/habitat/match",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_lovely_monsters.lua:9",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/movements_lovely_monsters.lua:14-49",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/tile.lua:1103-1109"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/fa/habitat/matches": 0,
+        "oteryn:quest-progress/fa/habitat/room-34322": 0
       }
     }
   ]

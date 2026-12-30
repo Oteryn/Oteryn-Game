@@ -768,6 +768,9 @@ pub struct RewardCallback {
     pub experience: Option<i64>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub magic_effects: Vec<super::npc_magic::Cue>,
+    /// An explicit silent topic transition where only the player's words are known.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub silent: bool,
     pub reply: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub failure_reply: Vec<String>,
@@ -1185,6 +1188,7 @@ impl RewardCallback {
         let dialogue = serde_json::from_value::<Self>(serde_json::json!({
             "key": self.key, "quest": self.quest, "npc": self.npc, "keywords": self.keywords,
             "msg_contains": self.msg_contains, "topic": self.topic, "next_topic": self.next_topic, "storage": self.storage,
+            "silent": self.silent,
             "requires": self.requires, "requires_premium": self.requires_premium,
             "minimum_level": self.minimum_level, "npc_area": self.npc_area,
             "take": [], "give": null, "outfit": null, "achievement": null,
@@ -2820,7 +2824,8 @@ fn validate_document_with_capacity(
             || c.failure_reply.iter().any(|line| {
                 line.is_empty() || line.len() > 512 || line.chars().any(char::is_control)
             })
-            || (c.reply.is_empty() && c.weighted_exchange.is_none() && c.driven_out.is_none())
+            || (c.silent && (!c.reply.is_empty() || c.topic == 0 || c.storage.is_empty()))
+            || (!c.silent && c.reply.is_empty() && c.weighted_exchange.is_none() && c.driven_out.is_none())
             || c.achievement_progress.len() > 8
             || c.achievement_progress
                 .iter()
