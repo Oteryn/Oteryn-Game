@@ -7,6 +7,9 @@ pub(in super::super) struct Slot(pub usize);
 /// The number of a text in the window's content.
 #[derive(Component, Clone, Copy, Debug)]
 pub(in super::super) struct Line(pub usize);
+/// Where the portrait of the chosen character goes.
+#[derive(Component, Clone, Copy, Debug)]
+pub(in super::super) struct Portrait;
 /// The widths of a list's columns; 0 takes the rest of the row.
 #[derive(Component, Clone, Copy, Debug)]
 pub(super) struct Columns(pub &'static [f32]);
@@ -175,6 +178,22 @@ impl Body<'_, '_, '_> {
 
     /// A list with these columns; the player chooses one row of it.
     pub fn list(&mut self, parent: Entity, slot: usize, columns: &'static [f32], height: f32) {
+        self.cells(parent, slot, columns, Cells::Rows(ROW), height);
+    }
+
+    /// A list of tiles of this size, each with the colour or the short text of its row.
+    pub fn tiles(&mut self, parent: Entity, slot: usize, size: Vec2, height: f32) {
+        self.cells(parent, slot, &[0.], Cells::Tiles(size), height);
+    }
+
+    fn cells(
+        &mut self,
+        parent: Entity,
+        slot: usize,
+        columns: &'static [f32],
+        cells: Cells,
+        height: f32,
+    ) {
         let holder = self.node(
             parent,
             Node {
@@ -189,7 +208,7 @@ impl Body<'_, '_, '_> {
             self.commands,
             holder,
             ListSpec {
-                cells: Cells::Rows(ROW),
+                cells,
                 count: 0,
                 selected: None,
                 remember: u32::try_from(slot)
@@ -280,6 +299,24 @@ impl Body<'_, '_, '_> {
         self.commands.spawn((
             source::button_caption(caption, self.skin.font.clone()),
             ChildOf(button),
+        ));
+    }
+
+    /// The sunken place of the portrait.
+    pub fn portrait(&mut self, parent: Entity) {
+        self.commands.spawn((
+            Portrait,
+            Node {
+                width: px(98.),
+                height: px(98.),
+                flex_shrink: 0.,
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
+                overflow: Overflow::clip(),
+                ..default()
+            },
+            source::frame(self.skin.inset.clone(), [1.; 4]),
+            ChildOf(parent),
         ));
     }
 

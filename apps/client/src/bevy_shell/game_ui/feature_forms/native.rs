@@ -12,11 +12,12 @@ use oteryn_client_ui::localization::tr;
 use std::collections::BTreeMap;
 
 mod guild;
+mod hireling;
 mod houses;
 mod widgets;
 #[cfg(test)]
 pub(super) use widgets::Slot;
-pub(super) use widgets::{Body, Line};
+pub(super) use widgets::{Body, Line, Portrait};
 
 /// Opens the window of a tab, whatever the player may do there.
 type Opener = fn(&PlayLink);
@@ -51,6 +52,8 @@ pub(super) enum Kind {
     Guildhall,
     MoveOut,
     Transfer,
+    Hirelings,
+    Banker,
 }
 
 impl Kind {
@@ -58,6 +61,8 @@ impl Kind {
     pub fn of(title: &str) -> Option<Self> {
         Some(match title {
             title if title == tr!("Guild") => Self::Guild,
+            title if title == tr!("Hireling management") => Self::Hirelings,
+            title if title == tr!("Banker Hireling") => Self::Banker,
             "Guild bank" => Self::Bank,
             "Guild wars" => Self::Wars,
             "Guildhall leadership" => Self::Guildhall,
@@ -71,6 +76,7 @@ impl Kind {
         match self {
             Self::Guild | Self::Bank | Self::Wars | Self::Guildhall => GUILD_TABS,
             Self::MoveOut | Self::Transfer => HOUSE_TABS,
+            Self::Hirelings | Self::Banker => &[],
         }
     }
 
@@ -82,6 +88,8 @@ impl Kind {
             Self::Guildhall => guild::leadership(body),
             Self::MoveOut => houses::move_out(body),
             Self::Transfer => houses::transfer(body),
+            Self::Hirelings => hireling::management(body),
+            Self::Banker => hireling::banker(body),
         }
     }
 
@@ -93,6 +101,8 @@ impl Kind {
             Self::Guildhall => guild::leadership_content(link),
             Self::MoveOut => houses::move_out_content(link),
             Self::Transfer => houses::transfer_content(link),
+            Self::Hirelings => hireling::management_content(link),
+            Self::Banker => hireling::banker_content(link),
         }
     }
 
@@ -102,6 +112,17 @@ impl Kind {
             Self::Guild => guild::uses(slot, action),
             _ => true,
         }
+    }
+
+    /// The button a choice in this list stands for: the window presses it itself.
+    fn presses(self, slot: usize) -> Option<usize> {
+        (self == Self::Hirelings && slot == hireling::HIRELINGS).then_some(hireling::SELECT)
+    }
+
+    /// Whether the choices are a draft of the values the session holds, so that new values of
+    /// the session replace them.
+    fn drafts(self) -> bool {
+        self == Self::Hirelings
     }
 
     /// A choice the session itself keeps goes there at once.
@@ -145,14 +166,16 @@ struct Row {
     value: String,
     cells: Vec<String>,
     picture: Picture,
+    /// A colour that fills the cell.
+    colour: Option<[u8; 3]>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
 struct Rows {
     usage: Usage,
     rows: Vec<Row>,
-    /// The row a selector shows until the player chooses.
-    start: usize,
+    /// The row that counts as chosen until the player chooses.
+    start: Option<usize>,
     /// The choice the session keeps; otherwise the window remembers the player's.
     chosen: Option<String>,
 }
@@ -169,6 +192,8 @@ struct Content {
 pub(super) struct Native {
     kind: Option<Kind>,
     root: Option<Entity>,
+    /// The session's values the drafts began with.
+    fields: Vec<String>,
     picks: BTreeMap<usize, String>,
     content: Content,
 }
@@ -178,8 +203,10 @@ impl Native {
     fn at(&self, content: &Content, slot: usize) -> Option<usize> {
         let list = content.lists.get(slot)?;
         let wanted = list.chosen.as_ref().or_else(|| self.picks.get(&slot));
-        let start = matches!(list.usage, Usage::Selector(_) | Usage::Part)
-            .then_some(list.start)
+        let first = matches!(list.usage, Usage::Selector(_)).then_some(0);
+        let start = list
+            .start
+            .or(first)
             .filter(|start| *start < list.rows.len());
         wanted
             .and_then(|wanted| list.rows.iter().position(|row| row.id == *wanted))
@@ -241,9 +268,10 @@ pub(super) fn update(
 ) {
     let shown = window.shown.as_ref().and_then(|shown| {
         shown.layout.host.window_form()?;
-        Some((shown.root, Kind::of(shown.layout.title)?))
+        let kind = Kind::of(shown.layout.title)?;
+        Some((shown.root, kind, &shown.layout.fields))
     });
-    let (Some((root, kind)), Some(play)) = (shown, &owner.play) else {
+    let (Some((root, kind, fields)), Some(play)) = (shown, &owner.play) else {
         if state.kind.is_some() {
             *state = Native::default();
         }
@@ -254,6 +282,10 @@ pub(super) fn update(
             kind: Some(kind),
             ..default()
         };
+    }
+    if kind.drafts() && state.fields != *fields {
+        state.picks.clear();
+        state.fields.clone_from(fields);
     }
     let content = kind.content(&play.link);
     if state.root == Some(root) && state.content == content {
@@ -292,6 +324,7 @@ fn picked(
     guard: ModalGuard,
     owner: NonSend<HostOwner>,
     mut state: ResMut<Native>,
+    mut window: ResMut<FormWindow>,
     mut fields: Query<(&Field, &mut EditableText)>,
 ) {
     let Ok(slot) = slots.get(event.source).map(|slot| slot.0) else {
@@ -308,6 +341,12 @@ fn picked(
     else {
         return;
     };
+    let waits = window.shown.as_ref().is_some_and(|shown| shown.pending);
+    if waits && state.kind.is_some_and(|kind| kind.presses(slot).is_some()) {
+        // Every other button acts on the row the session holds, so the choice waits as they do.
+        state.root = None;
+        return;
+    }
     state.picks.insert(slot, row.id.clone());
     if let Usage::Fills(wanted) = usage {
         for (field, mut text) in &mut fields {
@@ -318,6 +357,9 @@ fn picked(
     }
     if let (Some(kind), Some(play)) = (state.kind, &owner.play) {
         kind.chosen(slot, &row, &play.link);
+        if let (Some(action), Some(root)) = (kind.presses(slot), state.root) {
+            window.request = Some((root, action));
+        }
     }
 }
 
@@ -349,6 +391,18 @@ fn fill(
     };
     if row.picture != Picture::None {
         parts::picture(&mut commands, &skins, event.cell, &row.picture, 16.);
+    }
+    if let Some([red, green, blue]) = row.colour {
+        commands.spawn((
+            Node {
+                width: percent(100.),
+                height: percent(100.),
+                ..default()
+            },
+            BackgroundColor(Color::srgb_u8(red, green, blue)),
+            Pickable::IGNORE,
+            ChildOf(event.cell),
+        ));
     }
     for (text, width) in row.cells.iter().zip(columns.0) {
         widgets::cell(&mut commands, &skins, event.cell, text, *width);

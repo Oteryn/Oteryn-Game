@@ -608,7 +608,8 @@ struct HirelingPreview {
 
 #[derive(SystemParam)]
 struct HirelingPreviewWidgets<'w, 's> {
-    fields: Query<'w, 's, (&'static Field, &'static EditableText)>,
+    native: Res<'w, native::Native>,
+    places: Query<'w, 's, Entity, With<native::Portrait>>,
     previews: Query<'w, 's, (Entity, &'static HirelingPreview)>,
     images: ResMut<'w, Assets<Image>>,
 }
@@ -633,12 +634,11 @@ fn hireling_preview(
             .entries
             .iter()
             .find(|entry| Some(entry.hireling) == panel.identity)?;
-        let mut draft = [None; 5];
-        for (field, text) in &widgets.fields {
-            if let Some(slot) = field.0.checked_sub(1).and_then(|i| draft.get_mut(i)) {
-                *slot = text.value().to_string().trim().parse::<u16>().ok();
-            }
-        }
+        let mut values = shown.layout.fields.clone();
+        widgets
+            .native
+            .values(shown.layout.title, 1, &play.link, &mut values);
+        let draft: [Option<u16>; 5] = std::array::from_fn(|i| values.get(i + 1)?.parse().ok());
         let (look_type, colors) = match panel.pending {
             Some(wire::Request::Outfit {
                 hireling,
@@ -676,7 +676,7 @@ fn hireling_preview(
                 ])
             });
         Some(HirelingPreview {
-            panel: shown.panel,
+            panel: widgets.places.single().unwrap_or(shown.panel),
             look_type,
             colours,
         })

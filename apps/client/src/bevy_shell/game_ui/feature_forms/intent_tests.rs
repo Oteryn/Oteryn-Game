@@ -866,7 +866,7 @@ fn hireling_management_buttons_map_to_configuration_purchases() -> TestResult {
     for row in ["9", "0", ""] {
         set(&mut app, 0, row);
         click(&mut app, Some(0))?;
-        assert!(summary(&mut app).contains("Enter a hireling number from the list"));
+        assert!(summary(&mut app).contains("Choose a hireling in the list"));
         assert_eq!(
             with_link(&app, |link| link.hireling_management_panel())?.identity,
             None

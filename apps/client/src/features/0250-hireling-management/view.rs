@@ -2,9 +2,17 @@ use crate::play::{PlayLink, mailbox::lock};
 impl PlayLink {
     pub fn hireling_management_open(&self) {
         let mut mailbox = lock(&self.mailbox);
-        mailbox.open_panel_read(crate::play::activity_scope::PanelRead::HirelingManagement, &self.commands, |mailbox, commands| {
-            super::input::submit(&mut mailbox.hireling_management, commands, oteryn_client_ui::hireling_management::Intent::List);
-        });
+        mailbox.open_panel_read(
+            crate::play::activity_scope::PanelRead::HirelingManagement,
+            &self.commands,
+            |mailbox, commands| {
+                super::input::submit(
+                    &mut mailbox.hireling_management,
+                    commands,
+                    oteryn_client_ui::hireling_management::Intent::List,
+                );
+            },
+        );
     }
     pub fn hireling_management_panel(&self) -> oteryn_client_ui::hireling_management::Panel {
         use crate::play::activity_scope::PanelRead;
@@ -14,6 +22,11 @@ impl PlayLink {
             panel.pending = Some(oteryn_client_ui::hireling_management::wire::Request::List);
         }
         panel
+    }
+    /// The configuration that waits for Confirm.
+    #[cfg(bevy_shell)]
+    pub(crate) fn hireling_review(&self) -> Option<String> {
+        Some(lock(&self.mailbox).hireling_review.as_ref()?.text())
     }
 }
 
@@ -89,8 +102,11 @@ pub(in crate::play) fn form(_link: &PlayLink) -> crate::play::feature_0115_mail:
             }
             (
                 p.open && !mailbox.hireling_shutdown,
-                p.pending.is_some() || mailbox.store.pending
-                    || mailbox.panel_read_pending(crate::play::activity_scope::PanelRead::HirelingManagement),
+                p.pending.is_some()
+                    || mailbox.store.pending
+                    || mailbox.panel_read_pending(
+                        crate::play::activity_scope::PanelRead::HirelingManagement,
+                    ),
                 fields,
                 text,
             )

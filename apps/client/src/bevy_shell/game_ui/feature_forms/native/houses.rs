@@ -96,7 +96,7 @@ fn numbers(first: usize, last: usize, start: usize) -> Rows {
                 }
             })
             .collect(),
-        start: start.saturating_sub(first),
+        start: Some(start.saturating_sub(first)),
         ..default()
     }
 }
