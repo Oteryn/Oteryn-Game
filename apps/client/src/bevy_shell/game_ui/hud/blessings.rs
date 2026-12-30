@@ -1,5 +1,6 @@
 //! Compact blessing ownership over the retained 0199 self-only query.
 use super::*;
+use crate::bevy_shell::local_art::Art;
 use bevy::{
     picking::hover::Hovered,
     ui::ScrollPosition,
@@ -52,6 +53,9 @@ fn blessing_labels_load_in_catalogue_order() {
         assert!(!key.is_empty() && !name.is_empty() && !short.is_empty());
     }
 }
+
+/// The way to the Store as the original draws it in the list of blessings.
+const STORE: Art = Art::new("images/button-store-small-up.png", 66, 20);
 
 #[derive(Component)]
 struct Panel(Entity);
@@ -132,12 +136,20 @@ fn setup(mut commands: Commands, regions: Res<super::super::GameRegions>, skins:
         .spawn((
             Name::new("blessings.store"),
             bevy::ui_widgets::Button,
-            source::text(
-                oteryn_client_ui::tr!("Store"),
-                source::font(skins.font.clone(), false),
-            ),
+            Node {
+                align_self: AlignSelf::FlexStart,
+                ..default()
+            },
+            super::super::parts::Symbol {
+                pictures: [STORE; 2],
+                size: [66., 20.],
+                hover: oteryn_client_ui::tr!("Store").into(),
+            },
         ))
-        .try_insert(Pickable::default())
+        .with_child(source::text(
+            oteryn_client_ui::tr!("Store"),
+            source::font(skins.font.clone(), false),
+        ))
         .observe(open_store)
         .id();
     let details = commands

@@ -1,6 +1,7 @@
 use super::super::*;
 mod batch17_ankh;
 mod batch35_key;
+mod pictures;
 use crate::{
     combat_input::{CombatCommand, CombatReport},
     play::Stepper,
@@ -14,7 +15,7 @@ use oteryn_session::{
     GatedCommandResult, LogoutResult, SessionError, SessionEvent, StepDirection, StepOutcome,
 };
 use std::time::Duration;
-type TestResult = Result<(), Box<dyn std::error::Error + Send + Sync>>;
+type TestResult<T = ()> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 struct Feed(tokio::sync::mpsc::UnboundedReceiver<Vec<String>>);
 impl Stepper for Feed {
     fn feature_selected(&self, capability: u32) -> bool {

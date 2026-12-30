@@ -82,6 +82,11 @@ built-in look, so never test for the folder yourself.
   takes no room.
   `Picture::Letters` and `Picture::Swatch` are plain fallbacks; `parts::icon` puts a small picture
   before a text.
+- `parts::exact` draws a picture that is not square in its own size; `parts::over` lets one replace a
+  node that the window has built itself.
+- A button whose words become a picture: add `parts::Symbol { pictures: [usable, unusable], size, hover }`.
+  With both pictures the words move to the hover text and the button takes `size`.
+- Tests: `parts::probe::install(app, folder)`, then `probe::cells(app, art)` lists the shown cells.
 
 Pictures for the windows that do not use them yet (under `images/`, `.png` left out; `*` stands for
 the listed or obvious rest of the name, check the exact file):
