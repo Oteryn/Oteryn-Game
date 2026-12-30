@@ -157,6 +157,7 @@ async fn play(h: &Harness) -> TestResult {
     owner.admit_progression_session(&mut admitted).await;
     deps.initialize(&owner).await;
     owner.admit_quest_session(&admitted).await;
+    super::competitive_notices::exercise(&owner, h, admitted.game_session_id).await?;
     Box::pin(super::m23_last_creep_fixtures::exercise(
         &mut owner,
         &mut admitted,

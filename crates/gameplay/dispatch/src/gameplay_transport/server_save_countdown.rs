@@ -27,6 +27,14 @@ pub(crate) struct ServerSaveCountdownPass {
 }
 
 impl ServerSaveCountdownPass {
+    pub(crate) fn publish(
+        &mut self,
+        owner: &ComposedFreshAdmission<'_, '_, '_>,
+        planned: Option<PlannedWorldReset>,
+    ) {
+        owner.states.server_save.publish(self.observe(planned));
+    }
+
     pub(crate) fn observe(
         &mut self,
         planned: Option<PlannedWorldReset>,
@@ -69,7 +77,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return;
             };
             match read {
-                Ok(planned) => self.states.server_save.publish(pass.observe(planned)),
+                Ok(planned) => pass.publish(self, planned),
                 Err(error) => {
                     self.states.server_save.publish(None);
                     super::operator_event(&format!(
