@@ -882,11 +882,19 @@
         "outfit": "oteryn:outfit.deepling",
         "addons": 2
       },
-      "achievement": null,
+      "forbids_addons": [
+        {
+          "outfit": "oteryn:outfit.deepling",
+          "addons": 2
+        }
+      ],
+      "achievement": "oteryn:achievement/spolium_profundis",
+      "achievement_requires_full_outfit": true,
       "reply": [
         "Thank you for your help."
       ],
       "sources": [
+        "https://tibia.fandom.com/wiki/Spolium_Profundis",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/navigator.lua:sha256:cc98cf86f238fd1da617e0f77184e63900d5bee6495ba593934974d538b3aca8",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/deeplings_worldchange/actions_golden_anchor.lua:1-19",
         "https://tibia.fandom.com/wiki/Liquid_Black_Quest/Spoiler#Anchor_(for_addon_2)"
@@ -10460,13 +10468,21 @@
         "outfit": "oteryn:outfit.deepling",
         "addons": 1
       },
-      "achievement": null,
+      "forbids_addons": [
+        {
+          "outfit": "oteryn:outfit.deepling",
+          "addons": 1
+        }
+      ],
+      "achievement": "oteryn:achievement/spolium_profundis",
+      "achievement_requires_full_outfit": true,
       "reply": [
         "Have you got anything... what? You want what? A reward? HAHAHAHAAAA!! ...",
         "No I'm just teasing you. I'm really happy about my collection now. ...",
         "Well, I found some kind of weapon a long time ago. I believe it may be especially helpful underwater as it is from the deep folk. In any case it is of more use for you than it would be for me."
       ],
       "sources": [
+        "https://tibia.fandom.com/wiki/Spolium_Profundis",
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/rock_steady.lua:56-98:sha256:2111b23a930e50619fde1541883e443e434d347b0b2d2116d52cab9bd0bc47d1"
       ]
     },

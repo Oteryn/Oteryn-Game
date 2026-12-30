@@ -46,6 +46,7 @@ fn journey() -> TestResult {
                 )?;
             let generation = controller.active().ok_or("active generation")?;
             let native = generation.native_gameplay().ok_or("native policies")?;
+            let (_, expected_xp) = super::l6_spirit_fixtures::initial_experience(&h, native).await?;
             let world = super::l6_spirit_fixtures::world(native)?;
             let cells = world.movement_cells(activated.qualified_room().movement_cells()).map_err(debug)?;
             let frame = world.frame_binding_digest(world_id);
@@ -165,6 +166,7 @@ fn journey() -> TestResult {
                 "SELECT count(*) FROM game_character_quest_receipts WHERE quest_key=$1 AND transition_key=$2",
             ).bind(QUEST).bind(FINISH).fetch_one(&h.pool).await?;
             assert_eq!(receipts, 1);
+            assert_eq!(super::rottin_rewards_fixtures::experience(&h).await?, expected_xp);
             assert_eq!(
                 super::classic_quests_fixtures::progress(
                     &reloaded, &admitted, &authority, "oteryn:quest-progress/l6/spirit/stage",

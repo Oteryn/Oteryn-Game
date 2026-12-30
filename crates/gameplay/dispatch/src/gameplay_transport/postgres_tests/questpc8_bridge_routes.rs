@@ -49,3 +49,39 @@ fn questpc8_torch_native_academy_lever_rat_and_reward_once() -> TestResult {
         },
     )
 }
+
+#[test]
+fn questpc8_torch_no_backpack() -> TestResult {
+    scenario(
+        "authored-torch#no-bag",
+        Position {
+            x: 32097,
+            y: 32204,
+            floor: -8,
+        },
+    )
+}
+
+#[test]
+fn questpc8_torch_full_backpack() -> TestResult {
+    scenario(
+        "authored-torch#full",
+        Position {
+            x: 32097,
+            y: 32204,
+            floor: -8,
+        },
+    )
+}
+
+#[test]
+fn questpc8_torch_occupied_belt() -> TestResult {
+    scenario(
+        "authored-torch#occupied",
+        Position {
+            x: 32097,
+            y: 32204,
+            floor: -8,
+        },
+    )
+}

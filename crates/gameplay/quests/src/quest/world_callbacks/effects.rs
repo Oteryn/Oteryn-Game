@@ -552,6 +552,9 @@ pub struct CallbackEffects {
     pub mount_reward: Option<MountReward>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub item_reward: Option<super::super::reward_callbacks::ItemReward>,
+    /// Permit the empty extra equipment slot for a single plain item.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub belt_fallback: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reward_draw: Option<super::RewardDraw>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1848,6 +1851,23 @@ pub(super) fn valid(callback: &Callback) -> bool {
         return false;
     }
     let effects = &callback.effects;
+    if effects.belt_fallback
+        && (!effects.item_reward.as_ref().is_some_and(|reward| {
+            reward.count == 1
+                && reward.contents.is_empty()
+                && reward.additional.is_empty()
+                && reward.backpack_outputs.is_empty()
+                && reward.text.is_none()
+                && reward.key_number.is_none()
+        }) || effects.item_reward_per_use
+            || effects.item_reward_cycle.is_some()
+            || effects.mount_filtered_rewards.is_some()
+            || effects.reward_draw.is_some()
+            || callback.has_repeating_clock()
+            || callback.storage.iter().any(|gate| gate.add.is_some()))
+    {
+        return false;
+    }
     if let Some(rank) = &effects.rank_destination
         && (callback.trigger != Trigger::StepIn
             || callback.actor_kind != ActorKind::Player

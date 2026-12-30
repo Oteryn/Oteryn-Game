@@ -1,7 +1,6 @@
 {
   "restricted_trade_temple": [32594, 32745, 7],
   "timed_trade": "oteryn:item.tibia.i169",
-  "soul_orb": "oteryn:item.tibia.i5944",
   "renown": "oteryn:quest-npc/gnomally-renown/confirm",
   "bones": "oteryn:quest-npc/postman/kevin/bones_complete",
   "frosty": "oteryn:npc.frosty",

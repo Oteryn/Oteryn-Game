@@ -2262,7 +2262,6 @@ pub use ground_stack::fixture_matches as fixture_ground_stack_matches;
 pub(in crate::durability) struct QuestItems {
     restricted_trade_temple: [i32; 3],
     pub(in crate::durability) timed_trade: &'static str,
-    pub(in crate::durability) soul_orb: &'static str,
     carrot: &'static str,
     koshei_corpse: &'static str,
     fire_bug_source: [u16; 4],

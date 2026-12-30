@@ -3372,7 +3372,7 @@ fn scenario_case(
                 .map_err(debug)?;
             super::super::annihilator_combat::prepare_supplies(&owner, &admitted, &build, false)
                 .await?;
-        } else {
+        } else if !(name == "authored-torch" && variant == "no-bag") {
             h.root
                 .grant_starter_items(
                     &authority,
@@ -5171,6 +5171,7 @@ fn scenario_case(
         } else if name == "authored-torch" {
             pin_scenario_future!(
                 super::super::questpc8_bridge_routes_fixtures::exercise_torch(
+                    variant,
                     &mut owner,
                     &mut admitted,
                     &h,

@@ -1814,6 +1814,18 @@ impl DurabilityRoot {
                     let Some(state) = state else {
                         return Ok(Err(CharacterProgressionError::MissingProgressionState));
                     };
+                    // Freeze the concrete amount for both payment proofs and the XP obligation.
+                    let mut reward_callback = reward_callback;
+                    let mut reward_experience = transition.experience;
+                    if let Some(row) = reward_callback.as_mut().filter(|row| row.experience_per_level) {
+                        let Some(amount) = row.experience_at_level(state.try_get("level")?) else {
+                            tx.rollback().await?;
+                            return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::OutOfRange)));
+                        };
+                        row.experience = Some(amount);
+                        row.experience_per_level = false;
+                        reward_experience = row.experience;
+                    }
                     // Reused from PC3 add7faf92: authoritative locked progression,
                     // after historical receipt lookup and before any fresh write.
                     if let Some(callback) = reward_callback.as_ref()
@@ -2330,7 +2342,7 @@ impl DurabilityRoot {
                     // before any write; FOR UPDATE here would require the UPDATE privilege
                     // intentionally absent from the runtime role. At RL-10 refuse whole.
                     let reward_experience = grizzly_plan.as_ref()
-                        .map_or(transition.experience, |plan| plan.experience);
+                        .map_or(reward_experience, |plan| plan.experience);
                     let xp_full = match (refusal, reward_experience) {
                         (None, Some(_)) => {
                             let pending = sqlx::query(

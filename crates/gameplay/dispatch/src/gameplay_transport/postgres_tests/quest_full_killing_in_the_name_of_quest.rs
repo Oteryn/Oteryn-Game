@@ -422,7 +422,13 @@ async fn exercise(
     ] {
         if task == 32 {
             assert_eq!(value(owner, authority, quest::POINTS_STORAGE).await?, 12);
+            let before_promotion = experience(h).await?;
             say(owner, admitted, npc, &mut command, &["hi", "promotion"]).await?;
+            assert_eq!(
+                experience(h).await? - before_promotion,
+                5_000,
+                "one Huntsman grant including replay"
+            );
             assert_eq!(value(owner, authority, quest::PROMOTION_STORAGE).await?, 0);
             journal_at(owner, admitted, journal, 7).await?;
             level_130(owner, admitted).await?;

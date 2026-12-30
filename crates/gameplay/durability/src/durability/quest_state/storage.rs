@@ -57,7 +57,7 @@ pub(super) async fn restore_spike_visits(
 }
 
 impl DurabilityRoot {
-    /// A memorial reads durable quest completions in its own world.
+    /// A memorial lists characters who earned the base outfit in this world.
     pub async fn quest_memorial_names(
         &self,
         node: &NodeIncarnationProof,
@@ -74,15 +74,26 @@ impl DurabilityRoot {
                     return Err(DurabilityError::Unavailable);
                 }
                 let world = fence.runtime_scope.world_id();
+                let grants: Vec<&str> = oteryn_gameplay_quests::quest::reward_callbacks::embedded_callbacks()
+                    .map_err(|_| DurabilityError::InvalidStoredState)?
+                    .iter()
+                    .filter(|row| row.quest == quest && row.outfit.as_ref().is_some_and(|grant| grant.addons == 0))
+                    .map(|row| row.key.as_str())
+                    .collect();
                 let names = sqlx::query_scalar(
                     "SELECT c.name FROM game_character_quest_states q
                          JOIN game_character_roots c USING (character_id)
                          WHERE c.world_id=encode($1,'hex')::uuid AND c.lifecycle=1
-                           AND q.quest_key=$2 AND q.completed_character_revision IS NOT NULL
-                         ORDER BY q.character_id LIMIT 21",
+                           AND q.quest_key=$2
+                           AND (q.completed_character_revision IS NOT NULL OR EXISTS (
+                               SELECT 1 FROM game_character_quest_receipts r
+                               WHERE r.character_id=q.character_id AND r.quest_key=q.quest_key
+                                 AND r.transition_key=ANY($3::text[])))
+                         ORDER BY q.character_id",
                 )
                 .bind(world.as_bytes().as_slice())
                 .bind(quest)
+                .bind(grants)
                 .fetch_all(&mut **tx)
                 .await?;
                 Ok(names)

@@ -361,7 +361,8 @@ fn grizzly_point_rank_and_confirmed_rank_advance_independently() -> Result<(), G
         assert_eq!(rank(&state), expected);
     }
     for expected in [0, 2, 4, 6, 7] {
-        apply(&mut state, 130, GrizzlyAction::Promote)?;
+        let promotion = apply(&mut state, 130, GrizzlyAction::Promote)?;
+        assert_eq!(promotion.experience, (expected == 0).then_some(5_000));
         assert_eq!(storage_value(&state, PROMOTION_STORAGE), expected);
     }
     assert_eq!(
