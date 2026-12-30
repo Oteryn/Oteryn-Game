@@ -98,3 +98,26 @@ fn an_item_whose_details_came_before_the_window_is_shown() -> TestResult {
         })
     })
 }
+
+/// "Inspect" in the shop or an item menu, while the tab stands open for another item.
+#[test]
+fn an_open_tab_takes_the_item_that_is_inspected_next() -> TestResult {
+    scenario(|| {
+        let mut client = swords(SIZES[0])?;
+        choose_sword(&mut client, Some(100))?;
+        assert!(client.link()?.item_catalogue_show(ARMOR));
+        assert_eq!(request(&mut client, "details")?, Request::Catalogue(ARMOR));
+        reply(
+            &client,
+            vec![item(
+                ARMOR,
+                "Plate armor",
+                &[("Category", "Armors"), ("Armor", "10")],
+            )],
+        )?;
+        client.wait("the armor", |app| {
+            let text = visible(app);
+            text.contains("Armor: 10") && !text.contains("Attack: 35")
+        })
+    })
+}

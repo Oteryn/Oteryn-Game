@@ -69,6 +69,16 @@ impl PlayLink {
         self.show_catalogue_item(lock(&self.mailbox), definition)
     }
 
+    /// The item whose page was asked for since the last call.
+    #[cfg(bevy_shell)]
+    pub(crate) fn take_catalogue_item(&self) -> Option<u32> {
+        lock(&self.mailbox)
+            .discovery
+            .inspection
+            .catalogue_item
+            .take()
+    }
+
     fn show_catalogue_item(
         &self,
         mut mailbox: std::sync::MutexGuard<'_, crate::play::mailbox::Mailbox>,

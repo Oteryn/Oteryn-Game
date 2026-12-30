@@ -100,7 +100,17 @@ pub(super) fn build(
             .zip(contents)
             .filter(|(_, node)| node.parent.is_some())
             .map(|(index, node)| (Kind::Inspect(counter, index), Some(node.item)));
-        for (kind, item) in std::iter::once((Kind::Look(counter), offer)).chain(held) {
+        // Until both sides offered, the server looks at the offered item by its number only.
+        let first = Kind::Inspect(counter, 0);
+        let look = Kind::Look(counter);
+        let root_cell = if !trade_action_enabled(panel, look.action())
+            && trade_action_enabled(panel, first.action())
+        {
+            first
+        } else {
+            look
+        };
+        for (kind, item) in std::iter::once((root_cell, offer)).chain(held) {
             let action = Action {
                 generation,
                 revision,

@@ -131,8 +131,9 @@ fn window(
         .filter(|_| owner.phase == Phase::Playing)
         .map(|play| play.link.inspection_panel())
         .filter(|panel| panel.catalogue_open);
+    let open = panel.is_some();
     if let Some(view) = &state.view
-        && (panel.is_none() || state.generation != generation)
+        && (!open || state.generation != generation)
     {
         let overlay = view.overlay;
         if focus
@@ -144,9 +145,27 @@ fn window(
         commands.entity(overlay).try_despawn();
         state.view = None;
     }
-    let Some(panel) = panel.filter(|_| state.view.is_none()) else {
+    // Another window opens the tab for one item, also while it is open for a different one.
+    // The details may be here already.
+    let asked = panel
+        .and(owner.play.as_ref())
+        .and_then(|play| play.link.take_catalogue_item())
+        .map(|id| Chosen {
+            id,
+            asked: true,
+            ..default()
+        });
+    if let Some(view) = &state.view {
+        if asked.is_some() {
+            focus.set(view.categories, FocusCause::Navigated);
+            state.chosen = asked;
+            state.notice.clear();
+        }
         return;
-    };
+    }
+    if !open {
+        return;
+    }
     let market = if state.generation == generation {
         std::mem::take(&mut state.market)
     } else {
@@ -157,12 +176,7 @@ fn window(
     *state = State {
         view: Some(view),
         generation,
-        // Another window opened the tab for one item; its details may be here already.
-        chosen: panel.catalogue_item.map(|id| Chosen {
-            id,
-            asked: true,
-            ..default()
-        }),
+        chosen: asked,
         market,
         ..default()
     };

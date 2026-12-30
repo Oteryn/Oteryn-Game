@@ -254,3 +254,52 @@ fn a_click_on_a_held_item_looks_at_it_and_accept_waits_for_the_partner() -> Test
         Ok(())
     })
 }
+
+/// Before the partner offers, the player already looks at the item both see in the window
+/// (`playertrade.lua` puts the look on every cell).
+#[test]
+fn a_click_on_the_first_item_looks_at_it_before_the_partner_offers() -> TestResult {
+    scenario(|| {
+        for size in SIZES {
+            let mut offered = both_offers(FIRST, 1)?;
+            let own = offered.own.ok_or("own offer")?;
+            offered.trade_id = None;
+            offered.counter = None;
+            offered.phase = 1;
+            offered.contents[0] = vec![player_trade::ContentsItem {
+                item: own,
+                parent: None,
+                name: "mace".into(),
+            }];
+            let mut client = Client::new(size, |_, outbox| {
+                outbox.bevy_trade_initialize(Some(offered));
+                Ok(())
+            })?;
+            client.link()?.bevy_item_details_selected(true);
+            let mace = |app: &mut App| {
+                let world = app.world_mut();
+                world
+                    .query_filtered::<Entity, (With<OfferSlot>, With<Button>)>()
+                    .iter(world)
+                    .next()
+            };
+            client.scroll_sidebar_to("the offered mace", mace)?;
+            client.click("the offered mace", mace)?;
+            let payload = client.command("the look at the mace", |command| match command {
+                PlayCommand::ServerMechanic(command) if command.capability == 132 => {
+                    Some(command.payload)
+                }
+                _ => None,
+            })?;
+            assert_eq!(
+                oteryn_client_ui::inspection::decode_request(&payload)
+                    .map_err(|error| format!("{error:?}"))?,
+                oteryn_client_ui::inspection::Request::Trade {
+                    counter: false,
+                    index: 0
+                }
+            );
+        }
+        Ok(())
+    })
+}
