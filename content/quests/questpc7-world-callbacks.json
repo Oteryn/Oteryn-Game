@@ -4026,28 +4026,40 @@
         "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/58/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
         "content/world/placements/region-z14-x131-y124.b3:1#selected-physical-dungeon:sha256:b6ae40fc1bfe9a88169aa022cbffcdd04104b301d3b8d64aa6363b2a3547bd8a",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/hero_of_rathleton/actions_reward.lua:4-11",
-        "https://www.tibiawiki.com.br/index.php?oldid=398690"
+        "https://www.tibiawiki.com.br/index.php?oldid=398690",
+        "https://tibia.fandom.com/wiki/Hero_of_Rathleton_Quest/Spoiler#Justice_served"
       ],
       "completes": true,
       "achievements": [
         "oteryn:achievement/the_professor_s_nut"
       ],
       "item_reward": {
-        "item": "oteryn:item.tibia.i21897",
+        "item": "oteryn:item.tibia.i2853",
         "count": 1,
-        "contents": [],
-        "backpack_outputs": [
+        "contents": [
+          {
+            "item": "oteryn:item.tibia.i21897",
+            "count": 1
+          },
           {
             "item": "oteryn:item.tibia.i21203",
-            "count": 5
+            "count": 1
+          },
+          {
+            "item": "oteryn:item.tibia.i21203",
+            "count": 1
+          },
+          {
+            "item": "oteryn:item.tibia.i21203",
+            "count": 1
+          },
+          {
+            "item": "oteryn:item.tibia.i21203",
+            "count": 1
           },
           {
             "item": "oteryn:item.tibia.i3035",
-            "count": 4
-          },
-          {
-            "item": "oteryn:item.tibia.i9058",
-            "count": 1
+            "count": 5
           },
           {
             "item": "oteryn:item.tibia.i836",
@@ -7474,7 +7486,7 @@
           "y": 32103,
           "floor": -15
         },
-        "appearance": 2023
+        "appearance": 2469
       },
       "storage": [
         {
@@ -7503,7 +7515,9 @@
       "sources": [
         "https://tibia.fandom.com/wiki/Hero_of_Rathleton_Quest/Spoiler#Requirements",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/hero_of_rathleton/actions_reward.lua:1",
-        "content/world/placements/region-z15-x131-y125.b3:1#retained-rathleton:sha256:8a61ba9533fa6b5786204c4e439cf500698997d9a0b8dbaf234f3bc274e18952"
+        "content/world/placements/region-z15-x131-y125.b3:1#retained-rathleton:sha256:8a61ba9533fa6b5786204c4e439cf500698997d9a0b8dbaf234f3bc274e18952",
+        "https://tibia.fandom.com/wiki/Hero_of_Rathleton_Quest/Spoiler#Justice_served",
+        "https://tibia.fandom.com/wiki/Box"
       ],
       "completes": true,
       "achievements": [
@@ -7517,12 +7531,11 @@
         ]
       },
       "item_reward": {
-        "item": "oteryn:item.tibia.i21897",
+        "item": "oteryn:item.tibia.i2853",
         "count": 1,
-        "contents": [],
-        "backpack_outputs": [
+        "contents": [
           {
-            "item": "oteryn:item.tibia.i21203",
+            "item": "oteryn:item.tibia.i21897",
             "count": 1
           },
           {
@@ -7543,11 +7556,7 @@
           },
           {
             "item": "oteryn:item.tibia.i3035",
-            "count": 4
-          },
-          {
-            "item": "oteryn:item.tibia.i9058",
-            "count": 1
+            "count": 5
           },
           {
             "item": "oteryn:item.tibia.i836",

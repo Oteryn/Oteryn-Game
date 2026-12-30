@@ -13,10 +13,11 @@ const KILLS: &str = "oteryn:quest-progress/questpc7/hero/constructs";
 
 const BOSS: &str = "oteryn:quest-progress/questpc7/hero/maxxen";
 
-async fn reward_quantities(h: &Harness) -> TestResult<[i64; 5]> {
+async fn reward_quantities(h: &Harness) -> TestResult<[i64; 6]> {
     use super::questpc7_outfit_items_fixtures::quantity;
 
     Ok([
+        quantity(h, 2853).await?,
         quantity(h, 21897).await?,
         quantity(h, 21203).await?,
         quantity(h, 3035).await?,
@@ -356,8 +357,15 @@ pub(super) async fn exercise(
         1,
         "native dungeon-door access is earned with completion"
     );
-    let [blueprints, bags, coins, ingots, walnuts] = before_reward;
-    let after_reward = [blueprints + 1, bags + 5, coins + 4, ingots + 1, walnuts + 1];
+    let [containers, blueprints, bags, coins, ingots, walnuts] = before_reward;
+    let after_reward = [
+        containers + 1,
+        blueprints + 1,
+        bags + 4,
+        coins + 5,
+        ingots,
+        walnuts + 1,
+    ];
     assert_eq!(reward_quantities(h).await?, after_reward);
     assert_eq!(
         professor_grants(h).await?,

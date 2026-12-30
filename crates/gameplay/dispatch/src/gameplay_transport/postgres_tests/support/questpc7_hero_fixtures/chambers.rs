@@ -54,6 +54,7 @@ pub(super) async fn exercise(
     a: &mut AdmittedSession,
     callbacks: &[Callback],
 ) -> TestResult {
+    use oteryn_protocol_oteryn::world_object::{UseDisposition, decode_use_result};
     let mut command = 21000;
     let row = |suffix: &str| {
         callbacks
@@ -166,5 +167,30 @@ pub(super) async fn exercise(
         .await?
         .position();
     assert_eq!(arrived.x, i32::from(exit.teleport.ok_or("transfer")?.x));
+    let reward = row("hero-shared-reward")?;
+    let at = reward.selector.position.ok_or("reward position")?;
+    place(owner, a, Position { x: at.x - 1, ..at }).await?;
+    let appearance = reward.selector.appearance.ok_or("Box appearance")?;
+    let target = super::super::questpc7_hoist_story_fixtures::target(owner, at, appearance)?;
+    for _ in 0..2 {
+        wait_world_action(owner, a).await?;
+        let command = a.continuity.next_command_id;
+        let reply = super::super::quest_world_callbacks_fixtures::wire(
+            owner,
+            a,
+            command,
+            2,
+            target.clone(),
+        )
+        .await?;
+        assert_eq!(
+            decode_use_result(&reply).map_err(debug)?,
+            UseDisposition::Rejected,
+            "no reward before Maxxen"
+        );
+    }
+    assert_eq!(appearance, 2469, "the reward object is a Box");
+    let personal = row("questpc7-hero-reward")?;
+    assert_eq!(reward.item_reward(), personal.item_reward());
     Ok(())
 }
