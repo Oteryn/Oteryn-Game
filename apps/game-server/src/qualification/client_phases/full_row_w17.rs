@@ -481,6 +481,13 @@ async fn svargrond(journey: &mut Journey, clients: &SeamClients<'_>) -> TestResu
         "nobody enters the last pit without armour; every fight is played",
     );
     let mut seed = connect_character(clients, 0xb9, FIGHTER).await?;
+    // The set carries its own weapon, so the build's axe leaves the hands first.
+    use oteryn_protocol_oteryn::item_view::EquipmentSlot;
+    full_e2ef5::unequip(
+        &mut seed,
+        &[EquipmentSlot::RightHand, EquipmentSlot::LeftHand],
+    )
+    .await?;
     full_row_w02::grant_armour(&seed).await?;
     harness_support::seed_logout(&mut seed).await?;
     drop(seed);

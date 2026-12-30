@@ -22,7 +22,8 @@ const BATCH_VARIABLE: &str = "OTERYN_E2E_QUEST_SWEEP_BATCH";
 const BATCH_DEFAULT: (usize, usize) = (0, 3);
 const CHARACTER: usize = 1;
 const RECOVERY_CHARACTER: usize = 0;
-const SEED_LEVEL: u32 = 100;
+/// One refused admission fails its own entry; this many in a row end the sweep.
+const LOST_ADMISSIONS: u32 = 3;
 
 fn quest_batch(value: Option<&str>) -> TestResult<(usize, usize)> {
     let Some(text) = value else {
@@ -713,7 +714,7 @@ impl Journey<'_, '_> {
     }
 
     async fn relocate(&mut self, start: TilePos) -> TestResult {
-        let (result, _, _, _) = logout_retrying_busy(self.client).await?;
+        let (result, _, _, _) = fixture_logout_retrying_busy(self.client).await?;
         if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
             return Err("placement-logout-refused".into());
         }
@@ -1070,7 +1071,7 @@ impl Journey<'_, '_> {
                     .or_default()
                     .insert(key.clone(), value);
             }
-            let (result, _, _, _) = logout_retrying_busy(self.client).await?;
+            let (result, _, _, _) = fixture_logout_retrying_busy(self.client).await?;
             if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
                 return Err("classic-seed-logout-refused".into());
             }
@@ -1464,7 +1465,7 @@ impl Journey<'_, '_> {
         if rows.is_empty() {
             return Err("no-authored-predecessors-to-seed".into());
         }
-        let (result, _, _, _) = logout_retrying_busy(self.client).await?;
+        let (result, _, _, _) = fixture_logout_retrying_busy(self.client).await?;
         if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
             return Err("seed-logout-refused".into());
         }
@@ -1535,8 +1536,11 @@ impl Journey<'_, '_> {
         if self.pending_undo.is_empty() {
             return Ok(());
         }
-        let logout =
-            tokio::time::timeout(Duration::from_secs(10), logout_retrying_busy(self.client)).await;
+        let logout = tokio::time::timeout(
+            Duration::from_secs(10),
+            fixture_logout_retrying_busy(self.client),
+        )
+        .await;
         if let Ok(Ok((Some(result), _, _, _))) = logout
             && result != oteryn_protocol_oteryn::logout::LogoutResult::Accepted
         {
@@ -1597,7 +1601,7 @@ impl Journey<'_, '_> {
         claims: &[String],
         outfits: &[String],
     ) -> TestResult {
-        let (result, _, _, _) = logout_retrying_busy(self.client).await?;
+        let (result, _, _, _) = fixture_logout_retrying_busy(self.client).await?;
         if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
             return Err("reset-logout-refused".into());
         }
@@ -1695,7 +1699,7 @@ impl Journey<'_, '_> {
         if !status.success() {
             return Err("branch-item-grant-refused".into());
         }
-        let (result, _, _, _) = logout_retrying_busy(self.client).await?;
+        let (result, _, _, _) = fixture_logout_retrying_busy(self.client).await?;
         if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
             return Err("grant-logout-refused".into());
         }
@@ -3068,17 +3072,14 @@ pub(super) async fn run(
         oteryn_gameplay_quests::quest::log::loader::load_embedded_quest_log(&lowered)?.content;
     let mut db = sqlx::PgConnection::connect(clients.url).await?;
     let mut tally = Tally::default();
-    evidence("quest_sweep preparation mode=seeded level=100 owner=qualification_fixture.rs:50");
-    let initial = async {
-        let client = connect_character(clients, 0x71, CHARACTER).await?;
-        provisioning::provision_fixture(client, clients, CHARACTER, SEED_LEVEL).await
-    }
-    .await;
+    evidence("quest_sweep preparation mode=seeded level=1000 owner=qualification_fixture.rs:50");
+    let initial = async { creature_sweep::prepare_hunter(clients, CHARACTER).await }.await;
     let (mut session, mut admission_failure) = match initial {
         Ok(client) => (Some(client), None),
         Err(error) => (None, Some(StepFailure::from_error(error.as_ref()).reason)),
     };
     let mut aborted = false;
+    let mut lost_admissions = 0;
     // Where each fixture stood when it was first admitted: every entry starts there.
     let mut home = None;
     let mut last_journal_query = None;
@@ -3128,9 +3129,12 @@ pub(super) async fn run(
                 0.0,
             );
             tally.close_entry(&short);
-            aborted = true;
+            session = None;
+            lost_admissions += 1;
+            aborted = lost_admissions == LOST_ADMISSIONS;
             continue;
         }
+        lost_admissions = 0;
         let mut journey = Journey {
             clients,
             world,
@@ -3176,7 +3180,7 @@ pub(super) async fn run(
         } else if isolate_entries
             && let Some(mut client) = session.take()
             && !matches!(
-                logout_retrying_busy(&mut client).await,
+                fixture_logout_retrying_busy(&mut client).await,
                 Ok((
                     Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted),
                     _,
@@ -3199,7 +3203,7 @@ pub(super) async fn run(
     }
     let released = if let Some(mut client) = session {
         matches!(
-            logout_retrying_busy(&mut client).await,
+            fixture_logout_retrying_busy(&mut client).await,
             Ok((
                 Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted),
                 _,
@@ -3275,8 +3279,7 @@ async fn readmit(
             evidence(&format!(
                 "quest_sweep recovery mode=seeded entry=QS.{short} fixture={fixture_index} owner=qualification_fixture.rs:50"
             ));
-            let client = connect_character(clients, 0x74, *fixture_index).await?;
-            provisioning::provision_fixture(client, clients, *fixture_index, SEED_LEVEL).await?
+            creature_sweep::prepare_hunter(clients, *fixture_index).await?
         }
         Err(error) => return Err(error),
     };
@@ -3303,7 +3306,7 @@ async fn reposition(
     if at == target {
         return Ok(());
     }
-    let (result, _, _, _) = logout_retrying_busy(client).await?;
+    let (result, _, _, _) = fixture_logout_retrying_busy(client).await?;
     if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
         // The dropped connection is released by loss detection, which the placement awaits.
         evidence("quest_sweep reposition logout=refused");

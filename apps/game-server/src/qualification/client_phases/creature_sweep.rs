@@ -20,7 +20,7 @@
 //! `crates/gameplay/characters/src/hunting_experience.rs:13 hunting_experience` (called from
 //! `crates/gameplay/durability/src/durability/party_kill_xp.rs:369`), with no prey, the observed daily boost, full
 //! stamina and Premium only when `npc_sweep` is also selected (provision_stack.sh grants it to the
-//! sweep Account then) for a solo level-100 kill (`animus_mastery_experience` adds nothing without
+//! sweep Account then) for a solo level-1000 kill (`animus_mastery_experience` adds nothing without
 //! mastery, `crates/gameplay/combat/src/combat/death_reward.rs:939`).
 //! Loot oracle: the authored loot table. `crates/gameplay/items/src/loot_plan.rs:370 roll_entries`
 //! draws each entry independently with a 95..105% chance factor (`loot_factor_percent`), so an empty
@@ -38,7 +38,10 @@ use std::collections::BTreeSet;
 const BATCH_VARIABLE: &str = "OTERYN_E2E_CREATURE_BATCH";
 const BATCH_DEFAULT: (usize, usize) = (0, 3);
 const STEPS: [&str; 5] = ["spawn", "kill", "xp", "corpse", "loot"];
-const SWEEP_LEVEL: u32 = 100;
+const HUNTER_LEVEL: u32 = 1000;
+const HUNTER_WEAPON: u32 = full_row_p11::WEAPON_ID;
+const GROUNDS: usize = 40;
+const GROUND_REACH: u16 = 400;
 const SWEEP_CHARACTER: usize = 0;
 /// A full stamina bar in minutes (`composed_admission/vitals.rs:191`); no hunting time passes first.
 const FULL_STAMINA_MINUTES: i32 = 2520;
@@ -435,6 +438,16 @@ pub(super) async fn run(
     let mut tally = Tally::default();
     let mut seconds = Vec::new();
     let mut session: Option<DevClientSession> = None;
+    let mut hunter = Hunter {
+        built: false,
+        grounds: hunting_grounds(world),
+        next: 0,
+    };
+    evidence(&format!(
+        "creature_sweep grounds={} first={:?}",
+        hunter.grounds.len(),
+        hunter.grounds.first()
+    ));
     for key in &keys[start..end] {
         let (definition, table) = &definitions[key.as_str()];
         let loot = match table {
@@ -478,6 +491,7 @@ pub(super) async fn run(
                     &items,
                     rewards,
                     &species,
+                    &mut hunter,
                     &mut session,
                     &mut tally,
                 )
@@ -528,13 +542,14 @@ async fn sweep_species(
     items: &crate::content::item_ref::ItemDefinitionIndex,
     rewards: &CreatureRewardTable,
     species: &Species,
+    hunter: &mut Hunter,
     session: &mut Option<DevClientSession>,
     tally: &mut Tally,
 ) -> TestResult {
     let started = std::time::Instant::now();
     let mut rows = Rows::new(&species.short);
     if let Err(stop) = Box::pin(hunt(
-        clients, world, items, rewards, species, session, &mut rows,
+        clients, world, items, rewards, species, hunter, session, &mut rows,
     ))
     .await
     {
@@ -546,19 +561,159 @@ async fn sweep_species(
     rows.finish(started, tally, evidence)
 }
 
-/// The sweep owns a dedicated classed Character and carries its progression between hunts.
+/// The sweep owns one hunter. After a hunt that failed, its creature may still live beside the
+/// hunter, so the next species starts on fresh ground instead of behind it.
 async fn ready(
     clients: &SeamClients<'_>,
     world: &BundleWorld,
+    hunter: &mut Hunter,
     session: &mut Option<DevClientSession>,
 ) -> TestResult {
     if session.is_none() {
+        if !hunter.built {
+            let mut built = prepare_hunter(clients, SWEEP_CHARACTER).await?;
+            harness_support::seed_logout(&mut built).await?;
+            drop(built);
+            hunter.built = true;
+        }
+        let ground = *hunter
+            .grounds
+            .get(hunter.next % hunter.grounds.len().max(1))
+            .ok_or("no hunting ground")?;
+        hunter.next += 1;
+        character_prep::place_released_character(
+            clients,
+            SWEEP_CHARACTER,
+            "creature_sweep",
+            ground,
+            "fresh-ground",
+        )
+        .await?;
         *session = Some(connect_character(clients, 0x80, SWEEP_CHARACTER).await?);
     }
-    prepare_player(clients, session).await?;
+    if !armed(session.as_ref().ok_or("session absent")?)? {
+        // A death can take the kit.
+        let client = session.take().ok_or("session absent")?;
+        *session = Some(arm_hunter(client, clients, SWEEP_CHARACTER).await?);
+    }
     let client = session.as_mut().ok_or("session absent")?;
     restore_fixture_health(client).await?;
     leave_protection_zone(client, world).await
+}
+
+struct Hunter {
+    built: bool,
+    grounds: Vec<TilePos>,
+    next: usize,
+}
+
+/// Open ground around the town, nearest first and out of sight of each other: no protection
+/// zone near it, so that neither side of a hunt can stand in one.
+fn hunting_grounds(world: &BundleWorld) -> Vec<TilePos> {
+    let wild = |at: TilePos| {
+        world.enterable(at)
+            && world
+                .base()
+                .tile(at.x, at.y, at.floor)
+                .is_some_and(|tile| !tile.protection_zone())
+    };
+    let around = |at: TilePos, reach: i16| {
+        (-reach..=reach).flat_map(move |dy| {
+            (-reach..=reach).map(move |dx| TilePos {
+                x: at.x.saturating_add_signed(dx),
+                y: at.y.saturating_add_signed(dy),
+                floor: at.floor,
+            })
+        })
+    };
+    let mut reached = far_route(world, TOWN, |_| false).err().unwrap_or_default();
+    let distance =
+        |one: TilePos, other: TilePos| one.x.abs_diff(other.x).max(one.y.abs_diff(other.y));
+    reached.retain(|at| at.floor == TOWN.floor && distance(*at, TOWN) <= GROUND_REACH);
+    reached.sort_by_key(|at| (distance(*at, TOWN), at.x, at.y));
+    let mut grounds: Vec<TilePos> = Vec::new();
+    for at in reached {
+        if grounds.len() < GROUNDS
+            && grounds.iter().all(|other| distance(at, *other) >= 24)
+            && around(at, 2).all(wild)
+            && around(at, 7).all(|near| {
+                world
+                    .base()
+                    .tile(near.x, near.y, near.floor)
+                    .is_none_or(|tile| !tile.protection_zone())
+            })
+        {
+            grounds.push(at);
+        }
+    }
+    grounds
+}
+
+fn armed(client: &DevClientSession) -> TestResult<bool> {
+    let weapon = provisioning::item_reference(&provisioning::item_index()?, HUNTER_WEAPON)?;
+    Ok(client.inventory().is_some_and(|inventory| {
+        inventory
+            .equipment
+            .iter()
+            .any(|slot| slot.item.item_definition_ref == weapon)
+    }))
+}
+
+/// A level-1000 knight with sword skill and armour: the creature is under test, not whether a
+/// weak character outlasts it.
+pub(super) async fn prepare_hunter(
+    clients: &SeamClients<'_>,
+    index: usize,
+) -> TestResult<DevClientSession> {
+    character_prep::declare_seeded(
+        "sweep-hunter",
+        "knight-level-1000,sword-skill,sword,armour",
+        "the creatures and quests are under test, not the way to the level",
+    );
+    character_prep::prepare_build(clients, index, HUNTER_LEVEL, "p11-corridor-knight").await?;
+    let client = connect_character(clients, 0x81, index).await?;
+    arm_hunter(client, clients, index).await
+}
+
+async fn arm_hunter(
+    mut seed: DevClientSession,
+    clients: &SeamClients<'_>,
+    index: usize,
+) -> TestResult<DevClientSession> {
+    use oteryn_protocol_oteryn::item_view::EquipmentSlot;
+    let index_of_items = provisioning::item_index()?;
+    let kit: Vec<(u32, EquipmentSlot)> = full_row_w02::ARMOUR
+        .into_iter()
+        .filter(|(_, slot)| *slot != EquipmentSlot::RightHand)
+        .chain([(HUNTER_WEAPON, EquipmentSlot::RightHand)])
+        .collect();
+    let mut missing = Vec::new();
+    for &(id, slot) in &kit {
+        let key = provisioning::item_reference(&index_of_items, id)?;
+        let held = seed.inventory().is_some_and(|inventory| {
+            inventory
+                .equipment
+                .iter()
+                .any(|entry| entry.slot == slot && entry.item.item_definition_ref == key)
+        });
+        if !held {
+            missing.push((id, slot, key));
+        }
+    }
+    let slots: Vec<_> = missing.iter().map(|&(_, slot, _)| slot).collect();
+    full_e2ef5::unequip(&mut seed, &slots).await?;
+    let granted: Vec<_> = missing.iter().map(|&(id, _, _)| (id, 1)).collect();
+    character_prep::grant_items(&seed, &granted).await?;
+    harness_support::seed_logout(&mut seed).await?;
+    drop(seed);
+    // The granted pieces are carried from the next admission on.
+    let mut client = connect_character(clients, 0x82, index).await?;
+    for (_, slot, key) in missing {
+        full_row_c02::equip(&mut client, key, slot).await?;
+    }
+    harness_support::seed_logout(&mut client).await?;
+    drop(client);
+    connect_character(clients, 0x83, index).await
 }
 
 pub(super) async fn restore_fixture_health(client: &mut DevClientSession) -> TestResult {
@@ -566,6 +721,14 @@ pub(super) async fn restore_fixture_health(client: &mut DevClientSession) -> Tes
     let profile = std::env::var("NODE_BOOT_PROFILE").unwrap_or_else(|_| "sorcerer".into());
     let words = match profile.as_str() {
         "knight" | "explorer" => "exura infir ico",
+        // The sweep hunter is a knight whatever the profile of the run: only a knight has far
+        // more health than mana.
+        _ if client
+            .actor_vitals()
+            .is_some_and(|vitals| vitals.max_health > vitals.max_mana.saturating_mul(2)) =>
+        {
+            "exura ico"
+        }
         _ => "exura infir",
     };
     let mut spell_index = None;
@@ -730,6 +893,7 @@ async fn hunt(
     items: &crate::content::item_ref::ItemDefinitionIndex,
     rewards: &CreatureRewardTable,
     species: &Species,
+    hunter: &mut Hunter,
     session: &mut Option<DevClientSession>,
     rows: &mut Rows<'_>,
 ) -> Result<(), Failure> {
@@ -740,7 +904,7 @@ async fn hunt(
             "no creature definition with a display name in content/creatures/definitions",
         )
     })?;
-    if let Err(error) = ready(clients, world, session).await {
+    if let Err(error) = ready(clients, world, hunter, session).await {
         // A failed setup leaves no trusted session; the next species starts fresh.
         *session = None;
         return Err(failure("spawn", "precondition", format!("setup:{error}")));
@@ -789,7 +953,19 @@ async fn hunt(
             return Err(failure(
                 "spawn",
                 "absent",
-                format!("{answer};no {name} visible within {VISIBLE_SECONDS}s"),
+                format!(
+                    "{answer};no {name} visible within {VISIBLE_SECONDS}s;entity={:?};creatures={}",
+                    client
+                        .world_entities()
+                        .and_then(|entities| entities.get(&expected))
+                        .map(|entry| (entry.position, entry.detail)),
+                    client.world_entities().map_or(0, |entities| {
+                        entities
+                            .others()
+                            .filter(|entry| entry.kind == EntityKind::Creature)
+                            .count()
+                    }),
+                ),
             ));
         }
     };
@@ -1383,10 +1559,6 @@ async fn open_corpse(
     Ok(got)
 }
 
-fn fixture_ready(_level: u32, classed: bool, equipped_and_supplied: bool) -> bool {
-    classed && equipped_and_supplied
-}
-
 /// The same condition under which provision_stack.sh grants the sweep Account Premium.
 fn sweep_account_is_premium() -> bool {
     std::env::var("NODE_BOOT_E2E_ONLY")
@@ -1402,53 +1574,6 @@ fn matches_seeded_loot<K: Ord>(got: &BTreeMap<K, u64>, expected: &BTreeMap<K, u6
 }
 
 /// Provision the level-100 axe build once (the fenced fixture command), then reuse it.
-async fn prepare_player(
-    clients: &SeamClients<'_>,
-    session: &mut Option<DevClientSession>,
-) -> TestResult {
-    let client = session.as_mut().ok_or("session absent")?;
-    let (_, level, vocation) = read_stats(client).await?;
-    let profile = std::env::var("NODE_BOOT_PROFILE").unwrap_or_else(|_| "sorcerer".into());
-    let expected = character::vocation_id(if profile == "explorer" {
-        "knight"
-    } else {
-        &profile
-    });
-    let classed = vocation.is_some() && vocation == expected;
-    let items = provisioning::item_index()?;
-    let axe = provisioning::item_reference(&items, 3276)?;
-    let rope = provisioning::item_reference(&items, 3003)?;
-    let shovel = provisioning::item_reference(&items, 3457)?;
-    let supplied = client.inventory().is_some_and(|inventory| {
-        inventory.main_backpack.is_some()
-            && inventory
-                .equipment
-                .iter()
-                .any(|slot| slot.item.item_definition_ref == axe && slot.item.count.get() == 1)
-            && [rope, shovel].iter().all(|reference| {
-                inventory
-                    .entries
-                    .iter()
-                    .chain(inventory.equipment.iter().map(|slot| &slot.item))
-                    .any(|item| item.item_definition_ref == *reference && item.count.get() == 1)
-            })
-    });
-    if fixture_ready(level, classed, supplied) {
-        return Ok(());
-    }
-    let fresh = session.take().ok_or("session absent")?;
-    *session = Some(
-        provisioning::provision_fixture(
-            fresh,
-            clients,
-            SWEEP_CHARACTER,
-            if classed { level } else { SWEEP_LEVEL },
-        )
-        .await?,
-    );
-    Ok(())
-}
-
 /// Experience and level from the Cyclopedia GeneralStats tab (the same panel MP09 reads).
 async fn read_stats(client: &mut DevClientSession) -> TestResult<(u64, u32, Option<u8>)> {
     let selection = general_stats::selected(client);
@@ -1787,13 +1912,6 @@ mod evidence_tests {
     }
 
     #[test]
-    fn delta_sweep_resumes_incomplete_build_and_reuses_equipped_class_after_death() {
-        assert!(!fixture_ready(100, false, false));
-        assert!(!fixture_ready(100, true, false));
-        assert!(fixture_ready(99, true, true));
-    }
-
-    #[test]
     fn delta_sweep_checks_only_physical_seeded_loot() {
         assert!(!expects_physical_loot(true, 2520));
         assert!(!expects_physical_loot(false, 0));
@@ -1833,15 +1951,6 @@ mod evidence_tests {
         assert!(hunt.contains("expects_physical_loot(definition.reward_boss, death_stamina)"));
         assert!(hunt.contains("CorpseLootDraw {"));
         assert!(hunt.contains("verify_corpse_loot("));
-        let prepare = source
-            .split_once("async fn prepare_player(")
-            .and_then(|(_, body)| body.split_once("async fn read_stats("))
-            .map(|(body, _)| body)
-            .ok_or("missing sweep setup boundary")?;
-        assert!(prepare.contains("inventory.main_backpack.is_some()"));
-        assert!(prepare.contains("fixture_ready(level, classed, supplied)"));
-        assert!(prepare.contains("provisioning::provision_fixture("));
-
         let mp = include_str!("mp/mp09_party_xp.rs");
         for (start, end) in [
             ("async fn encounter(", "const HUNT_MODES:"),

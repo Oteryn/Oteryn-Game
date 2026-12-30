@@ -822,7 +822,7 @@ impl Fixture<'_> {
     async fn release(&mut self) -> TestResult {
         self.focused = false;
         if let Some(mut client) = self.client.take() {
-            let (result, detail, _, _) = logout_retrying_busy(&mut client).await?;
+            let (result, detail, _, _) = fixture_logout_retrying_busy(&mut client).await?;
             if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
                 return Err(format!("fixture logout refused: {detail}").into());
             }

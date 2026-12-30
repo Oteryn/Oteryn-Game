@@ -1880,7 +1880,7 @@ async fn shrine(
 }
 
 async fn release(client: &mut DevClientSession) -> TestResult {
-    let (result, detail, attempts, busy) = logout_retrying_busy(client).await?;
+    let (result, detail, attempts, busy) = fixture_logout_retrying_busy(client).await?;
     if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
         return Err(format!("logout-refused: {detail}, attempts={attempts}, busy={busy}").into());
     }

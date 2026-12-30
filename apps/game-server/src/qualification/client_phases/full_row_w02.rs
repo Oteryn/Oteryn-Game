@@ -357,7 +357,7 @@ const MANA_POTION: u32 = 237;
 const BACKPACK_SLOTS: usize = 20;
 /// Knight armour against the fire, death and physical blows of the boss; it also raises the axe
 /// skill.
-const ARMOUR: [(u32, oteryn_protocol_oteryn::item_view::EquipmentSlot); 5] = [
+pub(super) const ARMOUR: [(u32, oteryn_protocol_oteryn::item_view::EquipmentSlot); 5] = [
     (4033, oteryn_protocol_oteryn::item_view::EquipmentSlot::Feet),
     // The boss resists physical damage. Burster Spectres ignore it entirely.
     (
