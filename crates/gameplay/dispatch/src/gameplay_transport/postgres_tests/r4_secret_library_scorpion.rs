@@ -59,15 +59,17 @@ fn scorpion_exit_requires_current_boss_death_postgres() -> TestResult {
                 j.step(East).await?;
                 assert_eq!(j.position().await?, start);
                 let target = guardian(&j.owner, spawn.position).await?.ok_or("target")?;
-                let id = j.admitted.continuity.next_command_id;
+                // The combat fixture commits owner damage directly. It does not
+                // send a client frame or consume the next wire sequence number.
+                let id = j
+                    .admitted
+                    .continuity
+                    .next_command_id
+                    .checked_add(100)
+                    .ok_or("damage id")?;
                 super::cwarlock_fixtures::kill(&j.owner, &j.admitted, target, &spawn.creature, id)
                     .await?;
-                j.admitted.continuity.next_command_id =
-                    id.checked_add(1).ok_or("command exhaustion")?;
-                assert_eq!(
-                    j.owner.drain_kill_rewards(j.admitted.game_session_id).await,
-                    crate::gameplay_transport::kill_reward::DrainOutcome::Drained
-                );
+                super::creature_death_fixtures::drain_deaths(&j.owner, &j.admitted, &[]).await?;
             }
             j.step(East).await?;
             assert_eq!(j.position().await?, exit.teleport.ok_or("outside")?);
