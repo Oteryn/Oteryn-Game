@@ -6,6 +6,7 @@ oteryn_gameplay_world_change::content_constants! {
     draconia: [(u16,u16,i8,u16); 6],
     gate: (u16,u16,i8,u16),
     gate_action: u16,
+    level_gates: [(u16,u16,i8,u16,u16); 2],
 }
 
 use super::{Attrs, TilePos};
@@ -81,6 +82,13 @@ pub(super) fn apply(position: TilePos, appearance: u16, house: u32, attrs: &mut 
     // The retained B3 tile has the closed gate at ordinal 1 without its action.
     if (position.x, position.y, position.floor, appearance) == FACTS.gate {
         attrs.action.get_or_insert(FACTS.gate_action);
+    }
+    // Fandom Mal'ouquah specifies level 30 for both doors. Apply exact
+    // overrides before the donor defaults, preserving any native action.
+    for (x, y, floor, item, action) in FACTS.level_gates {
+        if (position.x, position.y, position.floor, appearance) == (x, y, floor, item) {
+            attrs.action.get_or_insert(action);
+        }
     }
     for binding in &capture.bindings {
         if binding.item != appearance
