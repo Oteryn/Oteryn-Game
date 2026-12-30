@@ -1,4 +1,41 @@
 {
+  "places": [
+    [
+      "oteryn:service.travel.appaloosa",
+      "thais",
+      "Thais"
+    ],
+    [
+      "oteryn:service.travel.captain_chelop",
+      "town",
+      "Thais"
+    ],
+    [
+      "oteryn:service.travel.captain_waverider",
+      "meriana",
+      "Meriana"
+    ],
+    [
+      "oteryn:service.travel.captain_waverider",
+      "treasure_island",
+      "Treasure Island"
+    ],
+    [
+      "oteryn:service.travel.dalbrect",
+      "isle_of_kings",
+      "the Isle of Kings"
+    ],
+    [
+      "oteryn:service.travel.nilsor",
+      "svargrond",
+      "Svargrond"
+    ],
+    [
+      "oteryn:service.travel.palomino",
+      "venore",
+      "Venore"
+    ]
+  ],
   "sail": [
     [
       "oteryn:service.travel.captain_bluebear",
