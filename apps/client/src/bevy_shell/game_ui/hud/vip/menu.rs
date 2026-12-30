@@ -45,7 +45,7 @@ pub(super) fn select_only(
     }
 }
 
-/// A right click anywhere in the list opens the menu of what is under the pointer.
+/// A right click anywhere in the list, or on a group's button, opens the menu of what is under the pointer.
 pub(super) fn click(
     event: On<PointerClick>,
     guard: ModalGuard,
@@ -64,6 +64,7 @@ pub(super) fn click(
     let control = std::iter::once(clicked)
         .chain(parents.iter_ancestors(clicked))
         .take_while(|id| *id != event.entity)
+        .chain(std::iter::once(event.entity))
         .find_map(|id| controls.get(id).ok());
     let target = match control.map(|control| control.command) {
         None => Target::List,

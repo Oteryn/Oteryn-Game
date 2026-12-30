@@ -444,8 +444,8 @@ fn store_search_after_refused_cyclopedia_xp_boost_from_recent_uses_browse() -> R
 #[test]
 fn store_refused_category_from_recent_then_search_sends_browse_6118() -> ResultTest {
     let (mut app, mut rx, outbox) = recent_fixture()?;
-    click(&mut app, Kind::Category(2))?;
-    assert_eq!(query(&mut rx)?.category, "cosmetics.outfits");
+    click(&mut app, Kind::Category(1))?;
+    assert_eq!(query(&mut rx)?.category, "cosmetics");
     refuse(&mut app, &outbox);
     search(&mut app, "Sword")?;
     let found = query(&mut rx)?;
@@ -481,9 +481,9 @@ fn refused_search() -> Result<(App, Receiver, Outbox), Box<dyn std::error::Error
 #[test]
 fn store_category_after_a_refused_search_shows_all_of_its_products() -> ResultTest {
     let (mut app, mut rx, _) = refused_search()?;
-    click(&mut app, Kind::Category(2))?;
+    click(&mut app, Kind::Category(1))?;
     let proposed = query(&mut rx)?;
-    assert_eq!(proposed.category, "cosmetics.outfits");
+    assert_eq!(proposed.category, "cosmetics");
     assert_eq!(proposed.search, "");
     assert_eq!(app.world().resource::<State>().fields[SEARCH], "");
     Ok(())

@@ -808,6 +808,18 @@ fn cyclo4_outfit_replays_the_in_flight_gallery_offset_once_after_init() -> Resul
     Ok(())
 }
 
+/// The numbers of the drawn quest rows, in order.
+fn quest_rows(app: &mut App) -> Vec<u32> {
+    app.world_mut()
+        .query::<&Text>()
+        .iter(app.world())
+        .filter_map(|text| text.0.strip_prefix("Quest ")?.parse().ok())
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter()
+        .collect()
+}
+
+/// `game_questlog` has one scrolling list: every quest is in it and nothing turns a page.
 #[test]
 fn sweep_journal_quest_pages_advance_one_visible_page() -> Result<(), Error> {
     use oteryn_client_runtime::quest_log::{QuestListEntry, QuestState};
@@ -825,21 +837,12 @@ fn sweep_journal_quest_pages_advance_one_visible_page() -> Result<(), Error> {
     });
     case.link.quest_set_open(true);
     let mut app = case.app("journal")?;
-    let next = control(&mut app, "Next")?;
-    press(&mut app, next, false);
-    press(&mut app, next, false);
-    case.idle("local quest paging");
+    assert_eq!(quest_rows(&mut app), (1..=100).collect::<Vec<_>>());
+    assert!(control(&mut app, "Next").is_err(), "a page control");
+    let filter = control(&mut app, "Show completed: on")?;
     app.update();
-    let correct = app
-        .world_mut()
-        .query::<&Text>()
-        .iter(app.world())
-        .any(|text| text.0.contains("Page 2 / 4"));
-    case.before_init(&mut app, next, false)?;
-    assert!(
-        correct,
-        "two clicks on the same rendered quest page skipped page 2"
-    );
+    case.idle("local quest list");
+    case.before_init(&mut app, filter, false)?;
     Ok(())
 }
 
@@ -861,18 +864,24 @@ fn pr3822_quest_next_cannot_jump_after_a_list_shrinks_and_grows() -> Result<(), 
     case.outbox.quest_initialize(state(33, 1));
     case.link.quest_set_open(true);
     let mut app = case.app("journal")?;
-    let next = control(&mut app, "Next")?;
-    case.outbox.quest_initialize(state(32, 2));
-    press(&mut app, next, false);
-    app.update();
-    case.outbox.quest_initialize(state(33, 3));
-    app.update();
-    assert!(
-        app.world_mut()
-            .query::<&Text>()
+    assert_eq!(quest_rows(&mut app), (1..=33).collect::<Vec<_>>());
+    for (count, revision) in [(32, 2), (33, 3)] {
+        case.outbox.quest_initialize(state(count, revision));
+        app.update();
+        app.update();
+        assert_eq!(
+            quest_rows(&mut app),
+            (1..=count).collect::<Vec<_>>(),
+            "revision {revision}"
+        );
+        let scrolled = app
+            .world_mut()
+            .query::<&ScrollPosition>()
             .iter(app.world())
-            .any(|text| text.0.contains("Page 1 / 2")),
-        "the list growing again advanced the page"
-    );
+            .any(|place| place.0 != Vec2::ZERO);
+        assert!(!scrolled, "the changed list moved");
+        assert!(control(&mut app, "Next").is_err(), "a page control");
+    }
+    case.idle("a changed quest list");
     Ok(())
 }

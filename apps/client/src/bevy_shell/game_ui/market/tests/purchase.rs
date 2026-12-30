@@ -81,7 +81,16 @@ fn publish_book(
 }
 #[test]
 fn the_accept_buttons_lie_inside_a_narrow_window() -> TestResult {
-    let (mut app, mut commands, outbox, _) = app()?;
+    let (mut app, mut commands, outbox, root) = app()?;
+    // The node of `setup`, which centres the window.
+    app.world_mut().entity_mut(root).insert(Node {
+        position_type: PositionType::Absolute,
+        width: percent(100.),
+        height: percent(100.),
+        align_items: AlignItems::Center,
+        justify_content: JustifyContent::Center,
+        ..default()
+    });
     use crate::bevy_shell::game_ui::pointer_layout;
     pointer_layout::install(&mut app, UVec2::new(800, 720));
     book(&mut app, &mut commands, &outbox)?;

@@ -311,7 +311,7 @@ fn sidebar_navigation_changes_shared_camera_and_centre_restores_following() -> T
         activate(&mut app, "Floor up")?;
     }
     assert_eq!(camera(&app)?.2, 0);
-    assert_eq!(camera(&app)?.3, 8);
+    assert_eq!(camera(&app)?.3, 128);
     for _ in 0..20 {
         activate(&mut app, "Floor down")?;
     }

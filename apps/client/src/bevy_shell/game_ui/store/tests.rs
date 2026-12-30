@@ -318,9 +318,9 @@ fn native_store_hireling_selection_refusal_offers_retry() -> ResultTest {
 fn store_category_selects_products() -> ResultTest {
     let (mut app, mut rx, outbox) = fixture(250)?;
     assert!(text(&mut app).contains("Test product"));
-    click(&mut app, Kind::Category(2))?;
+    click(&mut app, Kind::Category(1))?;
     let query = browse::Query::decode(&command(&mut rx)?.payload).map_err(|e| format!("{e:?}"))?;
-    assert_eq!(query.category, "cosmetics.outfits");
+    assert_eq!(query.category, "cosmetics");
     let mut next = page(250);
     next.products[0].offer.title = "Outfit from server".into();
     next.products[0].category = query.category;
@@ -341,7 +341,7 @@ fn store_refused_category_and_sort_keep_both_paging_directions_bound() -> Result
     refused_query_keeps_paging(
         browse::COMMAND_TYPE,
         &[
-            Some((Kind::Category(2), CommandStatus::Rejected)),
+            Some((Kind::Category(1), CommandStatus::Rejected)),
             Some((Kind::Sort(1), CommandStatus::Accepted)),
         ],
     )

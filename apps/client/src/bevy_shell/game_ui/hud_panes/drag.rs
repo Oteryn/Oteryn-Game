@@ -21,8 +21,7 @@ pub(super) fn move_start(
         // A floating module's title also moves its window; a drop on a pane docks it.
         if !state.entry(bar.widget).is_some_and(|entry| entry.floating) {
             event.propagate(false);
-            let at = event.pointer.location().position;
-            carry::lift(&mut commands, &layout, bar.widget, at);
+            carry::lift(&mut commands, &layout, bar.widget);
         }
     }
 }
@@ -54,7 +53,7 @@ pub(super) fn move_end(
     let held = carried
         .iter()
         .find(|(_, carried)| carried.widget == bar.widget)
-        .map(|(entity, carried)| (entity, carried.grab));
+        .map(|(entity, carried)| (entity, carried.origin));
     let allowed = nodes.p0().allows(event.entity);
     let held_entity = held.map(|(entity, _)| entity);
     carry::put_down(&mut commands, held_entity, &mut nodes.p1());
@@ -63,8 +62,8 @@ pub(super) fn move_end(
     }
     if let Some((_, dock, before)) = place {
         state.place(bar.widget, dock, before);
-    } else if let Some((_, grab)) = held {
-        let corner = layout.logical(at) - grab;
+    } else if let Some((_, origin)) = held {
+        let corner = origin + layout.logical(event.distance);
         if let Some(entry) = layouts
             .as_deref_mut()
             .and_then(|layouts| layouts.0.get_mut(bar.widget.window_id()))

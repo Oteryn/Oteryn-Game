@@ -89,24 +89,29 @@ pub(super) fn project(
                 130.,
                 "vip.groups.row",
             );
-            commands.entity(row).observe(menu::select_only).try_insert((
-                GroupRow {
-                    generation,
-                    group: group.clone(),
-                },
-                Node {
-                    width: percent(100.),
-                    min_width: px(0.),
-                    height: px(20.),
-                    border: UiRect::all(px(1.)),
-                    padding: UiRect::horizontal(px(4.)),
-                    overflow: Overflow::clip(),
-                    flex_shrink: 0.,
-                    justify_content: JustifyContent::FlexStart,
-                    align_items: AlignItems::Center,
-                    ..default()
-                },
-            ));
+            // The button keeps its clicks from the list, so the row opens its menu itself.
+            commands
+                .entity(row)
+                .observe(menu::select_only)
+                .observe(menu::click)
+                .try_insert((
+                    GroupRow {
+                        generation,
+                        group: group.clone(),
+                    },
+                    Node {
+                        width: percent(100.),
+                        min_width: px(0.),
+                        height: px(20.),
+                        border: UiRect::all(px(1.)),
+                        padding: UiRect::horizontal(px(4.)),
+                        overflow: Overflow::clip(),
+                        flex_shrink: 0.,
+                        justify_content: JustifyContent::FlexStart,
+                        align_items: AlignItems::Center,
+                        ..default()
+                    },
+                ));
             commands.entity(parent).add_child(row);
         }
     }

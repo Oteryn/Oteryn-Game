@@ -8,8 +8,8 @@ use bevy::{ecs::system::SystemParam, ui::OverrideClip};
 #[derive(Component, Clone, Copy)]
 pub(super) struct Carried {
     pub widget: Widget,
-    /// The pointer inside the window, from its upper left corner.
-    pub grab: Vec2,
+    /// Its upper left corner when the pointer pressed the title.
+    pub origin: Vec2,
     height: f32,
 }
 
@@ -89,7 +89,7 @@ impl Layout<'_, '_> {
     }
 }
 
-pub(super) fn lift(commands: &mut Commands, layout: &Layout, widget: Widget, at: Vec2) {
+pub(super) fn lift(commands: &mut Commands, layout: &Layout, widget: Widget) {
     let Some((entity, .., node, transform)) = layout
         .frames
         .iter()
@@ -101,7 +101,7 @@ pub(super) fn lift(commands: &mut Commands, layout: &Layout, widget: Widget, at:
     commands.entity(entity).try_insert((
         Carried {
             widget,
-            grab: layout.logical(at) - area.min,
+            origin: area.min,
             height: area.height(),
         },
         OverrideClip,
@@ -133,7 +133,7 @@ pub(super) fn follow(
     let Ok((_, node, transform, scroll)) = layout.panes.get(home.parent()) else {
         return;
     };
-    let corner = layout.logical(at) - held.grab - area(node, transform).min
+    let corner = held.origin + layout.logical(event.distance) - area(node, transform).min
         + scroll.map_or(Vec2::ZERO, |scroll| scroll.0);
     let before = layout
         .place(&state, held.widget, at)

@@ -831,6 +831,22 @@ fn stash_row_context_sends_market_and_loot_actions() -> TestResult {
             }
             assert_eq!(market.rows[0].offer, offer);
             app.update();
+            // Draws the first row of the list, as `parts` does once the window has its layout.
+            let list = app
+                .world_mut()
+                .query::<(Entity, &Name)>()
+                .iter(app.world())
+                .find_map(|(entity, name)| {
+                    (name.as_str() == "market.offers.sell").then_some(entity)
+                })
+                .ok_or("sell offers")?;
+            let cell = app.world_mut().spawn(Node::default()).id();
+            app.world_mut().trigger(super::super::parts::FillCell {
+                list,
+                index: 0,
+                cell,
+            });
+            app.world_mut().flush();
             let labels: Vec<_> = app
                 .world_mut()
                 .query::<&Text>()
@@ -838,7 +854,7 @@ fn stash_row_context_sends_market_and_loot_actions() -> TestResult {
                 .map(|text| text.0.as_str())
                 .collect();
             assert!(
-                labels.contains(&"Sell Offers"),
+                labels.contains(&"Sell Offers:"),
                 "cached Market: {cached_market}"
             );
             assert!(labels.contains(&"500"), "cached Market: {cached_market}");

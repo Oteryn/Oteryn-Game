@@ -203,7 +203,22 @@ fn stow_of_a_stack_asks_for_the_amount_and_one_item_is_stowed_at_once() -> TestR
 
             menu(&mut client, ITEM)?;
             client.choose("Stow")?;
-            client.click("one less", |app| button_captioned(app, "−"))?;
+            client.click("one less", |app| {
+                // The amount window's own button, beside All; the minimap has one as well.
+                let all = button_captioned(app, "All")?;
+                let world = app.world_mut();
+                let row = world.get::<ChildOf>(all)?.parent();
+                world
+                    .query::<(&Text, &ChildOf)>()
+                    .iter(world)
+                    .filter(|(text, _)| text.0 == "−")
+                    .map(|(_, button)| button.parent())
+                    .find(|button| {
+                        world
+                            .get::<ChildOf>(*button)
+                            .is_some_and(|parent| parent.parent() == row)
+                    })
+            })?;
             client.click("the answer", |app| button_captioned(app, "Stow"))?;
             let request =
                 client.command("stash", |command| outbox.stash_fixture_request(command))?;

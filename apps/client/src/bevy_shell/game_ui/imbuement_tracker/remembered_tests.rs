@@ -38,6 +38,20 @@ fn hidden(app: &App) -> TestResult<[bool; 4]> {
     Ok(play.link.imbue_panel().tracker_hidden)
 }
 
+/// Opens the filter menu, whose groups are hidden and refuse a press until then.
+fn open_menu(app: &mut App) -> TestResult {
+    let world = app.world_mut();
+    let entity = world
+        .query::<(Entity, &dock::Toggle)>()
+        .iter(world)
+        .find_map(|(id, toggle)| matches!(toggle, dock::Toggle::Menu).then_some(id))
+        .ok_or("tracker filter menu")?;
+    world.trigger(Activate { entity });
+    app.update();
+    assert!(app.world().resource::<State>().menu);
+    Ok(())
+}
+
 fn press_group(app: &mut App, group: usize) -> TestResult {
     let world = app.world_mut();
     let entity = world
@@ -68,6 +82,7 @@ fn hidden_imbuement_groups_come_back_at_the_next_login_of_the_character() -> Tes
     let folder = tempfile::tempdir()?;
     let profile = folder.path().join("client.json");
     let mut first = login(&profile, 1)?;
+    open_menu(&mut first)?;
     press_group(&mut first, 0)?;
     press_group(&mut first, 3)?;
     assert_eq!(hidden(&first)?, [true, false, false, true]);
@@ -76,6 +91,7 @@ fn hidden_imbuement_groups_come_back_at_the_next_login_of_the_character() -> Tes
 
     let mut again = login(&profile, 1)?;
     assert_eq!(hidden(&again)?, [true, false, false, true]);
+    open_menu(&mut again)?;
     press_group(&mut again, 3)?;
     saved(&mut again);
     drop(again);

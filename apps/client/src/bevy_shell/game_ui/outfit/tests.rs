@@ -139,7 +139,7 @@ fn outfit_shortcut_follows_the_rebound_chord_and_the_input_fence()
     owner
         .settings
         .preferences
-        .rebind("0025-appearance-open", "CTRL+ALT+SHIFT+J")?;
+        .rebind("0025-appearance-open", "CTRL+ALT+SHIFT+Z")?;
     let open = |owner: &HostOwner| {
         owner
             .play
@@ -148,7 +148,7 @@ fn outfit_shortcut_follows_the_rebound_chord_and_the_input_fence()
     };
     let default_chord = key(4, Modifiers::one(Modifier::Control).with(Modifier::Alt))?;
     let rebound = key(
-        13,
+        29,
         Modifiers::one(Modifier::Control)
             .with(Modifier::Alt)
             .with(Modifier::Shift),

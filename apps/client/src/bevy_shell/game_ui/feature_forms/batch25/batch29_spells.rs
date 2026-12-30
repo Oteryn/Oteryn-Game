@@ -1,7 +1,7 @@
 //! The movement spells of the Public Channels window: each button says its own words once.
 use super::{captioned, press, reads};
 use crate::bevy_shell::{
-    click_harness::{SIZES, TestResult, scenario},
+    click_harness::{SIZES, TestResult, player_keys::PlayerKey, scenario},
     game_ui::live_client_tests::{Live, batch17_script::fault},
 };
 use oteryn_session::{
@@ -72,10 +72,14 @@ fn each_movement_spell_says_its_words_once_while_the_answer_waits() -> TestResul
             live.client.wait("the speech of the session", |app| {
                 Live::play(app).is_some_and(|play| play.link.chat_public_panel().speech_selected)
             })?;
-            // The chat field copies with Ctrl+C while the chat is on.
-            live.client
-                .link()?
-                .chat_set_mode(oteryn_client_ui::chat::ComposerMode::Off);
+            // The chat field copies with Ctrl+C while the chat is on; Escape turns it off.
+            live.client.player_key(PlayerKey::ESCAPE)?;
+            live.client.wait("the keyboard back with the game", |app| {
+                app.world()
+                    .resource::<bevy::input_focus::InputFocus>()
+                    .get()
+                    .is_none()
+            })?;
             live.client.press_chord("CTRL+C")?;
 
             for (id, (caption, words)) in (1..).zip(SPELLS) {

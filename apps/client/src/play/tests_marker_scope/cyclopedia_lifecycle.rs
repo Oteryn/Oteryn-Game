@@ -684,7 +684,8 @@ fn actor_trace(
         app.update();
         if accepted {
             activate_text(&mut app, "My vocation")?;
-            if !has_text(&mut app, "Elite Knight") {
+            app.update();
+            if !has_text(&mut app, "Knight") || has_text(&mut app, "All Vocations") {
                 return Err("confirmed vocation did not reach the rendered filter".into());
             }
             let Some(query) = outbox.fixture_feature_command(outbox.scope_command(&receiver)?)

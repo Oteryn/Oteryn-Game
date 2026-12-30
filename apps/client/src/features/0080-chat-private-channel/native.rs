@@ -2,10 +2,6 @@
 #![allow(unsafe_code)]
 use oteryn_client_ui::chat_private_channel::ChatPanel;
 
-
-
-
-
 fn clear_submitted_draft(panel: &ChatPanel, submitted: Option<&str>, control: &str) -> bool {
     !panel.pending
         && panel.feedback.is_none()

@@ -86,6 +86,12 @@ fn an_invited_guest_reads_and_speaks_in_the_guild_chat_until_the_invitation_ends
             guild: GUILD_ID,
             name: "Night Watch".into(),
         };
+        // Without the levels of the speakers, which the open chat would ask the server for.
+        let display = link.chat_panel().console.display;
+        link.console_display(oteryn_client_ui::chat::ConsoleDisplay {
+            levels: false,
+            ..display
+        })?;
         // The client asks for its invitations on its own after the login.
         answer_rooms(&mut peer, 1, &[room]).await?;
         wait_for(&link, |panel| !panel.console.guests.rooms.is_empty()).await?;

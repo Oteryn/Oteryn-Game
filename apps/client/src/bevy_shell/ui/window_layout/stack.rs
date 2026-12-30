@@ -194,6 +194,7 @@ pub(in crate::bevy_shell) fn project(
     tree: Tree,
     parents: Query<&ChildOf>,
     focus: Option<Res<InputFocus>>,
+    mut focused: Local<Option<Entity>>,
     mut depths: Query<&mut GlobalZIndex, With<WindowLayer>>,
 ) {
     let open: Vec<(&'static str, Entity)> = windows
@@ -212,13 +213,13 @@ pub(in crate::bevy_shell) fn project(
             stack.0.push(window);
         }
     }
-    if let Some(focus) = focus
-        && focus.is_changed()
-        && let Some(layer) = focus
-            .get()
-            .and_then(|entity| layer_of(entity, &parents, &layers))
-    {
-        stack.raise(layer);
+    // Systems that only look at the focus mark it as changed as well: another entity counts.
+    let focus = focus.and_then(|focus| focus.get());
+    if *focused != focus {
+        *focused = focus;
+        if let Some(layer) = focus.and_then(|entity| layer_of(entity, &parents, &layers)) {
+            stack.raise(layer);
+        }
     }
     for (index, (_, window)) in stack.0.iter().enumerate() {
         let depth = GlobalZIndex((BAND.0 + index as i32).min(BAND.1));

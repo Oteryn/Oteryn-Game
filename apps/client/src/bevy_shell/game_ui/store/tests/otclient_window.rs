@@ -150,6 +150,7 @@ fn a_purchase_asks_waits_and_reports_in_boxes_that_ok_closes() -> TestResult {
             live.reply(id, CommandStatus::Accepted, &done)?;
             let mut poorer = stock();
             poorer.total = 1_244;
+            poorer.transferable = 1_244;
             browsed(&mut live, &poorer)?;
             live.shows("Coin balance: 1,244")?;
             live.shows("Transaction successful")?;

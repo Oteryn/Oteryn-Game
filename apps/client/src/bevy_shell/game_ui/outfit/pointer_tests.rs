@@ -67,13 +67,21 @@ fn ride_goes_out_only_after_ok_and_the_window_closes() -> TestResult {
         let mut client = Client::new(SIZES[0], |_, outbox| {
             let mut panel = panel();
             panel.open = true;
-            panel.fields[2] = "horse".into();
             outbox.bevy_outfit_test_panel(panel);
             outbox.bevy_mount_test_actor(WorldSpatialEntity {
                 motion: Some(ActorMotion::default()),
                 ..creature(1, 100, 100)
             });
             Ok(())
+        })?;
+        client.click("the Mount tab", |app| {
+            find(app, |kind| matches!(kind, Kind::MountTab(true)))
+        })?;
+        client.click_scrolled("the horse", |app| {
+            find(
+                app,
+                |kind| matches!(kind, Kind::Mount(key) if key == "horse"),
+            )
         })?;
         client.click("Ride", |app| find(app, |kind| matches!(kind, Kind::Riding)))?;
         client.click("OK", |app| find(app, |kind| matches!(kind, Kind::Ok)))?;

@@ -549,7 +549,12 @@ fn private_channel_join_and_create_refusals_reach_the_chat_transcript() -> Resul
                 result_server_sequence: 1,
             },
         ));
-        assert!(oteryn_client_ui::chat::panel_text(&link.chat_panel()).contains(expected));
+        // The line above the chat input shows it.
+        let feedback = link.chat_panel().feedback.unwrap_or_default();
+        assert!(
+            feedback.contains(expected),
+            "{expected} missing in {feedback:?}"
+        );
     }
     Ok(())
 }

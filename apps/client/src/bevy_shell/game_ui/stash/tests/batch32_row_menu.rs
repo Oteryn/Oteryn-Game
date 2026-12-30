@@ -1,7 +1,7 @@
 //! The right-click menu of the third stash row: quick loot and the Market get that item.
 use super::*;
 use crate::bevy_shell::{
-    click_harness::{SIZES, TestResult, scenario},
+    click_harness::{SIZES, TestResult, player_keys::PlayerKey, scenario},
     game_ui::live_client_tests::{
         Live,
         batch17_script::{Answer, Played, fault},
@@ -213,7 +213,7 @@ fn the_menu_of_the_third_row_names_that_item_to_quick_loot_and_the_market() -> T
             choose(&mut played, "Show in Market", MARKET)?;
             // The Market opens on the book of the item: five for 247 gold each.
             played.texts("the offer of the mace", |texts| {
-                texts.iter().any(|text| text == "1235")
+                texts.iter().any(|text| text == "1,235")
             })?;
             let mut asked = vec![played.sent(COMMAND_TYPE_MARKET_DETAILS)?];
             asked.extend(played.unread(COMMAND_TYPE_MARKET_DETAILS));
@@ -274,7 +274,7 @@ fn both_ways_open_the_menu_whose_first_entry_retrieves_the_row() -> TestResult {
                     .is_none()
             );
             if right {
-                played.client.press_chord("Escape")?;
+                played.client.player_key(PlayerKey::ESCAPE)?;
                 assert!(played.client.menu_rows().is_empty());
                 assert!(played.client.link()?.stash_panel().open);
             }
@@ -359,7 +359,7 @@ fn the_left_release_after_the_row_menu_opened_leaves_the_menu_alone() -> TestRes
             );
             let state = played.client.app.world().resource::<State>();
             assert!(state.amount.is_none(), "right first: {right_first}");
-            played.client.press_chord("Escape")?;
+            played.client.player_key(PlayerKey::ESCAPE)?;
             assert!(played.client.menu_rows().is_empty());
             assert!(played.client.link()?.stash_panel().open);
         }

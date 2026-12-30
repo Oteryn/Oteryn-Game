@@ -1,7 +1,7 @@
 //! The Public Channels window: opening, leaving and refused rooms, and a refused message.
 use super::{button, fill, press, reads, window};
 use crate::bevy_shell::{
-    click_harness::{SIZES, TestResult, scenario},
+    click_harness::{SIZES, TestResult, player_keys::PlayerKey, scenario},
     game_ui::live_client_tests::{
         Live,
         batch17_script::{Answer, Played, fault},
@@ -65,11 +65,16 @@ fn rooms_open_and_close_by_their_number_and_a_refusal_is_shown() -> TestResult {
             played.client.wait("the rooms of the session", |app| {
                 Live::play(app).is_some_and(|play| play.link.chat_public_panel().selected)
             })?;
-            // The chat field copies with Ctrl+C while the chat is on.
+            // The chat field copies with Ctrl+C while the chat is on; Escape turns it off.
+            played.client.player_key(PlayerKey::ESCAPE)?;
             played
                 .client
-                .link()?
-                .chat_set_mode(oteryn_client_ui::chat::ComposerMode::Off);
+                .wait("the keyboard back with the game", |app| {
+                    app.world()
+                        .resource::<bevy::input_focus::InputFocus>()
+                        .get()
+                        .is_none()
+                })?;
             played.client.press_chord("Ctrl+C")?;
             reads(&mut played.client, "Help: closed")?;
 

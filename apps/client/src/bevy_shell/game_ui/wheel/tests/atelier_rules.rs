@@ -22,12 +22,17 @@ fn atelier_filters_quality_and_locked_gems() -> TestResult {
             .collect())
     };
     let world = app.world_mut();
+    // The Workshop beside it has a box and a check of its own.
     let quality = world
-        .query_filtered::<Entity, With<parts::Combo>>()
-        .single(world)?;
+        .query::<(Entity, &parts::Combo)>()
+        .iter(world)
+        .find_map(|(entity, combo)| (combo.options.first()? == "All Qualities").then_some(entity))
+        .ok_or("quality box")?;
     let locked = world
-        .query_filtered::<Entity, With<bevy::ui_widgets::Checkbox>>()
-        .single(world)?;
+        .query::<(&Text, &ChildOf)>()
+        .iter(world)
+        .find_map(|(text, row)| (text.0 == "Locked only").then_some(row.parent()))
+        .ok_or("locked check")?;
     assert_eq!(shown(&app)?, [1, 2, 3]);
     pick(&mut app, quality, 1_usize);
     assert_eq!(shown(&app)?, [2, 3]);

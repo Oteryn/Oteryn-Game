@@ -468,7 +468,7 @@ fn crv10_store_controls_wait_for_the_running_request() -> ResultTest {
     for kind in [
         Kind::Search,
         Kind::ClearSearch,
-        Kind::Category(2),
+        Kind::Category(1),
         Kind::Product(0),
         Kind::Buy,
     ] {
@@ -500,7 +500,7 @@ fn crv10_store_controls_wait_for_the_running_request() -> ResultTest {
 fn crv10_store_completed_notice_ends_with_the_next_choice() -> ResultTest {
     for next in [
         Kind::Product(0),
-        Kind::Category(2),
+        Kind::Category(1),
         Kind::Search,
         Kind::Dismiss,
         Kind::History(false),
