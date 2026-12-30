@@ -182,6 +182,30 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:41932-41951",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/terrence.lua:1-12"
       ]
+    },
+    {
+      "key": "oteryn:quest-progress/oramond/merlay/letters",
+      "quest": "oteryn:quest.oramond_quest",
+      "initial": -1,
+      "min": -1,
+      "max": 8,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:41897-41905",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:41937",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:42333-42350"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/oramond/merlay/bloom-ready",
+      "quest": "oteryn:quest.oramond_quest",
+      "initial": -1,
+      "min": -1,
+      "max": 9223372036854775807,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:41897-41905",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:41937",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:42333-42350"
+      ]
     }
   ],
   "rules": [
@@ -2086,6 +2110,654 @@
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:41932-41951",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/terrence.lua:1-12"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/oramond_quest/dr_merlay/merlay-ask",
+      "quest": "oteryn:quest.oramond_quest",
+      "npc": "oteryn:npc.dr_merlay",
+      "trigger": "say",
+      "keywords": [
+        "help"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/oramond/merlay/letters",
+          "op": "eq",
+          "value": -1
+        }
+      ],
+      "reply": [],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 1
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:41897-41905",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:41937",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:42333-42350"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/oramond_quest/dr_merlay/merlay-accept",
+      "quest": "oteryn:quest.oramond_quest",
+      "npc": "oteryn:npc.dr_merlay",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "topics": [
+        1
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/oramond/merlay/letters",
+          "op": "eq",
+          "value": -1
+        }
+      ],
+      "reply": [],
+      "effects": [
+        {
+          "kind": "give_item",
+          "item": "oteryn:item.tibia.i21141",
+          "count": 1
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/oramond/merlay/letters",
+          "value": 1
+        },
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:41897-41905",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:41937",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:42333-42350"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/oramond_quest/maro/merlay-ask",
+      "quest": "oteryn:quest.oramond_quest",
+      "npc": "oteryn:npc.maro",
+      "trigger": "say",
+      "keywords": [
+        "message"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/oramond/merlay/letters",
+          "op": "eq",
+          "value": 1
+        }
+      ],
+      "reply": [],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 1
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:41897-41905",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:41937",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:42333-42350"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/oramond_quest/maro/merlay-accept",
+      "quest": "oteryn:quest.oramond_quest",
+      "npc": "oteryn:npc.maro",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "topics": [
+        1
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/oramond/merlay/letters",
+          "op": "eq",
+          "value": 1
+        }
+      ],
+      "reply": [],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/oramond/merlay/letters",
+          "value": 2
+        },
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:41897-41905",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:41937",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:42333-42350"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/oramond_quest/alaistar/merlay-ask",
+      "quest": "oteryn:quest.oramond_quest",
+      "npc": "oteryn:npc.alaistar",
+      "trigger": "say",
+      "keywords": [
+        "letter"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/oramond/merlay/letters",
+          "op": "eq",
+          "value": 2
+        }
+      ],
+      "reply": [],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 1
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:41897-41905",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:41937",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:42333-42350"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/oramond_quest/alaistar/merlay-accept",
+      "quest": "oteryn:quest.oramond_quest",
+      "npc": "oteryn:npc.alaistar",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "topics": [
+        1
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/oramond/merlay/letters",
+          "op": "eq",
+          "value": 2
+        }
+      ],
+      "reply": [],
+      "effects": [
+        {
+          "kind": "give_item",
+          "item": "oteryn:item.tibia.i21154",
+          "count": 1
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/oramond/merlay/letters",
+          "value": 3
+        },
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:41897-41905",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:41937",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:42333-42350"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/oramond_quest/alaistar/merlay-lost",
+      "quest": "oteryn:quest.oramond_quest",
+      "npc": "oteryn:npc.alaistar",
+      "trigger": "say",
+      "keywords": [
+        "lost"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/oramond/merlay/letters",
+          "op": "ge",
+          "value": 3
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/oramond/merlay/letters",
+          "op": "le",
+          "value": 6
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i21154",
+          "count": 1,
+          "op": "lt"
+        }
+      ],
+      "reply": [],
+      "effects": [
+        {
+          "kind": "give_item",
+          "item": "oteryn:item.tibia.i21154",
+          "count": 1
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:41897-41905",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:41937",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:42333-42350"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/oramond_quest/azalea/merlay-ask",
+      "quest": "oteryn:quest.oramond_quest",
+      "npc": "oteryn:npc.azalea",
+      "trigger": "say",
+      "keywords": [
+        "letter"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/oramond/merlay/letters",
+          "op": "eq",
+          "value": 3
+        }
+      ],
+      "reply": [],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 1
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:41897-41905",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:41937",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:42333-42350"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/oramond_quest/azalea/merlay-accept",
+      "quest": "oteryn:quest.oramond_quest",
+      "npc": "oteryn:npc.azalea",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "topics": [
+        1
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/oramond/merlay/letters",
+          "op": "eq",
+          "value": 3
+        }
+      ],
+      "reply": [],
+      "effects": [
+        {
+          "kind": "give_item",
+          "item": "oteryn:item.tibia.i21213",
+          "count": 1
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/oramond/merlay/letters",
+          "value": 4
+        },
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:41897-41905",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:41937",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:42333-42350"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/oramond_quest/azalea/merlay-lost",
+      "quest": "oteryn:quest.oramond_quest",
+      "npc": "oteryn:npc.azalea",
+      "trigger": "say",
+      "keywords": [
+        "lost"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/oramond/merlay/letters",
+          "op": "ge",
+          "value": 4
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/oramond/merlay/letters",
+          "op": "le",
+          "value": 6
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i21213",
+          "count": 1,
+          "op": "lt"
+        },
+        {
+          "kind": "storage_time",
+          "track": "oteryn:quest-progress/oramond/merlay/bloom-ready",
+          "op": "le"
+        }
+      ],
+      "reply": [],
+      "effects": [
+        {
+          "kind": "give_item",
+          "item": "oteryn:item.tibia.i21213",
+          "count": 1
+        },
+        {
+          "kind": "set_now_plus",
+          "track": "oteryn:quest-progress/oramond/merlay/bloom-ready",
+          "value": 3600
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:41897-41905",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:41937",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:42333-42350"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/oramond_quest/fyodor/merlay-ask",
+      "quest": "oteryn:quest.oramond_quest",
+      "npc": "oteryn:npc.fyodor",
+      "trigger": "say",
+      "keywords": [
+        "letter"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/oramond/merlay/letters",
+          "op": "eq",
+          "value": 4
+        }
+      ],
+      "reply": [],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 1
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:41897-41905",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:41937",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:42333-42350"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/oramond_quest/fyodor/merlay-accept",
+      "quest": "oteryn:quest.oramond_quest",
+      "npc": "oteryn:npc.fyodor",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "topics": [
+        1
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/oramond/merlay/letters",
+          "op": "eq",
+          "value": 4
+        }
+      ],
+      "reply": [],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/oramond/merlay/letters",
+          "value": 5
+        },
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:41897-41905",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:41937",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:42333-42350"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/oramond_quest/emily/merlay-ask",
+      "quest": "oteryn:quest.oramond_quest",
+      "npc": "oteryn:npc.emily",
+      "trigger": "say",
+      "keywords": [
+        "letter"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/oramond/merlay/letters",
+          "op": "eq",
+          "value": 5
+        }
+      ],
+      "reply": [],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 1
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:41897-41905",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:41937",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:42333-42350"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/oramond_quest/emily/merlay-accept",
+      "quest": "oteryn:quest.oramond_quest",
+      "npc": "oteryn:npc.emily",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "topics": [
+        1
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/oramond/merlay/letters",
+          "op": "eq",
+          "value": 5
+        }
+      ],
+      "reply": [],
+      "effects": [
+        {
+          "kind": "take_item",
+          "item": "oteryn:item.tibia.i21141",
+          "count": 1,
+          "optional": true
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/oramond/merlay/letters",
+          "value": 6
+        },
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:41897-41905",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:41937",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:42333-42350"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/oramond_quest/dr_merlay/merlay-mixture",
+      "quest": "oteryn:quest.oramond_quest",
+      "npc": "oteryn:npc.dr_merlay",
+      "trigger": "say",
+      "keywords": [
+        "cool gloothy mixture"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/oramond/merlay/letters",
+          "op": "eq",
+          "value": 6
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i21216",
+          "count": 1
+        }
+      ],
+      "reply": [],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/oramond/merlay/letters",
+          "value": 7
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:41897-41905",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:41937",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:42333-42350"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/oramond_quest/dr_merlay/merlay-report-first",
+      "quest": "oteryn:quest.oramond_quest",
+      "npc": "oteryn:npc.dr_merlay",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/oramond/merlay/letters",
+          "op": "eq",
+          "value": 8
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+          "op": "eq",
+          "value": -1
+        }
+      ],
+      "reply": [],
+      "effects": [
+        {
+          "kind": "take_item",
+          "item": "oteryn:item.tibia.i21142",
+          "count": 1,
+          "optional": true
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/oramond/merlay/letters",
+          "value": -1
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+          "value": 1
+        },
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:41897-41905",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:41937",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:42333-42350"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/oramond_quest/dr_merlay/merlay-report-repeat",
+      "quest": "oteryn:quest.oramond_quest",
+      "npc": "oteryn:npc.dr_merlay",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/oramond/merlay/letters",
+          "op": "eq",
+          "value": 8
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+          "op": "ne",
+          "value": -1
+        }
+      ],
+      "reply": [],
+      "effects": [
+        {
+          "kind": "take_item",
+          "item": "oteryn:item.tibia.i21142",
+          "count": 1,
+          "optional": true
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/oramond/merlay/letters",
+          "value": -1
+        },
+        {
+          "kind": "add",
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+          "value": 1
+        },
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:41897-41905",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:41937",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:42333-42350"
       ]
     }
   ]

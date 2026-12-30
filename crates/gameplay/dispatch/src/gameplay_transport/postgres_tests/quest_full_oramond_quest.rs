@@ -53,8 +53,17 @@ fn journey(recipes: bool) -> TestResult {
         256 << 20,
         move || {
             run(async move |admin| {
-                let h = Harness::create_with_admission_seed(admin, "oramond_votes", true, false)
-                    .await?;
+                let h = Harness::create_with_admission_seed(
+                    admin,
+                    if recipes {
+                        "oramond_recipes"
+                    } else {
+                        "oramond_votes"
+                    },
+                    true,
+                    false,
+                )
+                .await?;
                 let result = scenario(&h, recipes).await;
                 h.cleanup().await?;
                 result
@@ -246,8 +255,6 @@ async fn scenario(h: &Harness, recipes: bool) -> TestResult {
         ("oteryn:item.tibia.i21769", 1),
         ("oteryn:item.tibia.i21761", 1),
         ("oteryn:item.tibia.i21816", 2),
-        ("oteryn:item.tibia.i21154", 1),
-        ("oteryn:item.tibia.i21213", 1),
     ];
     super::item_look_fixtures::seed_main_backpack(h, if recipes { &ingredients } else { &[] })
         .await?;
@@ -309,7 +316,47 @@ async fn scenario(h: &Harness, recipes: bool) -> TestResult {
         );
         assert_eq!(instance(h, 21768).await?, harvested);
         assert_eq!(carried(h, 21768).await?, 1);
+        // Fandom Oramond Quest/Spoiler, Dr. Merlay's Misery.
+        relocate(o, a, start).await?;
+        let [doctor, maro, alaistar, azalea, fyodor, emily, captain] = install(
+            o,
+            a,
+            [
+                "oteryn:npc.dr_merlay",
+                "oteryn:npc.maro",
+                "oteryn:npc.alaistar",
+                "oteryn:npc.azalea",
+                "oteryn:npc.fyodor",
+                "oteryn:npc.emily",
+                "oteryn:npc.terrence",
+            ],
+        )
+        .await?;
+        let refused = oteryn_protocol_oteryn::npc_service::NpcIntentDisposition::Rejected;
+        say(o, a, doctor, 220, &["hi", "help", "yes", "bye"]).await?;
+        assert_eq!(carried(h, 21141).await?, 1);
+        talk(o, a, alaistar, 224, "hi").await?;
+        talk_expecting(o, a, alaistar, 225, "letter", refused).await?;
+        talk(o, a, alaistar, 226, "bye").await?;
+        assert_eq!(carried(h, 21154).await?, 0);
+        say(o, a, maro, 230, &["hi", "message", "yes", "bye"]).await?;
+        say(o, a, alaistar, 240, &["hi", "letter", "yes", "bye"]).await?;
+        say(o, a, azalea, 250, &["hi", "letter", "yes"]).await?;
+        talk_expecting(o, a, azalea, 253, "lost", refused).await?;
+        talk(o, a, azalea, 254, "bye").await?;
+        assert_eq!(carried(h, 21154).await?, 1);
+        assert_eq!(carried(h, 21213).await?, 1);
+        say(o, a, fyodor, 260, &["hi", "letter", "yes", "bye"]).await?;
+        say(o, a, emily, 270, &["hi", "letter", "yes", "bye"]).await?;
+        assert_eq!(carried(h, 21141).await?, 0);
         carried_recipes(o, a, h).await?;
+        say(o, a, alaistar, 309, &["hi", "lost", "bye"]).await?;
+        say(o, a, azalea, 312, &["hi", "lost"]).await?;
+        talk_expecting(o, a, azalea, 314, "lost", refused).await?;
+        talk(o, a, azalea, 315, "bye").await?;
+        assert_eq!(carried(h, 21154).await?, 1);
+        assert_eq!(carried(h, 21213).await?, 1);
+        say(o, a, doctor, 316, &["hi", "cool gloothy mixture", "bye"]).await?;
         let station = callback("oramond/particle-accelerator")?
             .selector
             .native
@@ -332,7 +379,15 @@ async fn scenario(h: &Harness, recipes: bool) -> TestResult {
         );
         assert_eq!(instance(h, 21142).await?, pill);
         assert_eq!(carried(h, 21142).await?, 1);
-        return sabotage(o, a, h, start).await;
+        relocate(o, a, start).await?;
+        say(o, a, doctor, 320, &["hi", "yes"]).await?;
+        assert_eq!(carried(h, 21142).await?, 0);
+        let votes = "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points";
+        assert_eq!(track(h, votes).await?, 1);
+        talk_expecting(o, a, doctor, 322, "yes", refused).await?;
+        assert_eq!(track(h, votes).await?, 1);
+        talk(o, a, doctor, 323, "bye").await?;
+        return sabotage(o, a, h, start, captain).await;
     }
     let [chavis, doubleday, jacob, barnabas] = install(
         o,
@@ -767,8 +822,10 @@ async fn carried_recipes(
     assert_eq!(carried(h, 21814).await?, 1);
     assert_eq!(instance(h, 21767).await?, converter);
 
-    combine(307, id(78), id(77), UseDisposition::NothingToUse).await?;
-    combine(308, id(77), id(78), UseDisposition::Committed).await?;
+    let potion = instance(h, 21154).await?;
+    let bloom = instance(h, 21213).await?;
+    combine(307, bloom, potion, UseDisposition::NothingToUse).await?;
+    combine(308, potion, bloom, UseDisposition::Committed).await?;
     assert_eq!(carried(h, 21154).await?, 0);
     assert_eq!(carried(h, 21213).await?, 0);
     assert_eq!(carried(h, 21216).await?, 1);
@@ -781,6 +838,7 @@ async fn sabotage(
     a: &mut AdmittedSession,
     h: &Harness,
     start: Position,
+    captain: EntityRef,
 ) -> TestResult {
     let nozzle = callback("oramond/cowcoa-nozzle")?
         .selector
@@ -833,10 +891,9 @@ async fn sabotage(
     );
     assert_eq!(carried(h, 21187).await?, 0);
     relocate(o, a, start).await?;
-    let [captain] = install(o, a, ["oteryn:npc.terrence"]).await?;
     say(o, a, captain, 400, &["hi", "sabotage"]).await?;
     let votes = "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points";
-    assert_eq!(track(h, votes).await?, 1);
+    assert_eq!(track(h, votes).await?, 2);
     assert_eq!(track(h, counter).await?, 0);
     talk_expecting(
         o,
@@ -847,7 +904,7 @@ async fn sabotage(
         oteryn_protocol_oteryn::npc_service::NpcIntentDisposition::Rejected,
     )
     .await?;
-    assert_eq!(track(h, votes).await?, 1);
+    assert_eq!(track(h, votes).await?, 2);
     talk(o, a, captain, 403, "bye").await?;
     supplies(o, a, h, start, captain, votes).await
 }
@@ -930,7 +987,7 @@ async fn supplies(
     );
     relocate(o, a, start).await?;
     say(o, a, captain, 420, &["hi", "supplies"]).await?;
-    assert_eq!(track(h, votes).await?, 2);
+    assert_eq!(track(h, votes).await?, 3);
     assert_eq!(track(h, counter).await?, 0);
     talk_expecting(
         o,
@@ -941,6 +998,6 @@ async fn supplies(
         oteryn_protocol_oteryn::npc_service::NpcIntentDisposition::Rejected,
     )
     .await?;
-    assert_eq!(track(h, votes).await?, 2);
+    assert_eq!(track(h, votes).await?, 3);
     Ok(())
 }
