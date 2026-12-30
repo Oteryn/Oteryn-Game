@@ -9,19 +9,23 @@ use super::{
 const CARD: Vec2 = Vec2::new(127., 120.);
 
 pub(super) fn grid(commands: &mut Commands, skins: &Skins, body: Entity, grid: &Grid) {
-    let area = node(
+    let area = framed(
         commands,
+        skins,
         body,
         Node {
             width: percent(100.),
             flex_wrap: FlexWrap::Wrap,
             align_content: AlignContent::Start,
-            padding: UiRect::new(px(5.), px(0.), px(5.), px(0.)),
+            flex_grow: 1.,
+            min_height: px(0.),
+            padding: UiRect::new(px(7.), px(0.), px(4.), px(0.)),
             column_gap: px(5.),
             row_gap: px(5.),
             ..default()
         },
     );
+    commands.entity(area).try_insert(Name::new("bestiary.grid"));
     for cell in &grid.cells {
         match cell {
             GridCell::Category {
@@ -31,6 +35,7 @@ pub(super) fn grid(commands: &mut Commands, skins: &Skins, body: Entity, grid: &
             } => {
                 let act = Act::Category(name.clone());
                 let card = card(commands, skins, area, CARD, Some(act));
+                commands.entity(card).try_insert(Name::new("bestiary.card"));
                 heading(commands, skins, card, name);
                 portrait(commands, skins, card, picture);
                 let (total, known) = counts.map_or_else(
@@ -103,7 +108,7 @@ fn portrait(commands: &mut Commands, skins: &Skins, card: Entity, picture: &Pict
         card,
         Node {
             align_self: AlignSelf::Center,
-            padding: px(1.).all(),
+            margin: UiRect::vertical(px(4.)).with_top(px(3.)),
             ..column(0.)
         },
     );

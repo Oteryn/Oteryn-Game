@@ -8,14 +8,14 @@ use super::{
 
 /// `StarBase` and `FilterBase`.
 pub(super) fn top(commands: &mut Commands, skins: &Skins, body: Entity, view: &View) {
-    let line = node(commands, body, row(10.));
+    let line = node(commands, body, row(5.));
     let base = framed(
         commands,
         skins,
         line,
         Node {
             width: px(164.),
-            height: px(70.),
+            height: px(68.),
             padding: UiRect::axes(px(12.), px(4.)),
             justify_content: JustifyContent::SpaceBetween,
             ..column(0.)
@@ -27,13 +27,16 @@ pub(super) fn top(commands: &mut Commands, skins: &Skins, body: Entity, view: &V
         skins,
         line,
         Node {
-            width: px(494.),
-            height: px(70.),
+            width: px(499.),
+            height: px(68.),
             padding: UiRect::axes(px(10.), px(4.)),
             justify_content: JustifyContent::SpaceBetween,
             ..column(0.)
         },
     );
+    commands
+        .entity(base)
+        .try_insert(Name::new("bosstiary.filter"));
     heading(commands, skins, base, caption("Filter", "Filtr"));
     let kinds = node(commands, base, row(30.));
     for (category, text) in [
@@ -133,7 +136,7 @@ pub(super) fn cards(
         Node {
             width: percent(100.),
             height: px(2. * otui::BOSS_CARD_H + 5. + 10.),
-            padding: px(4.).all(),
+            padding: px(5.).all(),
             flex_wrap: FlexWrap::Wrap,
             align_content: AlignContent::Start,
             column_gap: px(5.),
@@ -142,6 +145,9 @@ pub(super) fn cards(
             ..default()
         },
     );
+    commands
+        .entity(area)
+        .try_insert(Name::new("bosstiary.cards"));
     if let Some(empty) = gallery.empty {
         label(commands, skins, area, empty, GREY);
     }
@@ -157,7 +163,7 @@ pub(super) fn cards(
         commands,
         page.pager,
         Node {
-            width: px(60.),
+            width: px(50.),
             justify_content: JustifyContent::Center,
             ..default()
         },
@@ -187,6 +193,9 @@ fn card(commands: &mut Commands, skins: &Skins, area: Entity, generation: u64, s
             ..column(0.)
         },
     );
+    commands
+        .entity(card)
+        .try_insert(Name::new("bosstiary.card"));
     let title = if boss.known() {
         shorten(&boss.name, 19)
     } else {
@@ -198,7 +207,7 @@ fn card(commands: &mut Commands, skins: &Skins, area: Entity, generation: u64, s
         card,
         Node {
             width: percent(100.),
-            height: px(74.),
+            height: px(82.),
             justify_content: JustifyContent::Center,
             align_items: AlignItems::Center,
             flex_shrink: 0.,
@@ -212,7 +221,7 @@ fn card(commands: &mut Commands, skins: &Skins, area: Entity, generation: u64, s
         Node {
             position_type: PositionType::Absolute,
             left: px(0.),
-            top: px(4.),
+            top: px(6.),
             ..default()
         },
     );

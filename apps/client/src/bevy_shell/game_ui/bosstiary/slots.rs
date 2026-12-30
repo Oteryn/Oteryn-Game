@@ -7,7 +7,7 @@ use super::{
 };
 
 /// `SlotBossSlots`.
-const SLOT: Vec2 = Vec2::new(222., 360.);
+const SLOT: Vec2 = Vec2::new(223., 360.);
 
 /// The rows of the three boss lists and the picked row of each.
 type Lists = [(Vec<Row>, Option<usize>); 3];
@@ -60,12 +60,15 @@ fn top(commands: &mut Commands, skins: &Skins, main: Entity, slots: &Slots) {
         main,
         Node {
             width: percent(100.),
-            height: px(50.),
+            height: px(48.),
             padding: UiRect::axes(px(10.), px(2.)),
             justify_content: JustifyContent::SpaceBetween,
             ..column(0.)
         },
     );
+    commands
+        .entity(base)
+        .try_insert(Name::new("bosstiary.progress"));
     heading(commands, skins, base, caption("Progress", "Postęp"));
     let line = node(
         commands,
@@ -84,7 +87,7 @@ fn top(commands: &mut Commands, skins: &Skins, main: Entity, slots: &Slots) {
         skins,
         line,
         Node {
-            width: px(278.),
+            width: px(331.),
             height: px(20.),
             justify_content: JustifyContent::Center,
             align_items: AlignItems::Center,
@@ -178,7 +181,7 @@ fn boosted(
         commands,
         line,
         Node {
-            width: px(214.),
+            width: px(222.),
             align_items: AlignItems::Center,
             ..column(3.)
         },
@@ -196,7 +199,7 @@ fn boosted(
         commands,
         place,
         Node {
-            height: px(24.),
+            height: px(13.),
             flex_shrink: 0.,
             ..default()
         },
@@ -225,6 +228,9 @@ fn slot(
             ..column(3.)
         },
     );
+    commands
+        .entity(base)
+        .try_insert(Name::new(format!("bosstiary.slot.{index}")));
     let state = match slot {
         Slot::Locked => caption("Locked", "Zablokowane"),
         Slot::Choose => caption("Select Boss", "Wybierz bossa"),

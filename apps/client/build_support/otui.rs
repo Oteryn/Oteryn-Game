@@ -682,11 +682,11 @@ mod tests {
     #[test]
     fn checks_route_and_selected_state() {
         assert!(subject_routes(&CYCLO.replacen("SelectWindow", "execute", 1), (34, 34)).is_err());
-        assert!(subject_routes(&CYCLO.replacen("150 34", "151 34", 1), (34, 34)).is_err());
+        assert!(subject_routes(&CYCLO.replacen("200 34", "201 34", 1), (34, 34)).is_err());
         assert!(
             subject_routes(CYCLO, (34, 34))
                 .unwrap()
-                .contains("CYCLO_SELECTED:f32=150.0")
+                .contains("CYCLO_SELECTED:f32=200.0")
         );
     }
     #[test]

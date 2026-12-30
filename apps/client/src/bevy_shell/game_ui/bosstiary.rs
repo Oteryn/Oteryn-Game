@@ -10,7 +10,7 @@ use super::{
         bars::kill_bars,
         clear_focus,
         model::{shorten, thousands},
-        widgets::{GREY, column, framed, heading, label, node, paragraph, row},
+        widgets::{GREY, column, framed, heading, label, node, paragraph, row, show_notice},
     },
     modal::ModalGuard,
     otui,
@@ -295,9 +295,7 @@ fn project(
     }
     let notice = model::notice(&panel, &tracking, tab);
     if state.notice != notice {
-        commands
-            .entity(page.notice)
-            .try_insert(Text::new(notice.clone()));
+        show_notice(&mut commands, page.notice, notice.clone());
         state.notice = notice;
     }
     actions::question(&mut commands, &skins, state, &panel, tab, root);

@@ -114,3 +114,45 @@ fn the_player_turns_the_pages_filters_and_searches_the_bosses() -> TestResult {
         Ok(())
     })
 }
+
+#[test]
+fn the_catalogue_has_the_sizes_of_the_original() -> TestResult {
+    use crate::bevy_shell::game_ui::market::tests::window_sizes::{
+        SCREENS, measures, place, texts_fit,
+    };
+    scenario(|| {
+        for size in SCREENS {
+            let mut played = Played::new(
+                size,
+                &[CAPABILITY_BOSS_ENCOUNTER_V1],
+                &[],
+                |kind, payload| match kind {
+                    133 if payload.starts_with(b"BCT1") => catalogue(),
+                    _ => Ok(Answer::reject(Vec::new())),
+                },
+            )?;
+            played.open("bosstiary")?;
+            shows(
+                &mut played.client,
+                "the first page",
+                &[1, 2, 3, 4, 5, 6, 7, 8],
+            )?;
+            let app = &mut played.client.app;
+            measures(app, "bosstiary.filter", [499., 68.])?;
+            measures(app, "bosstiary.cards", [668., 317.])?;
+            measures(app, "bosstiary.card", [159., 151.])?;
+            let filter = place(app, "bosstiary.filter")?;
+            let cards = place(app, "bosstiary.cards")?;
+            let card = place(app, "bosstiary.card")?;
+            assert!((cards.min.y - filter.max.y - 5.).abs() <= 1., "{cards:?}");
+            assert!(
+                (card.min - cards.min - 5.).abs().max_element() <= 1.,
+                "{card:?}"
+            );
+            for part in ["bosstiary.filter", "bosstiary.cards"] {
+                texts_fit(app, part)?;
+            }
+        }
+        Ok(())
+    })
+}

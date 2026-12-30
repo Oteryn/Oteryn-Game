@@ -131,7 +131,7 @@ pub(super) fn column(
             width: percent(100.),
             flex_grow: 1.,
             min_height: px(0.),
-            padding: px(6.).all(),
+            padding: px(7.).all(),
             flex_direction: FlexDirection::Column,
             align_items: AlignItems::Center,
             row_gap: px(5.),

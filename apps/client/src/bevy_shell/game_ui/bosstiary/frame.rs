@@ -228,7 +228,7 @@ pub(super) fn page(
             flex_grow: 1.,
             flex_basis: px(0.),
             min_height: px(0.),
-            ..column(4.)
+            ..column(0.)
         },
     );
     let body = commands
@@ -242,7 +242,7 @@ pub(super) fn page(
                 flex_grow: 1.,
                 overflow: Overflow::scroll_y(),
                 flex_direction: FlexDirection::Column,
-                row_gap: px(10.),
+                row_gap: px(5.),
                 ..default()
             },
             ChildOf(content),
@@ -253,19 +253,25 @@ pub(super) fn page(
         content,
         Node {
             width: percent(100.),
-            height: px(14.),
-            overflow: Overflow::clip(),
             flex_shrink: 0.,
             ..default()
         },
     );
-    let notice = label(commands, skins, line, "", GREY);
+    let notice = paragraph(commands, skins, line, "");
+    show_notice(commands, notice, String::new());
     let bottom = node(
         commands,
         content,
         Node {
+            // Only the list of all bosses has pages and a search.
+            display: if tab == BossTab::Catalogue {
+                Display::Flex
+            } else {
+                Display::None
+            },
             width: percent(100.),
             height: px(20.),
+            margin: UiRect::top(px(5.)),
             flex_shrink: 0.,
             align_items: AlignItems::Center,
             justify_content: JustifyContent::End,
@@ -303,7 +309,7 @@ pub(super) fn page(
             body,
             Node {
                 width: percent(100.),
-                ..column(10.)
+                ..column(5.)
             },
         ),
         BossTab::Encounter => {

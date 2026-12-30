@@ -273,3 +273,49 @@ fn a_click_on_a_tracked_creature_opens_its_page() -> TestResult {
         Ok(())
     })
 }
+
+#[test]
+fn the_classes_and_the_charms_have_the_sizes_of_the_original() -> TestResult {
+    use crate::bevy_shell::game_ui::market::tests::window_sizes::{
+        SCREENS, measures, place, texts_fit,
+    };
+    scenario(|| {
+        for size in SCREENS {
+            let mut played = open(size, false)?;
+            played.wait("the counts of the class", |app| line(app, "Total: 16"))?;
+            played.wait("the first class", |app| place(app, "bestiary.card").is_ok())?;
+            let app = &mut played.client.app;
+            measures(app, "bestiary.grid", [668., 390.])?;
+            measures(app, "bestiary.card", [127., 120.])?;
+            measures(app, "bestiary.paging", [668., 20.])?;
+            let body = place(app, "cyclopedia.body")?;
+            let grid = place(app, "bestiary.grid")?;
+            let paging = place(app, "bestiary.paging")?;
+            assert!((grid.min - body.min).abs().max_element() <= 1., "{grid:?}");
+            assert!((paging.min.y - grid.max.y - 5.).abs() <= 1., "{paging:?}");
+            for part in ["bestiary.card", "bestiary.paging"] {
+                texts_fit(app, part)?;
+            }
+            let charms = |app: &mut App| {
+                let world = app.world_mut();
+                world
+                    .query::<(Entity, &SubjectButton)>()
+                    .iter(world)
+                    .find_map(|(entity, button)| {
+                        (button.to == Destination::Open(Subject::Charms)).then_some(entity)
+                    })
+            };
+            played.client.click("Charms", charms)?;
+            played.wait("the charms", |app| place(app, "charms.lower").is_ok())?;
+            let app = &mut played.client.app;
+            measures(app, "charms.info", [550., 120.])?;
+            measures(app, "charms.reset", [113., 120.])?;
+            let info = place(app, "charms.info")?;
+            let lower = place(app, "charms.lower")?;
+            assert!((lower.width() - 668.).abs() <= 1., "{lower:?}");
+            assert!((lower.min.y - info.max.y - 5.).abs() <= 1., "{lower:?}");
+            texts_fit(app, "charms.reset")?;
+        }
+        Ok(())
+    })
+}

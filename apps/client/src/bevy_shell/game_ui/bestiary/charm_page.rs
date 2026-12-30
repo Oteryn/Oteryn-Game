@@ -30,13 +30,14 @@ pub(super) fn page(
         skins,
         top,
         Node {
-            width: px(551.),
-            height: px(122.),
-            padding: px(4.).all(),
-            ..column(3.)
+            width: px(550.),
+            height: px(120.),
+            padding: UiRect::new(px(7.), px(5.), px(1.), px(6.)),
+            ..column(5.)
         },
     );
     let chosen = charms.chosen.as_ref();
+    commands.entity(info).try_insert(Name::new("charms.info"));
     let name = chosen.map_or("", |chosen| chosen.name.as_str());
     heading(commands, skins, info, name);
     let line = node(commands, info, row(5.));
@@ -44,7 +45,7 @@ pub(super) fn page(
         commands,
         line,
         Node {
-            width: px(165.),
+            width: px(160.),
             height: px(92.),
             overflow: Overflow::scroll_y(),
             ..column(0.)
@@ -73,8 +74,22 @@ pub(super) fn page(
     let field = creatures(commands, skins, line, chosen, (view, targets, picked));
     selection(commands, skins, line, charms);
     reset(commands, skins, top, charms);
-    kinds(commands, skins, body, charms.minor);
-    tiles(commands, skins, body, charms);
+    let lower = framed(
+        commands,
+        skins,
+        body,
+        Node {
+            width: percent(100.),
+            flex_grow: 1.,
+            flex_shrink: 1.,
+            min_height: px(0.),
+            padding: px(4.).all(),
+            ..column(5.)
+        },
+    );
+    commands.entity(lower).try_insert(Name::new("charms.lower"));
+    kinds(commands, skins, lower, charms.minor);
+    tiles(commands, skins, lower, charms);
     field
 }
 
@@ -229,7 +244,7 @@ fn unlocking(commands: &mut Commands, skins: &Skins, line: Entity, charms: &Char
         line,
         Node {
             width: px(92.),
-            ..column(3.)
+            ..column(4.)
         },
     );
     let chosen = charms.chosen.as_ref();
@@ -278,8 +293,8 @@ fn creatures(
         line,
         Node {
             width: px(140.),
-            height: px(93.),
-            ..column(5.)
+            height: px(92.),
+            ..column(4.)
         },
     );
     let spec = SearchSpec {
@@ -341,7 +356,7 @@ fn selection(commands: &mut Commands, skins: &Skins, line: Entity, charms: &Char
         line,
         Node {
             width: px(80.),
-            ..column(5.)
+            ..column(4.)
         },
     );
     let ready = chosen.is_some_and(|chosen| {
@@ -392,22 +407,18 @@ fn reset(commands: &mut Commands, skins: &Skins, top: Entity, charms: &Charms) {
         skins,
         top,
         Node {
-            width: px(112.),
-            height: px(122.),
-            padding: px(5.).all(),
-            justify_content: JustifyContent::Center,
-            ..column(4.)
+            width: px(113.),
+            height: px(120.),
+            padding: px(6.).all().with_bottom(px(8.)),
+            ..column(5.)
         },
     );
-    button(
-        commands,
-        skins,
-        place,
-        (localized("Reset all charms", "Zresetuj amulety"), 100.),
-        Act::Ask(Question::ResetAll),
-        charms.busy || !charms.reset_possible || charms.reset.is_none(),
-    );
-    price(commands, skins, place, charms.reset, GREY, (gold(), GOLD));
+    commands.entity(place).try_insert(Name::new("charms.reset"));
+    if let (used, Some(limit)) = charms.slots {
+        let name = localized("Assigned:", "Przypisane:");
+        let value = format!("{name} {used} / {limit}");
+        label(commands, skins, place, value, GREY);
+    }
     for (minor, value) in [(false, charms.points), (true, charms.echoes)] {
         let line = node(
             commands,
@@ -430,15 +441,28 @@ fn reset(commands: &mut Commands, skins: &Skins, top: Entity, charms: &Charms) {
         label(commands, skins, left, name, GREY);
         label(commands, skins, line, thousands(value.into()), GREY);
     }
-    if let (used, Some(limit)) = charms.slots {
-        let name = localized("Assigned:", "Przypisane:");
-        let value = format!("{name} {used} / {limit}");
-        label(commands, skins, place, value, GREY);
-    }
+    // The button and its price stand at the lower end.
+    node(
+        commands,
+        place,
+        Node {
+            flex_grow: 1.,
+            ..default()
+        },
+    );
+    button(
+        commands,
+        skins,
+        place,
+        (localized("Reset all charms", "Zresetuj amulety"), 100.),
+        Act::Ask(Question::ResetAll),
+        charms.busy || !charms.reset_possible || charms.reset.is_none(),
+    );
+    price(commands, skins, place, charms.reset, GREY, (gold(), GOLD));
 }
 
 fn kinds(commands: &mut Commands, skins: &Skins, body: Entity, minor: bool) {
-    let line = node(commands, body, row(2.));
+    let line = node(commands, body, row(0.));
     for (kind, caption, file) in [
         (
             false,
@@ -452,9 +476,13 @@ fn kinds(commands: &mut Commands, skins: &Skins, body: Entity, minor: bool) {
         ),
     ] {
         let act = Act::Kind { minor: kind };
-        let id = button(commands, skins, line, ("", 322.), act, false);
+        let id = button(commands, skins, line, ("", 330.), act, false);
         let picture = LocalPicture::whole(file, 32, 32);
-        parts::icon(commands, skins, id, picture, 16.);
+        parts::icon(commands, skins, id, picture, 32.);
+        commands.entity(id).entry::<Node>().and_modify(|mut node| {
+            node.height = px(38.);
+            node.column_gap = px(5.);
+        });
         commands.spawn((
             source::button_caption(caption, skins.font.clone()),
             ChildOf(id),
@@ -489,8 +517,9 @@ fn tiles(commands: &mut Commands, skins: &Skins, body: Entity, charms: &Charms) 
             align_content: AlignContent::Start,
             min_width: px(0.),
             overflow: Overflow::scroll_y(),
-            column_gap: px(2.),
-            row_gap: px(2.),
+            padding: UiRect::new(px(5.), px(0.), px(2.), px(2.)),
+            column_gap: px(12.),
+            row_gap: px(6.),
             ..default()
         },
     );
@@ -508,17 +537,18 @@ fn tiles(commands: &mut Commands, skins: &Skins, body: Entity, charms: &Charms) 
 
 fn charm(commands: &mut Commands, skins: &Skins, list: Entity, tile: &CharmTile, selected: bool) {
     let act = Some(Act::Charm(tile.id));
-    let card = card(commands, skins, list, Vec2::new(158., 100.), act);
+    let card = card(commands, skins, list, Vec2::new(148., 93.), act);
     heading(commands, skins, card, &tile.name);
     let line = node(
         commands,
         card,
         Node {
             width: percent(100.),
-            height: px(70.),
+            height: px(72.),
+            flex_shrink: 0.,
             align_items: AlignItems::Center,
             justify_content: JustifyContent::SpaceBetween,
-            padding: UiRect::new(px(12.), px(5.), px(0.), px(0.)),
+            padding: UiRect::new(px(17.), px(4.), px(0.), px(0.)),
             ..default()
         },
     );
@@ -543,10 +573,11 @@ fn charm(commands: &mut Commands, skins: &Skins, list: Entity, tile: &CharmTile,
             ShownCharm,
             Node {
                 position_type: PositionType::Absolute,
-                left: px(0.),
-                top: px(0.),
-                width: percent(100.),
-                height: percent(100.),
+                // Around the card.
+                left: px(-2.),
+                top: px(-2.),
+                right: px(-2.),
+                bottom: px(-2.),
                 border: px(2.).all(),
                 ..default()
             },

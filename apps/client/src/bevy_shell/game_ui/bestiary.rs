@@ -332,7 +332,7 @@ fn project(
     }
     state.targets = targets;
     let notice = notice(&seen);
-    commands.entity(shell.notice).try_insert(Text::new(notice));
+    widgets::show_notice(&mut commands, shell.notice, notice);
     state.seen = Some(seen);
 }
 

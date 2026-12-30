@@ -156,6 +156,7 @@ fn the_window_and_its_character_tab_have_the_sizes_of_the_original() -> TestResu
             })?;
             open(&mut client)?;
             client.shown(WINDOW, |app| named(app, WINDOW))?;
+            client.shown("the header", |app| named(app, "cyclopedia.header"))?;
             let app = &mut client.app;
             measures(app, WINDOW, [700., 538.])?;
             measures(app, "cyclopedia.strip", [668., 36.])?;

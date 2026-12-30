@@ -133,7 +133,7 @@ pub(super) fn card(
         Node {
             width: px(size.x),
             height: px(size.y),
-            padding: px(3.).all(),
+            padding: px(3.).all().with_top(px(1.)),
             ..column(0.)
         },
     );
@@ -175,6 +175,24 @@ pub(in crate::bevy_shell::game_ui) fn heading(
     label(commands, skins, line, value, GREY);
 }
 
+/// Writes the notice of a page; without a text it takes no space.
+pub(in crate::bevy_shell::game_ui) fn show_notice(
+    commands: &mut Commands,
+    notice: Entity,
+    text: String,
+) {
+    let display = if text.is_empty() {
+        Display::None
+    } else {
+        Display::Flex
+    };
+    commands
+        .entity(notice)
+        .try_insert(Text::new(text))
+        .entry::<Node>()
+        .and_modify(move |mut node| node.display = display);
+}
+
 pub(super) fn search_text(text: &str) -> EditableText {
     let mut editor = EditableText::new(text);
     editor.max_characters = Some(80);
@@ -208,7 +226,7 @@ pub(super) fn shell(
             flex_grow: 1.,
             flex_basis: px(0.),
             min_height: px(0.),
-            ..column(4.)
+            ..column(0.)
         },
     );
     let body = node(
@@ -227,24 +245,29 @@ pub(super) fn shell(
         window,
         Node {
             width: percent(100.),
-            height: px(14.),
-            overflow: Overflow::clip(),
             flex_shrink: 0.,
             ..default()
         },
     );
-    let notice = label(commands, skins, line, "", GREY);
+    let notice = paragraph(commands, skins, line, "");
+    show_notice(commands, notice, String::new());
     let bottom = node(
         commands,
         window,
         Node {
+            // The charms have no pages and no search.
+            display: if charms { Display::None } else { Display::Flex },
             width: percent(100.),
             height: px(20.),
+            margin: UiRect::top(px(5.)),
             align_items: AlignItems::Center,
             justify_content: JustifyContent::End,
-            ..row(2.)
+            ..row(5.)
         },
     );
+    commands
+        .entity(bottom)
+        .try_insert(Name::new("bestiary.paging"));
     let pager = node(
         commands,
         bottom,
@@ -263,7 +286,7 @@ pub(super) fn shell(
             skins,
             bottom,
             parts::SearchSpec {
-                width: px(130.),
+                width: px(150.),
                 ..default()
             },
         );
@@ -275,7 +298,7 @@ pub(super) fn shell(
             commands,
             skins,
             bottom,
-            (localized("Search", "Szukaj"), 40.),
+            (localized("Search", "Szukaj"), 43.),
             Act::Find,
             true,
         );

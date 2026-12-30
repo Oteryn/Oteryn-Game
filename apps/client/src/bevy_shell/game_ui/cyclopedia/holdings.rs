@@ -59,7 +59,7 @@ pub(super) fn filters(
             width: percent(100.),
             flex_shrink: 0.,
             min_height: px(49.),
-            padding: UiRect::axes(px(7.), px(4.)),
+            padding: UiRect::axes(px(7.), px(3.)),
             column_gap: px(10.),
             align_items: AlignItems::Center,
             ..default()
