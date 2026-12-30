@@ -1481,7 +1481,7 @@ pub(super) async fn exercise(
                 ("language", None, None, None),
                 ("hat", None, None, Some(2)),
             ],
-            148,
+            144,
         ),
         "qengine-rewards-l7-assassin-story" => (
             "assassin",
