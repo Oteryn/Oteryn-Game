@@ -142,6 +142,7 @@ fn brokul_nine_idols_and_book_postgres() -> TestResult {
                 .await?;
             super::creature_death_fixtures::drain_deaths(&j.owner, &j.admitted, &[]).await?;
             assert_eq!(stage(j.h, track).await?, Some(7));
+            super::creature_death_fixtures::drain_deaths(&j.owner, &j.admitted, &[]).await?;
             let books:i64=sqlx::query_scalar("SELECT count(*) FROM game_boss_reward_items WHERE definition_production_key='oteryn:item.tibia.i28702'").fetch_one(&j.h.pool).await?;
             assert_eq!(books, 1);
             Ok(())
