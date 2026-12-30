@@ -177,6 +177,13 @@ pub(super) async fn invalidate(
             &[(next, "hi"), (next + 1, "cheese")],
         )
         .await?;
+        super::super::grizzly_npc_fixtures::wire::talk_refused(
+            owner,
+            a,
+            npc,
+            &[(next + 1, "cheese")],
+        )
+        .await?;
         assert_eq!(value(owner, a, track).await?, 6);
         assert_eq!(carried(h, 169).await?, count);
         let miraia = visit(owner, a, "oteryn:npc.miraia").await?;
