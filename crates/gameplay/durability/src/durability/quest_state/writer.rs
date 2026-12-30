@@ -2087,6 +2087,15 @@ impl DurabilityRoot {
                         .iter()
                         .map(|effect| effect.track.as_str())
                         .collect();
+                    let annual_redemption = quest == oteryn_gameplay_quests::quest::bewitched::QUEST
+                        && keys.iter().any(|key| key.starts_with(WRITER.redeemed));
+                    if annual_redemption {
+                        // Earlier saves stamped only the purchased colour. Lock every colour
+                        // with the balance so those purchases count against the shared limit.
+                        keys.extend(catalogue.declared_tracks()
+                            .filter(|track| track.quest == quest && track.key.starts_with(WRITER.redeemed))
+                            .map(|track| track.key.as_str()));
+                    }
                     keys.extend(trial_reset_tracks.iter().map(String::as_str));
                     keys.extend(catalogue.completion_tracks(quest));
                     let tower_rank = oteryn_gameplay_quests::quest::world_callbacks::tower_nightmare_rank(&transition.key);
@@ -2741,11 +2750,11 @@ impl DurabilityRoot {
                             return Ok(Ok(super::stage_refusal::at_exit(&request)));
                         }
                     }
-                    if quest == oteryn_gameplay_quests::quest::bewitched::QUEST
-                        && let Some(redemption) = changes.iter().find(|change|
-                            change.track.starts_with(WRITER.redeemed))
+                    if annual_redemption
+                        && let Some(previous) = stored.iter().filter(|(key, _)| key.starts_with(WRITER.redeemed))
+                            .map(|(_, value)| *value).max()
                         && !super::super::world_event::rounds::first_redemption_this_year(
-                            &mut tx, now, redemption.before,
+                            &mut tx, now, previous,
                         ).await?
                     {
                         tx.rollback().await?;
