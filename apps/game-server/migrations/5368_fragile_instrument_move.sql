@@ -1,6 +1,5 @@
 -- Keep the loop's existing deferred conservation check for every ordinary move.
--- A one-unit tool can break only if its immutable NPC mint named that exact
--- definition as fragile and this request retired that whole carried instance.
+-- Require the original NPC plan or native pickup receipt for the whole carried instance.
 DO $migration$
 DECLARE
     body text := pg_get_functiondef('game_item_loop_receipt_proven()'::regprocedure);
@@ -20,7 +19,7 @@ BEGIN
                  OR (r.additional_capacity IS NOT NULL AND r.additional_plan @>
                      jsonb_build_array(jsonb_build_object('item_instance_id',i.item_instance_id,
                                                          'transaction_id',i.minted_transaction_id)))
-            JOIN game_quest_npc_item_sources s ON s.mint_transaction_id=r.transaction_id
+            LEFT JOIN game_quest_npc_item_sources s ON s.mint_transaction_id=r.transaction_id
             WHERE l.transaction_id=NEW.transaction_id AND l.created_xact_id=NEW.created_xact_id
               AND l.from_kind IN (1,2) AND l.to_kind=0
               AND l.quantity_before=1 AND l.quantity_after=0
@@ -31,7 +30,18 @@ BEGIN
                 OR (NEW.operation=1 AND (convert_from(NEW.intent,'UTF8')::jsonb
                           #>> '{request,destination}'='MainBackpack'
                     OR convert_from(NEW.intent,'UTF8')::jsonb #> '{request,destination,Container}' IS NOT NULL)))
-              AND s.plan->>'fragile_item'=l.definition_production_key
+              AND (s.plan->>'fragile_item'=l.definition_production_key OR (
+                   l.definition_production_key='oteryn:item.tibia.i21155'
+                   AND r.item_instance_id=i.item_instance_id AND r.quantity=1
+                   AND r.character_id=NEW.character_id
+                   AND EXISTS (SELECT 1 FROM game_character_quest_receipts q
+                       WHERE (q.character_id,q.cause_id,q.cause_ordinal)=(r.character_id,r.game_session_id,r.command_id)
+                         AND q.transition_key LIKE 'oteryn:quest-callback/oramond/supply-crate-%'
+                         AND r.claim_production_key='oteryn:quest-world-use/'||encode(sha256(
+                             convert_to('oteryn:quest-world-use:v1','UTF8')||decode('00','hex')||
+                             uuid_send(r.character_id)||uuid_send(r.game_session_id)||
+                             convert_to(r.command_id::text||':'||q.transition_key,'UTF8')
+                         ),'hex'))))
               AND convert_from(NEW.intent,'UTF8')::jsonb #> '{request,item}'=to_jsonb(ARRAY(
                 SELECT get_byte(uuid_send(l.item_instance_id),n) FROM generate_series(0,15) n ORDER BY n))
               AND NOT EXISTS (SELECT 1 FROM game_item_loop_owner(l.item_instance_id) o

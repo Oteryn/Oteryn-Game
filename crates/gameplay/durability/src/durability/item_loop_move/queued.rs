@@ -19,7 +19,6 @@ use crate::durability::item_queue::{
 };
 use crate::durability::item_use::ItemUseInventory;
 use crate::durability::spell_owner_commit::SpellLane;
-use oteryn_gameplay_quests::quest::world_callbacks::survey::deployable;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -385,7 +384,7 @@ fn plan<C: ItemLoopContent>(
         return Ok(None);
     };
     let definition = &source.definition;
-    if deployable(&definition.production_key).is_some() {
+    if deployment::fragile(&definition.production_key) {
         return Ok(None);
     }
     let quantity = source.quantity;
@@ -537,7 +536,7 @@ fn plan_drop<C: ItemLoopContent>(
         || inventory.bound.contains(&request.item)
         || inventory.clock_runs(&request.item)
         || inventory.key_action(request.item).is_some()
-        || deployable(&definition.production_key).is_some()
+        || deployment::fragile(&definition.production_key)
         || oteryn_gameplay_quests::quest::reward_callbacks::breaks_on_drop(
             &definition.production_key,
             &definition.revision_ref,

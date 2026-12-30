@@ -171,6 +171,17 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:41970-41975",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/terrence.lua:1-12"
       ]
+    },
+    {
+      "key": "oteryn:quest-progress/oramond/turnip-party/dumped",
+      "quest": "oteryn:quest.oramond_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 10,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:41932-41951",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/terrence.lua:1-12"
+      ]
     }
   ],
   "rules": [
@@ -1986,6 +1997,94 @@
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:41970-41975",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/terrence.lua:1-12"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/oramond_quest/terrence/supplies-first",
+      "quest": "oteryn:quest.oramond_quest",
+      "npc": "oteryn:npc.terrence",
+      "trigger": "say",
+      "keywords": [
+        "supplies"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/oramond/turnip-party/dumped",
+          "op": "eq",
+          "value": 10
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+          "op": "eq",
+          "value": -1
+        }
+      ],
+      "reply": [],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/oramond/turnip-party/dumped",
+          "value": 0
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+          "value": 1
+        },
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:41932-41951",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/terrence.lua:1-12"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/oramond_quest/terrence/supplies-repeat",
+      "quest": "oteryn:quest.oramond_quest",
+      "npc": "oteryn:npc.terrence",
+      "trigger": "say",
+      "keywords": [
+        "supplies"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/oramond/turnip-party/dumped",
+          "op": "eq",
+          "value": 10
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+          "op": "ne",
+          "value": -1
+        }
+      ],
+      "reply": [],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/oramond/turnip-party/dumped",
+          "value": 0
+        },
+        {
+          "kind": "add",
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+          "value": 1
+        },
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:41932-41951",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/terrence.lua:1-12"
       ]
     }

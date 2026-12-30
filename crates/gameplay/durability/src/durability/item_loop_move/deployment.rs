@@ -8,12 +8,23 @@ pub(super) fn ground_key(key: String) -> String {
         .unwrap_or(key)
 }
 
+pub(super) fn fragile(key: &str) -> bool {
+    key == crate::durability::quest_world_callback::QUEST_ITEMS.fragile_single_issue
+        || deployable(key).is_some()
+}
+
 pub(super) async fn breaks(
     tx: &mut Transaction<'_, Postgres>,
     character: CharacterId,
     key: &str,
     target: &Target,
 ) -> LoopResult<bool> {
+    if key == crate::durability::quest_world_callback::QUEST_ITEMS.fragile_single_issue {
+        return Ok(matches!(
+            target,
+            Target::Ground(_) | Target::Container { .. }
+        ));
+    }
     let Some(tool) = deployable(key) else {
         return Ok(false);
     };

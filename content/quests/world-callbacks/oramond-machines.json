@@ -908,6 +908,186 @@
       }
     },
     {
+      "key": "oteryn:quest-callback/oramond/dump-supplies-38121",
+      "quest": "oteryn:quest.oramond_quest",
+      "trigger": "use",
+      "selector": {},
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/oramond/turnip-party/dumped",
+          "minimum": 0,
+          "maximum": 9,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "requires_world_admission": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:41942-41951",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#Rathleton_Turnip_Party"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/oramond/turnip-party/dumped": 0
+      },
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i21155",
+        "alternatives": [
+          "oteryn:item.tibia.i21156"
+        ],
+        "count": 1,
+        "selected_instance": true
+      },
+      "success_message": "You gently acquaint the crate with fresh water, destroying the turnip in the process - the feeling of being watched disappears."
+    },
+    {
+      "key": "oteryn:quest-callback/oramond/dump-supplies-39022",
+      "quest": "oteryn:quest.oramond_quest",
+      "trigger": "use",
+      "selector": {},
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/oramond/turnip-party/dumped",
+          "minimum": 0,
+          "maximum": 9,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "requires_world_admission": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:41942-41951",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#Rathleton_Turnip_Party"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/oramond/turnip-party/dumped": 0
+      },
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i21155",
+        "alternatives": [
+          "oteryn:item.tibia.i21156"
+        ],
+        "count": 1,
+        "selected_instance": true
+      },
+      "success_message": "You gently acquaint the crate with fresh water, destroying the turnip in the process - the feeling of being watched disappears."
+    },
+    {
+      "key": "oteryn:quest-callback/oramond/dump-supplies-4809",
+      "quest": "oteryn:quest.oramond_quest",
+      "trigger": "use",
+      "selector": {},
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/oramond/turnip-party/dumped",
+          "minimum": 0,
+          "maximum": 9,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "requires_world_admission": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:41942-41951",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#Rathleton_Turnip_Party"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/oramond/turnip-party/dumped": 0
+      },
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i21155",
+        "alternatives": [
+          "oteryn:item.tibia.i21156"
+        ],
+        "count": 1,
+        "selected_instance": true
+      },
+      "success_message": "You gently acquaint the crate with fresh water, destroying the turnip in the process - the feeling of being watched disappears."
+    },
+    {
+      "key": "oteryn:quest-callback/oramond/dump-supplies-629",
+      "quest": "oteryn:quest.oramond_quest",
+      "trigger": "use",
+      "selector": {},
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/oramond/turnip-party/dumped",
+          "minimum": 0,
+          "maximum": 9,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "requires_world_admission": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:41942-41951",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#Rathleton_Turnip_Party"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/oramond/turnip-party/dumped": 0
+      },
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i21155",
+        "alternatives": [
+          "oteryn:item.tibia.i21156"
+        ],
+        "count": 1,
+        "selected_instance": true
+      },
+      "success_message": "You gently acquaint the crate with fresh water, destroying the turnip in the process - the feeling of being watched disappears."
+    },
+    {
+      "key": "oteryn:quest-callback/oramond/dump-supplies-6681",
+      "quest": "oteryn:quest.oramond_quest",
+      "trigger": "use",
+      "selector": {},
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/oramond/turnip-party/dumped",
+          "minimum": 0,
+          "maximum": 9,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "requires_world_admission": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:41942-41951",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#Rathleton_Turnip_Party"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/oramond/turnip-party/dumped": 0
+      },
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i21155",
+        "alternatives": [
+          "oteryn:item.tibia.i21156"
+        ],
+        "count": 1,
+        "selected_instance": true
+      },
+      "success_message": "You gently acquaint the crate with fresh water, destroying the turnip in the process - the feeling of being watched disappears."
+    },
+    {
       "key": "oteryn:quest-callback/oramond/indicator-gauge",
       "quest": "oteryn:quest.oramond_quest",
       "trigger": "use",
@@ -999,6 +1179,454 @@
         "selected_instance": true,
         "replacement": "oteryn:item.tibia.i21142"
       }
+    },
+    {
+      "key": "oteryn:quest-callback/oramond/supply-crate-33676-31985",
+      "quest": "oteryn:quest.oramond_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33676,
+            "y": 31985,
+            "floor": -6
+          },
+          "ordinal": 1,
+          "appearance": 21153
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/oramond/turnip-party/issued",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        },
+        {
+          "track": "oteryn:quest-progress/oramond/turnip-party/dumped",
+          "minimum": 0,
+          "maximum": 9,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "requires_world_admission": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:41932-41951",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#Rathleton_Turnip_Party",
+        "content/world/placements/region-z06-x131-y124.b3:1"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/oramond/turnip-party/issued": 0
+      },
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i21155",
+          "count": 1,
+          "contents": [],
+          "additional": []
+        },
+        "item_reward_per_use": true
+      },
+      "success_message": "You feel as if being watched. Try to find a water source but don't throw the crate - put it in there gently and secretly.",
+      "failure_message": "You thinned out these supplies quite effectively - any more and they would surely notice. Return to a city official."
+    },
+    {
+      "key": "oteryn:quest-callback/oramond/supply-crate-33678-31970",
+      "quest": "oteryn:quest.oramond_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33678,
+            "y": 31970,
+            "floor": -6
+          },
+          "ordinal": 1,
+          "appearance": 21153
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/oramond/turnip-party/issued",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        },
+        {
+          "track": "oteryn:quest-progress/oramond/turnip-party/dumped",
+          "minimum": 0,
+          "maximum": 9,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "requires_world_admission": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:41932-41951",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#Rathleton_Turnip_Party",
+        "content/world/placements/region-z06-x131-y124.b3:1"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/oramond/turnip-party/issued": 0
+      },
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i21155",
+          "count": 1,
+          "contents": [],
+          "additional": []
+        },
+        "item_reward_per_use": true
+      },
+      "success_message": "You feel as if being watched. Try to find a water source but don't throw the crate - put it in there gently and secretly.",
+      "failure_message": "You thinned out these supplies quite effectively - any more and they would surely notice. Return to a city official."
+    },
+    {
+      "key": "oteryn:quest-callback/oramond/supply-crate-33686-31981",
+      "quest": "oteryn:quest.oramond_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33686,
+            "y": 31981,
+            "floor": -6
+          },
+          "ordinal": 1,
+          "appearance": 21153
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/oramond/turnip-party/issued",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        },
+        {
+          "track": "oteryn:quest-progress/oramond/turnip-party/dumped",
+          "minimum": 0,
+          "maximum": 9,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "requires_world_admission": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:41932-41951",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#Rathleton_Turnip_Party",
+        "content/world/placements/region-z06-x131-y124.b3:1"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/oramond/turnip-party/issued": 0
+      },
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i21155",
+          "count": 1,
+          "contents": [],
+          "additional": []
+        },
+        "item_reward_per_use": true
+      },
+      "success_message": "You feel as if being watched. Try to find a water source but don't throw the crate - put it in there gently and secretly.",
+      "failure_message": "You thinned out these supplies quite effectively - any more and they would surely notice. Return to a city official."
+    },
+    {
+      "key": "oteryn:quest-callback/oramond/supply-crate-33692-31965",
+      "quest": "oteryn:quest.oramond_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33692,
+            "y": 31965,
+            "floor": -5
+          },
+          "ordinal": 1,
+          "appearance": 21153
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/oramond/turnip-party/issued",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        },
+        {
+          "track": "oteryn:quest-progress/oramond/turnip-party/dumped",
+          "minimum": 0,
+          "maximum": 9,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "requires_world_admission": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:41932-41951",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#Rathleton_Turnip_Party",
+        "content/world/placements/region-z05-x131-y124.b3:1"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/oramond/turnip-party/issued": 0
+      },
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i21155",
+          "count": 1,
+          "contents": [],
+          "additional": []
+        },
+        "item_reward_per_use": true
+      },
+      "success_message": "You feel as if being watched. Try to find a water source but don't throw the crate - put it in there gently and secretly.",
+      "failure_message": "You thinned out these supplies quite effectively - any more and they would surely notice. Return to a city official."
+    },
+    {
+      "key": "oteryn:quest-callback/oramond/supply-crate-33694-31952",
+      "quest": "oteryn:quest.oramond_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33694,
+            "y": 31952,
+            "floor": -5
+          },
+          "ordinal": 1,
+          "appearance": 21153
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/oramond/turnip-party/issued",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        },
+        {
+          "track": "oteryn:quest-progress/oramond/turnip-party/dumped",
+          "minimum": 0,
+          "maximum": 9,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "requires_world_admission": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:41932-41951",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#Rathleton_Turnip_Party",
+        "content/world/placements/region-z05-x131-y124.b3:1"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/oramond/turnip-party/issued": 0
+      },
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i21155",
+          "count": 1,
+          "contents": [],
+          "additional": []
+        },
+        "item_reward_per_use": true
+      },
+      "success_message": "You feel as if being watched. Try to find a water source but don't throw the crate - put it in there gently and secretly.",
+      "failure_message": "You thinned out these supplies quite effectively - any more and they would surely notice. Return to a city official."
+    },
+    {
+      "key": "oteryn:quest-callback/oramond/supply-crate-33697-31971",
+      "quest": "oteryn:quest.oramond_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33697,
+            "y": 31971,
+            "floor": -5
+          },
+          "ordinal": 1,
+          "appearance": 21153
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/oramond/turnip-party/issued",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        },
+        {
+          "track": "oteryn:quest-progress/oramond/turnip-party/dumped",
+          "minimum": 0,
+          "maximum": 9,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "requires_world_admission": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:41932-41951",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#Rathleton_Turnip_Party",
+        "content/world/placements/region-z05-x131-y124.b3:1"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/oramond/turnip-party/issued": 0
+      },
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i21155",
+          "count": 1,
+          "contents": [],
+          "additional": []
+        },
+        "item_reward_per_use": true
+      },
+      "success_message": "You feel as if being watched. Try to find a water source but don't throw the crate - put it in there gently and secretly.",
+      "failure_message": "You thinned out these supplies quite effectively - any more and they would surely notice. Return to a city official."
+    },
+    {
+      "key": "oteryn:quest-callback/oramond/supply-crate-33707-31957",
+      "quest": "oteryn:quest.oramond_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33707,
+            "y": 31957,
+            "floor": -5
+          },
+          "ordinal": 1,
+          "appearance": 21153
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/oramond/turnip-party/issued",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        },
+        {
+          "track": "oteryn:quest-progress/oramond/turnip-party/dumped",
+          "minimum": 0,
+          "maximum": 9,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "requires_world_admission": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:41932-41951",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#Rathleton_Turnip_Party",
+        "content/world/placements/region-z05-x131-y124.b3:1"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/oramond/turnip-party/issued": 0
+      },
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i21155",
+          "count": 1,
+          "contents": [],
+          "additional": []
+        },
+        "item_reward_per_use": true
+      },
+      "success_message": "You feel as if being watched. Try to find a water source but don't throw the crate - put it in there gently and secretly.",
+      "failure_message": "You thinned out these supplies quite effectively - any more and they would surely notice. Return to a city official."
+    },
+    {
+      "key": "oteryn:quest-callback/oramond/supply-crate-33711-31963",
+      "quest": "oteryn:quest.oramond_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33711,
+            "y": 31963,
+            "floor": -5
+          },
+          "ordinal": 1,
+          "appearance": 21153
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/oramond/turnip-party/issued",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        },
+        {
+          "track": "oteryn:quest-progress/oramond/turnip-party/dumped",
+          "minimum": 0,
+          "maximum": 9,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "requires_world_admission": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:41932-41951",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#Rathleton_Turnip_Party",
+        "content/world/placements/region-z05-x131-y124.b3:1"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/oramond/turnip-party/issued": 0
+      },
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i21155",
+          "count": 1,
+          "contents": [],
+          "additional": []
+        },
+        "item_reward_per_use": true
+      },
+      "success_message": "You feel as if being watched. Try to find a water source but don't throw the crate - put it in there gently and secretly.",
+      "failure_message": "You thinned out these supplies quite effectively - any more and they would surely notice. Return to a city official."
     }
   ]
 }

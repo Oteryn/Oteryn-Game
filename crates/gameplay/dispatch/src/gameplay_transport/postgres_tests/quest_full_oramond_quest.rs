@@ -121,6 +121,7 @@ async fn scenario(h: &Harness, recipes: bool) -> TestResult {
         .filter_map(|r| r.selector.position)
         .chain(flowers.iter().chain(&repairs).map(|site| site.position))
         .chain([area.min, area.max])
+        .chain(recipes.then_some(SHALLOW_WATER))
         .chain(
             embedded_callbacks()?
                 .iter()
@@ -847,5 +848,99 @@ async fn sabotage(
     )
     .await?;
     assert_eq!(track(h, votes).await?, 1);
+    talk(o, a, captain, 403, "bye").await?;
+    supplies(o, a, h, start, captain, votes).await
+}
+
+// Oramond Quest/Spoiler#Rathleton_Turnip_Party, 131.186|124.226|7.
+// The live shallow water (6641) lies over rock soil at ordinal one.
+const SHALLOW_WATER: Position = Position {
+    x: 33722,
+    y: 31970,
+    floor: -7,
+};
+async fn supplies(
+    o: &mut ComposedFreshAdmission<'_, '_, '_>,
+    a: &mut AdmittedSession,
+    h: &Harness,
+    start: Position,
+    captain: EntityRef,
+    votes: &str,
+) -> TestResult {
+    let source = embedded_callbacks()?
+        .iter()
+        .filter(|row| {
+            row.key
+                .starts_with("oteryn:quest-callback/oramond/supply-crate-")
+        })
+        .filter_map(|row| row.selector.native.as_ref())
+        .find(|site| approach_cell(o, site.position).is_some())
+        .ok_or("supply pile")?;
+    let counter = "oteryn:quest-progress/oramond/turnip-party/dumped";
+    approach(o, a, source.position).await?;
+    assert_eq!(
+        use_object(o, a, source.position, source.ordinal).await?,
+        UseDisposition::Committed
+    );
+    assert_ne!(
+        use_object(o, a, source.position, source.ordinal).await?,
+        UseDisposition::Committed
+    );
+    assert_eq!(carried(h, 21155).await?, 1);
+    let first = instance(h, 21155).await?;
+    let ground = drop_target(o, a).await?;
+    assert_eq!(
+        move_item(
+            o,
+            a.runtime_actor.ok_or("actor")?,
+            a.item_fence.ok_or("fence")?,
+            410,
+            first,
+            ground
+        )
+        .await,
+        LoopMoveResult::Committed
+    );
+    assert_eq!(carried(h, 21155).await?, 0);
+    for dumped in 1..=10 {
+        approach(o, a, source.position).await?;
+        assert_eq!(
+            use_object(o, a, source.position, source.ordinal).await?,
+            UseDisposition::Committed
+        );
+        if dumped == 1 {
+            assert_ne!(
+                use_tool(o, a, 21155, source.position, source.ordinal, 0).await?,
+                UseDisposition::Committed
+            );
+            assert_eq!(carried(h, 21155).await?, 1);
+        }
+        approach(o, a, SHALLOW_WATER).await?;
+        assert_eq!(
+            use_tool(o, a, 21155, SHALLOW_WATER, 1, 0).await?,
+            UseDisposition::Committed
+        );
+        assert_eq!(track(h, counter).await?, dumped);
+        assert_eq!(carried(h, 21155).await?, 0);
+    }
+    approach(o, a, source.position).await?;
+    assert_ne!(
+        use_object(o, a, source.position, source.ordinal).await?,
+        UseDisposition::Committed
+    );
+    relocate(o, a, start).await?;
+    say(o, a, captain, 420, &["hi", "supplies"]).await?;
+    assert_eq!(track(h, votes).await?, 2);
+    assert_eq!(track(h, counter).await?, 0);
+    talk_expecting(
+        o,
+        a,
+        captain,
+        422,
+        "supplies",
+        oteryn_protocol_oteryn::npc_service::NpcIntentDisposition::Rejected,
+    )
+    .await?;
+    assert_eq!(track(h, votes).await?, 2);
     Ok(())
 }

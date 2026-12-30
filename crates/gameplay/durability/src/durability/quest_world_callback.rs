@@ -2225,6 +2225,7 @@ pub(in crate::durability) struct QuestItems {
     pub(in crate::durability) moss_mission: &'static str,
     pub(in crate::durability) token: &'static str,
     pub(in crate::durability) melted_gold: &'static str,
+    pub(in crate::durability) fragile_single_issue: &'static str,
     pub(in crate::durability) timed_single_issue: &'static str,
     pub(in crate::durability) timed_reward: &'static str,
     pub(in crate::durability) kit: &'static str,

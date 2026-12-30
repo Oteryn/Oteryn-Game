@@ -22,7 +22,7 @@ type QuestRewardResult<T> =
 
 pub(crate) mod captain_stock;
 mod claim;
-mod timed_issue;
+mod single_issue;
 mod twenty_miles_recovery;
 mod winterlight_sleighs;
 pub(crate) use claim::QuestMintClaim;
@@ -1300,9 +1300,9 @@ pub(crate) async fn mint(
         claim::key(fence.character_id, command, callback_key, claim)?
     };
     let timed = reward.item == QUEST_ITEMS.timed_single_issue;
-    if timed
+    if (timed || reward.item == QUEST_ITEMS.fragile_single_issue)
         && (!matches!(claim, QuestMintClaim::WorldUse)
-            || timed_issue::already_carried(tx, fence, &reward.item).await?)
+            || single_issue::already_carried(tx, fence, &reward.item).await?)
     {
         return Ok(None);
     }
