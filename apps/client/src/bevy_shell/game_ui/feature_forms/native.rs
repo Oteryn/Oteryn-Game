@@ -11,6 +11,7 @@ use bevy::ui_widgets::ValueChange;
 use oteryn_client_ui::localization::tr;
 use std::collections::BTreeMap;
 
+mod animus;
 mod arena;
 mod events;
 mod guild;
@@ -66,6 +67,7 @@ pub(super) enum Kind {
     Event,
     Boost,
     Arena,
+    Animus,
 }
 
 impl Kind {
@@ -78,6 +80,7 @@ impl Kind {
             title if title == tr!("World events — Ctrl+N") => Self::Event,
             title if title == tr!("Daily boost (Ctrl+Alt+Shift+D)") => Self::Boost,
             title if title == tr!("Arenas — Ctrl+Shift+Z") => Self::Arena,
+            title if title == tr!("Animus Mastery — Ctrl+Alt+Shift+A") => Self::Animus,
             "Raid schedule" => Self::Raids,
             "Guild bank" => Self::Bank,
             "Guild wars" => Self::Wars,
@@ -93,7 +96,7 @@ impl Kind {
             Self::Guild | Self::Bank | Self::Wars | Self::Guildhall => GUILD_TABS,
             Self::MoveOut | Self::Transfer => HOUSE_TABS,
             Self::Raids | Self::Event | Self::Boost => EVENT_TABS,
-            Self::Hirelings | Self::Banker | Self::Arena => &[],
+            Self::Hirelings | Self::Banker | Self::Arena | Self::Animus => &[],
         }
     }
 
@@ -111,6 +114,7 @@ impl Kind {
             Self::Event => events::world(body),
             Self::Boost => events::boost(body),
             Self::Arena => arena::body(body),
+            Self::Animus => animus::body(body),
         }
     }
 
@@ -128,6 +132,7 @@ impl Kind {
             Self::Event => events::world_content(link),
             Self::Boost => events::boost_content(link),
             Self::Arena => arena::content(link),
+            Self::Animus => animus::content(link),
         }
     }
 
@@ -164,6 +169,7 @@ pub(super) fn caption(title: &'static str) -> &'static str {
         Some(Kind::Event) => tr!("World events"),
         Some(Kind::Boost) => tr!("Daily boost"),
         Some(Kind::Arena) => tr!("Arenas"),
+        Some(Kind::Animus) => tr!("Animus Mastery"),
         Some(_) => tr(title),
         None => title,
     }
