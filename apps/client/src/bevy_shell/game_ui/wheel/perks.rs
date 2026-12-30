@@ -36,11 +36,14 @@ struct Holders {
     gems: Vec<Option<u8>>,
 }
 
+/// Whether the corners have pictures, and the stage, choice and name of each.
+type Corners = (bool, Vec<(usize, bool, String)>);
+
 pub(super) struct View {
     round: Entity,
     look: Option<(round::Look, Vec<round::art::Corner>)>,
     icons: Region<Vec<[Option<LocalPicture>; 2]>>,
-    corners: Region<(bool, Vec<(usize, bool, String)>)>,
+    corners: Region<Corners>,
     chosen: Region<Chosen>,
     steps: Region<Steps>,
     information: Region<Information>,

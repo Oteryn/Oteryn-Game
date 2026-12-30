@@ -47,7 +47,7 @@ pub(super) fn label(commands: &mut Commands, skins: &Skins, parent: Entity, valu
     let child = commands
         .spawn(source::text(value, source::font(skins.font.clone(), false)))
         // A long sentence or translation wraps in its part.
-        .insert(TextLayout::default())
+        .try_insert(TextLayout::default())
         .id();
     commands.entity(parent).add_child(child);
     child

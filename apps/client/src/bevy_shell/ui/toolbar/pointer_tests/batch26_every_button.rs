@@ -3,7 +3,11 @@
 //! table, so a new entry needs its window in `windows` or `window_of` before this passes.
 use super::*;
 use crate::{
-    bevy_shell::{game_ui::PreyTracker, owner::BossTab, ui::toolbar::grid::entries},
+    bevy_shell::{
+        game_ui::PreyTracker,
+        owner::BossTab,
+        ui::toolbar::{forms::FORMS, grid::entries},
+    },
     play::{FeatureForm, PlayLink},
 };
 use bevy::picking::events::PointerClick;
@@ -183,6 +187,11 @@ pub(super) fn windows(app: &mut App) -> BTreeMap<&'static str, bool> {
         ),
         ("wheel", link.wheel_panel().open),
     ]);
+    // The generic windows.
+    open.extend(FORMS.iter().filter_map(|(id, ..)| {
+        let form = FeatureForm::of_button(id)?;
+        Some((*id, link.feature_form_view(form).open))
+    }));
     open
 }
 

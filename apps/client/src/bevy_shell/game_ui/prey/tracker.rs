@@ -10,6 +10,8 @@ impl Tracker {
         self.visible = (self.visible != Some(generation)).then_some(generation);
     }
 }
+/// The session, the language, the slots and the pictures the rows were last drawn from.
+type Shown = (u64, Language, Vec<Slot>, u8);
 #[derive(Component)]
 pub(super) struct Contents;
 
@@ -22,7 +24,7 @@ pub(super) fn project(
     mut tracker: ResMut<Tracker>,
     sidebar: Option<Res<super::super::Sidebar>>,
     contents: Query<Entity, With<Contents>>,
-    mut seen: Local<Option<(u64, Language, Vec<Slot>, u8)>>,
+    mut seen: Local<Option<Shown>>,
     mut body: Local<Option<Entity>>,
     mut restored: Local<Option<u64>>,
 ) {
