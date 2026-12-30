@@ -140,7 +140,8 @@ pub fn default_custom_hotkeys() -> std::collections::BTreeMap<String, CustomActi
 /// Version 1 added the Global chords below to the default custom hotkeys. Version 2 took over
 /// OTClient's defaults (`client_options/data_options.lua`), see `adopt_otclient_defaults` and
 /// [`super::map_defaults`], and moved the Help channel to Ctrl+H and the battle list to Ctrl+B.
-pub(super) const PREFERENCES_SCHEMA_VERSION: u32 = 2;
+/// Version 3 shows the frame rate and the ping and draws without a limit of its own.
+pub(super) const PREFERENCES_SCHEMA_VERSION: u32 = 3;
 const GLOBAL_CHORDS_V1: [&str; 6] = ["CTRL+M", "CTRL+Y", "CTRL+P", "ALT+S", "CTRL+K", "SHIFT+S"];
 
 /// Keys that version 2 gave to other bindings, with their earlier chords.
@@ -231,6 +232,9 @@ impl ReferencePreferences {
                     super::gameplay::GameplayPreferences::default().loot_click;
             }
             self.upgrade_to_v2();
+        }
+        if self.schema_version < 3 {
+            self.take_frame_defaults();
         }
         // The default keys that moved after version 2 can collide in a newer file as well.
         self.yield_moved_defaults();

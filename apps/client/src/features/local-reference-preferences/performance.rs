@@ -12,10 +12,10 @@ pub struct PerformanceSettings {
 impl Default for PerformanceSettings {
     fn default() -> Self {
         Self {
-            foreground_fps: 60,
+            foreground_fps: 0,
             background_fps: 15,
-            show_fps: false,
-            show_latency: false,
+            show_fps: true,
+            show_latency: true,
         }
     }
 }
@@ -123,9 +123,13 @@ impl FramePacer {
         self.fps.zip(self.max_frame).filter(|_| fresh)
     }
     #[cfg(bevy_shell)]
-    pub(crate) fn fps_range(&self) -> Option<(u64, u64)> { self.range }
+    pub(crate) fn fps_range(&self) -> Option<(u64, u64)> {
+        self.range
+    }
     #[cfg(bevy_shell)]
-    pub(crate) fn reset_range(&mut self) { self.range = None; }
+    pub(crate) fn reset_range(&mut self) {
+        self.range = None;
+    }
     pub fn indicator(
         &self,
         now: Instant,
@@ -144,21 +148,20 @@ impl FramePacer {
             parts.push(format!("FPS: {value}"));
         }
         if settings.show_latency {
-            let value = latency
-                .filter(|(at, _)| now.saturating_duration_since(*at) <= Duration::from_secs(15))
-                .map_or_else(
-                    || "—".into(),
-                    |(_, duration)| {
-                        let ms = duration.as_millis();
-                        let class = match ms {
-                            0..250 => "Low lag",
-                            250..500 => "Medium lag",
-                            _ => "High lag",
-                        };
-                        format!("{ms} ms ({class})")
-                    },
-                );
-            parts.push(format!("Command RTT: {value}"));
+            // The answer time of the last command stays while the player only stands.
+            let value = latency.map_or_else(
+                || "—".into(),
+                |(_, duration)| {
+                    let ms = duration.as_millis();
+                    let class = match ms {
+                        0..250 => "Low lag",
+                        250..500 => "Medium lag",
+                        _ => "High lag",
+                    };
+                    format!("{ms} ms ({class})")
+                },
+            );
+            parts.push(format!("Ping: {value}"));
         }
         (!parts.is_empty()).then(|| parts.join(" | "))
     }

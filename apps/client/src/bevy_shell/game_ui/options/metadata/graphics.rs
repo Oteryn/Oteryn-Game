@@ -160,7 +160,7 @@ pub(super) const MAIN: [Row; 16] = [
     },
     Row {
         id: "graphics.show_latency",
-        label: "Show Command Latency",
+        label: "Show Ping",
         editor: Editor::Check {
             read: |p| p.render_performance().show_latency,
             write: |p, v| pacing(p, |f| f.show_latency = v),

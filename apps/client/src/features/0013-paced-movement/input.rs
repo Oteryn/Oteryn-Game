@@ -4,6 +4,9 @@ use oteryn_client_simulation::walk::Glide;
 use oteryn_renderer::{BatchError, TileCoord};
 use std::time::{Duration, Instant};
 
+/// The longest wait after a step in which the next one still counts as the same walk.
+const WALK_ON: Duration = Duration::from_millis(50);
+
 /// How many raised items a tile needs before a step from it can climb over what blocks the way.
 const CLIMB_ITEMS: u8 = 3;
 
@@ -31,6 +34,16 @@ impl PlayView {
         Glide::step(from, to, wait)
     }
 
+    /// When a step sent at `now` begins. A frame sees the end of the last step only a little
+    /// later, so a walk goes on from that end; otherwise the player stands for a moment on every
+    /// tile.
+    pub(in crate::play) fn step_start(&self, now: Instant) -> Instant {
+        self.walk
+            .and_then(|(_, start)| start.checked_add(self.steps.wait))
+            .filter(|end| *end <= now && now.duration_since(*end) <= WALK_ON)
+            .unwrap_or(now)
+    }
+
     fn begin_prewalk(&mut self, direction: StepDir) -> bool {
         let Some(([x, y], ms)) = self
             .own_forecast()
@@ -38,6 +51,7 @@ impl PlayView {
         else {
             return false;
         };
+        let start = self.step_start(Instant::now());
         let from = self.own;
         let origin = oteryn_session::ActorPosition {
             x: from.x,
@@ -53,7 +67,7 @@ impl PlayView {
         self.prewalk = Some((origin, destination));
         self.walk = self
             .own_glide(from, destination, Duration::from_millis(u64::from(ms)))
-            .map(|glide| (glide, Instant::now()));
+            .map(|glide| (glide, start));
         true
     }
 

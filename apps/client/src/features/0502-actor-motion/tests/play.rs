@@ -356,3 +356,30 @@ fn a_refused_arrow_step_snaps_the_gliding_player_back() -> Result<(), Box<dyn st
     );
     Ok(())
 }
+
+/// Two steps with a held key. The frame after the first one comes a little late, yet the camera
+/// keeps its speed over the edge of the tile.
+#[test]
+fn a_held_walk_keeps_its_speed_from_tile_to_tile() -> Result<(), Box<dyn std::error::Error>> {
+    let mut view = motion_view(300)?;
+    view.arrow(StepDir::East);
+    view.send_step()?;
+    let first = view.walk_started().ok_or("no step")?;
+    let edge = first + Duration::from_millis(300);
+    for (late, start) in [
+        (0, edge),
+        (16, edge),
+        (50, edge),
+        // The player stood for a while, so the next step is a new walk.
+        (51, edge + Duration::from_millis(51)),
+        (900, edge + Duration::from_millis(900)),
+    ] {
+        let now = edge + Duration::from_millis(late);
+        assert_eq!(view.step_start(now), start, "{late} ms after the step");
+    }
+    let early = edge - Duration::from_millis(1);
+    assert_eq!(view.step_start(early), early);
+    let standing = motion_view(300)?;
+    assert_eq!(standing.step_start(edge), edge);
+    Ok(())
+}

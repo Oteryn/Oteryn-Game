@@ -56,7 +56,7 @@ fn t061_scheduler_tracks_focus_occlusion_successful_frames_and_stale_samples()
             Some((now, Duration::from_millis(23))),
         )
         .ok_or("indicator")?;
-    assert!(text.contains("FPS: 4") && text.contains("Command RTT: 23 ms"));
+    assert!(text.contains("FPS: 4") && text.contains("Ping: 23 ms"));
     assert_eq!(
         pacer.measured(now + Duration::from_secs(1)),
         Some((4, Duration::from_millis(250)))
@@ -69,10 +69,18 @@ fn t061_scheduler_tracks_focus_occlusion_successful_frames_and_stale_samples()
             Some((now, Duration::ZERO)),
         )
         .ok_or("stale")?;
-    assert!(stale.contains("FPS: —") && stale.contains("Command RTT: —"));
+    assert!(stale.contains("FPS: —") && stale.contains("Ping: 0 ms"));
     assert!(
         pacer
-            .indicator(now, PerformanceSettings::default(), None)
+            .indicator(
+                now,
+                PerformanceSettings {
+                    show_fps: false,
+                    show_latency: false,
+                    ..settings
+                },
+                None
+            )
             .is_none()
     );
     let unlimited = PerformanceSettings {
@@ -209,8 +217,8 @@ fn t061_merged_graphics_controls_preserve_legacy_preferences_and_unlimited_frame
     use crate::play::{FramePreferences, PerformanceSettings};
     let mut settings = SettingsState::new(None);
     let mut legacy = settings.preferences.clone();
-    legacy.performance.foreground_fps = 0;
-    legacy.performance.show_latency = true;
+    legacy.performance.foreground_fps = 90;
+    legacy.performance.show_latency = false;
     settings.apply(legacy.clone());
     assert_eq!(
         settings.preferences.render_performance(),

@@ -299,25 +299,25 @@ mod audit_tests {
         state.preferences.frames.foreground = 144;
         assert!(state.run_utility(&link, UtilityAction::ToggleFpsLagIndicator));
         let rendered = state.preferences.render_performance();
-        assert!(rendered.show_fps && rendered.show_latency);
+        assert!(!rendered.show_fps && !rendered.show_latency);
         assert_eq!(rendered.foreground_fps, 144);
         assert!(state.run_utility(&link, UtilityAction::ToggleFpsLagIndicator));
-        assert!(!state.preferences.render_performance().show_fps);
+        assert!(state.preferences.render_performance().show_fps);
         state.preferences = ReferencePreferences::default();
-        state.preferences.frames.show_fps = true;
+        state.preferences.frames.show_fps = false;
         state.preferences.foreground_fps = 144;
         assert!(state.run_utility(&link, UtilityAction::ToggleFpsLagIndicator));
-        assert_eq!(state.preferences.render_performance().foreground_fps, 60);
+        assert_eq!(state.preferences.render_performance().foreground_fps, 0);
         state.preferences = ReferencePreferences::default();
         state.preferences.performance.foreground_fps = 240;
-        state.preferences.performance.show_latency = true;
+        state.preferences.performance.show_latency = false;
         let basic = super::super::BasicOptions::from(&state.preferences);
         state.apply_basic(&basic)?;
         assert_eq!(
             state.preferences.render_performance().foreground_fps,
             basic.foreground_fps
         );
-        assert!(!state.preferences.render_performance().show_latency);
+        assert!(state.preferences.render_performance().show_latency);
         Ok(())
     }
 }

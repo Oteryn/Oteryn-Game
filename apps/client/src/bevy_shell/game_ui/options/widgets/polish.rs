@@ -103,7 +103,7 @@ pub(crate) fn caption(source: &'static str) -> &'static str {
         "Frame Rate Limit (0 = unlimited)" => "Limit klatek na sekundę (0 = bez limitu)",
         "Frame Rate Limit in Background" => "Limit klatek w tle",
         "Show Frame Rate" => "Pokaż liczbę klatek na sekundę",
-        "Show Command Latency" => "Pokaż opóźnienie poleceń",
+        "Show Ping" => "Pokaż ping",
         "Show Effects" => "Pokaż efekty",
         "Show Lights" => "Pokaż oświetlenie",
         "Show Harmony Effects" => "Pokaż efekty harmonii",

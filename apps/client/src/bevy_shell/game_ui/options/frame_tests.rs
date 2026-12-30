@@ -38,7 +38,7 @@ fn graphics_frame_limit_and_fps_indicator_apply_and_pace_frames() -> TestResult 
                 .preferences
                 .render_performance()
                 .foreground_fps,
-            60
+            0
         );
         let apply = app.world_mut().spawn(Control::Apply).observe(activate).id();
         app.world_mut().trigger(Activate { entity: apply });

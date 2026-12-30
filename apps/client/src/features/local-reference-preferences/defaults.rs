@@ -86,7 +86,7 @@ pub(super) fn default_opacity() -> [u8; 3] {
     [100; 3]
 }
 pub(super) fn default_foreground_fps() -> u16 {
-    60
+    0
 }
 pub(super) fn default_background_fps() -> u16 {
     15

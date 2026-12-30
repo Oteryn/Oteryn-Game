@@ -11,10 +11,11 @@ pub struct FramePreferences {
 impl Default for FramePreferences {
     fn default() -> Self {
         Self {
-            foreground: 60,
+            // OTClient draws as fast as the display: vsync on and no limit of its own.
+            foreground: 0,
             background: 15,
-            show_fps: false,
-            show_latency: false,
+            show_fps: true,
+            show_latency: true,
         }
     }
 }
@@ -110,14 +111,121 @@ impl super::ReferencePreferences {
         } else {
             self.background_fps
         };
-        std::time::Duration::from_nanos(1_000_000_000 / u64::from(fps.clamp(1, 500)))
+        if fps == 0 {
+            return std::time::Duration::ZERO;
+        }
+        std::time::Duration::from_nanos(1_000_000_000 / u64::from(fps.min(500)))
+    }
+
+    /// One-time upgrade of a file written before `schema_version` 3. It holds the old defaults
+    /// of 60 frames and hidden readouts, which are not a choice; any other value stays.
+    pub(super) fn take_frame_defaults(&mut self) {
+        let old = FramePreferences {
+            foreground: 60,
+            background: 15,
+            show_fps: false,
+            show_latency: false,
+        };
+        let mut shown = if self.frames != old {
+            self.frames
+        } else if self.performance != old.into() {
+            self.performance.into()
+        } else {
+            FramePreferences {
+                foreground: self.foreground_fps,
+                background: self.background_fps,
+                ..old
+            }
+        };
+        if shown.foreground == old.foreground {
+            shown.foreground = 0;
+        }
+        if !shown.show_fps && !shown.show_latency {
+            shown.show_fps = true;
+            shown.show_latency = true;
+        }
+        self.frames = shown;
+        self.performance = shown.into();
+        self.foreground_fps = shown.foreground;
+        self.background_fps = shown.background;
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::play::SettingsState;
+    use crate::play::{PreferenceStore, ReferencePreferences, SettingsState};
+    type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+    /// A file as version 2 wrote it, with its limits and readouts.
+    fn version_2(
+        frames: FramePreferences,
+    ) -> Result<ReferencePreferences, Box<dyn std::error::Error>> {
+        let old = FramePreferences {
+            foreground: 60,
+            background: 15,
+            show_fps: false,
+            show_latency: false,
+        };
+        let saved = ReferencePreferences {
+            frames,
+            performance: old.into(),
+            foreground_fps: 60,
+            background_fps: 15,
+            ..ReferencePreferences::default()
+        };
+        let mut file = serde_json::to_value(saved)?;
+        file["schema_version"] = 2.into();
+        let folder = tempfile::tempdir()?;
+        let path = folder.path().join("preferences.json");
+        std::fs::write(&path, serde_json::to_vec(&file)?)?;
+        Ok(PreferenceStore::load(path)?.preferences().clone())
+    }
+
+    #[test]
+    fn the_player_sees_both_readouts_and_no_frame_limit_by_default() -> TestResult {
+        let old = FramePreferences {
+            foreground: 60,
+            background: 15,
+            show_fps: false,
+            show_latency: false,
+        };
+        for preferences in [ReferencePreferences::default(), version_2(old)?] {
+            let shown = preferences.render_performance();
+            assert!(shown.show_fps && shown.show_latency);
+            assert_eq!((shown.foreground_fps, shown.background_fps), (0, 15));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_chosen_limit_and_a_chosen_readout_survive_the_upgrade() -> TestResult {
+        let chosen = FramePreferences {
+            foreground: 144,
+            background: 30,
+            show_fps: true,
+            show_latency: false,
+        };
+        assert_eq!(version_2(chosen)?.render_performance(), chosen.into());
+        Ok(())
+    }
+
+    /// The upgrade runs once, so readouts that are turned off again stay off.
+    #[test]
+    fn readouts_turned_off_after_the_upgrade_stay_off() -> TestResult {
+        let folder = tempfile::tempdir()?;
+        let path = folder.path().join("preferences.json");
+        let mut settings = SettingsState::new(Some(path.clone()));
+        let mut chosen = settings.preferences.clone();
+        chosen.toggle_fps_lag_indicator();
+        settings.apply(chosen);
+        let shown = SettingsState::new(Some(path))
+            .preferences
+            .render_performance();
+        assert!(!shown.show_fps && !shown.show_latency);
+        Ok(())
+    }
+
     #[test]
     fn frame_limits_follow_focus_and_report_measured_frames_and_server_latency()
     -> Result<(), Box<dyn std::error::Error>> {
@@ -172,7 +280,10 @@ mod tests {
             prefs
         );
         for foreground in [0, 361, 500] {
-            let frames = FramePreferences { foreground, ..prefs };
+            let frames = FramePreferences {
+                foreground,
+                ..prefs
+            };
             assert!(frames.valid());
             assert!(super::super::PerformanceSettings::from(frames).valid());
         }

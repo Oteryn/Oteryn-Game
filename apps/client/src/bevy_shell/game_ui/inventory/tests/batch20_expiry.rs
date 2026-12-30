@@ -207,31 +207,27 @@ fn the_frame_rate_and_the_measured_command_time_stand_over_the_map() -> TestResu
         for size in SIZES {
             // Without this option the client sends nothing by itself.
             let mut live = join(size, false)?;
-            assert_eq!(indicator(&mut live.client.app), None, "both are off");
-            turn(
-                &mut live,
-                &["options.advanced", "options.page.Graphics"],
-                &["graphics.show_fps", "graphics.show_latency"],
-            )?;
             live.client.wait("a frame rate", |app| {
                 number(app, "FPS: ", " | ").is_some_and(|rate| rate > 0)
             })?;
             let text = indicator(&mut live.client.app).ok_or("no indicator")?;
-            assert!(text.ends_with("Command RTT: —"), "no command yet: {text}");
+            assert!(text.ends_with("Ping: —"), "no command yet: {text}");
 
             // The client asks about an item by itself once this option is on.
-            turn(
-                &mut live,
-                &["options.page.Interface"],
-                &["interface.expiry_containers"],
-            )?;
+            turn(&mut live, &INTERFACE, &["interface.expiry_containers"])?;
             asked(&mut live, 1, RUNNING)?;
             // The server takes this long, so the measured time is at least as long.
             std::thread::sleep(Duration::from_millis(30));
             answered(&mut live, 1, 1, 90_000)?;
             live.client.wait("the command time", |app| {
-                number(app, "Command RTT: ", " ms (").is_some_and(|time| time >= 30)
+                number(app, "Ping: ", " ms (").is_some_and(|time| time >= 30)
             })?;
+            turn(
+                &mut live,
+                &["options.page.Graphics"],
+                &["graphics.show_fps", "graphics.show_latency"],
+            )?;
+            assert_eq!(indicator(&mut live.client.app), None, "both are off");
         }
         Ok(())
     })

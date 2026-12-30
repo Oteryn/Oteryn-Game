@@ -16,11 +16,11 @@ fn n022_preference_utilities_toggle_bars_indicator_and_cycle_presets()
     assert!(settings.run_utility(&link, UtilityAction::ToggleCreatureHuds));
     assert_eq!(settings.preferences.creature_bars, !bars);
     assert!(settings.run_utility(&link, UtilityAction::ToggleFpsLagIndicator));
-    assert!(settings.preferences.performance.show_fps);
-    assert!(settings.preferences.performance.show_latency);
-    assert!(settings.run_utility(&link, UtilityAction::ToggleFpsLagIndicator));
     assert!(!settings.preferences.performance.show_fps);
     assert!(!settings.preferences.performance.show_latency);
+    assert!(settings.run_utility(&link, UtilityAction::ToggleFpsLagIndicator));
+    assert!(settings.preferences.performance.show_fps);
+    assert!(settings.preferences.performance.show_latency);
 
     let mut preferences = ReferencePreferences::default();
     preferences.add_hotkey_profile("Zeta")?;
