@@ -70,4 +70,15 @@ mod tests {
         assert!(matching(npc, "oteryn:item.tibia.i283")?.is_none());
         Ok(())
     }
+
+    #[test]
+    fn equipment_sales_require_inhabitant_even_for_common_weapons() -> Result<(), &'static str> {
+        for item in ["oteryn:item.tibia.i21168", "oteryn:item.tibia.i3274"] {
+            let rule = matching("oteryn:npc.flint", item)?.ok_or("equipment")?;
+            assert!(!rule.eligible(Some(1)));
+            assert!(rule.eligible(Some(2)));
+            assert!(rule.eligible(Some(4)));
+        }
+        Ok(())
+    }
 }

@@ -217,13 +217,28 @@ async fn scenario(h: &Harness) -> TestResult {
     let o = &mut owner;
     let a = &mut admitted;
     let election = oteryn_gameplay_world_change::owner::civic::rathleton().ok_or("election")?;
-    let [chavis, marvin, alaistar] =
-        install(o, a, [&report.npc, &election.npc, "oteryn:npc.alaistar"]).await?;
+    let [chavis, marvin, alaistar, flint] = install(
+        o,
+        a,
+        [
+            &report.npc,
+            &election.npc,
+            "oteryn:npc.alaistar",
+            "oteryn:npc.flint",
+        ],
+    )
+    .await?;
     let products = Sale {
         actor: alaistar,
         key: "oteryn:npc.alaistar",
         item: 21204,
         price: 210,
+    };
+    let equipment = Sale {
+        actor: flint,
+        key: "oteryn:npc.flint",
+        item: 21168,
+        price: 11000,
     };
     let highest = election.ranks.last().ok_or("Squire")?.threshold;
     // Direct dispatch does not advance the wire session. Keep its first ID
@@ -232,6 +247,7 @@ async fn scenario(h: &Harness) -> TestResult {
     voting_board(o, a, h, &mut commands).await?;
     relocate(o, a, start).await?;
     products.check(o, a, h, &mut commands, false).await?;
+    equipment.check(o, a, h, &mut commands, false).await?;
     let denied = speak(o, a, &mut commands, marvin, &["hi", "voting", "boss"]).await?;
     assert!(!denied.is_empty());
     assert_eq!(
@@ -381,6 +397,11 @@ async fn scenario(h: &Harness) -> TestResult {
         if rank.title == "Commoner" {
             speak(o, a, &mut commands, marvin, &["bye"]).await?;
             products.check(o, a, h, &mut commands, true).await?;
+            speak(o, a, &mut commands, marvin, &["hi", "voting"]).await?;
+        }
+        if rank.title == "Inhabitant" {
+            speak(o, a, &mut commands, marvin, &["bye"]).await?;
+            equipment.check(o, a, h, &mut commands, true).await?;
             speak(o, a, &mut commands, marvin, &["hi", "voting"]).await?;
         }
         if rank.title == "Citizen" {
