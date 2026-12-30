@@ -1396,8 +1396,9 @@ impl<'a> CallbackPortals<'a> {
             .selector
             .position
             .is_some_and(|source| tile(source) == at)
-            && unchanged_step_source(map, at, key)
-            && (world_callbacks::marapur_dive(callback)
+            && current_step_source(map, at, key, callback)
+            && (callback.effects.elemental_gate.is_some()
+                || world_callbacks::marapur_dive(callback)
                 || map
                     .facts
                     .base_entry(at, ordinal, id)
@@ -1407,9 +1408,19 @@ impl<'a> CallbackPortals<'a> {
 }
 
 pub fn unchanged_step_source(map: &BundleMap, at: TilePos, key: u64) -> bool {
+    map.facts.object_revision(key) == 0 && visible_step_source(map, at, key)
+}
+
+fn current_step_source(map: &BundleMap, at: TilePos, key: u64, callback: &Callback) -> bool {
+    if callback.effects.elemental_gate.is_some() {
+        return visible_step_source(map, at, key) && matches(map,callback,key) && oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::world_requirements_match(map,callback);
+    }
+    unchanged_step_source(map, at, key)
+}
+
+fn visible_step_source(map: &BundleMap, at: TilePos, key: u64) -> bool {
     crate::map::view::placement_of(key).is_some_and(|(position, ordinal)| {
         position == at
-            && map.facts.object_revision(key) == 0
             && !map.facts.base_hidden(key)
             && map
                 .overlay
@@ -1421,7 +1432,8 @@ pub fn unchanged_step_source(map: &BundleMap, at: TilePos, key: u64) -> bool {
 
 // Crystal's Waterfall step-ins bind action 50022 to a fixed source and local landing.
 pub fn blocked_step_destination(callback: &Callback) -> Option<MovementLocalPosition> {
-    (world_callbacks::marapur_dive(callback)
+    (callback.effects.elemental_gate.is_some()
+        || world_callbacks::marapur_dive(callback)
         || (ROUTES.waterfalls.contains(&callback.key.as_str())
             && callback.selector.action == Some(ROUTES.waterfall_action)
             && !character_fence_required(callback)
@@ -3451,7 +3463,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         if let Some((expected, key)) = binding
             && !matches!(selected.as_slice(), [(callback, placement)]
                 if std::ptr::eq(*callback, expected) && *placement == key
-                    && unchanged_step_source(map, at, key))
+                    && current_step_source(map, at, key, expected))
         {
             return entered;
         }
@@ -3923,7 +3935,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             let Some((runtime, states)) = guards.as_mut() else {
                 return (UseDisposition::StaleState, optional_pvp, None, None);
             };
-            if binding.is_some() && !unchanged_step_source(map, at, *key) {
+            if binding.is_some() && !current_step_source(map, at, *key, callback) {
                 return (UseDisposition::StaleState, optional_pvp, None, None);
             }
             let mut final_position = None;

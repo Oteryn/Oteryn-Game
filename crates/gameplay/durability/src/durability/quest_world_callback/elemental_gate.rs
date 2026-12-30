@@ -37,7 +37,7 @@ impl crate::durability::DurabilityRoot {
                 let mut ready=true;
                 for input in offerings {
                     let Position{x,y,floor}=input.position;
-                    let at=map_item_spatial_position(x,y,floor);
+                    let at=map_item_spatial_position(x,y,ground_floor(floor, input.item==gate.field));
                     let present:bool=sqlx::query_scalar(
                         "SELECT EXISTS (SELECT 1 FROM game_item_ground_locations g
                          JOIN game_item_instances i USING(world_id,item_instance_id)
@@ -96,4 +96,9 @@ pub(super) async fn consume_splash(
     .execute(&mut **tx)
     .await?;
     Ok(consumed.rows_affected() == 1)
+}
+
+// Spell fields retain the physical runtime z. MOVE drops retain the Bundle floor.
+pub(super) fn ground_floor(floor: i8, spell_field: bool) -> i8 {
+    if spell_field { -floor } else { floor }
 }

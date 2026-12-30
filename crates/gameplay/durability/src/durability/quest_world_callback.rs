@@ -1437,6 +1437,14 @@ async fn consume_inputs(
     offerings.sort_by_key(|o| o.position);
     for offering in offerings {
         let Position { x, y, floor } = offering.position;
+        let spell_field = callback
+            .effects
+            .elemental_gate
+            .as_ref()
+            .is_some_and(|gate| gate.field == offering.item);
+        // SpellGroundTarget binds the Channel pin (SHA-256 of the Bundle revision).
+        // Match that exact digest for fields and the original revision for drops.
+        let floor = elemental_gate::ground_floor(floor, spell_field);
         let mut spatial = i32::from(x).to_be_bytes().to_vec();
         spatial.extend_from_slice(&i32::from(y).to_be_bytes());
         spatial.extend_from_slice(&i16::from(floor).to_be_bytes());
@@ -1449,7 +1457,8 @@ async fn consume_inputs(
              to_jsonb(g) AS before_ground,i.quantity FROM game_item_ground_locations g \
              JOIN game_item_instances i USING(item_instance_id,world_id) \
              WHERE g.world_id=encode($1,'hex')::uuid AND g.channel_id=encode($2,'hex')::uuid \
-             AND g.spatial_position=$3 AND g.map_revision=$4 AND g.content_revision=$5 \
+             AND g.spatial_position=$3 AND g.content_revision=$5 \
+             AND g.map_revision=CASE WHEN $12 THEN 'sha256:'||encode(sha256(convert_to($4,'UTF8')),'hex') ELSE $4 END \
              AND g.native_room_placement_context=$6 \
              AND g.runtime_scope_ownership_generation=$7::text::numeric \
              AND i.lifecycle=1 AND i.definition_family='Item' AND i.definition_production_key=$8 \
@@ -1489,13 +1498,7 @@ async fn consume_inputs(
                 .as_ref()
                 .map(|survey| survey.source.as_slice()),
         )
-        .bind(
-            callback
-                .effects
-                .elemental_gate
-                .as_ref()
-                .is_some_and(|gate| gate.field == offering.item),
-        )
+        .bind(spell_field)
         .fetch_optional(&mut **tx)
         .await?;
         let Some(row) = row else {

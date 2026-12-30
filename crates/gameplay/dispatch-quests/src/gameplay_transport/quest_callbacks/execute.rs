@@ -1323,8 +1323,18 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             else {
                 return refused();
             };
+            // The entering actor leaves in this same transaction. Still reject a
+            // second occupant or a pending relocation into the restored stone.
+            let occupied_at = if at == position && callback.effects.elemental_gate.is_some() {
+                callback.teleport.map(tile).unwrap_or(at)
+            } else {
+                at
+            };
             if oteryn_gameplay_dispatch_core::gameplay_transport::map_door::doorway_occupied(
-                runtime, actor, at, position,
+                runtime,
+                actor,
+                occupied_at,
+                position,
             ) {
                 return UseDisposition::Occupied;
             }

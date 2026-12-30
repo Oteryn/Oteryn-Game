@@ -29,7 +29,7 @@ BEGIN
        SELECT 1 FROM jsonb_array_elements(convert_from(NEW.proof,'UTF8')::jsonb #> '{callback,offerings}') o
        WHERE o->>'item'=i.definition_production_key AND o->>'count'='1'
          AND g.spatial_position=int4send((o#>>'{position,x}')::integer)
-              ||int4send((o#>>'{position,y}')::integer)||int2send((o#>>'{position,floor}')::smallint)
+              ||int4send((o#>>'{position,y}')::integer)||int2send((-(o#>>'{position,floor}')::integer)::smallint)
      )
  )$arm$);
  EXECUTE format('ALTER FUNCTION game_quest_live_field(game_item_instances) SET search_path=pg_catalog,%I,pg_temp',current_schema());
