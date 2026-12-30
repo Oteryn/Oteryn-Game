@@ -1,5 +1,7 @@
 //! W05b source step events, bound to selected compiler-admitted daily layers.
 
+mod premium_returns;
+
 use crate::durability::spell_owner_commit::SpellLanePermit;
 use crate::foundation::{
     ExactActorRef, GameSessionId, MovementLocalPosition, MovementPositionSnapshot,
@@ -17,6 +19,7 @@ use oteryn_gameplay_world_change::owner::encounters::{Encounter, Passage, passag
 pub enum Gate {
     FuryEntry,
     EncounterEntry(&'static Encounter, u64),
+    PremiumReturn(TilePos, u16),
     To(u16, u16, i16),
     Rotating {
         destination: (u16, u16, i8),
@@ -48,7 +51,7 @@ pub fn gate(map: &BundleMap, at: MovementLocalPosition) -> Option<Gate> {
         &GATES.fury_exits,
     );
     let nightmare = selected_exit(active, "nightmare_isle/", &GATES.nightmare_exits);
-    let mut found = None;
+    let mut found = premium_returns::gate(map, pos, *tile.ids().first()?);
     for ordinal in 0..tile.depths().iter().filter(|d| **d == 0).count() {
         let key = placement_key(pos, u8::try_from(ordinal).ok()?)?;
         if map.facts.base_hidden(key) {
@@ -182,6 +185,15 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         let Some(map) = self.bundle_map() else {
             return entered;
         };
+        if matches!(selected, Gate::PremiumReturn(..))
+            && self
+                .host
+                .session_premium_gate(session)
+                .await
+                .premium_current()
+        {
+            return entered;
+        }
         let rotating = matches!(selected, Gate::Rotating { .. });
         let premium_refusal = match selected {
             Gate::Rotating { premium, .. } => premium,
@@ -263,6 +275,11 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                     .get(&runtime, actor, session)
                     .is_some_and(|state| state.hunting_premium_current(now.get())));
         let destination = match selected {
+            Gate::PremiumReturn(pos, _) => MovementLocalPosition {
+                x: i32::from(pos.x),
+                y: i32::from(pos.y),
+                floor: -i16::from(pos.floor),
+            },
             Gate::To(x, y, floor) => MovementLocalPosition {
                 x: i32::from(x),
                 y: i32::from(y),
@@ -361,6 +378,9 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 snapshot.position(),
             ),
         );
+        if let Gate::PremiumReturn(pos, effect) = selected {
+            map.facts.emit_movement_effect(pos, effect);
+        }
         if selected == Gate::FuryEntry && destination == origin.position() {
             self.states
                 .chat
