@@ -175,6 +175,24 @@ impl Board {
     }
 }
 
+/// The client with three gems, twelve vessels and the prices of the workshop.
+pub(super) fn three_gems(size: [u32; 2]) -> TestResult<Played> {
+    let mut board = Board {
+        revision: 3,
+        wheel: 20,
+        gems: vec![
+            gem(0x0A, &[31]),
+            gem(0x0B, &[31, 0]),
+            gem(0x0C, &[31, 0, 5]),
+        ],
+        grade: 0,
+        refusals: 0,
+    };
+    Played::new(size, &[6, 148, 483], &[], move |kind, payload| {
+        board.answer(kind, payload)
+    })
+}
+
 fn gem(id: u8, modifiers: &[u16]) -> GemView {
     GemView {
         id: [id; 16],

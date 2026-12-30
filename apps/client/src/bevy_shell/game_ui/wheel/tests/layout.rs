@@ -1,0 +1,107 @@
+//! The three pages of the Wheel stand where Tibia's own window has them.
+use super::super::{Control, Kind, parts::Cell};
+use super::{batch16_clicks::control, batch26_workshop::three_gems};
+use crate::bevy_shell::{
+    click_harness::{Client, TestResult, options_page::named, scenario},
+    game_ui::live_client_tests::layout::{SCREENS, cut, holds, place},
+};
+use bevy::prelude::*;
+
+fn part(client: &mut Client, name: &str) -> TestResult<Rect> {
+    Ok(client.shown(name, |app| named(app, name))?.1)
+}
+
+/// How far the second cell of the open grid is from the first one.
+fn pitch(client: &mut Client) -> TestResult<f32> {
+    let world = client.app.world_mut();
+    let mut at = |wanted: usize| {
+        let cell = world
+            .query::<(Entity, &Cell)>()
+            .iter(world)
+            .find_map(|(entity, cell)| (cell.index() == Some(wanted)).then_some(entity))?;
+        place(world, cell)
+    };
+    let (Some(first), Some(second)) = (at(0), at(1)) else {
+        return Err("two cells".into());
+    };
+    assert_eq!(first.min.y, second.min.y);
+    Ok(second.min.x - first.min.x)
+}
+
+#[test]
+fn the_wheel_window_has_the_places_of_the_original() -> TestResult {
+    scenario(|| {
+        for size in SCREENS {
+            let mut played = three_gems(size)?;
+            played.open("wheel")?;
+            let client = &mut played.client;
+            let (window, outer) = client.shown("the window", |app| named(app, "wheel.window"))?;
+            assert_eq!(outer.size(), Vec2::new(1000., 645.));
+            let screen = Vec2::new(size[0] as f32, size[1] as f32);
+            assert!(holds(Rect::from_corners(Vec2::ZERO, screen), outer));
+            for (name, at, wanted) in [
+                ("wheel.tabs", Vec2::new(16., 29.), Vec2::new(968., 36.)),
+                ("wheel.page", Vec2::new(16., 70.), Vec2::new(968., 522.)),
+                ("wheel.footer", Vec2::new(16., 609.), Vec2::new(968., 20.)),
+            ] {
+                let place = part(client, name)?;
+                assert_eq!(
+                    (place.min - outer.min, place.size()),
+                    (at, wanted),
+                    "{name}"
+                );
+            }
+
+            played.press("Gem Atelier")?;
+            played.wait("the vessels", |app| {
+                control(app, &Kind::Vessel(11)).is_some()
+                    && control(app, &Kind::Reveal(2)).is_some()
+            })?;
+            let client = &mut played.client;
+            let row = part(client, "wheel.vessels")?;
+            assert_eq!(row.min - outer.min, Vec2::new(21., 99.));
+            assert_eq!(row.size(), Vec2::new(958., 114.));
+            let gems = part(client, "wheel.gems")?;
+            assert_eq!(gems.min - outer.min, Vec2::new(167., 248.));
+            assert_eq!(gems.size(), Vec2::new(666., 344.));
+            // A vessel is as wide as the mods its gem can have.
+            let world = client.app.world_mut();
+            let found: Vec<(Entity, u8)> = world
+                .query::<(Entity, &Control)>()
+                .iter(world)
+                .filter_map(|(entity, control)| match control.0 {
+                    Kind::Vessel(slot) => Some((entity, slot)),
+                    _ => None,
+                })
+                .collect();
+            let mut widths = [0.; 12];
+            for (entity, slot) in found {
+                let vessel = place(world, entity).ok_or("a vessel")?;
+                assert!(holds(row, vessel), "vessel {slot}");
+                widths[usize::from(slot)] = vessel.width();
+            }
+            let [lesser, regular, greater, ..] = widths;
+            assert!(lesser > 0., "{widths:?}");
+            assert!((regular - 2. * lesser).abs() <= 2., "{widths:?}");
+            assert!((greater - 3. * lesser).abs() <= 2., "{widths:?}");
+            assert_eq!(pitch(client)?, 162.);
+            assert_eq!(cut(&mut client.app, window)?, Vec::<String>::new());
+
+            played.press("Fragment Workshop")?;
+            let client = &mut played.client;
+            let mods = part(client, "wheel.mods")?;
+            assert_eq!(mods.min - outer.min, Vec2::new(373., 95.));
+            assert_eq!(mods.size(), Vec2::new(611., 497.));
+            client.wait("the mods", |app| {
+                let world = app.world_mut();
+                world
+                    .query::<&Cell>()
+                    .iter(world)
+                    .any(|cell| cell.index() == Some(1))
+            })?;
+            assert_eq!(pitch(client)?, 119.);
+            assert_eq!(cut(&mut client.app, window)?, Vec::<String>::new());
+        }
+        Ok(())
+    })
+}

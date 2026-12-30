@@ -2,7 +2,7 @@
 //! perks the build gives at the right.
 mod facts;
 use super::{
-    parts::{Cells, HoverText, ListSpec, LocalPicture, Tile, list, progress, tile},
+    parts::{Cells, HoverText, ListSpec, LocalPicture, list, progress},
     shell::{DIM, boxed, button, group, label, scrolling},
     *,
 };
@@ -19,7 +19,12 @@ use facts::{Book, Chosen, Gains, Information, Steps, chosen, gains, information,
 use oteryn_client_ui_bevy as source;
 
 /// The lines of an active and of an inactive perk.
-const ACTIVE: Color = source::TEXT_COLOR;
+pub(super) const ACTIVE: Color = source::TEXT_COLOR;
+/// The heights of the boxes at the right, with 5 pixels between them.
+const DEDICATION: f32 = 95.;
+const CONVICTION: f32 = 150.;
+const VESSELS: f32 = 150.;
+const REVELATION: f32 = 112.;
 const DOMAIN_CORNERS: [(bool, bool); 4] =
     [(true, true), (false, true), (false, false), (true, false)];
 
@@ -172,7 +177,18 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins, page: Entity) -> Vie
             ..default()
         },
     );
-    let vessels = group(commands, right, Node::default());
+    // The vessels stand between the conviction and the revelation perks, where `show_gains`
+    // leaves their room.
+    let vessels = group(
+        commands,
+        right,
+        Node {
+            position_type: PositionType::Absolute,
+            left: px(0.),
+            top: px(DEDICATION + CONVICTION + 10.),
+            ..default()
+        },
+    );
     View {
         round: picture,
         look: None,
@@ -294,9 +310,9 @@ impl View {
                     skins,
                     column,
                     tr!("Vessels"),
-                    Vec2::new(213., 125.),
+                    Vec2::new(213., VESSELS),
                 );
-                vessel_tiles(commands, draw, holder, &shown.vessels, &shown.gems);
+                vessels::tiles(commands, draw, holder, &shown.vessels, &shown.gems);
             }
         });
     }
@@ -433,78 +449,6 @@ fn corner_button(commands: &mut Commands, parent: Entity, domain: usize, name: &
         .id()
 }
 
-pub(super) fn vessel_tiles(
-    commands: &mut Commands,
-    draw: &Draw,
-    parent: Entity,
-    vessels: &[(Option<u8>, bool, bool, String)],
-    held: &[Option<u8>],
-) {
-    if vessels.is_empty() {
-        label(commands, draw.skins, parent, tr!("No vessels"), Some(DIM));
-        return;
-    }
-    let row = group(
-        commands,
-        parent,
-        Node {
-            width: percent(100.),
-            flex_wrap: FlexWrap::Wrap,
-            column_gap: px(3.),
-            row_gap: px(3.),
-            ..default()
-        },
-    );
-    let size = if vessels.len() > 8 { 26. } else { 30. };
-    for (slot, ((quality, open, selected, hint), gem)) in vessels.iter().zip(held).enumerate() {
-        let Ok(slot) = u8::try_from(slot) else {
-            continue;
-        };
-        let entity = tile(
-            commands,
-            draw.skins,
-            row,
-            Tile {
-                picture: gem.map_or(Picture::None, |quality| draw.gem(quality)),
-                size,
-                selected: *selected,
-                hover: hint.clone(),
-                button: true,
-                ..default()
-            },
-        );
-        commands
-            .entity(entity)
-            .try_insert(Control(Kind::Vessel(slot)))
-            .observe(activate)
-            .try_remove::<TabIndex>();
-        if gem.is_none() {
-            // An empty vessel names the quality it takes; a locked one is dark.
-            let letter = quality
-                .and_then(|quality| wording::QUALITIES.get(usize::from(quality)))
-                .and_then(|name| name.get(..1))
-                .unwrap_or("-");
-            let mark = group(
-                commands,
-                entity,
-                Node {
-                    position_type: PositionType::Absolute,
-                    left: px(6.),
-                    top: px(6.),
-                    ..default()
-                },
-            );
-            commands.entity(mark).try_insert(Pickable::IGNORE);
-            let color = if *open {
-                ACTIVE
-            } else {
-                Color::srgb_u8(70, 70, 70)
-            };
-            label(commands, draw.skins, mark, letter, Some(color));
-        }
-    }
-}
-
 fn show_chosen(commands: &mut Commands, draw: &Draw, column: Entity, chosen: &Chosen) {
     let skins = draw.skins;
     let tint = Color::srgb_u8(74, 116, 74);
@@ -618,25 +562,38 @@ fn show_steps(commands: &mut Commands, skins: &Skins, column: Entity, steps: &St
             Node {
                 width: percent(100.),
                 justify_content: JustifyContent::Center,
-                column_gap: px(8.),
+                column_gap: px(2.),
                 ..default()
             },
         );
-        for (change, caption, enabled) in [
-            (WheelChange::Empty, tr!("- Max"), steps.remove),
-            (WheelChange::Remove(1), "-1", steps.remove),
-            (WheelChange::Add(1), "+1", steps.add),
-            (WheelChange::Fill, tr!("+ Max"), steps.add),
+        // Two buttons at each end of the row.
+        for (change, caption, width, enabled) in [
+            (WheelChange::Empty, tr!("- Max"), 34., steps.remove),
+            (WheelChange::Remove(1), "-1", 20., steps.remove),
+            (WheelChange::Add(1), "+1", 20., steps.add),
+            (WheelChange::Fill, tr!("+ Max"), 34., steps.add),
         ] {
             let entity = commands
                 .spawn((
-                    source::button(skins.buttons.clone(), 40.),
+                    source::button(skins.buttons.clone(), width),
                     Step(change),
                     ChildOf(row),
                 ))
                 .observe(pressed)
                 .id();
             commands.entity(entity).try_remove::<TabIndex>();
+            commands
+                .entity(entity)
+                .entry::<Node>()
+                .and_modify(move |mut node| {
+                    // A longer word makes its button wider.
+                    node.width = auto();
+                    node.min_width = px(width);
+                    node.padding = px(2.).horizontal();
+                    if change == WheelChange::Add(1) {
+                        node.margin.left = auto();
+                    }
+                });
             if !enabled {
                 commands.entity(entity).try_insert(InteractionDisabled);
             }
@@ -894,12 +851,12 @@ fn show_gains(commands: &mut Commands, skins: &Skins, column: Entity, gains: &Ga
         all.extend(none(&gains.conviction));
         all.extend([String::new(), tr!("Revelation Perks").to_owned()]);
         all.extend(none(&revelations));
-        vec![(tr!("Summary"), 517., all)]
+        vec![(tr!("Summary"), 522., all)]
     } else {
         vec![
-            (tr!("Dedication Perks"), 87., none(&gains.dedication)),
-            (tr!("Conviction Perks"), 185., none(&gains.conviction)),
-            (tr!("Revelation Perks"), 110., none(&revelations)),
+            (tr!("Dedication Perks"), DEDICATION, none(&gains.dedication)),
+            (tr!("Conviction Perks"), CONVICTION, none(&gains.conviction)),
+            (tr!("Revelation Perks"), REVELATION, none(&revelations)),
         ]
     };
     for (index, (title, height, lines)) in boxes.into_iter().enumerate() {
@@ -907,6 +864,14 @@ fn show_gains(commands: &mut Commands, skins: &Skins, column: Entity, gains: &Ga
         let area = scrolling(commands, holder);
         for line in lines {
             label(commands, skins, area, line, None);
+        }
+        if index == 1 {
+            let room = Node {
+                height: px(VESSELS),
+                flex_shrink: 0.,
+                ..default()
+            };
+            group(commands, column, room);
         }
         if index == 0 {
             let caption = if gains.summary { "-" } else { "+" };

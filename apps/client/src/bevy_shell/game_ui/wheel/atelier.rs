@@ -1,5 +1,5 @@
-//! The Gem Atelier tab: the vessels and the unrevealed gems at the left, the chosen gem with
-//! everything it can do at the top, and all revealed gems below.
+//! The Gem Atelier tab: the vessels in a row on top; below it the chosen gem with everything it
+//! can do at the left, the revealed gems in the middle and the unrevealed ones at the right.
 use super::{
     parts::{
         Cells, FillCell, HoverText, ListSpec, SearchSpec, check_box, combo, list, picture, search,
@@ -7,7 +7,7 @@ use super::{
     shell::{DIM, SHORT, boxed, button, group, label, scrolling},
     *,
 };
-use bevy::ui_widgets::ValueChange;
+use bevy::{input_focus::tab_navigation::TabIndex, ui_widgets::ValueChange};
 
 /// One gem of the grid.
 #[derive(Clone, PartialEq)]
@@ -18,11 +18,14 @@ struct Entry {
     vessel: bool,
     modifiers: Vec<String>,
 }
-#[derive(PartialEq)]
-struct Holders {
-    vessels: Vec<(Option<u8>, bool, bool, String)>,
-    gems: Vec<Option<u8>>,
-}
+/// The height of the boxes below the vessels and the width of the two at the sides.
+const LOWER: f32 = 369.;
+const SIDE: f32 = 146.;
+/// Four columns and three rows of gems, beside the scroll bar.
+const CELL: Vec2 = Vec2::new(162., 113.);
+/// The room of a full-width button in a box at the side, and of one beside a scroll bar.
+const WIDE: f32 = 132.;
+const NARROW: f32 = 120.;
 #[derive(PartialEq)]
 struct Unrevealed {
     /// The gems at hand, their price, and whether that gold is short.
@@ -53,7 +56,7 @@ struct Details {
 }
 
 pub(super) struct View {
-    vessels: Region<Holders>,
+    vessels: Region<Vec<vessels::Shown>>,
     unrevealed: Region<Unrevealed>,
     details: Region<Option<Details>>,
     list: Entity,
@@ -159,40 +162,78 @@ fn position(entries: &[Entry], gem: Option<Gem>) -> Option<usize> {
 
 pub(super) fn build(commands: &mut Commands, draw: &Draw, page: Entity) -> View {
     let skins = draw.skins;
-    let column = |commands: &mut Commands, width: f32| {
-        group(
-            commands,
-            page,
-            Node {
-                width: px(width),
-                height: percent(100.),
-                margin: UiRect::right(px(5.)),
-                flex_shrink: 0.,
-                flex_direction: FlexDirection::Column,
-                row_gap: px(5.),
-                ..default()
-            },
-        )
-    };
-    let left = column(commands, 146.);
-    let vessels = boxed(commands, skins, left, tr!("Vessels"), Vec2::new(146., 154.));
-    let unrevealed = boxed(
+    let column = group(
         commands,
-        skins,
-        left,
-        tr!("Gem Revelation"),
-        Vec2::new(146., 363.),
+        page,
+        Node {
+            width: percent(100.),
+            height: percent(100.),
+            flex_direction: FlexDirection::Column,
+            row_gap: px(5.),
+            ..default()
+        },
     );
-    let right = column(commands, 812.);
-    let details = boxed(commands, skins, right, tr!("Gem"), Vec2::new(812., 170.));
+    let head = group(
+        commands,
+        column,
+        Node {
+            height: px(20.),
+            flex_shrink: 0.,
+            justify_content: JustifyContent::Center,
+            align_items: AlignItems::Center,
+            ..default()
+        },
+    );
+    label(commands, skins, head, tr!("Vessels"), None);
+    let vessels = group(
+        commands,
+        column,
+        Node {
+            height: px(114.),
+            margin: UiRect::new(px(5.), px(5.), px(4.), px(5.)),
+            column_gap: px(2.),
+            flex_shrink: 0.,
+            ..default()
+        },
+    );
+    commands
+        .entity(vessels)
+        .try_insert(Name::new("wheel.vessels"));
+    let lower = group(
+        commands,
+        column,
+        Node {
+            width: percent(100.),
+            height: px(LOWER),
+            column_gap: px(5.),
+            flex_shrink: 0.,
+            ..default()
+        },
+    );
+    let size = Vec2::new(SIDE, LOWER);
+    let details = boxed(commands, skins, lower, tr!("Gem"), size);
+    let middle = group(
+        commands,
+        lower,
+        Node {
+            flex_grow: 1.,
+            flex_basis: px(0.),
+            min_width: px(0.),
+            height: percent(100.),
+            flex_direction: FlexDirection::Column,
+            row_gap: px(5.),
+            ..default()
+        },
+    );
+    let unrevealed = boxed(commands, skins, lower, tr!("Gem Revelation"), size);
     let bar = group(
         commands,
-        right,
+        middle,
         Node {
             width: percent(100.),
             height: px(20.),
             flex_shrink: 0.,
-            column_gap: px(10.),
+            column_gap: px(5.),
             align_items: AlignItems::Center,
             ..default()
         },
@@ -220,16 +261,17 @@ pub(super) fn build(commands: &mut Commands, draw: &Draw, page: Entity) -> View 
     commands.entity(field).observe(locked);
     let holder = commands
         .spawn((
+            Name::new("wheel.gems"),
             oteryn_client_ui_bevy::frame(skins.inset.clone(), [1.; 4]),
             Node {
                 width: percent(100.),
                 flex_grow: 1.,
                 min_height: px(0.),
-                padding: px(2.).all(),
+                padding: px(1.).all(),
                 flex_direction: FlexDirection::Column,
                 ..default()
             },
-            ChildOf(right),
+            ChildOf(middle),
         ))
         .id();
     let empty = group(commands, holder, Node::default());
@@ -238,7 +280,7 @@ pub(super) fn build(commands: &mut Commands, draw: &Draw, page: Entity) -> View 
         commands,
         holder,
         ListSpec {
-            cells: Cells::Tiles(Vec2::new(158., 106.)),
+            cells: Cells::Tiles(CELL),
             count: entries.len(),
             selected: position(&entries, filter.gem),
             remember: None,
@@ -338,28 +380,23 @@ fn details(panel: &WheelPanel, state: &State) -> Option<Details> {
 impl View {
     pub fn show(&mut self, commands: &mut Commands, draw: &Draw, lists: &mut Query<&mut List>) {
         let (skins, panel, state) = (draw.skins, draw.panel, draw.state);
-        let vessels = wording::vessels(panel);
-        let next = Holders {
-            vessels: vessels
-                .iter()
-                .enumerate()
-                .map(|(slot, vessel)| {
-                    (
-                        vessel.quality,
-                        vessel.open,
-                        state.gems.vessel.map(usize::from) == Some(slot),
-                        vessel.hint(panel),
-                    )
-                })
-                .collect(),
-            gems: vessels
-                .iter()
-                .map(|vessel| wording::gem(panel, vessel.gem?).map(|gem| gem.quality))
-                .collect(),
-        };
+        let next = wording::vessels(panel)
+            .iter()
+            .enumerate()
+            .map(|(slot, vessel)| vessels::Shown {
+                quality: vessel.quality,
+                open: vessel.open,
+                selected: state.gems.vessel.map(usize::from) == Some(slot),
+                hint: vessel.hint(panel),
+                gem: vessel
+                    .gem
+                    .and_then(|id| wording::gem(panel, id))
+                    .map(|gem| (gem.quality, wording::modifiers(gem))),
+            })
+            .collect();
         let holder = self.vessels.entity;
         self.vessels.show(commands, next, |commands, next| {
-            perks::vessel_tiles(commands, draw, holder, &next.vessels, &next.gems);
+            vessels::frames(commands, draw, holder, next);
         });
         let owned = panel.confirmed_resources;
         let next = Unrevealed {
@@ -431,7 +468,7 @@ fn reveal(
         parent,
         Node {
             width: percent(100.),
-            height: px(106.),
+            height: px(110.),
             flex_shrink: 0.,
             flex_direction: FlexDirection::Column,
             align_items: AlignItems::Center,
@@ -441,13 +478,16 @@ fn reveal(
     );
     picture(commands, skins, block, &draw.gem(quality), 32.);
     let count_text = count.map_or("?".to_owned(), wording::grouped);
-    label(
+    let name = label(
         commands,
         skins,
         block,
         format!("{} (x {count_text})", wording::gem_name(quality)),
         None,
     );
+    commands
+        .entity(name)
+        .try_insert(TextLayout::justify(Justify::Center));
     let entity = button(
         commands,
         skins,
@@ -477,140 +517,46 @@ fn reveal(
     );
 }
 
+/// A text in the middle of its line.
+fn centred(
+    commands: &mut Commands,
+    skins: &Skins,
+    parent: Entity,
+    text: String,
+    color: Option<Color>,
+) {
+    let entity = label(commands, skins, parent, text, color);
+    commands
+        .entity(entity)
+        .try_insert(TextLayout::justify(Justify::Center))
+        .entry::<Node>()
+        .and_modify(|mut node| {
+            node.max_width = percent(100.);
+            node.align_self = AlignSelf::Center;
+        });
+}
+
 fn show_details(commands: &mut Commands, draw: &Draw, holder: Entity, gem: &Details) {
     let skins = draw.skins;
-    let row = group(
-        commands,
-        holder,
-        Node {
-            width: percent(100.),
-            height: percent(100.),
-            column_gap: px(8.),
-            ..default()
-        },
-    );
-    let side = |commands: &mut Commands, width: f32| {
-        group(
-            commands,
-            row,
-            Node {
-                width: px(width),
-                height: percent(100.),
-                flex_shrink: 0.,
-                flex_direction: FlexDirection::Column,
-                align_items: AlignItems::Center,
-                row_gap: px(4.),
-                ..default()
-            },
-        )
-    };
-    let left = side(commands, 110.);
-    picture(commands, skins, left, &draw.gem(gem.quality), 64.);
-    label(commands, skins, left, wording::gem_name(gem.quality), None);
-    if let Some(slot) = gem.held {
-        let text = lfmt!("In vessel {}", slot + 1);
-        label(commands, skins, left, text, Some(DIM));
-    }
-    let middle = group(
-        commands,
-        row,
-        Node {
-            flex_grow: 1.,
-            flex_basis: px(0.),
-            min_width: px(0.),
-            height: percent(100.),
-            flex_direction: FlexDirection::Column,
-            ..default()
-        },
-    );
-    let area = scrolling(commands, middle);
-    for line in &gem.lines {
-        let row = group(
-            commands,
-            area,
-            Node {
-                width: percent(100.),
-                align_items: AlignItems::Center,
-                column_gap: px(5.),
-                flex_shrink: 0.,
-                ..default()
-            },
-        );
-        if let Some(icon) = art::modifier(line.modifier) {
-            parts::icon(commands, skins, row, icon, 35.);
-        }
-        // The mod leads to its place in the workshop.
-        let name = button(
-            commands,
-            skins,
-            row,
-            Kind::Workshop(line.modifier),
-            &format!(
-                "{} ({})",
-                line.name,
-                wording::GRADES[usize::from(line.grade)]
-            ),
-            230.,
-            true,
-        );
-        commands.entity(name).try_insert(HoverText(
-            tr!("Show this mod in the Fragment Workshop").into(),
-        ));
-        let reshape = button(
-            commands,
-            skins,
-            row,
-            Kind::Reshape(gem.id, line.modifier),
-            tr!("Reshape"),
-            64.,
-            gem.ready && !gem.locked && gem.offer.is_none(),
-        );
-        commands
-            .entity(reshape)
-            .try_insert(HoverText(if gem.locked {
-                tr!("The gem must be unlocked first.").into()
-            } else {
-                line.cost.clone()
-            }));
-        label(commands, skins, row, line.effects.join(", "), None);
-    }
-    let right = side(commands, 150.);
-    if let Some([current, draw]) = &gem.offer {
-        label(commands, skins, right, tr!("Your reshape is paid."), None);
-        for (keep, name) in [(true, current), (false, draw)] {
-            let word = if keep { tr!("Keep") } else { tr!("Take") };
-            label(commands, skins, right, name.clone(), None);
-            button(
-                commands,
-                skins,
-                right,
-                Kind::KeepReshape(keep),
-                word,
-                86.,
-                gem.ready,
-            );
-        }
-        return;
-    }
     if let Some(slot) = gem.held {
         button(
             commands,
             skins,
-            right,
+            holder,
             Kind::Remove(slot),
             tr!("Remove from Vessel"),
-            130.,
-            gem.ready,
+            WIDE,
+            gem.ready && gem.offer.is_none(),
         );
     } else {
         let entity = button(
             commands,
             skins,
-            right,
+            holder,
             Kind::Place(gem.id, gem.target.unwrap_or_default()),
             tr!("Place in Vessel"),
-            130.,
-            gem.ready && gem.target.is_some(),
+            WIDE,
+            gem.ready && gem.offer.is_none() && gem.target.is_some(),
         );
         let hint = gem.target.map_or_else(
             || tr!("No open vessel takes this gem.").to_owned(),
@@ -618,26 +564,41 @@ fn show_details(commands: &mut Commands, draw: &Draw, holder: Entity, gem: &Deta
         );
         commands.entity(entity).try_insert(HoverText(hint));
     }
-    button(
+    centred(
         commands,
         skins,
-        right,
-        Kind::Lock(gem.id, !gem.locked),
-        if gem.locked {
-            tr!("Unlock")
-        } else {
-            tr!("Lock")
-        },
-        86.,
-        gem.ready,
+        holder,
+        wording::gem_name(gem.quality),
+        None,
     );
+    if let Some(slot) = gem.held {
+        let text = lfmt!("In vessel {}", slot + 1);
+        centred(commands, skins, holder, text, Some(DIM));
+    }
+    if let Some([current, draw]) = &gem.offer {
+        let paid = tr!("Your reshape is paid.").to_owned();
+        centred(commands, skins, holder, paid, None);
+        for (keep, name) in [(true, current), (false, draw)] {
+            let word = if keep { tr!("Keep") } else { tr!("Take") };
+            centred(commands, skins, holder, name.clone(), None);
+            let kind = Kind::KeepReshape(keep);
+            button(commands, skins, holder, kind, word, WIDE, gem.ready);
+        }
+    }
+    let area = scrolling(commands, holder);
+    for line in &gem.lines {
+        show_mod(commands, skins, area, gem, line);
+    }
+    if gem.offer.is_some() {
+        return;
+    }
     let entity = button(
         commands,
         skins,
-        right,
+        holder,
         Kind::Destroy(gem.id),
         tr!("Destroy"),
-        86.,
+        WIDE,
         gem.ready && !gem.locked && gem.held.is_none(),
     );
     let hint = if gem.locked {
@@ -650,6 +611,89 @@ fn show_details(commands: &mut Commands, draw: &Draw, holder: Entity, gem: &Deta
     if !hint.is_empty() {
         commands.entity(entity).try_insert(HoverText(hint));
     }
+}
+
+/// A mod of the chosen gem: its way to the workshop, what it does, and its reshape.
+fn show_mod(commands: &mut Commands, skins: &Skins, area: Entity, gem: &Details, line: &Line) {
+    let block = group(
+        commands,
+        area,
+        Node {
+            width: percent(100.),
+            flex_direction: FlexDirection::Column,
+            row_gap: px(2.),
+            padding: UiRect::bottom(px(5.)),
+            flex_shrink: 0.,
+            ..default()
+        },
+    );
+    let grade = wording::GRADES[usize::from(line.grade)];
+    let name = commands
+        .spawn((
+            oteryn_client_ui_bevy::button(skins.buttons.clone(), NARROW),
+            Control(Kind::Workshop(line.modifier)),
+            HoverText(tr!("Show this mod in the Fragment Workshop").into()),
+            ChildOf(block),
+        ))
+        .observe(activate)
+        .id();
+    commands
+        .entity(name)
+        .try_remove::<TabIndex>()
+        .entry::<Node>()
+        .and_modify(|mut node| {
+            // A long name takes a second line.
+            node.height = auto();
+            node.min_height = px(20.);
+        });
+    commands
+        .spawn((
+            oteryn_client_ui_bevy::button_caption(
+                format!("{} ({grade})", line.name),
+                skins.font.clone(),
+            ),
+            ChildOf(name),
+        ))
+        .try_insert((
+            TextLayout::justify(Justify::Center),
+            Node {
+                max_width: percent(100.),
+                ..default()
+            },
+        ));
+    for effect in &line.effects {
+        centred(commands, skins, block, effect.clone(), None);
+    }
+    let row = group(
+        commands,
+        block,
+        Node {
+            width: percent(100.),
+            justify_content: JustifyContent::Center,
+            align_items: AlignItems::Center,
+            flex_shrink: 0.,
+            ..default()
+        },
+    );
+    if let Some(icon) = art::modifier(line.modifier) {
+        parts::icon(commands, skins, row, icon, 35.);
+    }
+    let reshape = button(
+        commands,
+        skins,
+        row,
+        Kind::Reshape(gem.id, line.modifier),
+        tr!("Reshape"),
+        64.,
+        gem.ready && !gem.locked && gem.offer.is_none(),
+    );
+    commands
+        .entity(reshape)
+        .try_insert(HoverText(if gem.locked {
+            tr!("The gem must be unlocked first.").into()
+        } else {
+            line.cost.clone()
+        }));
 }
 
 /// A cell of the grid: the gem, its lock and its mods.
@@ -665,37 +709,29 @@ fn fill(event: On<FillCell>, state: Res<State>, skins: Res<Skins>, mut commands:
         panel,
         state: &state,
     };
-    let row = group(
-        &mut commands,
-        event.cell,
-        Node {
-            width: percent(100.),
-            height: percent(100.),
-            padding: px(4.).all(),
-            column_gap: px(5.),
-            overflow: Overflow::clip(),
-            ..default()
-        },
-    );
-    commands.entity(row).try_insert(Pickable::IGNORE);
-    let icon = group(
-        &mut commands,
-        row,
-        Node {
-            width: px(46.),
-            flex_shrink: 0.,
-            flex_direction: FlexDirection::Column,
-            align_items: AlignItems::Center,
-            row_gap: px(4.),
-            ..default()
-        },
-    );
-    commands.entity(icon).try_insert(Pickable::IGNORE);
-    picture(&mut commands, &skins, icon, &draw.gem(gem.quality), 32.);
+    let frame = commands
+        .spawn((
+            oteryn_client_ui_bevy::frame(skins.inset.clone(), [1.; 4]),
+            Node {
+                width: px(CELL.x - 5.),
+                height: px(CELL.y - 5.),
+                margin: px(1.).all(),
+                padding: UiRect::new(px(4.), px(4.), px(10.), px(5.)),
+                flex_direction: FlexDirection::Column,
+                align_items: AlignItems::Center,
+                flex_shrink: 0.,
+                overflow: Overflow::clip(),
+                ..default()
+            },
+            Pickable::IGNORE,
+            ChildOf(event.cell),
+        ))
+        .id();
+    picture(&mut commands, &skins, frame, &draw.gem(gem.quality), 32.);
     let lock = button(
         &mut commands,
         &skins,
-        icon,
+        frame,
         Kind::Lock(gem.id, !gem.locked),
         if gem.locked {
             tr!("Unlock")
@@ -705,33 +741,76 @@ fn fill(event: On<FillCell>, state: Res<State>, skins: Res<Skins>, mut commands:
         44.,
         true,
     );
-    commands.entity(lock).try_insert(HoverText(if gem.locked {
-        tr!("Locked. Click to unlock the gem.").into()
-    } else {
-        tr!("Click to lock the gem.").into()
-    }));
-    let text = group(
+    commands
+        .entity(lock)
+        .try_insert(HoverText(if gem.locked {
+            tr!("Locked. Click to unlock the gem.").into()
+        } else {
+            tr!("Click to lock the gem.").into()
+        }))
+        .entry::<Node>()
+        .and_modify(|mut node| {
+            node.position_type = PositionType::Absolute;
+            node.left = px(4.);
+            node.top = px(4.);
+            // A longer word makes the button wider.
+            node.width = auto();
+            node.min_width = px(44.);
+            node.padding = px(3.).horizontal();
+        });
+    if gem.vessel {
+        let line = label(&mut commands, &skins, frame, tr!("In vessel"), Some(DIM));
+        commands.entity(line).try_insert((
+            Pickable::IGNORE,
+            Node {
+                position_type: PositionType::Absolute,
+                right: px(4.),
+                top: px(4.),
+                max_width: px(56.),
+                ..default()
+            },
+        ));
+    }
+    let row = group(
         &mut commands,
-        row,
+        frame,
         Node {
+            width: percent(100.),
             flex_grow: 1.,
-            flex_basis: px(0.),
-            min_width: px(0.),
-            flex_direction: FlexDirection::Column,
-            row_gap: px(2.),
+            min_height: px(0.),
+            column_gap: px(5.),
+            justify_content: JustifyContent::Center,
+            align_items: AlignItems::End,
             ..default()
         },
     );
-    commands.entity(text).try_insert(Pickable::IGNORE);
-    for modifier in wording::modifiers(gem) {
-        let name = wording::modifier_name(panel, modifier);
-        let line = label(&mut commands, &skins, text, name, None);
-        commands.entity(line).try_insert(Pickable::IGNORE);
-    }
-    if gem.vessel {
-        let line = label(&mut commands, &skins, text, tr!("In vessel"), Some(DIM));
-        commands.entity(line).try_insert(Pickable::IGNORE);
-    }
+    commands.entity(row).try_insert(Pickable::IGNORE);
+    let modifiers = wording::modifiers(gem);
+    let names: Vec<String> = modifiers
+        .iter()
+        .map(|modifier| wording::modifier_name(panel, *modifier))
+        .collect();
+    // The pictures of the mods stand for their names where every mod has one.
+    let icons: Option<Vec<_>> = modifiers
+        .into_iter()
+        .map(art::modifier)
+        .collect::<Option<Vec<_>>>()
+        .filter(|_| state.faces.is_some());
+    let hint = if let Some(icons) = icons {
+        for icon in icons {
+            picture(&mut commands, &skins, row, &art::optional(icon), 35.);
+        }
+        names.join("\n")
+    } else {
+        let line = label(&mut commands, &skins, row, names.join("\n"), None);
+        commands
+            .entity(line)
+            .try_insert((Pickable::IGNORE, TextLayout::justify(Justify::Center)))
+            .entry::<Node>()
+            .and_modify(|mut node| node.max_width = percent(100.));
+        String::new()
+    };
+    commands.entity(event.cell).try_insert(HoverText(hint));
 }
 
 fn chosen(event: On<ValueChange<usize>>, mut state: ResMut<State>) {

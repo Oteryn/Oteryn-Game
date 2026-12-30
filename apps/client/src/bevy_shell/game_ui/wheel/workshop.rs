@@ -7,6 +7,9 @@ use super::{
 };
 use bevy::ui_widgets::ValueChange;
 
+/// Five columns and six rows of mods, beside the scroll bar.
+const CELL: Vec2 = Vec2::new(119., 82.);
+
 const FILTERS: [&str; 8] = [
     "All Mods",
     "Basic Mods",
@@ -155,7 +158,7 @@ pub(super) fn build(commands: &mut Commands, draw: &Draw, page: Entity) -> View 
             width: percent(100.),
             height: px(20.),
             flex_shrink: 0.,
-            column_gap: px(10.),
+            column_gap: px(5.),
             align_items: AlignItems::Center,
             ..default()
         },
@@ -177,12 +180,13 @@ pub(super) fn build(commands: &mut Commands, draw: &Draw, page: Entity) -> View 
     commands.entity(field).observe(filtered);
     let holder = commands
         .spawn((
+            Name::new("wheel.mods"),
             oteryn_client_ui_bevy::frame(skins.inset.clone(), [1.; 4]),
             Node {
                 width: percent(100.),
                 flex_grow: 1.,
                 min_height: px(0.),
-                padding: px(2.).all(),
+                padding: px(1.).all(),
                 flex_direction: FlexDirection::Column,
                 ..default()
             },
@@ -194,7 +198,7 @@ pub(super) fn build(commands: &mut Commands, draw: &Draw, page: Entity) -> View 
         commands,
         holder,
         ListSpec {
-            cells: Cells::Tiles(Vec2::new(118., 82.)),
+            cells: Cells::Tiles(CELL),
             count: entries.len(),
             selected: position(&entries, filter.modifier),
             remember: None,
@@ -263,55 +267,75 @@ impl View {
     }
 }
 
+/// A circle of a grade and the line below it.
+const CIRCLE: f32 = 54.;
+const LINE: f32 = 49.;
+
+/// Puts a wrapped text in the middle of its column.
+fn centre(commands: &mut Commands, text: Entity) {
+    commands
+        .entity(text)
+        .try_insert(TextLayout::justify(Justify::Center))
+        .entry::<Node>()
+        .and_modify(|mut node| {
+            node.max_width = percent(100.);
+            node.align_self = AlignSelf::Center;
+        });
+}
+
 fn show_details(commands: &mut Commands, skins: &Skins, holder: Entity, details: &Details) {
-    label(commands, skins, holder, details.name.clone(), None);
+    let name = label(commands, skins, holder, details.name.clone(), None);
+    centre(commands, name);
     let area = scrolling(commands, holder);
-    // OTClient shows the best grade on top.
+    // The best grade is on top; a line leads from each circle to the one below it.
     for grade in (0_u8..4).rev() {
         let index = usize::from(grade);
         let active = grade == details.grade;
         let color = (!active).then_some(DIM);
-        let row = commands
-            .spawn((
-                Node {
-                    width: percent(100.),
-                    min_height: px(80.),
-                    flex_shrink: 0.,
-                    padding: px(6.).all(),
-                    column_gap: px(10.),
-                    align_items: AlignItems::Center,
-                    border: px(1.).all(),
-                    ..default()
-                },
-                BorderColor::all(if active { Color::WHITE } else { DIM }),
-                ChildOf(area),
-            ))
-            .id();
-        let name = group(
+        let row = group(
             commands,
-            row,
+            area,
             Node {
-                width: px(64.),
+                width: percent(100.),
+                min_height: px(if grade == 0 { CIRCLE } else { CIRCLE + LINE }),
                 flex_shrink: 0.,
-                flex_direction: FlexDirection::Column,
+                padding: UiRect::left(px(18.)),
+                align_items: AlignItems::FlexStart,
                 ..default()
             },
+        );
+        if grade > 0 {
+            commands.spawn((
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: px(18. + CIRCLE / 2. - 1.),
+                    top: px(CIRCLE),
+                    bottom: px(0.),
+                    width: px(2.),
+                    ..default()
+                },
+                BackgroundColor(DIM),
+                ChildOf(row),
+            ));
+        }
+        // Without the picture of the circle the number of the grade stands in its place.
+        let number = Picture::Letters(
+            wording::GRADES[index].into(),
+            if active { Color::WHITE } else { DIM },
         );
         let circle = parts::picture(
             commands,
             skins,
-            name,
-            &art::optional(art::CIRCLES[index]),
-            54.,
+            row,
+            &Picture::Local(art::CIRCLES[index], Box::new(number)),
+            CIRCLE,
         );
         if let Some(icon) = art::modifier(details.modifier) {
             let [_, _, side, _] = icon.cell.unwrap_or_default();
             let side = side as f32;
-            let at = ((54. - side) / 2.).floor();
+            let at = ((CIRCLE - side) / 2.).floor();
             art::put(commands, skins, circle, icon, [at, at, side]);
         }
-        let caption = lfmt!("Grade {}", wording::GRADES[index]);
-        label(commands, skins, name, caption, color);
         let text = group(
             commands,
             row,
@@ -319,12 +343,17 @@ fn show_details(commands: &mut Commands, skins: &Skins, holder: Entity, details:
                 flex_grow: 1.,
                 flex_basis: px(0.),
                 min_width: px(0.),
+                min_height: px(CIRCLE),
                 flex_direction: FlexDirection::Column,
+                justify_content: JustifyContent::Center,
                 ..default()
             },
         );
-        for line in &details.effects[index] {
-            label(commands, skins, text, line.clone(), color);
+        let mut lines = vec![lfmt!("Grade {}", wording::GRADES[index])];
+        lines.extend(details.effects[index].iter().cloned());
+        for line in lines {
+            let line = label(commands, skins, text, line, color);
+            centre(commands, line);
         }
     }
     let Some(cost) = &details.cost else {
@@ -335,7 +364,7 @@ fn show_details(commands: &mut Commands, skins: &Skins, holder: Entity, details:
         holder,
         Node {
             width: percent(100.),
-            height: px(24.),
+            height: px(20.),
             flex_shrink: 0.,
             column_gap: px(12.),
             align_items: AlignItems::Center,
@@ -388,14 +417,18 @@ fn fill(event: On<FillCell>, state: Res<State>, skins: Res<Skins>, mut commands:
     let Some(modifier) = shown(panel, &state.shop).get(event.index).copied() else {
         return;
     };
-    let column = commands
+    let frame = commands
         .spawn((
+            oteryn_client_ui_bevy::frame(skins.inset.clone(), [1.; 4]),
             Node {
-                width: percent(100.),
-                height: percent(100.),
+                width: px(CELL.x - 5.),
+                height: px(CELL.y - 5.),
+                margin: px(1.).all(),
                 padding: px(4.).all(),
                 flex_direction: FlexDirection::Column,
                 justify_content: JustifyContent::SpaceBetween,
+                align_items: AlignItems::Center,
+                flex_shrink: 0.,
                 overflow: Overflow::clip(),
                 ..default()
             },
@@ -403,6 +436,7 @@ fn fill(event: On<FillCell>, state: Res<State>, skins: Res<Skins>, mut commands:
             ChildOf(event.cell),
         ))
         .id();
+    let name = wording::modifier_name(panel, modifier);
     let grade = wording::GRADES[usize::from(wording::active_grade(panel, modifier))];
     let count = holding(panel, modifier).count();
     let foot = if count > 0 {
@@ -410,25 +444,30 @@ fn fill(event: On<FillCell>, state: Res<State>, skins: Res<Skins>, mut commands:
     } else {
         lfmt!("Grade {grade}", grade = grade)
     };
-    for (text, color) in [
-        (wording::modifier_name(panel, modifier), None),
-        (foot, Some(DIM)),
-    ] {
-        let line = label(&mut commands, &skins, column, text, color);
-        commands.entity(line).try_insert(Pickable::IGNORE);
-    }
-    if let Some(icon) = art::modifier(modifier) {
+    // The picture of the mod stands for its name in the middle of the cell.
+    let icon = art::modifier(modifier).filter(|_| state.faces.is_some());
+    let hint = if let Some(icon) = icon {
         let [_, _, side, _] = icon.cell.unwrap_or_default();
         let side = side as f32;
-        // At the right end of the last line; the cell is 118 wide and 82 high.
+        let middle = ((CELL - 5. - side) / 2.).floor();
         art::put(
             &mut commands,
             &skins,
-            column,
+            frame,
             icon,
-            [114. - side, 78. - side, side],
+            [middle.x, middle.y, side],
         );
-    }
+        // Keeps the line below at the bottom.
+        group(&mut commands, frame, Node::default());
+        name
+    } else {
+        let line = label(&mut commands, &skins, frame, name, None);
+        centre(&mut commands, line);
+        String::new()
+    };
+    let line = label(&mut commands, &skins, frame, foot, Some(DIM));
+    centre(&mut commands, line);
+    commands.entity(event.cell).try_insert(HoverText(hint));
 }
 
 fn chosen(event: On<ValueChange<usize>>, mut state: ResMut<State>) {

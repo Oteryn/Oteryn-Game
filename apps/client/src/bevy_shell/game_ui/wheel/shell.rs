@@ -1,6 +1,6 @@
 //! The frame of the window: the tabs, the line with the server's word and the footer.
 use super::{
-    parts::{HoverText, TabsSpec, tabs},
+    parts::{HoverText, TabsSpec, picture as picture_of, tabs},
     *,
 };
 use crate::bevy_shell::local_art::controls::ButtonArt;
@@ -21,6 +21,9 @@ const COPY: ButtonArt = ButtonArt::new(
 );
 /// OTClient's `mainPanel`.
 const MAIN: Vec2 = Vec2::new(968., 522.);
+/// The height of the row of tabs and the width of one of the three.
+const TABS: f32 = 36.;
+const TAB: f32 = 322.;
 pub(super) const DIM: Color = Color::srgb_u8(112, 112, 112);
 pub(super) const SHORT: Color = Color::srgb_u8(211, 60, 60);
 
@@ -86,6 +89,7 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins) -> Window {
         .id();
     let panel = commands
         .spawn((
+            Name::new("wheel.window"),
             crate::bevy_shell::window_drag::DraggableDialog,
             crate::bevy_shell::game_ui::install::dialog_frame(skins.frame.clone()),
             Node {
@@ -96,11 +100,10 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins) -> Window {
                 padding: UiRect {
                     left: px(16.),
                     right: px(16.),
-                    top: px(24.),
-                    bottom: px(9.),
+                    top: px(29.),
+                    bottom: px(16.),
                 },
                 flex_direction: FlexDirection::Column,
-                row_gap: px(3.),
                 ..default()
             },
             ChildOf(root),
@@ -112,8 +115,8 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins) -> Window {
         oteryn_client_ui::tr!("Wheel of Destiny"),
         skins.font.clone(),
     );
-    let row = |commands: &mut Commands, height: f32| {
-        group(
+    let row = |commands: &mut Commands, name: &'static str, height: f32| {
+        let row = group(
             commands,
             panel,
             Node {
@@ -123,16 +126,20 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins) -> Window {
                 align_items: AlignItems::Center,
                 ..default()
             },
-        )
+        );
+        commands.entity(row).try_insert(Name::new(name));
+        row
     };
-    let tabs = row(commands, 34.);
+    let tabs = row(commands, "wheel.tabs", TABS);
     // A window made smaller by the player scrolls its main area.
     let main = commands
         .spawn((
+            Name::new("wheel.page"),
             bevy::ui_widgets::ScrollArea,
             Node {
                 width: percent(100.),
                 height: px(MAIN.y),
+                margin: UiRect::top(px(5.)),
                 min_height: px(0.),
                 overflow: Overflow::scroll(),
                 ..default()
@@ -140,8 +147,8 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins) -> Window {
             ChildOf(panel),
         ))
         .id();
-    let status = row(commands, 16.);
-    let footer = row(commands, 20.);
+    let status = row(commands, "wheel.status", 17.);
+    let footer = row(commands, "wheel.footer", 20.);
     let funds = group(
         commands,
         footer,
@@ -232,18 +239,29 @@ impl Window {
         let bar = self.tabs.entity;
         self.tabs.show(commands, state.tab, |commands, tab| {
             let entries = [
-                (art::optional(art::WHEEL_TAB), tr!("Wheel of Destiny")),
-                (art::optional(art::GEMS_TAB), tr!("Gem Atelier")),
-                (art::optional(art::WORKSHOP_TAB), tr!("Fragment Workshop")),
-            ];
+                tr!("Wheel of Destiny"),
+                tr!("Gem Atelier"),
+                tr!("Fragment Workshop"),
+            ]
+            .map(|caption| (Picture::None, caption));
             let spec = TabsSpec {
                 selected: *tab,
-                width: 319.,
-                height: 34.,
+                width: TAB,
+                height: TABS,
                 icon: 32.,
             };
-            let bar = tabs(commands, skins, bar, &entries, spec);
-            commands.entity(bar).observe(opened);
+            let row = tabs(commands, skins, bar, &entries, spec);
+            commands
+                .entity(row)
+                .observe(opened)
+                .entry::<Node>()
+                .and_modify(|mut node| node.column_gap = px(1.));
+            // The pictures stand at the left end, so each caption stays in the middle of its tab.
+            let mut left = 3.;
+            for picture in [art::WHEEL_TAB, art::GEMS_TAB, art::WORKSHOP_TAB] {
+                art::put(commands, skins, bar, picture, [left, 2., 32.]);
+                left += TAB + 1.;
+            }
         });
         let fits = matches!(
             (&self.body, state.tab),
@@ -281,18 +299,24 @@ impl Window {
             retry: panel.retry.is_some() && panel.pending.is_none(),
         };
         self.status.show(commands, next, |commands, status| {
-            let text = label(commands, skins, line, status.text.clone(), None);
-            commands
-                .entity(text)
-                .try_insert(TextLayout::no_wrap())
-                .entry::<Node>()
-                .and_modify(|mut node| {
-                    node.flex_grow = 1.;
-                    node.min_width = px(0.);
-                    node.overflow = Overflow::clip();
-                });
+            if !status.text.is_empty() {
+                let text = label(commands, skins, line, status.text.clone(), None);
+                commands
+                    .entity(text)
+                    .try_insert((
+                        TextLayout::no_wrap(),
+                        HoverText(status.text.clone()),
+                        Pickable::default(),
+                    ))
+                    .entry::<Node>()
+                    .and_modify(|mut node| {
+                        node.min_width = px(0.);
+                        node.margin = UiRect::right(px(5.));
+                        node.overflow = Overflow::clip();
+                    });
+            }
             if status.retry {
-                button(
+                let retry = button(
                     commands,
                     skins,
                     line,
@@ -301,7 +325,30 @@ impl Window {
                     64.,
                     true,
                 );
+                commands
+                    .entity(retry)
+                    .entry::<Node>()
+                    .and_modify(|mut node| {
+                        node.height = px(17.);
+                        node.margin = UiRect::right(px(5.));
+                    });
             }
+            // The groove above the footer goes on where the server's word ends.
+            commands.spawn((
+                Name::new("wheel.separator"),
+                crate::bevy_shell::local_art::skin::Dress::Groove,
+                Node {
+                    flex_grow: 1.,
+                    height: px(2.),
+                    align_self: AlignSelf::FlexStart,
+                    margin: UiRect::top(px(5.)),
+                    border: UiRect::bottom(px(1.)),
+                    ..default()
+                },
+                BorderColor::all(DIM),
+                BackgroundColor(Color::srgb_u8(31, 31, 31)),
+                ChildOf(line),
+            ));
         });
         self.footer(commands, draw);
     }
@@ -351,15 +398,25 @@ impl Window {
                         ChildOf(funds),
                     ))
                     .id();
-                let name_line = art::priced(commands, skins, field, picture);
-                label(commands, skins, name_line, name, Some(DIM));
+                label(commands, skins, field, name, Some(DIM));
+                // The amount ends at the right, before its picture.
+                let line = group(
+                    commands,
+                    field,
+                    Node {
+                        align_items: AlignItems::Center,
+                        column_gap: px(2.),
+                        ..default()
+                    },
+                );
                 label(
                     commands,
                     skins,
-                    field,
+                    line,
                     amount.map_or("-".into(), wording::grouped),
                     None,
                 );
+                picture_of(commands, skins, line, &art::optional(picture), 12.);
             }
             let copy = button(
                 commands,

@@ -8,6 +8,7 @@ mod round;
 mod shell;
 #[cfg(test)]
 mod tests;
+mod vessels;
 mod wording;
 mod workshop;
 use super::{

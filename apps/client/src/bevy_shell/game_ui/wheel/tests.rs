@@ -25,6 +25,8 @@ mod batch17_atelier;
 mod batch26_workshop;
 #[path = "tests/confirmed_saves.rs"]
 mod confirmed_saves;
+#[path = "tests/layout.rs"]
+mod layout;
 #[path = "tests/reshape.rs"]
 mod reshape;
 #[path = "tests/window_clicks.rs"]
