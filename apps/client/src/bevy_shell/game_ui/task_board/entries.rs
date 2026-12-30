@@ -94,6 +94,7 @@ fn bounty_card(
         rarity: Some((offer.grade, !rarity.is_empty())),
         known: !bestiary.is_empty(),
         reward: None,
+        talisman: false,
     }
 }
 
@@ -221,21 +222,13 @@ fn weekly_entries(rows: &mut Vec<Entry>, panel: &TaskBoardPanel) {
         return;
     };
     let w = &r.weekly;
-    let head = lfmt!(
-        "Week {} | Difficulty {} | Multiplier {}",
-        r.period,
-        w.difficulty,
-        w.multiplier
-    );
-    entry(rows, head, None);
-    let rewards = lfmt!(
-        "Kill XP: {} | Delivery XP: {} | Pending points: {} | Soulseals: {}",
-        w.kill_experience,
-        w.delivery_experience,
-        w.pending_points,
-        w.pending_soulseals
-    );
-    entry(rows, rewards, None);
+    // The board asks for the difficulty first.
+    if !w.started {
+        for (level, (name, _)) in (0..).zip(model::DIFFICULTIES) {
+            let text = lfmt!("Start weekly: {}", tr(name));
+            place(rows, Place::Choice, text, Some(Kind::Start(level)));
+        }
+    }
     if !w.kills.is_empty() {
         place(rows, Place::Heading, tr!("Kill Tasks"), None);
     }
@@ -275,10 +268,14 @@ fn weekly_entries(rows: &mut Vec<Entry>, panel: &TaskBoardPanel) {
         place(rows, Place::Heading, tr!("Delivery Tasks"), None);
     }
     for (slot, task) in (0..).zip(&w.deliveries) {
-        let mut lines: Vec<Line> = vec![lfmt!("{}/{} items", task.current, task.required).into()];
+        let count = lfmt!("{}/{} items", task.current, task.required);
+        let mut lines: Vec<Line> = vec![if task.delivered {
+            Line::marked(count, Mark::before(pictures::CHECK))
+        } else {
+            count.into()
+        }];
         if task.delivered {
-            let check = Mark::before(pictures::CHECK);
-            lines.push(Line::marked(tr!("Delivered"), check));
+            lines.push(tr!("Delivered").into());
         }
         // Without the shared item numbers the reply names a donor item, which has no picture here.
         let appearance = panel
@@ -314,22 +311,34 @@ fn weekly_entries(rows: &mut Vec<Entry>, panel: &TaskBoardPanel) {
                 (panel.daily_bounty_selected && task.item != 0).then_some(task.item);
         }
     }
-    if !w.started {
-        for (level, (name, _)) in (0..).zip(model::DIFFICULTIES) {
-            let text = lfmt!("Start weekly: {}", tr(name));
-            place(rows, Place::Choice, text, Some(Kind::Start(level)));
-        }
-    }
+    // What the week has earned stands below its tasks.
+    let head = lfmt!(
+        "Week {} | Difficulty {} | Multiplier {}",
+        r.period,
+        w.difficulty,
+        w.multiplier
+    );
+    place(rows, Place::Setup, head, None);
+    let rewards = lfmt!(
+        "Kill XP: {} | Delivery XP: {} | Pending points: {} | Soulseals: {}",
+        w.kill_experience,
+        w.delivery_experience,
+        w.pending_points,
+        w.pending_soulseals
+    );
+    place(rows, Place::Setup, rewards, None);
     if let Some(results) = &r.weekly_results {
         entry(rows, weekly_results::summary(results), None);
     }
 }
 
 fn talisman_entries(rows: &mut Vec<Entry>, r: &model::task_board::full::Reply) {
-    entry(rows, lfmt!("Bounty points: {}", r.bounty_points), None);
-    mark(rows, Mark::after(pictures::BOUNTY_POINTS));
+    place(rows, Place::Talisman, tr!("Bounty Talisman"), None);
     let seller = tr!("Jewellers sell Bounty Talismans for 5,000 gold.");
-    entry(rows, seller, None);
+    place(rows, Place::Talisman, seller, None);
+    let points = lfmt!("Bounty points: {}", r.bounty_points);
+    place(rows, Place::Talisman, points, None);
+    mark(rows, Mark::after(pictures::BOUNTY_POINTS));
     let names = [
         ("Damage", tr!("Damage")),
         ("Life leech", tr!("Life leech")),
@@ -349,6 +358,7 @@ fn talisman_entries(rows: &mut Vec<Entry>, r: &model::task_board::full::Reply) {
                 lfmt!("Bonus: {}", bonus).into(),
             ],
             button: open.then(|| lfmt!("Upgrade ({} bounty points)", value.next_cost)),
+            talisman: true,
             ..default()
         };
         let text = format!(
@@ -413,9 +423,11 @@ fn entries(panel: &TaskBoardPanel, tab: Tab, confirm: bool) -> Vec<Entry> {
         return rows;
     };
     match tab {
-        Tab::Bounty => bounty_entries(&mut rows, panel, confirm),
+        Tab::Bounty => {
+            bounty_entries(&mut rows, panel, confirm);
+            talisman_entries(&mut rows, r);
+        }
         Tab::Weekly => weekly_entries(&mut rows, panel),
-        Tab::Talisman => talisman_entries(&mut rows, r),
         Tab::Shop => shop_entries(&mut rows, r),
         Tab::Preferences | Tab::Soulseals => {}
     }

@@ -55,9 +55,10 @@ fn bounties_and_rewards_show_the_pictures_of_their_state() -> Result<(), Box<dyn
         write(folder.path(), art)?;
     }
     let (mut app, _commands, _outbox) = board(folder.path())?;
-    assert_eq!(counts(&mut app), [3, 1, 1, 1, 1, 3, 0, 0]);
+    // The points stand on the three bounties, over the talisman and in the footer.
+    assert_eq!(counts(&mut app), [3, 1, 1, 1, 1, 5, 0, 0]);
     extra_click(&mut app, |kind| matches!(kind, Kind::Tab(Tab::Shop)))?;
-    assert_eq!(counts(&mut app), [0, 0, 0, 0, 0, 0, 1, 1]);
+    assert_eq!(counts(&mut app), [0, 0, 0, 0, 0, 1, 1, 1]);
     Ok(())
 }
 

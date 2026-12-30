@@ -459,11 +459,10 @@ fn taskboard_soulseal_panel_reviews_cost_then_enters_exact_authorized_fight()
     Ok(())
 }
 #[test]
-fn taskboard_talisman_tab_shows_jeweller_and_sends_upgrade()
+fn taskboard_talisman_panel_shows_jeweller_and_sends_upgrade()
 -> Result<(), Box<dyn std::error::Error>> {
     use crate::combat_input::PlayCommand;
     let (mut app, mut commands, outbox) = extra_fixture(panel())?;
-    extra_click(&mut app, |kind| matches!(kind, Kind::Tab(Tab::Talisman)))?;
     let shown = |app: &mut App| -> Vec<String> {
         app.world_mut()
             .query::<&Text>()

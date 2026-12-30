@@ -23,7 +23,7 @@ fn field(app: &mut App) -> Option<Entity> {
 fn enter_is_yes_and_escape_is_no_in_the_shop_question() -> TestResult {
     scenario(|| {
         let mut live = open(SIZES[0], &board())?;
-        press_exactly(&mut live, "Shop")?;
+        press_exactly(&mut live, "Hunting Task Shop")?;
         press(&mut live, "Shop 2 — Feral Trapper (Addon 1)")?;
         live.shows("Confirm purchase of Feral Trapper (Addon 1)")?;
         live.client.player_key(PlayerKey::ESCAPE)?;
@@ -143,10 +143,12 @@ fn a_delivery_shows_the_name_of_its_item_and_opens_its_page() -> TestResult {
                 _ => None,
             },
         );
-        played.until("the board", |app| button_captioned(app, "Weekly").is_some())?;
+        played.until("the board", |app| {
+            button_captioned(app, "Weekly Tasks").is_some()
+        })?;
         played
             .client
-            .option_press("Weekly", |app| button_captioned(app, "Weekly"))?;
+            .option_press("Weekly Tasks", |app| button_captioned(app, "Weekly Tasks"))?;
         let named = |app: &mut App| {
             let shown = card_reads(app, "brown mushroom: 0/2", &["brown mushroom", "0/2 items"]);
             let card = cards(app, |name| name == "brown mushroom: 0/2");

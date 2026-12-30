@@ -283,7 +283,7 @@ fn the_second_bounty_is_taken_and_its_reward_claimed_when_done() -> TestResult {
                 !live.says("Claim reward") && !live.says("cyclops: 75"),
                 "the bounty that was claimed"
             );
-            press_exactly(&mut live, "Shop")?;
+            press_exactly(&mut live, "Hunting Task Shop")?;
             live.shows("Points: 250000 | Bounty points: 52 | Soulseals: 60")?;
         }
         Ok(())
@@ -296,7 +296,7 @@ fn an_outfit_is_bought_for_the_points_the_server_reports() -> TestResult {
         for size in SIZES {
             let mut reply = board();
             let mut live = open(size, &reply)?;
-            press_exactly(&mut live, "Shop")?;
+            press_exactly(&mut live, "Hunting Task Shop")?;
             live.shows("Points: 250000 | Bounty points: 40 | Soulseals: 60")?;
 
             // Cancelled: the next command must be another one.
@@ -352,7 +352,6 @@ fn the_second_talisman_path_is_upgraded_until_the_points_run_out() -> TestResult
     scenario(|| {
         let mut reply = board();
         let mut live = open(SIZES[0], &reply)?;
-        press_exactly(&mut live, "Bounty Talisman")?;
         shows_card(
             &mut live,
             "Talisman 2 (Life leech): level 2, bonus 3.50%, next cost 29",

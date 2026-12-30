@@ -35,7 +35,6 @@ enum Tab {
     Bounty,
     Weekly,
     Shop,
-    Talisman,
     Preferences,
     Soulseals,
 }
@@ -329,8 +328,7 @@ fn project(
     for feedback in feedback.into_iter().chain(market) {
         widget(&mut commands, &skins, panes.footer, &state, feedback, None);
     }
-    let ready = !panel.pending && panel.selected;
-    layout::footer(&mut commands, &skins, panes.footer, &state, ready);
+    layout::footer(&mut commands, &skins, panes.footer, &state, panel);
 }
 fn widget(
     commands: &mut Commands,

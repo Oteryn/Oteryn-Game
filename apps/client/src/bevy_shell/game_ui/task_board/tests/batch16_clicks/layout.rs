@@ -83,14 +83,7 @@ fn the_board_has_a_tab_strip_cards_in_rows_and_a_footer_with_close() -> TestResu
                 assert!(right.max.x <= page.max.x, "{size:?} a card over the edge");
             }
 
-            let tabs = [
-                "Bounty Tasks",
-                "Weekly",
-                "Shop",
-                "Bounty Talisman",
-                "Preferred / unwanted",
-                "Soulseals",
-            ];
+            let tabs = ["Bounty Tasks", "Weekly Tasks", "Hunting Task Shop"];
             let mut before: Option<Rect> = None;
             for name in tabs {
                 let tab = captioned(&mut live, name)?;
@@ -109,12 +102,16 @@ fn the_board_has_a_tab_strip_cards_in_rows_and_a_footer_with_close() -> TestResu
                 "{size:?} the page over the footer"
             );
             assert!(inside(footer, close) && inside(footer, refresh), "{size:?}");
+            for page in ["Preferred / unwanted", "Soulseals"] {
+                let button = captioned(&mut live, page)?;
+                assert!(inside(footer, button), "{size:?} {page}");
+            }
             assert!(
                 (footer.max.x - close.max.x).abs() < 2.,
                 "{size:?} Close at the right"
             );
 
-            press_exactly(&mut live, "Weekly")?;
+            press_exactly(&mut live, "Weekly Tasks")?;
             live.client.wait("the weekly page", |app| {
                 app.world().resource::<State>().tab == Tab::Weekly
             })?;
@@ -141,7 +138,13 @@ fn a_polish_player_reads_and_uses_the_board_in_polish() -> TestResult {
                 live.client.wait("the shop", |app| {
                     app.world().resource::<State>().tab == Tab::Shop
                 })?;
-                for english in ["Bounty Tasks", "Select task", "Shop", "Refresh", "Close"] {
+                for english in [
+                    "Bounty Tasks",
+                    "Select task",
+                    "Hunting Task Shop",
+                    "Refresh",
+                    "Close",
+                ] {
                     assert!(!live.says(english), "{size:?} {english}");
                 }
                 press_exactly(&mut live, "Zamknij")?;
@@ -187,7 +190,7 @@ fn the_board_has_the_sizes_of_the_original() -> TestResult {
             assert!((window.max.y - footer.max.y - 16.).abs() <= 1., "{size:?}");
             let setup = live.measures("task_board.setup", 948., 58.)?;
             let offers = live.measures("task_board.offers", 948., 271.)?;
-            assert!((offers.min.y - setup.max.y - 10.).abs() <= 1., "{size:?}");
+            assert!((offers.min.y - setup.max.y - 15.).abs() <= 1., "{size:?}");
             let mut edge = offers.min.x + 20.;
             for name in [
                 "rotworm: 0/50 | Ordinary | Available",
@@ -198,9 +201,15 @@ fn the_board_has_the_sizes_of_the_original() -> TestResult {
                 assert!((card.min.x - edge).abs() <= 1., "{size:?} {name}");
                 edge = card.max.x + 10.;
             }
+            let talisman = live.measures("task_board.talisman", 948., 122.)?;
+            assert!(
+                (talisman.min.y - offers.max.y - 15.).abs() <= 1.,
+                "{size:?}"
+            );
+            assert!(talisman.max.y <= page.max.y, "{size:?} without scrolling");
             live.texts_fit("task_board.window")?;
 
-            press_exactly(&mut live, "Weekly")?;
+            press_exactly(&mut live, "Weekly Tasks")?;
             live.shows("Kill Tasks")?;
             live.measures("task_board.tasks", 465., 347.)?;
             let kill = live.part("rotworm: 3/50")?;
@@ -211,7 +220,7 @@ fn the_board_has_the_sizes_of_the_original() -> TestResult {
             assert!((delivery.min.x - kill.min.x).abs() >= 480., "{size:?}");
             live.texts_fit("task_board.window")?;
 
-            press_exactly(&mut live, "Shop")?;
+            press_exactly(&mut live, "Hunting Task Shop")?;
             live.shows("Points: 250000 | Bounty points: 40 | Soulseals: 60")?;
             let mut offers = Vec::new();
             for start in ["Shop 1", "Shop 2", "Shop 3"] {

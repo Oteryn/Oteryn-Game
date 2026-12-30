@@ -1,6 +1,10 @@
 //! The parts of the Task Board window after OTClient's `main_taskboard.html`: a strip of tabs,
 //! one scrolled page of framed cards, and a footer.
 use super::*;
+use crate::bevy_shell::{
+    game_ui::parts::{HoverText, exact},
+    gameplay_dialogs::popup::context_caption,
+};
 use bevy::ui::{Checked, InteractionDisabled};
 
 /// One framed offer, task or reward; its `Entry` keeps the action of the button.
@@ -17,6 +21,8 @@ pub(super) struct Card {
     pub known: bool,
     /// The kind of a shop reward.
     pub reward: Option<u8>,
+    /// A path of the talisman, which has its own panel under the bounties.
+    pub talisman: bool,
 }
 /// One line of a card.
 pub(super) struct Line {
@@ -54,6 +60,8 @@ pub(super) enum Place {
     Card(Card),
     /// The caption of a framed panel that takes the cards after it.
     Heading,
+    /// A text over the paths of the talisman.
+    Talisman,
 }
 #[derive(Clone, Copy, PartialEq)]
 enum Group {
@@ -63,12 +71,17 @@ enum Group {
     Offers,
     /// The tasks of one of the two weekly panels.
     Tasks,
+    /// The texts over the paths of the talisman and the paths themselves.
+    TalismanTexts,
+    TalismanPaths,
 }
 impl Place {
     fn group(&self, tab: Tab) -> Option<Group> {
         match self {
             Self::Line | Self::Heading => None,
             Self::Setup => Some(Group::Setup),
+            Self::Talisman => Some(Group::TalismanTexts),
+            Self::Card(card) if card.talisman => Some(Group::TalismanPaths),
             Self::Card(_) if tab == Tab::Bounty => Some(Group::Offers),
             Self::Card(_) if tab == Tab::Weekly => Some(Group::Tasks),
             Self::Choice | Self::Card(_) => Some(Group::Grid),
@@ -98,6 +111,9 @@ const OFFER_HEIGHT: f32 = 146.;
 /// One of the two weekly panels, and a task in its three columns.
 const TASKS: [f32; 2] = [465., 347.];
 const TASK: [f32; 2] = [144., 100.];
+/// The least height of the talisman's panel and the width of one of its four paths.
+const TALISMAN: f32 = 122.;
+const PATH: f32 = 224.;
 
 pub(super) fn panes(commands: &mut Commands, skins: &Skins) -> Panes {
     let root = commands
@@ -215,21 +231,18 @@ pub(super) fn tabs(commands: &mut Commands, skins: &Skins, strip: Entity, state:
         (
             tr!("Bounty Tasks"),
             Tab::Bounty,
-            Some("images/taskboard/icon-bountytasks.png"),
+            "images/taskboard/icon-bountytasks.png",
         ),
         (
-            tr!("Weekly"),
+            context_caption("Weekly Tasks", "Zadania tygodniowe"),
             Tab::Weekly,
-            Some("images/taskboard/icon-weeklytasks.png"),
+            "images/taskboard/icon-weeklytasks.png",
         ),
         (
-            tr!("Shop"),
+            context_caption("Hunting Task Shop", "Sklep"),
             Tab::Shop,
-            Some("images/taskboard/icon-huntingtaskshop.png"),
+            "images/taskboard/icon-huntingtaskshop.png",
         ),
-        (tr!("Bounty Talisman"), Tab::Talisman, None),
-        (tr!("Preferred / unwanted"), Tab::Preferences, None),
-        (tr!("Soulseals"), Tab::Soulseals, None),
     ] {
         let entity = widget(commands, skins, strip, state, name, Some(Kind::Tab(tab)));
         commands.entity(entity).try_insert(Node {
@@ -247,33 +260,75 @@ pub(super) fn tabs(commands: &mut Commands, skins: &Skins, strip: Entity, state:
         if tab == state.tab {
             commands.entity(entity).try_insert(Checked);
         }
-        if let Some(file) = file {
-            let icon = Picture::Local(LocalPicture::whole(file, 32, 32), Box::default());
-            let icon = picture(commands, skins, entity, &icon, 32.);
-            commands.entity(entity).insert_children(0, &[icon]);
-        }
+        // The picture stands at the left end, the caption stays in the middle.
+        let icon = Picture::Local(LocalPicture::whole(file, 32, 32), Box::default());
+        let icon = picture(commands, skins, entity, &icon, 32.);
+        commands
+            .entity(icon)
+            .entry::<Node>()
+            .and_modify(|mut node| {
+                node.position_type = PositionType::Absolute;
+                node.left = px(10.);
+            });
     }
 }
 
-/// The buttons under the page: the board's own on the left and Close on the right.
+/// The points of the player at the left, the board's own buttons and Close at the right.
 pub(super) fn footer(
     commands: &mut Commands,
     skins: &Skins,
     parent: Entity,
     state: &State,
-    ready: bool,
+    panel: &TaskBoardPanel,
 ) {
     let bar = commands
         .spawn((
             Footer,
             Node {
                 width: percent(100.),
-                column_gap: px(GAP),
+                column_gap: px(5.),
+                row_gap: px(4.),
+                flex_wrap: FlexWrap::Wrap,
                 ..default()
             },
             ChildOf(parent),
         ))
         .id();
+    if let Some(reply) = &panel.weekly {
+        for (amount, picture, name) in [
+            (
+                reply.bounty_points,
+                pictures::BOUNTY_POINTS,
+                context_caption("Bounty points", "Punkty zleceń"),
+            ),
+            (
+                reply.points,
+                pictures::TASK_POINTS,
+                context_caption("Hunting task points", "Punkty zadań"),
+            ),
+            (reply.soulseals, pictures::SOULSEALS, tr!("Soulseals")),
+        ] {
+            let field = commands
+                .spawn((
+                    source::frame(skins.inset.clone(), [1.; 4]),
+                    HoverText(name.to_owned()),
+                    Node {
+                        width: px(130.),
+                        height: px(20.),
+                        padding: px(4.).horizontal(),
+                        column_gap: px(2.),
+                        flex_shrink: 0.,
+                        justify_content: JustifyContent::FlexEnd,
+                        align_items: AlignItems::Center,
+                        ..default()
+                    },
+                    ChildOf(bar),
+                ))
+                .id();
+            widget(commands, skins, field, state, &amount.to_string(), None);
+            exact(commands, skins, field, picture);
+        }
+    }
     let store = Some(Kind::Store);
     let store = widget(commands, skins, bar, state, tr!("Task Store offers"), store);
     low(commands, store, 100.);
@@ -285,9 +340,20 @@ pub(super) fn footer(
         tr!("Refresh"),
         Some(Kind::Refresh),
     );
-    low(commands, refresh, 100.);
-    if !ready {
+    low(commands, refresh, 66.);
+    if panel.pending || !panel.selected {
         disable(commands, refresh);
+    }
+    // The pages of ours that the original has no tab for.
+    for (name, tab) in [
+        (tr!("Preferred / unwanted"), Tab::Preferences),
+        (tr!("Soulseals"), Tab::Soulseals),
+    ] {
+        let page = widget(commands, skins, bar, state, name, Some(Kind::Tab(tab)));
+        low(commands, page, 66.);
+        if tab == state.tab {
+            commands.entity(page).try_insert(Checked);
+        }
     }
     commands.spawn((
         Node {
@@ -376,11 +442,22 @@ fn group(commands: &mut Commands, skins: &Skins, page: Entity, kind: Group) -> E
         }
         Group::Offers => {
             node.justify_content = JustifyContent::Center;
+            node.margin = px(5.).top();
             Some("task_board.offers")
         }
         Group::Tasks => {
             node.column_gap = px(2.);
             node.row_gap = px(4.);
+            None
+        }
+        Group::TalismanTexts => {
+            node.justify_content = JustifyContent::Center;
+            node.column_gap = px(24.);
+            None
+        }
+        Group::TalismanPaths => {
+            node.justify_content = JustifyContent::SpaceBetween;
+            node.column_gap = px(0.);
             None
         }
         Group::Grid => None,
@@ -393,6 +470,73 @@ fn group(commands: &mut Commands, skins: &Skins, page: Entity, kind: Group) -> E
         commands
             .entity(entity)
             .try_insert((source::frame(skins.inset.clone(), [1.; 4]), Name::new(name)));
+    }
+    entity
+}
+
+/// The framed panel of the talisman below the bounties.
+fn talisman_panel(commands: &mut Commands, skins: &Skins, page: Entity) -> Entity {
+    commands
+        .spawn((
+            Name::new("task_board.talisman"),
+            source::frame(skins.inset.clone(), [1.; 4]),
+            Node {
+                width: percent(100.),
+                min_height: px(TALISMAN),
+                margin: px(5.).top(),
+                padding: UiRect::axes(px(GAP), px(4.)),
+                flex_direction: FlexDirection::Column,
+                flex_shrink: 0.,
+                row_gap: px(8.),
+                ..default()
+            },
+            ChildOf(page),
+        ))
+        .id()
+}
+
+/// One path of the talisman: its picture and texts, and the button of the next level below.
+fn path_card(
+    commands: &mut Commands,
+    skins: &Skins,
+    parent: Entity,
+    state: &State,
+    (card, action): (&Card, Option<Kind>),
+) -> Entity {
+    let entity = commands
+        .spawn((
+            Node {
+                width: px(PATH),
+                padding: px(5.).horizontal(),
+                border: px(1.).left(),
+                flex_direction: FlexDirection::Column,
+                row_gap: px(5.),
+                flex_shrink: 0.,
+                ..default()
+            },
+            BorderColor::all(Color::srgb_u8(33, 33, 33)),
+            ChildOf(parent),
+        ))
+        .id();
+    let body = offer_line(commands, entity);
+    picture(commands, skins, body, &card.picture, 32.);
+    let texts = offer_texts(commands, body);
+    commands
+        .entity(texts)
+        .entry::<Node>()
+        .and_modify(|mut node| node.row_gap = px(1.));
+    widget(commands, skins, texts, state, &card.title, None);
+    for line in &card.lines {
+        card_line(commands, skins, texts, state, line);
+    }
+    if let Some(caption) = &card.button {
+        let enabled = action.is_some();
+        let action = action.unwrap_or(Kind::Cancel);
+        let button = widget(commands, skins, entity, state, caption, Some(action));
+        low(commands, button, 108.);
+        if !enabled {
+            disable(commands, button);
+        }
     }
     entity
 }
@@ -456,6 +600,7 @@ pub(super) fn rows(
     let ready = panel.selected && !panel.pending;
     let mut open: Option<(Group, Entity)> = None;
     let mut line: Option<Entity> = None;
+    let mut talisman: Option<Entity> = None;
     for mut row in rows {
         if let Some(id) = row.delivery_market
             && let Some(name) = state.names.get(&id)
@@ -474,14 +619,25 @@ pub(super) fn rows(
         }
         open = row.place.group(state.tab).map(|kind| match open {
             Some((shown, entity)) if shown == kind => (kind, entity),
-            _ => (kind, group(commands, skins, page, kind)),
+            _ => {
+                let home = if matches!(kind, Group::TalismanTexts | Group::TalismanPaths) {
+                    *talisman.get_or_insert_with(|| talisman_panel(commands, skins, page))
+                } else {
+                    page
+                };
+                (kind, group(commands, skins, home, kind))
+            }
         });
         let parent = open.map_or(page, |(_, entity)| entity);
         let action = row.action.filter(|_| ready);
         let enabled = action.is_some();
         let entity = match &row.place {
             Place::Card(card) => {
-                let entity = framed_card(commands, skins, parent, state, (card, action));
+                let entity = if card.talisman {
+                    path_card(commands, skins, parent, state, (card, action))
+                } else {
+                    framed_card(commands, skins, parent, state, (card, action))
+                };
                 commands.entity(entity).try_insert(Name::new(row.text));
                 entity
             }
@@ -531,10 +687,11 @@ fn framed_card(
 ) -> Entity {
     let bounty = state.tab == Tab::Bounty;
     let shop = state.tab == Tab::Shop;
+    let weekly = state.tab == Tab::Weekly;
     let ([width, height], padding, edge) = match state.tab {
         Tab::Bounty => ([WIDE_CARD, BOUNTY_HEIGHT], GAP, 66.),
         Tab::Shop => ([WIDE_CARD, OFFER_HEIGHT], GAP, 64.),
-        Tab::Weekly => (TASK, 8., 32.),
+        Tab::Weekly => (TASK, 5., 66.),
         _ => ([CARD, 0.], 8., 32.),
     };
     let entity = commands
@@ -570,7 +727,8 @@ fn framed_card(
             .entry::<Node>()
             .and_modify(|mut node| node.min_height = px(30.));
     }
-    let body = if shop {
+    // An offer and a weekly task have their texts beside the picture.
+    let body = if shop || weekly {
         offer_line(commands, entity)
     } else {
         entity
@@ -579,7 +737,7 @@ fn framed_card(
         let shown = (&card.picture, card.known);
         pictures::creature(commands, skins, body, shown, edge);
     }
-    let column = if shop {
+    let column = if shop || weekly {
         offer_texts(commands, body)
     } else {
         entity
@@ -596,7 +754,7 @@ fn framed_card(
                 flex_grow: 1.,
                 ..default()
             },
-            ChildOf(entity),
+            ChildOf(if weekly { column } else { entity }),
         ));
         let row = if shop {
             let row = offer_line(commands, entity);
@@ -611,13 +769,23 @@ fn framed_card(
                 });
             row
         } else {
-            entity
+            column
         };
         let enabled = action.is_some();
         let action = action.unwrap_or(Kind::Cancel);
         let button = widget(commands, skins, row, state, caption, Some(action));
         if shop {
             low(commands, button, 64.);
+        }
+        if weekly {
+            low(commands, button, 0.);
+            commands
+                .entity(button)
+                .entry::<Node>()
+                .and_modify(|mut node| {
+                    node.width = percent(100.);
+                    node.padding = UiRect::ZERO;
+                });
         }
         if bounty {
             commands
