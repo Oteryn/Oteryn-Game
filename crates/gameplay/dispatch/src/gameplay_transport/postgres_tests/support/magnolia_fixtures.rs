@@ -191,24 +191,36 @@ pub(super) async fn finish(
         let health = runtime
             .live_creature_health(boss)
             .ok_or("living princess")?;
-        runtime
-            .borrow_exact_actor_commit_at(owner.owner_now().get() / 1000)
-            .commit_swing_damage_for_bound_attacker(
-                boss,
-                player,
-                CommandRef::new(
-                    admitted.game_session_id,
-                    CommandId::new(7442).map_err(debug)?,
-                ),
-                1,
-                OwnerDamageCommand {
-                    target: BOSS.as_bytes(),
-                    occurrence: admitted.game_session_id.as_bytes(),
-                    binding: b"magnolia-first-life",
-                    damage: i64::try_from(health)?,
-                },
-            )
-            .map_err(debug)?;
+        let yellow = health * 31 / 100;
+        let red = health * 30 / 100;
+        for (ordinal, damage, expected) in [
+            (1, health - yellow, yellow),
+            (2, yellow - red, health),
+            (2, yellow - red, health),
+            (3, health, health),
+        ] {
+            let damage = i64::try_from(damage)?;
+            runtime
+                .borrow_exact_actor_commit_at(owner.owner_now().get() / 1000)
+                .commit_swing_damage_for_bound_attacker(
+                    boss,
+                    player,
+                    CommandRef::new(
+                        admitted.game_session_id,
+                        CommandId::new(7442).map_err(debug)?,
+                    ),
+                    ordinal,
+                    OwnerDamageCommand {
+                        target: BOSS.as_bytes(),
+                        occurrence: admitted.game_session_id.as_bytes(),
+                        binding: b"magnolia-first-life",
+                        damage,
+                    },
+                )
+                .map_err(debug)?;
+            assert_eq!(runtime.live_creature_health(boss), Some(expected));
+            assert_eq!(runtime.moonsnow_revival_due(boss), ordinal != 1);
+        }
         assert_eq!(runtime.live_creature_health(boss), Some(52_000));
         assert!(runtime.moonsnow_revival_due(boss));
         health
@@ -217,7 +229,7 @@ pub(super) async fn finish(
     assert_eq!(
         track().await?,
         17,
-        "the first lethal cannot advance the quest"
+        "neither the revival nor a lethal hit before the burst can advance the quest"
     );
     owner.drain_quest_encounter_deadlines().await;
     assert!(!owner.runtime.lock().await.moonsnow_revival_due(boss));
