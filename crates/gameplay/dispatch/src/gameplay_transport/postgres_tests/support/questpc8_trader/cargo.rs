@@ -158,6 +158,14 @@ pub(super) async fn invalidate(
             );
             assert_eq!(at(owner, a).await?, TEMPLE);
             assert_eq!(carried(h, 25718).await?, 0);
+            let cargo: (i32, i32) = sqlx::query_as(
+                "SELECT cardinality(m.timed_cargo),cardinality(s.timed_cargo)
+                 FROM game_mail_operations m CROSS JOIN game_temple_scroll_uses s
+                 WHERE s.timed_cargo @> m.timed_cargo",
+            )
+            .fetch_one(&h.pool)
+            .await?;
+            assert_eq!(cargo, (1, 2));
         }
         let npc = visit(owner, a, RASHID_NPC_KEY).await?;
         owner.refresh_quest_session(a.game_session_id, false).await;
