@@ -424,5 +424,51 @@ async fn play(
     );
     assert_eq!(stage(h, bewitched::FAVOUR).await?, Some(favour - cost));
     assert_eq!(carried(h, item).await?, before + i64::from(grant.count));
+    // Unspent favour carries over. Fund both kits so only the annual limit
+    // can refuse the second colour.
+    let kit = |keyword: &str| {
+        rewards
+            .iter()
+            .find(|c| c.quest == quest.quest && c.keywords.iter().any(|k| k == keyword))
+            .ok_or("Minzy kit")
+    };
+    let black = kit("black raven kit")?;
+    let grey = kit("grey raven kit")?;
+    let oteryn_gameplay_quests::quest::reward_callbacks::StateMutation::Add { value } =
+        black.state_ops[0].effect
+    else {
+        return Err("kit cost".into());
+    };
+    let mut prior = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *prior)
+        .await?;
+    sqlx::query("UPDATE game_character_quest_tracks SET value=$1 WHERE track_key=$2")
+        .bind(-value * 2)
+        .bind(bewitched::FAVOUR)
+        .execute(&mut *prior)
+        .await?;
+    prior.commit().await?;
+    owner.refresh_quest_session(session, false).await;
+    assert_eq!(
+        talk(owner, a, npc, 39703, &black.keywords[0]).await?,
+        black.reply
+    );
+    for command in [39704, 39705] {
+        assert_eq!(
+            super::classic_quests_fixtures::talk_expecting(
+                owner,
+                a,
+                npc,
+                command,
+                &grey.keywords[0],
+                oteryn_protocol_oteryn::npc_service::NpcIntentDisposition::Rejected
+            )
+            .await?,
+            grey.failure_reply
+        );
+        assert_eq!(stage(h, bewitched::FAVOUR).await?, Some(-value));
+        assert_eq!(stage(h, &grey.state_ops[1].track).await?, None);
+    }
     Ok(())
 }
