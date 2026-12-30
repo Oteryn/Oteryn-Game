@@ -680,8 +680,10 @@ pub(super) async fn consume(
         return Ok(false);
     };
     // The Quest writer returned any exact immutable receipt before this fresh
-    // participant. Legacy repeated-seal counters cannot bypass distinct targets.
-    if oteryn_gameplay_quests::quest::ice_seal_paint::historical_only(&callback.key) {
+    // participant. Retired routes must refuse before inspecting or debiting inputs.
+    if callback.effects.historical_only
+        || oteryn_gameplay_quests::quest::ice_seal_paint::historical_only(&callback.key)
+    {
         return Ok(false);
     }
     let crate::foundation::RuntimeScopeRefV1::Channel {
