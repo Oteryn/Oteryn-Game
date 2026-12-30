@@ -459,6 +459,7 @@ async fn skulls(
 ) -> TestResult {
     relocate(owner, admitted, pos(32563, 31958, -1)).await?;
     let before = carried(owner, admitted, h).await?;
+    // Crystal movement_sacrifice_skulls.lua and data/items/items.xml:37-40.
     let check_fields =
         |owner: &ComposedFreshAdmission<'_, '_, '_>, expected: usize| -> TestResult {
             let map = owner.bundle_map().ok_or("altar map")?;
@@ -513,7 +514,10 @@ async fn skulls(
         encode_step_intent(StepDirection::North),
     )
     .await?;
-    assert_eq!(decode_step_result(&replay).map_err(debug)?, StepDisposition::Moved);
+    assert_eq!(
+        decode_step_result(&replay).map_err(debug)?,
+        StepDisposition::Moved
+    );
     assert_eq!(tower::at(owner, admitted).await?, pos(32479, 31923, -7));
     assert_eq!(
         track(h, "oteryn:quest-progress/first_paradox_access").await?,
