@@ -501,14 +501,17 @@ impl Hunt<'_> {
         client: &mut DevClientSession,
         (entity, handle): (WorldSpatialEntity, ItemHandle),
     ) -> TestResult<Corpse> {
-        let mut used = client.use_item(handle).await?;
-        if used.disposition == UseDisposition::TooFar {
+        let limit = Duration::from_secs(5);
+        let (mut used, mut disposition, _) =
+            character_prep::use_item_unless_busy(client, handle, limit).await?;
+        if disposition == UseDisposition::TooFar {
             // The target can die a tile away from the chasing player: step beside its corpse.
             let at = tile(entity.position)?;
             travel(client, self.world, move |cell| nearby(cell, at)).await?;
-            used = client.use_item(handle).await?;
+            (used, disposition, _) =
+                character_prep::use_item_unless_busy(client, handle, limit).await?;
         }
-        if used.status != CommandStatus::Accepted || used.disposition != UseDisposition::Committed {
+        if used.status != CommandStatus::Accepted || disposition != UseDisposition::Committed {
             return Err(format!("corpse USE reply={used:?};corpse={entity:?}").into());
         }
         settle(client, |client| {

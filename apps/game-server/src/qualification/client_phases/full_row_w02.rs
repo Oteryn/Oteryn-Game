@@ -19,7 +19,7 @@ use oteryn_dev_client::DevClientSession;
 use oteryn_protocol_oteryn::boss_encounter as wire;
 
 pub(super) const BOSS: &str = "oteryn:boss.faceless_bane";
-const CREATURE: &str = "oteryn:creature.faceless_bane";
+pub(super) const CREATURE: &str = "oteryn:creature.faceless_bane";
 const LEVERS: &[TilePos] = &[
     TilePos {
         x: 33638,
@@ -212,7 +212,7 @@ async fn journey(
         )
         .into());
     }
-    let progress = nested_entry(&after, 4, BOSS)?
+    let progress = nested_entry(&after, 4, CREATURE)?
         .ok_or("step-4-participation:observed=no-target-progress;need=positive-kill-progress")?;
     if varint_field(&progress, 2)?.is_none_or(|count| count == 0) {
         return Err(
@@ -220,7 +220,7 @@ async fn journey(
         );
     }
     let chest = command(&mut client, wire::COMMAND_TYPE_BOSS_REWARD_OPEN, &[]).await?;
-    let settled_reward = nested_entry(&chest.payload, 2, BOSS)?;
+    let settled_reward = nested_entry(&chest.payload, 2, CREATURE)?;
     let reward_count = settled_reward
         .as_ref()
         .map(|entry| varint_field(entry, 5))
@@ -263,7 +263,7 @@ async fn journey(
     let durable = cooldowns(&mut fresh).await?;
     let durable_chest = command(&mut fresh, wire::COMMAND_TYPE_BOSS_REWARD_OPEN, &[]).await?;
     let durable_cooldown = nested_entry(&durable, 2, BOSS)?;
-    let durable_reward = nested_entry(&durable_chest.payload, 2, BOSS)?;
+    let durable_reward = nested_entry(&durable_chest.payload, 2, CREATURE)?;
     if durable_cooldown.as_ref() != Some(&settled_cooldown)
         || durable_chest.status != CommandStatus::Accepted
         || durable_reward.as_ref() != Some(&settled_reward)
