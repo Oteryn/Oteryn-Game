@@ -23,7 +23,7 @@ use oteryn_client_runtime::cui3::{
     },
 };
 
-const CAPABILITIES: [u32; 4] = [
+pub(super) const CAPABILITIES: [u32; 4] = [
     CAPABILITY_REFUSAL_DETAIL_V1,
     CAPABILITY_STORE_V1,
     CAPABILITY_HOME_V1,
@@ -130,6 +130,11 @@ fn page(products: Vec<Product>) -> TestResult<Vec<u8>> {
 
 /// The home asks for the recent offers and then for its pictures.
 fn home(live: &mut Live) -> TestResult {
+    home_in(live, "Recently Added", "750 coins")
+}
+
+/// The home with its heading and the price in the player's language.
+pub(super) fn home_in(live: &mut Live, heading: &str, price: &str) -> TestResult {
     let recent = query("featured", "")?;
     let id = live.asks_for("the recent offers", COMMAND_TYPE_RECENT, &recent)?;
     live.server.accept(id, &page(vec![skull()])?)?;
@@ -144,9 +149,9 @@ fn home(live: &mut Live) -> TestResult {
     };
     let banners = banners.encode().map_err(|error| format!("{error:?}"))?;
     live.server.accept(id, &banners)?;
-    live.shows("Recently Added")?;
+    live.shows(heading)?;
     live.shows("Corpsefire Skull")?;
-    live.shows("750 coins")
+    live.shows(price)
 }
 
 fn press(live: &mut Live, caption: &str) -> TestResult {

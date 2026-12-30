@@ -1,6 +1,7 @@
 //! Inviting a player from the world menu, then the server's accept, in the whole client.
 use super::*;
 use crate::bevy_shell::click_harness::{Client, SIZES, TestResult, actor, scenario, show_actors};
+use crate::bevy_shell::game_ui::hud_panes::{Side, SidebarArrow};
 use oteryn_client_runtime::{
     party::{PartyResponse, party},
     party_skull,
@@ -76,7 +77,7 @@ fn shield(app: &mut App) -> Option<Entity> {
         .map(|(entity, ..)| entity)
 }
 
-/// Party and battle lists share one sidebar column, so this runs in the larger window only.
+/// The party and the battle list are both read in full, so this runs in the larger window only.
 #[test]
 fn an_invited_player_who_accepts_gets_a_member_row_and_a_shield() -> TestResult {
     scenario(|| {
@@ -87,6 +88,16 @@ fn an_invited_player_who_accepts_gets_a_member_row_and_a_shield() -> TestResult 
             show_actors(owner, vec![partner])?;
             outbox.battle_publish(None, Some(7), std::slice::from_ref(&partner));
             Ok(())
+        })?;
+        // The opened party list would minimise the battle list below it in one full sidebar.
+        client.click("the arrow for a second sidebar", |app| {
+            let world = app.world_mut();
+            world
+                .query::<(Entity, &SidebarArrow)>()
+                .iter(world)
+                .find_map(|(entity, arrow)| {
+                    (arrow.side == Side::Right && arrow.add).then_some(entity)
+                })
         })?;
         // The client learns that the player is in no party yet.
         client.link()?.open_party();

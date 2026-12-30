@@ -121,7 +121,8 @@ pub(super) fn setup(commands: &mut Commands, sans: &Handle<Font>) {
         .spawn((
             Dialog,
             GameModal,
-            GlobalZIndex(160),
+            // Over the sign-in's own message box, which can still be open under the news.
+            GlobalZIndex(161),
             Node {
                 justify_content: JustifyContent::Center,
                 align_items: AlignItems::Center,
