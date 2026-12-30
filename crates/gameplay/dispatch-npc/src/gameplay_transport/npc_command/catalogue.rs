@@ -561,7 +561,7 @@ pub(super) fn prepare<H: NpcHost>(
     };
     #[cfg(any(test, feature = "test-support"))]
     if context.2.ends_with("palimuth") {
-        eprintln!("DIAG plan={:?} level={} premium={} account={} coord={} track={:?}", plan.transition_key, eligibility.level, eligibility.premium_current, admission.host.session_account(command.game_session_id).is_some(), admission.premium_coordinator.is_some(), tracks.get("oteryn:quest-progress/quest/u8_4/in_service_of_yalahar/questline"));
+        eprintln!("DIAG plan={:?} level={} premium={} account={} coord={} track={:?}", plan.selected_rule_keys, eligibility.level, eligibility.premium_current, admission.host.session_account(command.game_session_id).is_some(), admission.premium_coordinator.is_some(), tracks.get("oteryn:quest-progress/quest/u8_4/in_service_of_yalahar/questline"));
     }
     let next = Conversation {
         context: context.clone(),
