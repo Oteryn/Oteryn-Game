@@ -29,6 +29,29 @@ use std::{sync::Arc, time::Instant};
 #[path = "support/questpc8_trader/cargo.rs"]
 mod cargo;
 
+#[path = "support/questpc8_trader/bargain.rs"]
+mod bargain;
+
+#[derive(PartialEq)]
+enum Journey {
+    Ordinary,
+    Cargo,
+    Bargain,
+}
+
+#[test]
+fn travelling_trader_retries_wrong_sword_prices() -> TestResult {
+    super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(
+        "trader-bargain",
+        256 << 20,
+        || {
+            quest_npc_scenario(schedule()[0], Some(100), true, 16, |owner, a, h| {
+                Box::pin(play(owner, a, h, Journey::Bargain))
+            })
+        },
+    )
+}
+
 #[test]
 fn travelling_trader_refuses_transported_cheese() -> TestResult {
     super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(
@@ -36,7 +59,7 @@ fn travelling_trader_refuses_transported_cheese() -> TestResult {
         256 << 20,
         || {
             quest_npc_scenario(schedule()[0], Some(100), true, 16, |owner, a, h| {
-                Box::pin(play(owner, a, h, true))
+                Box::pin(play(owner, a, h, Journey::Cargo))
             })
         },
     )
@@ -53,7 +76,7 @@ fn travelling_trader_door_journey() -> TestResult {
     let result =
         super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(NAME, 256 << 20, || {
             quest_npc_scenario(schedule()[0], Some(100), true, 16, |owner, a, h| {
-                Box::pin(play(owner, a, h, false))
+                Box::pin(play(owner, a, h, Journey::Ordinary))
             })
         });
     eprintln!(
@@ -231,8 +254,9 @@ async fn play(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     a: &mut AdmittedSession,
     h: &Harness,
-    transport: bool,
+    journey: Journey,
 ) -> TestResult {
+    let transport = journey == Journey::Cargo;
     let door = world::callback("outlaw-camp-door")?;
     let parcel = world::callback("authored-trader-package")?;
     let track = &parcel.storage[0].track;
@@ -309,6 +333,9 @@ async fn play(
                 UseDisposition::Committed
             );
         }
+        if journey == Journey::Bargain && day == 4 {
+            bargain::retry(owner, a, h, track).await?;
+        }
         let purchase: Option<(&str, &[&str])> = match day {
             2 => Some(("oteryn:npc.miraia", &["scarab cheese", "yes"])),
             3 => Some(("oteryn:npc.briasol", &["fine vase", "yes"])),
@@ -359,6 +386,8 @@ async fn play(
     .await?;
     if transport {
         assert_eq!(fees, [100, 100, 100, 250, 1000]);
+    } else if journey == Journey::Bargain {
+        assert_eq!(fees, [100, 250, 300, 300, 1000, 1000]);
     } else {
         assert_eq!(fees, [100, 250, 1000]);
     }
