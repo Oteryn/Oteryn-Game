@@ -56,22 +56,6 @@ pub(super) async fn journey(
     admitted: &mut AdmittedSession,
     h: &Harness,
 ) -> TestResult {
-    use super::classic_quests_fixtures::install_published;
-    let (bytes, _) = super::qc_pinned_world::artifact()?;
-    let npcs = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?.npcs;
-    drop(bytes);
-    let [sven, dankwart] =
-        install_published(owner, admitted, ["oteryn:npc.sven", DANKWART], &npcs).await?;
-    journey_with_npcs(owner, admitted, h, sven, dankwart).await
-}
-
-pub(super) async fn journey_with_npcs(
-    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
-    admitted: &mut AdmittedSession,
-    h: &Harness,
-    sven: oteryn_protocol_oteryn::world_spatial_entities::EntityRef,
-    dankwart: oteryn_protocol_oteryn::world_spatial_entities::EntityRef,
-) -> TestResult {
     let (bytes, _) = super::qc_pinned_world::artifact()?;
     let npcs = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?.npcs;
     drop(bytes);
