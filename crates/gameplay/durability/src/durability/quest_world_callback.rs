@@ -1179,13 +1179,20 @@ async fn consume_inputs(
              JOIN game_item_instances i ON i.item_instance_id=c.item \
              WHERE i.world_id=encode($2,'hex')::uuid AND i.lifecycle=1 \
              AND i.definition_family='Item' AND i.definition_production_key=ANY($3::text[]) \
-             AND i.quantity >= $4 AND ($5::bytea IS NULL OR i.item_instance_id=encode($5,'hex')::uuid) ORDER BY i.item_instance_id LIMIT 1 FOR UPDATE OF i",
+             AND i.quantity >= $4 AND ($5::bytea IS NULL OR i.item_instance_id=encode($5,'hex')::uuid)
+             AND (i.definition_production_key<>$6 OR EXISTS(
+                  SELECT 1 FROM game_spell_item_temporal_schedules t
+                  WHERE t.item_instance_id=i.item_instance_id
+                    AND t.definition_production_key=i.definition_production_key
+                    AND t.expires_at_unix_ms>floor(extract(epoch FROM statement_timestamp())*1000)::bigint))
+             ORDER BY i.item_instance_id LIMIT 1 FOR UPDATE OF i",
         )
         .bind(fence.character_id.as_bytes().as_slice())
         .bind(world_id.as_bytes().as_slice())
         .bind(&accepted)
         .bind(i64::from(required.count))
         .bind(context.selected_tool.as_ref().map(|tool| tool.source.to_vec()))
+        .bind(QUEST_ITEMS.timed_single_issue)
         .fetch_optional(&mut **tx)
         .await?;
         let Some(row) = row else { return Ok(false) };
