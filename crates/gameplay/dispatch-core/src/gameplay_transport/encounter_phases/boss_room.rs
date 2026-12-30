@@ -1,5 +1,7 @@
 //! Core part of `gameplay_transport::encounter_phases::boss_room`, moved unchanged from `oteryn-gameplay-dispatch`.
 
+mod step_hit;
+
 use super::grave_danger::Hit;
 use super::grave_danger::mix;
 use super::grave_danger::relocate;
@@ -128,6 +130,7 @@ pub struct LostItem {
 #[derive(Debug)]
 pub struct Timed {
     until_us: u64,
+    step_hit: Option<(PlayerHitKind, u32)>,
     pub at: Position,
     pub item: u16,
     /// The object that stood there before; `None` for an object that the fight dropped.
@@ -298,6 +301,7 @@ pub struct RoomFight {
     hall: [Position; 2],
     born: u64,
     timed: Vec<Timed>,
+    last_step_hit: BTreeMap<GameSessionId, u64>,
     /// Players on a door that still wait for their answer, and until when.
     asked: Vec<(GameSessionId, u64)>,
     pub calls: Vec<DoorCall>,
@@ -387,6 +391,7 @@ impl RoomFight {
             hall: [encounter.room_min, encounter.room_max],
             born: now_us,
             timed: Vec::new(),
+            last_step_hit: BTreeMap::new(),
             asked: Vec::new(),
             calls: Vec::new(),
             lost_items: Vec::new(),
@@ -2151,6 +2156,7 @@ impl RoomFight {
                         at,
                         item: *item,
                         before: None,
+                        step_hit: None,
                     });
                 }
             }
@@ -2159,6 +2165,7 @@ impl RoomFight {
                 from,
                 to,
                 for_ms,
+                step_hit,
             } => {
                 for at in self.places(turn, at, 1).into_iter().filter_map(tile_of) {
                     if !self.stands(turn.stage, at, *from) {
@@ -2171,6 +2178,9 @@ impl RoomFight {
                         at,
                         item: *to,
                         before: Some(*from),
+                        step_hit: step_hit.as_ref().map(|hit| {
+                            (PlayerHitKind::from_element(Some(&hit.kind)), hit.amount)
+                        }),
                     });
                 }
             }

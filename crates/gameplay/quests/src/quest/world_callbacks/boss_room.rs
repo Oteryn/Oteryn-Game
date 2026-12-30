@@ -436,6 +436,13 @@ pub struct BossMove {
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub struct StepHit {
+    pub kind: String,
+    pub amount: u32,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum BossAction {
     Spawn {
         creature: String,
@@ -634,6 +641,8 @@ pub enum BossAction {
         from: u16,
         to: u16,
         for_ms: [u32; 2],
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        step_hit: Option<StepHit>,
     },
     /// Take such an object away again.
     Take {
@@ -1297,8 +1306,13 @@ impl BossAction {
                 from,
                 to,
                 for_ms: [low, high],
+                step_hit,
             } => {
                 at.valid(known, here, in_room)
+                    && step_hit.as_ref().is_none_or(|hit| {
+                        *to != 0 && STRIKE_KINDS.contains(&hit.kind.as_str())
+                            && range(&[hit.amount; 2])
+                    })
                     && from != to
                     && low <= high
                     && (1_000..=MAX_LIMIT_MS).contains(low)
