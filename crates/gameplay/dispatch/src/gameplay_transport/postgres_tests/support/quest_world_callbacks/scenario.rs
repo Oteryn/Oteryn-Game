@@ -2890,6 +2890,7 @@ fn scenario_case(
             .map_err(debug)?;
         deps.runtime = tokio::sync::Mutex::new(runtime);
         let premium = if custom.is_some_and(|case| case.premium)
+            || last_creep
             || beregar_journey
             || beregar_foundation
             || foolish_basket
