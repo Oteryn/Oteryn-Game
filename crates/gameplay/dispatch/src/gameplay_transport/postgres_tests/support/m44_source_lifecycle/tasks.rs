@@ -132,7 +132,11 @@ pub(super) async fn exercise(
         .collect();
     choices.sort_unstable_by_key(|c| c.key.clone());
     clock::start(h).await?;
-    for (task, name, xp, gp) in [(1_i64, "milk", 800, 650), (2, "steak", 1800, 2250)] {
+    for (task, name, xp, gp) in [
+        (1_i64, "milk", 800, 650),
+        (2, "steak", 1800, 2250),
+        (3, "grave", 1100, 1000),
+    ] {
         let id = 50000 + u64::try_from(task)? * 1000;
         for (n, text) in [(id, "hi"), (id + 1, "mission")] {
             assert_eq!(talk(owner, a, npc, n, text).await?, Accepted);
@@ -156,10 +160,26 @@ pub(super) async fn exercise(
         match task {
             1 => fluids(owner, a, h, authority, 9, 1).await?,
             2 => super::uneasy_route::supply(owner, a, "oteryn:item.tibia.i10219", 9812).await?,
+            3 => {
+                visit(owner, a, 33138, 31276, 7).await?;
+                super::super::questpc8_authored_programmes_fixtures::step(
+                    owner,
+                    a,
+                    a.continuity.next_command_id,
+                    oteryn_protocol_oteryn::world_spatial::StepDirection::East,
+                )
+                .await?;
+                assert_eq!(stage(h, TASK).await?, Some(5));
+                visit(owner, a, 33155, 31298, 3).await?;
+            }
             _ => return Err("unhandled assignment".into()),
         }
         let mut last = id + 600;
-        for text in ["hi", "task", "yes"] {
+        let report = if task <= 2 { "yes" } else { "task" };
+        for text in ["hi", "task", "yes"]
+            .into_iter()
+            .take(if task <= 2 { 3 } else { 2 })
+        {
             last += 1;
             assert_eq!(talk(owner, a, npc, last, text).await?, Accepted);
         }
@@ -167,7 +187,7 @@ pub(super) async fn exercise(
         let saved = stage(h, LAST).await?.ok_or("missing cooldown")?;
         let after = (before.0 + xp, before.1 + gp);
         assert_eq!(balance(h).await?, after);
-        assert_eq!(talk(owner, a, npc, last, "yes").await?, Accepted);
+        assert_eq!(talk(owner, a, npc, last, report).await?, Accepted);
         assert_eq!(balance(h).await?, after);
         if task == 2 {
             assert_eq!(carried(h, 10219).await?, 0);
@@ -188,4 +208,19 @@ pub(super) async fn exercise(
         clock::project(h, now).await?;
     }
     Ok(())
+}
+
+async fn visit(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    a: &mut AdmittedSession,
+    x: u16,
+    y: u16,
+    z: i8,
+) -> TestResult {
+    super::super::questpc8_mystery_geometry_fixtures::arrive(
+        owner,
+        a,
+        crate::map::overlay::TilePos { x, y, floor: -z },
+    )
+    .await
 }

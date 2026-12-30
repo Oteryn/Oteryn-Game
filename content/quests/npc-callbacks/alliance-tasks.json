@@ -365,6 +365,113 @@
         "track": "oteryn:quest-progress/quest/u8_54/an_uneasy_alliance/tasks_completed",
         "maximum": 1000000000000
       }
+    },
+    {
+      "key": "oteryn:quest-reward/alliance-grave-start",
+      "quest": "oteryn:quest.an_uneasy_alliance_quest",
+      "npc": "oteryn:npc.curos",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 71,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/an_uneasy_alliance/questline",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 5,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/an_uneasy_alliance/daily_task",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 3
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Some time ago, we pursued the lizards through the mountains. Sadly, one of our youngest members led his troop into an ambush and was slain. ...",
+        "The survivors buried him, but only rarely someone of us manages to visit his grave to honour him. ...",
+        "You'll find his grave in the mountains north of here. His grave is in the western part of the mountains at the shore. Meditate on his grave about his failure to honour him."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/An_Uneasy_Alliance_Quest/Spoiler#Transcripts"
+      ],
+      "random_assignment": true,
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/an_uneasy_alliance/last_task",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 72000
+          },
+          "effect": {
+            "kind": "add",
+            "value": 0
+          }
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/alliance-grave",
+      "quest": "oteryn:quest.an_uneasy_alliance_quest",
+      "npc": "oteryn:npc.curos",
+      "keywords": [
+        "task"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/an_uneasy_alliance/questline",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 5,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/an_uneasy_alliance/daily_task",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 0
+        }
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i3035",
+        "count": 10,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Though I don't feel the contemplation of true meditation in you, I guess it's the best I can expect of a human. Here is a small reward for your efforts."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/An_Uneasy_Alliance_Quest/Spoiler#Transcripts"
+      ],
+      "experience": 1100,
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/an_uneasy_alliance/last_task",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 72000
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ],
+      "counter": {
+        "track": "oteryn:quest-progress/quest/u8_54/an_uneasy_alliance/tasks_completed",
+        "maximum": 1000000000000
+      }
     }
   ]
 }
