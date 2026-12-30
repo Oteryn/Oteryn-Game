@@ -65,9 +65,10 @@ fn a_tab_offers_its_own_actions_and_close_leaves_the_open_tab_alone() -> TestRes
                 client.menu_rows(),
                 [
                     "Mirror This Tab",
-                    "Clear Messages",
+                    "-",
                     "Save Messages",
                     "Save Messages As…",
+                    "Clear Messages",
                 ]
             );
             // The press outside closes the menu before the release.
@@ -78,7 +79,10 @@ fn a_tab_offers_its_own_actions_and_close_leaves_the_open_tab_alone() -> TestRes
 
             // Another tab has no log at hand; the right button does not open it.
             right_click(&mut client, &conversation("Baker"))?;
-            assert_eq!(client.menu_rows(), ["Close", "-", "Mirror This Tab"]);
+            assert_eq!(
+                client.menu_rows(),
+                ["Close", "Hide Server Messages", "-", "Mirror This Tab"]
+            );
             assert_eq!(client.link()?.chat_panel().console.current, None);
             client.choose("Close")?;
             let console = client.link()?.chat_panel().console;
@@ -141,9 +145,10 @@ fn a_line_offers_the_selection_and_the_own_private_channel() -> TestResult {
                 "Message to Ally",
                 "Ignore Ally",
                 "-",
-                "Copy Name",
-                "Copy Message",
                 "Select All",
+                "Copy Message",
+                "-",
+                "Copy Name",
                 "-",
                 "Communication Lists",
             ]

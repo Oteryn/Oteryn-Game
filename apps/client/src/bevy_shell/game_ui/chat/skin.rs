@@ -8,6 +8,16 @@ pub(super) struct ConsoleImage {
 }
 
 fn sprite(action: &Action, mode: Mode, down: bool) -> Option<(&'static str, Rect)> {
+    // The sheets of the voices are 18 pixels wide, with a pixel to spare on every side.
+    if matches!(action, Action::Mode) {
+        let key = match mode {
+            Mode::Yell => "console_yell",
+            Mode::Whisper => "console_whisper",
+            _ => "console_say",
+        };
+        let x = if down { 19. } else { 1. };
+        return Some((key, Rect::new(x, 1., x + 16., 17.)));
+    }
     let (key, side, y) = match action {
         Action::PreviousTab => ("console_flash_left", 18., 0.),
         Action::NextTab => ("console_flash_right", 18., 0.),
@@ -15,15 +25,6 @@ fn sprite(action: &Action, mode: Mode, down: bool) -> Option<(&'static str, Rect
         Action::Close => ("console_buttons", 16., 48.),
         Action::Link(widgets::ChatLink::IgnoreList) => ("console_buttons", 16., 32.),
         Action::Link(widgets::ChatLink::ServerMessages) => ("console_messages", 16., 0.),
-        Action::Mode => (
-            match mode {
-                Mode::Yell => "console_yell",
-                Mode::Whisper => "console_whisper",
-                _ => "console_say",
-            },
-            18.,
-            0.,
-        ),
         _ => return None,
     };
     let x = if down { side } else { 0. };
@@ -156,7 +157,7 @@ fn active_and_pressed_console_regions_match_the_sheet() {
     ] {
         assert_eq!(
             sprite(&Action::Mode, mode, true),
-            Some((key, Rect::new(18., 0., 36., 18.)))
+            Some((key, Rect::new(19., 1., 35., 17.)))
         );
     }
     assert!(sprite(&Action::ComposerMode, Mode::Say, false).is_none());

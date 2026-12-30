@@ -205,7 +205,7 @@ fn assert_docked(region: Vec2, zoom: f32) -> TestResult {
         (input.max.y + 3. - bounds.max.y).abs() < 0.5,
         "{input:?} in {bounds:?}"
     );
-    assert_eq!(input.height(), 18. * zoom);
+    assert_eq!(input.height(), 16. * zoom);
     let mode = single::<With<ChatModeButton>>(&mut app)?;
     let mode = rect(&app, mode)?;
     assert!(mode.max.x <= bounds.max.x + 0.5, "{mode:?} in {bounds:?}");
@@ -230,13 +230,13 @@ fn assert_docked(region: Vec2, zoom: f32) -> TestResult {
 }
 
 #[test]
-fn chat_tab_strip_leaves_two_pixels_between_adjacent_buttons() -> TestResult {
+fn chat_tabs_stand_side_by_side() -> TestResult {
     let mut app = app(Vec2::new(700., 300.), 1.)?;
     let strip = single::<With<Tabs>>(&mut app)?;
     let tabs = app.world().get::<Children>(strip).ok_or("tabs")?;
     let first = rect(&app, tabs[0])?;
     let second = rect(&app, tabs[1])?;
-    assert_eq!(second.min.x - first.max.x, 2.);
+    assert_eq!(second.min.x - first.max.x, 0.);
     Ok(())
 }
 
@@ -545,9 +545,9 @@ fn tab_row_follows_the_reference_button_order_and_split_mirrors_the_tab() -> Tes
             "tabs",
             ">",
             "x",
+            "chat.server-messages",
             "+",
             "chat.ignore-list",
-            "chat.server-messages",
             "chat.split",
         ]
     );

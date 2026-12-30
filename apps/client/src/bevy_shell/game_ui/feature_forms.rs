@@ -408,10 +408,10 @@ fn build_window(commands: &mut Commands, skin: &Skins, title: &str) -> (Entity, 
                 max_height: percent(94.),
                 padding: if communication {
                     UiRect {
-                        top: px(36.),
-                        bottom: px(16.),
-                        left: px(16.),
-                        right: px(19.),
+                        top: px(29.),
+                        bottom: px(15.),
+                        left: px(15.),
+                        right: px(15.),
                     }
                 } else {
                     UiRect {
@@ -433,33 +433,7 @@ fn build_window(commands: &mut Commands, skin: &Skins, title: &str) -> (Entity, 
     } else {
         title
     };
-    if communication {
-        let header = commands
-            .spawn((
-                source::DialogCaption,
-                Pickable::IGNORE,
-                BackgroundColor(Color::srgba_u8(0, 0, 0, 48)),
-                Node {
-                    position_type: PositionType::Absolute,
-                    left: px(3.),
-                    right: px(3.),
-                    top: px(2.),
-                    height: px(21.),
-                    justify_content: JustifyContent::Center,
-                    align_items: AlignItems::Center,
-                    ..default()
-                },
-            ))
-            .id();
-        let caption = commands
-            .spawn(source::text(title, source::font(skin.font.clone(), false)))
-            .try_insert(TextColor(Color::srgb_u8(201, 201, 201)))
-            .id();
-        commands.entity(header).add_child(caption);
-        commands.entity(panel).add_child(header);
-    } else {
-        source::dialog_caption(commands, panel, title, skin.font.clone());
-    }
+    source::dialog_caption(commands, panel, title, skin.font.clone());
     (root, panel)
 }
 

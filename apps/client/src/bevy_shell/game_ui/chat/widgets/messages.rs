@@ -31,7 +31,7 @@ pub(in crate::bevy_shell::game_ui::chat) fn message_row(
         font_size: bevy::text::FontSize::Px(font_size),
         ..source::font(skins.font.clone(), false)
     };
-    let line_height = LineHeight::RelativeToFont(14. / 11.);
+    let line_height = LineHeight::RelativeToFont(15. / 11.);
     // Each log entry already owns its layout row. Its final separator is
     // retained in row.text for copying, but would create a second empty line.
     let text = row.text.strip_suffix('\n').unwrap_or(&row.text);
@@ -56,7 +56,7 @@ pub(in crate::bevy_shell::game_ui::chat) fn message_row(
             Node {
                 width: percent(100.),
                 flex_shrink: 0.,
-                min_height: px(14.),
+                min_height: px(15.),
                 ..default()
             },
         ))
@@ -474,19 +474,6 @@ pub(super) fn message_menu(
             ),
             separator(),
         ]);
-        if report.selected && !report.pending {
-            actions.extend([
-                (
-                    Some(MessageAction::Report),
-                    format!("{} {name}", menu_text("Report", "Zgłoś")),
-                ),
-                separator(),
-            ]);
-        }
-        actions.push((
-            Some(MessageAction::CopyName),
-            menu_text("Copy Name", "Kopiuj nazwę").into(),
-        ));
     }
     // The selection can span several lines, with or without the clicked one.
     let lines = super::selection::text(&state.row_entities, |row| texts.get(row).ok());
@@ -495,22 +482,38 @@ pub(super) fn message_menu(
         text.editor().selected_text().map(str::to_owned)
     });
     let selection = selection.filter(|text| !text.is_empty());
+    actions.push((
+        Some(MessageAction::SelectAll),
+        menu_text("Select All", "Zaznacz wszystko").into(),
+    ));
     if selection.is_some() {
         actions.push((
             Some(MessageAction::CopySelection),
             menu_text("Copy", "Kopiuj").into(),
         ));
     }
-    actions.extend([
-        (
-            Some(MessageAction::Copy),
-            menu_text("Copy Message", "Kopiuj wiadomość").to_string(),
-        ),
-        (
-            Some(MessageAction::SelectAll),
-            menu_text("Select All", "Zaznacz wszystko").into(),
-        ),
-    ]);
+    actions.push((
+        Some(MessageAction::Copy),
+        menu_text("Copy Message", "Kopiuj wiadomość").into(),
+    ));
+    if let Some(name) = name {
+        if report.selected && !report.pending {
+            actions.extend([
+                separator(),
+                (
+                    Some(MessageAction::Report),
+                    format!("{} {name}", menu_text("Report", "Zgłoś")),
+                ),
+            ]);
+        }
+        actions.extend([
+            separator(),
+            (
+                Some(MessageAction::CopyName),
+                menu_text("Copy Name", "Kopiuj nazwę").into(),
+            ),
+        ]);
+    }
     // The lists take the name of the clicked speaker.
     if name.is_some() {
         actions.extend([

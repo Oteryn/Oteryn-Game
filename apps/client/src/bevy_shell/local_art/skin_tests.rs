@@ -317,3 +317,27 @@ fn a_chat_tab_shows_the_passive_and_the_active_picture() -> TestResult {
     }
     Ok(())
 }
+
+#[test]
+fn a_log_lies_on_the_repeated_stone_only_when_the_player_has_it() -> TestResult {
+    for present in [true, false] {
+        let folder = tempfile::tempdir()?;
+        if present {
+            write(folder.path(), STONE)?;
+        }
+        let mut app = app(folder.path());
+        let log = app.world_mut().spawn((Node::default(), Dress::Stone)).id();
+        app.update();
+        let image = app.world().get::<ImageNode>(log);
+        assert_eq!(image.is_some(), present);
+        assert!(image.is_none_or(|image| matches!(
+            image.image_mode,
+            bevy::ui::widget::NodeImageMode::Tiled {
+                tile_x: true,
+                tile_y: true,
+                stretch_value: 1.,
+            }
+        )));
+    }
+    Ok(())
+}

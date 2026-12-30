@@ -3,6 +3,7 @@ use bevy::input_focus::tab_navigation::TabGroup;
 use bevy::ui_widgets::{Activate, ScrollArea};
 
 const ROW: f32 = 16.;
+const FOOTER_BUTTON: f32 = 43.;
 const LIST_HEIGHT: f32 = super::super::otui::CHANNEL_SIZES[0];
 
 #[derive(Component)]
@@ -85,10 +86,10 @@ pub(super) fn setup(commands: &mut Commands, _root: Entity, skins: &Skins) {
                 max_width: percent(100.),
                 max_height: percent(100.),
                 padding: UiRect {
-                    top: px(36.),
-                    bottom: px(10.),
-                    left: px(16.),
-                    right: px(16.),
+                    top: px(29.),
+                    bottom: px(15.),
+                    left: px(15.),
+                    right: px(15.),
                 },
                 flex_direction: FlexDirection::Column,
                 ..default()
@@ -96,39 +97,19 @@ pub(super) fn setup(commands: &mut Commands, _root: Entity, skins: &Skins) {
         ))
         .id();
     commands.entity(overlay).add_child(panel);
-    let header = commands
-        .spawn((
-            source::DialogCaption,
-            Pickable::IGNORE,
-            BackgroundColor(Color::srgba_u8(0, 0, 0, 48)),
-            Node {
-                position_type: PositionType::Absolute,
-                left: px(3.),
-                right: px(3.),
-                top: px(2.),
-                height: px(21.),
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                ..default()
-            },
-        ))
-        .id();
-    let title = commands
-        .spawn(source::text(
-            label("Open Channel", "Otwórz kanał"),
-            source::font(skins.font.clone(), false),
-        ))
-        .try_insert(TextColor(Color::srgb_u8(201, 201, 201)))
-        .id();
-    commands.entity(header).add_child(title);
-    commands.entity(panel).add_child(header);
+    source::dialog_caption(
+        commands,
+        panel,
+        label("Open Channel", "Otwórz kanał"),
+        skins.font.clone(),
+    );
     let prompt = commands
         .spawn(source::text(
             label("Select a channel:", "Wybierz kanał:"),
             source::font(skins.font.clone(), false),
         ))
         .id();
-    // channelswindow.otui's 218 x 146 list includes its inset and scrollbar.
+    // The list of 218 x 146 includes its inset and scrollbar.
     let list = commands
         .spawn((
             Name::new("channels.list_frame"),
@@ -172,7 +153,7 @@ pub(super) fn setup(commands: &mut Commands, _root: Entity, skins: &Skins) {
                 source::font(skins.font.clone(), false),
             ),
             Node {
-                margin: UiRect::top(px(9.)),
+                margin: UiRect::top(px(11.)),
                 ..default()
             },
         ))
@@ -219,7 +200,7 @@ pub(super) fn setup(commands: &mut Commands, _root: Entity, skins: &Skins) {
             width: percent(100.),
             height: px(20.),
             flex_shrink: 0.,
-            column_gap: px(6.),
+            column_gap: px(10.),
             margin: UiRect::top(Val::Auto),
             justify_content: JustifyContent::End,
             ..default()
@@ -227,7 +208,7 @@ pub(super) fn setup(commands: &mut Commands, _root: Entity, skins: &Skins) {
         .id();
     let open = commands
         .spawn((
-            source::button(skins.buttons.clone(), super::super::otui::CHANNEL_SIZES[2]),
+            source::button(skins.buttons.clone(), FOOTER_BUTTON),
             Control {
                 action: Action::Conversation,
                 generation: 0,
@@ -246,7 +227,7 @@ pub(super) fn setup(commands: &mut Commands, _root: Entity, skins: &Skins) {
         commands,
         skins,
         label("Cancel", "Anuluj"),
-        64.,
+        FOOTER_BUTTON,
         Action::ChannelCancel,
         0,
     );

@@ -31,6 +31,7 @@ const SLIDER_THUMB: Art = Art::new(
     44,
     12,
 );
+const STONE: Art = Art::new("images/background.png", 96, 96);
 const SEPARATOR: Art = Art::new("images/context-menu-separator.png", 158, 2);
 const DARK_LINE: Art = Art::new("images/skin/classic/horizontal-line-dark.png", 96, 1);
 const BRIGHT_LINE: Art = Art::new("images/skin/classic/horizontal-line-bright.png", 96, 1);
@@ -133,6 +134,8 @@ pub(in crate::bevy_shell) enum Dress {
     Separator,
     /// A docked widget with its lower title bar.
     Widget,
+    /// The stone ground of a log, over its colour.
+    Stone,
     /// The groove between two parts of a window, two pixels high.
     Groove,
     /// The filled part of a progress bar; its background colour picks the picture.
@@ -374,6 +377,19 @@ fn marked(
                         .entity(entity)
                         .try_insert(stretched(picture))
                         .try_remove::<BackgroundGradient>();
+                }
+                continue;
+            }
+            Dress::Stone => {
+                if let Some(stone) = local.get(&mut images, STONE) {
+                    commands.entity(entity).try_insert(ImageNode {
+                        image_mode: bevy::ui::widget::NodeImageMode::Tiled {
+                            tile_x: true,
+                            tile_y: true,
+                            stretch_value: 1.,
+                        },
+                        ..ImageNode::new(stone)
+                    });
                 }
                 continue;
             }

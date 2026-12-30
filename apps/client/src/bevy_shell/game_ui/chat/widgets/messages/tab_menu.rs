@@ -10,6 +10,7 @@ pub(in super::super) enum TabAction {
     Close,
     Mirror,
     CloseMirror,
+    ServerMessages,
 }
 
 impl TabAction {
@@ -24,6 +25,9 @@ impl TabAction {
             }
             Self::Mirror => link.chat_console_mirror_tab(control.tab, control.channel.clone()),
             Self::CloseMirror => link.chat_console_mirror_close(),
+            Self::ServerMessages => {
+                let _ = link.utility_action(crate::play::UtilityAction::ToggleServerMessages);
+            }
         }
     }
 }
@@ -86,6 +90,15 @@ pub(in crate::bevy_shell::game_ui::chat) fn tab_menu(
                 Some(MessageAction::Tab(TabAction::Close)),
                 menu_text("Close", "Zamknij").to_owned(),
             ),
+            (
+                Some(MessageAction::Tab(TabAction::ServerMessages)),
+                if console.show_server_messages {
+                    menu_text("Hide Server Messages", "Ukryj wiadomości serwera")
+                } else {
+                    menu_text("Show Server Messages", "Pokaż wiadomości serwera")
+                }
+                .into(),
+            ),
             (None, String::new()),
         ]);
     }
@@ -109,17 +122,18 @@ pub(in crate::bevy_shell::game_ui::chat) fn tab_menu(
     let current = console.current == channel && console.tab == tab;
     if current {
         rows.extend([
-            (
-                Some(MessageAction::Clear),
-                menu_text("Clear Messages", "Wyczyść wiadomości").to_owned(),
-            ),
+            (None, String::new()),
             (
                 Some(MessageAction::Save),
-                menu_text("Save Messages", "Zapisz wiadomości").into(),
+                menu_text("Save Messages", "Zapisz wiadomości").to_owned(),
             ),
             (
                 Some(MessageAction::SaveAs),
                 menu_text("Save Messages As…", "Zapisz wiadomości jako…").into(),
+            ),
+            (
+                Some(MessageAction::Clear),
+                menu_text("Clear Messages", "Wyczyść wiadomości").into(),
             ),
         ]);
     }

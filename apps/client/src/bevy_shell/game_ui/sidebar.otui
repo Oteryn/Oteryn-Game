@@ -150,10 +150,10 @@ NewMainWindow
   size: 789 544
 NewMainWindow
   id: channels
-  size: 250 285
+  size: 248 288
 NewMainWindow
   id: communication
-  size: 515 410
+  size: 568 400
 NewMainWindow
   id: wheel
   size: 1000 645
@@ -321,5 +321,5 @@ Panel
     size: 16 16
   TextEdit
     id: consoleTextEdit
-    height: 18
+    height: 16
     margin-bottom: 3

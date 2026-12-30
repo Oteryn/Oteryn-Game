@@ -2,6 +2,8 @@ use super::*;
 // OTClient 4.2 console.otui overlays the 28px tab host on the frame.
 // Its buttons occupy 18px and the framed buffer starts at y = 20.
 pub(super) const BUFFER_GAP: f32 = 2.;
+/// The gap between the log and the input row.
+pub(super) const INPUT_TOP: f32 = 3.;
 pub(super) const INPUT_BOTTOM: f32 = super::super::otui::CHAT_INPUT_BOTTOM;
 const TOOL_SIZE: f32 = super::super::otui::CHAT_TOOL_SIZE;
 pub(super) const TAB_HEIGHT: f32 = super::super::otui::CHAT_TAB_HEIGHT;
@@ -9,13 +11,24 @@ pub(super) const TAB_WIDTH: f32 = super::super::otui::CHAT_TAB_WIDTH;
 pub(super) const TAB_BUTTON: f32 = super::super::otui::CHAT_TAB_BUTTON;
 const FLOAT_ROOM: f32 = 16.;
 pub(super) const INPUT_HEIGHT: f32 = super::super::otui::CHAT_INPUT_HEIGHT;
-pub(super) const INPUT_SPACING: f32 = 5.;
+pub(super) const INPUT_SPACING: f32 = 2.;
 pub(super) const CHAT_MODE_WIDTH: f32 = 64.;
+/// The log and the input row stand two pixels inside the frame of the chat.
+const SIDE: f32 = 2.;
+/// The middle colour of the stone under the log, for a player without the picture.
+const LOG: Color = Color::srgb_u8(70, 71, 71);
+/// The bright line around the log.
+const LOG_LINE: Color = Color::srgb_u8(114, 114, 114);
+/// The ground of the input and its sunk edge.
+pub(super) const INPUT_GROUND: Color = Color::srgb_u8(54, 54, 54);
+const INPUT_SHADE: Color = Color::srgb_u8(24, 24, 24);
+const INPUT_LIGHT: Color = Color::srgb_u8(116, 116, 116);
 use crate::bevy_shell::gameplay_dialogs::{
     art::{self, ArtSlot},
     popup,
     scale::{Module, Scaled, ScaledFont, ScaledMinWidth},
 };
+use crate::bevy_shell::local_art::skin::Dress;
 /// The chat module's scale tag for a node of `width` x `height` at 100% (0 = layout's).
 pub(super) fn chat_size(width: f32, height: f32) -> Scaled {
     Scaled {
@@ -62,6 +75,7 @@ pub(super) fn setup(
                 width: percent(100.),
                 height: percent(100.),
                 min_height: px(0.),
+                padding: UiRect::horizontal(px(SIDE)),
                 flex_direction: FlexDirection::Column,
                 ..default()
             },
@@ -73,7 +87,12 @@ pub(super) fn setup(
             TabRow,
             chat_size(0., TAB_HEIGHT),
             Node {
-                width: percent(100.),
+                // The scroll arrow lies over the frame, so the first tab starts 18 pixels in.
+                margin: UiRect {
+                    left: px(-2. * SIDE),
+                    right: px(-SIDE),
+                    ..default()
+                },
                 min_height: px(TAB_HEIGHT),
                 height: px(TAB_HEIGHT),
                 flex_shrink: 0.,
@@ -94,8 +113,6 @@ pub(super) fn setup(
                 min_width: px(0.),
                 height: px(TAB_HEIGHT),
                 overflow: Overflow::scroll_x(),
-                // ConsoleTabBar.tab-spacing in OTClient 4.2, distinct from button padding.
-                column_gap: px(2.),
                 ..default()
             },
         ))
@@ -141,32 +158,25 @@ pub(super) fn setup(
             })
         })
         .unwrap_or([close, channels, ignore_list]);
-    // Keep the extra Oteryn server-message toggle beside the channel utilities.
+    // Close and the server messages stand before the utilities that every tab has.
     commands.entity(tab_row).add_children(&[
         previous,
         tabs,
         next,
         first,
+        server_messages,
         second,
         third,
-        server_messages,
         split,
     ]);
-    for tool in [close, channels, ignore_list, server_messages, split] {
-        commands
-            .entity(tool)
-            .entry::<Node>()
-            .and_modify(|mut node| {
-                node.margin = UiRect::horizontal(px(1.));
-            });
-    }
     let history = commands
         .spawn((
             HistoryScroll,
             ScrollArea,
             ScrollPosition::default(),
-            BackgroundColor(Color::srgb_u8(26, 26, 26)),
-            BorderColor::all(Color::srgb_u8(10, 10, 10)),
+            BackgroundColor(LOG),
+            BorderColor::all(LOG_LINE),
+            Dress::Stone,
             Node {
                 width: percent(100.),
                 min_height: px(0.),
@@ -251,12 +261,11 @@ pub(super) fn setup(
                 min_height: px(INPUT_HEIGHT),
                 flex_shrink: 0.,
                 column_gap: px(INPUT_SPACING),
-                padding: UiRect {
-                    left: px(5.),
-                    right: px(3.),
+                margin: UiRect {
+                    top: px(INPUT_TOP),
+                    bottom: px(INPUT_BOTTOM),
                     ..default()
                 },
-                margin: UiRect::bottom(px(INPUT_BOTTOM)),
                 align_items: AlignItems::Center,
                 ..default()
             },
@@ -288,8 +297,13 @@ pub(super) fn setup(
     let frame = commands
         .spawn((
             InputArea,
-            BackgroundColor(Color::srgb_u8(20, 20, 20)),
-            BorderColor::all(Color::srgb_u8(85, 85, 84)),
+            BackgroundColor(INPUT_GROUND),
+            BorderColor {
+                top: INPUT_SHADE,
+                left: INPUT_SHADE,
+                right: INPUT_LIGHT,
+                bottom: INPUT_LIGHT,
+            },
             chat_size(0., INPUT_HEIGHT),
             Node {
                 border: UiRect::all(px(1.)),
@@ -311,7 +325,7 @@ pub(super) fn setup(
                 position_type: PositionType::Absolute,
                 left: px(3.),
                 right: px(3.),
-                top: px(2.),
+                top: px(0.),
                 overflow: Overflow::clip(),
                 ..default()
             },
@@ -360,14 +374,16 @@ pub(super) fn setup(
             Name::new("hud.chat_mirror"),
             ScrollArea,
             ScrollPosition::default(),
-            source::frame(skins.inset.clone(), [1.; 4]),
+            Dress::Stone,
+            BorderColor::all(LOG_LINE),
             Node {
                 display: Display::None,
                 position_type: PositionType::Absolute,
                 right: px(0.),
                 top: px(TAB_HEIGHT + BUFFER_GAP),
-                bottom: px(INPUT_HEIGHT + INPUT_BOTTOM),
+                bottom: px(INPUT_TOP + INPUT_HEIGHT + INPUT_BOTTOM),
                 width: percent(50.),
+                border: UiRect::all(px(1.)),
                 overflow: Overflow::scroll(),
                 padding: UiRect {
                     left: px(4.),
@@ -377,7 +393,7 @@ pub(super) fn setup(
                 },
                 ..default()
             },
-            BackgroundColor(Color::srgb_u8(20, 20, 20)),
+            BackgroundColor(LOG),
         ))
         .id();
     let mirror_text = commands
@@ -581,8 +597,10 @@ pub(super) struct Placeholder;
 pub(super) struct ComposerFeedback;
 
 mod input_hint;
+mod tools;
 pub(super) use input_hint::composer_feedback;
 pub(super) use input_hint::{auto_release, placeholder, tab_colors, tab_cycle};
+pub(super) use tools::tools;
 
 /// The input frame of the chat; in Chat Auto a press anywhere else gives the keyboard back
 /// to the game.
@@ -697,7 +715,7 @@ pub(super) fn text_input(
                 width: percent(100.),
                 height: px(INPUT_HEIGHT),
                 min_height: px(INPUT_HEIGHT),
-                padding: UiRect::axes(px(3.), px(1.)),
+                padding: UiRect::horizontal(px(3.)),
                 ..default()
             },
         ))

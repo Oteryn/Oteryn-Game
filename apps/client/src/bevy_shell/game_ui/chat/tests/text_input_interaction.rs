@@ -223,14 +223,13 @@ fn chat_console_uses_otclient_42_tab_and_input_geometry() -> TestResult {
         .collect();
     assert_eq!(tab_buttons, [(px(18.), px(18.)); 2]);
     let mut chat_mode = world.query_filtered::<&Node, With<ChatModeButton>>();
-    assert_eq!(chat_mode.single(world).map(size)?, (px(64.), px(18.)));
+    assert_eq!(chat_mode.single(world).map(size)?, (px(64.), px(16.)));
     let mut rows = world.query_filtered::<(&Node, &Children), With<ComposeRow>>();
     let (row, children) = rows.single(world)?;
-    assert_eq!(row.height, px(18.));
-    assert_eq!(row.column_gap, px(5.));
-    assert_eq!(row.padding.left, px(5.));
-    assert_eq!(row.padding.right, px(3.));
-    assert_eq!(row.margin.bottom, px(3.));
+    assert_eq!(row.height, px(16.));
+    assert_eq!(row.column_gap, px(2.));
+    assert_eq!(row.padding, UiRect::default());
+    assert_eq!((row.margin.top, row.margin.bottom), (px(3.), px(3.)));
     // Chat On/Off is the last control of the input row; Enter sends, so no Send button.
     let last = children.last().copied().ok_or("compose row")?;
     assert!(world.get::<ChatModeButton>(last).is_some());

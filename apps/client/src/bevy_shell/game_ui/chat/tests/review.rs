@@ -307,7 +307,7 @@ fn the_mirrored_tab_follows_new_messages_and_scales_with_the_chat() -> TestResul
     app.update();
     let node = app.world().get::<Node>(pane).ok_or("pane")?;
     assert_eq!(node.top, px(widgets::TAB_HEIGHT * 1.5 + 2.));
-    assert_eq!(node.bottom, px(widgets::INPUT_HEIGHT * 1.5 + 3.));
+    assert_eq!(node.bottom, px(widgets::INPUT_HEIGHT * 1.5 + 6.));
 
     // Another mirrored tab starts at its end, wherever the last one was left.
     long_content(&mut app, pane, 0.);

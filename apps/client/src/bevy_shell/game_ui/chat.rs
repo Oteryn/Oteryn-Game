@@ -166,6 +166,7 @@ pub(super) fn install(app: &mut App) {
                 project,
                 mirror,
                 widgets::tab_colors,
+                widgets::tools,
                 widgets::placeholder,
                 widgets::composer_feedback,
                 widgets::auto_release,
@@ -389,7 +390,7 @@ fn mirror(
     let factor = scale.map_or(1., |scale| scale.get(Module::Chat));
     let (top, bottom) = (
         px(widgets::TAB_HEIGHT * factor + widgets::BUFFER_GAP),
-        px(widgets::INPUT_HEIGHT * factor + widgets::INPUT_BOTTOM),
+        px(widgets::INPUT_TOP + widgets::INPUT_HEIGHT * factor + widgets::INPUT_BOTTOM),
     );
     for (mut node, _, _) in &mut panes {
         if node.display != display {

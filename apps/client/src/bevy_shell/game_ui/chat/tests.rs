@@ -918,6 +918,7 @@ mod batch30_links;
 mod batch31_typing;
 mod batch9_channels;
 mod batch9_server_log;
+mod console_look;
 mod ended_draft;
 mod export;
 mod live_private;

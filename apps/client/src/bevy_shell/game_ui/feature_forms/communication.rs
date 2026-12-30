@@ -196,14 +196,11 @@ pub(super) fn build_communication(
                     root,
                     action: Some(index),
                 },
+                source::frame(skin.inset.clone(), [1.; 4]),
                 Node {
                     width: percent(100.),
-                    height: px(12.),
                     margin: UiRect::top(px(top)),
-                    column_gap: px(6.),
-                    align_items: AlignItems::Center,
-                    flex_shrink: 0.,
-                    ..default()
+                    ..source::checkbox_row(true)
                 },
             ))
             .observe(activate)
@@ -242,7 +239,7 @@ pub(super) fn build_communication(
             .id();
         commands.entity(parent).add_child(text);
     };
-    let columns = row(commands, content, 20.);
+    let columns = row(commands, content, 10.);
     for (index, toggle, title, settings, part) in [
         (
             0,
@@ -261,7 +258,7 @@ pub(super) fn build_communication(
     ] {
         let column = commands
             .spawn(Node {
-                width: px(230.),
+                width: px(264.),
                 min_width: px(0.),
                 flex_direction: FlexDirection::Column,
                 ..default()
@@ -269,12 +266,12 @@ pub(super) fn build_communication(
             .id();
         commands.entity(columns).add_child(column);
         checkbox(commands, column, 6 + index, toggle, 0.);
-        heading(commands, column, title, 10.);
+        heading(commands, column, title, 11.);
         let outer = commands
             .spawn(Node {
                 width: percent(100.),
-                height: px(150.),
-                margin: UiRect::top(px(3.)),
+                height: px(114.),
+                margin: UiRect::top(px(7.)),
                 flex_shrink: 0.,
                 ..default()
             })
@@ -282,7 +279,7 @@ pub(super) fn build_communication(
         let list = commands
             .spawn((
                 ScrollArea,
-                BackgroundColor(Color::srgb_u8(99, 99, 99)),
+                BackgroundColor(Color::srgb_u8(54, 54, 54)),
                 BorderColor::all(Color::srgb_u8(35, 35, 35)),
                 Node {
                     flex_grow: 1.,
@@ -311,12 +308,13 @@ pub(super) fn build_communication(
         commands.entity(outer).add_child(list);
         super::super::hud_panes::scroll::spawn(commands, outer, None, list);
         commands.entity(column).add_child(outer);
-        let controls = row(commands, column, 4.);
+        let controls = row(commands, column, 10.);
         commands
             .entity(controls)
             .entry::<Node>()
             .and_modify(|mut node| {
-                node.margin.top = px(5.);
+                node.margin.top = px(7.);
+                node.align_items = AlignItems::Center;
             });
         let mut editable = EditableText::new(layout.fields.first().map_or("", String::as_str));
         editable.max_characters = Some(120);
@@ -339,7 +337,7 @@ pub(super) fn build_communication(
                     bottom: Color::srgb_u8(113, 113, 113),
                 },
                 Node {
-                    width: px(110.),
+                    width: px(158.),
                     min_width: px(0.),
                     height: px(16.),
                     border: px(1.).all(),
@@ -349,21 +347,21 @@ pub(super) fn build_communication(
             ))
             .id();
         commands.entity(controls).add_child(field);
-        button(commands, controls, Some(index), "Add", 48.);
-        button(commands, controls, Some(index + 9), "Remove", 64.);
-        heading(commands, column, settings, 20.);
+        button(commands, controls, Some(index), "Add", 43.);
+        button(commands, controls, Some(index + 9), "Remove", 43.);
+        heading(commands, column, settings, 12.);
         if index == 0 {
+            checkbox(commands, column, 5, "Ignore Yelling", 7.);
             checkbox(commands, column, 4, "Ignore Private Messages", 5.);
-            checkbox(commands, column, 5, "Ignore Yelling", 4.);
         } else {
-            checkbox(commands, column, 8, "Allow VIPs to message you", 5.);
+            checkbox(commands, column, 8, "Allow VIPs to message you", 7.);
         }
     }
     let status = commands
         .spawn((
             ScrollArea,
             Node {
-                height: px(42.),
+                height: px(28.),
                 overflow: Overflow::scroll_y(),
                 flex_shrink: 0.,
                 width: percent(100.),
@@ -386,8 +384,26 @@ pub(super) fn build_communication(
         .id();
     commands.entity(status).add_child(extra);
     commands.entity(content).add_child(status);
+    let rule = commands
+        .spawn((
+            Node {
+                height: px(2.),
+                flex_shrink: 0.,
+                ..default()
+            },
+            BackgroundColor(Color::srgb_u8(30, 30, 30)),
+            crate::bevy_shell::local_art::skin::Dress::Groove,
+        ))
+        .id();
+    commands.entity(content).add_child(rule);
     let actions = row(commands, content, 10.);
+    commands
+        .entity(actions)
+        .entry::<Node>()
+        .and_modify(|mut node| {
+            node.justify_content = JustifyContent::End;
+        });
     button(commands, actions, Some(2), "Blacklist", 110.);
     button(commands, actions, Some(3), "Remove from lists", 130.);
-    button(commands, actions, None, "Close", 75.);
+    button(commands, actions, None, "Close", 43.);
 }
