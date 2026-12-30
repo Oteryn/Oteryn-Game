@@ -34,6 +34,9 @@ const BESIDE: Position = Position {
     ..SHRINE
 };
 
+#[path = "support/forgotten_rooms.rs"]
+mod rooms;
+
 fn entrance() -> TestResult<Callback> {
     world::callback("forgotten-knowledge/portal-violet-entry")
 }
@@ -78,12 +81,17 @@ async fn temple_world(
     let generation = owner.active_generation.ok_or("generation")?;
     let mut objects = super::questpc7_forgotten_story_fixtures::objects()?;
     objects.extend([(SHRINE, 25101), (BESIDE, 100)]);
-    let map = world::world_with_native_items(
+    rooms::objects(&mut objects)?;
+    let map = world::world_with_links(
         &callback,
         trigger,
+        callback.selector.appearance.unwrap_or(100),
+        1,
         &objects,
-        generation.native_gameplay().ok_or("native")?,
         &[],
+        Some((generation.native_gameplay().ok_or("native")?, &[])),
+        &[],
+        &rooms::LINKS,
     )?;
     let (_, activated) = super::death_ml_loss_composed_fixtures::production_generation_with_pin(
         a.world_id,
@@ -254,7 +262,8 @@ async fn play(
     step(owner, a, StepDirection::East).await?;
     at(owner, a, entry.teleport.ok_or("Replica Dungeon")?).await?;
     let rows = oteryn_gameplay_quests::quest::world_callbacks::load()?;
-    energy(owner, a, h, &rows).await
+    energy(owner, a, h, &rows).await?;
+    rooms::powers(owner, a).await
 }
 
 fn callback<'a>(rows: &'a [Callback], name: &str) -> TestResult<&'a Callback> {
