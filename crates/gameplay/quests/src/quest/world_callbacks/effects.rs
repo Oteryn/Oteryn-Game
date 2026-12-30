@@ -2293,7 +2293,8 @@ pub(super) fn valid(callback: &Callback) -> bool {
         !boss.starts_with("oteryn:boss.")
             || !super::super::valid_quest_key(boss)
             || !callback.requires_world_admission
-            || callback.trigger != Trigger::Use
+            || !(callback.trigger == Trigger::Use
+                || (callback.trigger == Trigger::StepIn && callback.return_on_failure))
             || !callback.has_state_writes()
             || callback.selector.native.is_none()
             || callback.teleport.is_none()

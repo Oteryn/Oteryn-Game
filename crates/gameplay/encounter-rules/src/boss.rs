@@ -1,5 +1,8 @@
 //! Source-backed rules shared by reward-boss combat and reward settlement.
 
+pub mod party_reward;
+#[cfg(test)]
+mod party_reward_tests;
 pub mod pity;
 pub mod reward_chest;
 

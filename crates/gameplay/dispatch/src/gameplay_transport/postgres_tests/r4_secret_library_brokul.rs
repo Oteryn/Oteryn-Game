@@ -90,11 +90,19 @@ fn brokul_nine_idols_and_book_postgres() -> TestResult {
             j.seat(beside(scholar)).await?;
             j.talk(spectulus, &["hi", "njey", "yes", "yes"]).await?;
             assert_eq!(stage(j.h, track).await?, Some(4));
+            j.owner
+                .refresh_quest_session(j.admitted.game_session_id, true)
+                .await;
             j.seat(beside(ruins)).await?;
             j.step(East).await?;
             assert_eq!(stage(j.h, track).await?, Some(5));
+            let path = callback("secret-library/brokul-entry")?;
+            let passage = path.selector.position.ok_or("passage")?;
             for (i, idol) in idols.iter().enumerate() {
                 if i == 8 {
+                    j.seat(beside(passage)).await?;
+                    j.step(East).await?;
+                    assert_eq!(j.position().await?, beside(passage));
                     j.seat(room.players[0].from).await?;
                     j.use_at(lever, 1, Rejected).await?;
                     assert_eq!(j.position().await?, room.players[0].from);
@@ -103,6 +111,9 @@ fn brokul_nine_idols_and_book_postgres() -> TestResult {
                 j.use_at(idol.position, idol.ordinal, Committed).await?;
             }
             assert_eq!(stage(j.h, track).await?, Some(6));
+            j.seat(beside(passage)).await?;
+            j.step(East).await?;
+            assert_eq!(j.position().await?, path.teleport.ok_or("boss approach")?);
             j.seat(room.players[0].from).await?;
             assert!(
                 j.owner
