@@ -111,7 +111,11 @@ impl PreferenceStore {
             Ok(bytes) => Some(bytes),
             Err(error) if error.kind() == io::ErrorKind::NotFound => {
                 // Keep any committed backup when there is no active document to replace.
-                if !restoring && snapshots.iter().any(|(_, path)| Self::read_transfer(path).is_ok()) {
+                if !restoring
+                    && snapshots
+                        .iter()
+                        .any(|(_, path)| Self::read_transfer(path).is_ok())
+                {
                     None
                 } else {
                     Some(Self::serialized(previous)?)
@@ -581,7 +585,10 @@ fn interrupted_restore_with_missing_active_keeps_saved_preferences() -> io::Resu
                 state.import_from(&import)?;
             }
             2 => state.reset_defaults()?,
-            _ => state.apply(ReferencePreferences { ui_scale: 150, ..Default::default() }),
+            _ => state.apply(ReferencePreferences {
+                ui_scale: 150,
+                ..Default::default()
+            }),
         }
         if retry != 0 {
             assert_eq!(std::fs::read(backup)?, backup_bytes);

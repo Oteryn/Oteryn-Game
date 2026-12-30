@@ -96,7 +96,9 @@ fn typing_icon_drawn_for_active_indicator() -> TestResult {
         window.physical_height() as f32,
     );
     let offset = ((size - scene_size) * 0.5).floor();
-    let first = Vec2::new(x + half_tile + 2. + 1., y - 14. - 4. + 1.);
+    // The name is over the middle of the tile, so the dots start behind half of it.
+    let half_name = 7. * 8. / 2.;
+    let first = Vec2::new(x + half_tile + half_name + 2. + 1., y - 12. - 4. + 1.);
     let expected = Vec2::new(
         first.x + offset.x - size.x / 2.,
         size.y / 2. - first.y - offset.y,

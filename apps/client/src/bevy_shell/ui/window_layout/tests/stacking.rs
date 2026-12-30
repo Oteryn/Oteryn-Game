@@ -1,6 +1,7 @@
 use super::super::{
     MAX_ZOOM, MIN_ZOOM, WINDOWS, WindowId, WindowLayer, WindowLayouts, WindowStack, install, menu,
-    resize::ResizeGrip, stack::BAND,
+    resize::ResizeGrip,
+    stack::{BAND, OVER_ENTRY},
 };
 use super::TestResult;
 use crate::bevy_shell::{
@@ -643,6 +644,21 @@ fn bestiary_prey_and_market_stack_raise_on_click_and_close_front_to_back() -> Te
     assert!(!open(&app, market) && open(&app, prey));
     escape(&mut app);
     assert!(!open(&app, prey));
+    Ok(())
+}
+
+#[test]
+fn a_window_lifted_over_the_entry_screens_stays_there_until_it_is_let_down() -> TestResult {
+    let mut app = app();
+    let (options, _) = window(&mut app, "options", OVER_ENTRY.0);
+    show(&mut app, options)?;
+    assert_eq!(depth(&app, options)?, OVER_ENTRY.0);
+
+    app.world_mut()
+        .entity_mut(options)
+        .insert(GlobalZIndex(100));
+    app.update();
+    assert_eq!(depth(&app, options)?, BAND.0);
     Ok(())
 }
 

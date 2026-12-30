@@ -276,6 +276,13 @@ pub(super) async fn peer(
         ));
     }
     let selected = if two_pairs { newest_boots()? } else { boots()? };
+    let backpack = timed::TimedItemIntent {
+        action: timed::TimedAction::Inspect,
+        target: ItemHandle::new(1).ok_or("backpack handle")?,
+        expected_revision: 0,
+        npc: None,
+    };
+    let mut automatic = 0;
     exchanges.push((
         5 + u64::from(expired_revision != 0 || two_pairs),
         selected,
@@ -286,7 +293,30 @@ pub(super) async fn peer(
         repaired,
     ));
     for (sequence, target, expected_revision, action, npc, status, result) in exchanges {
-        let frame = read_frame(&mut server).await?;
+        let mut frame = read_frame(&mut server).await?;
+        // The open inventory asks for the time on its first item by itself, before the click.
+        if cfg!(bevy_shell) && action == timed::TimedAction::Inspect {
+            let envelope = wire::decode_wire_envelope(&frame)?;
+            let command = envelope.client_command(1)?;
+            assert_eq!(command.command_type, timed::COMMAND_TYPE_TIMED_ITEM_INTENT);
+            assert_eq!(
+                timed::decode_timed_item_intent(command.payload).checked()?,
+                backpack
+            );
+            write_frame(
+                &mut server,
+                &wire::encode_command_result(
+                    1,
+                    sequence + automatic,
+                    command.command_id,
+                    CommandStatus::Rejected,
+                    &timed::encode_timed_item_result(inspected).checked()?,
+                )?,
+            )
+            .await?;
+            automatic += 1;
+            frame = read_frame(&mut server).await?;
+        }
         let envelope = wire::decode_wire_envelope(&frame)?;
         let command = envelope.client_command(1)?;
         assert_eq!(command.command_type, timed::COMMAND_TYPE_TIMED_ITEM_INTENT);
@@ -303,7 +333,7 @@ pub(super) async fn peer(
             &mut server,
             &wire::encode_command_result(
                 1,
-                sequence,
+                sequence + automatic,
                 command.command_id,
                 status,
                 &if result.disposition == timed::TimedDisposition::Stale {

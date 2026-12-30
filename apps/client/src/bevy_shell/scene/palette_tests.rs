@@ -155,10 +155,11 @@ fn palette_gauges_health_icons_and_text_reach_bevy_and_native_capture() -> TestR
         ([12., 89.], [255, 255, 0]),
         ([108., 89.], [204; 3]),
         ([12., 103.], [102, 255, 102]),
-        // The merged creature HUD places its 50% health bar above the actor;
+        // The 50% health bar lies over the middle of the tile, as OTClient puts it;
         // the native palette quantizes the yellow threshold to three 51-step channels.
-        ([x + side * 1.5 - 5., y - 3.], [153, 153, 0]),
-        ([x + side - 7., y + 1.], [0, 204, 255]),
+        ([x + side * 1.5 - 10., y + 2.], [153, 153, 0]),
+        // The badge hangs right of the place of a bar.
+        ([x + side / 2. + 12., y + 6.], [0, 204, 255]),
         // The glyph starts two pixels left of the OTClient (+24, +8) anchor.
         ([x + 22., y + 9.], [255, 153, 0]),
     ];

@@ -3,7 +3,8 @@ use super::*;
 use crate::map::{BLACK_CELL, Draw, MapTile, World};
 use std::sync::Arc;
 
-/// Plain ground under the whole scene of these tests.
+/// Plain ground under the whole scene of these tests, marked as a real map marks it: its one
+/// layer is ground, and it is one cell large.
 pub(super) fn ground() -> Result<Arc<World>, Failure> {
     let tiles = (80..=120).flat_map(|y| {
         (80..=120).map(move |x| {
@@ -15,6 +16,8 @@ pub(super) fn ground() -> Result<Arc<World>, Failure> {
                 (x, y),
                 MapTile {
                     under,
+                    flat: 1,
+                    ground: 1,
                     ..MapTile::default()
                 },
             )

@@ -15,8 +15,8 @@ use oteryn_protocol_oteryn::world_spatial::{
     encode_world_spatial,
 };
 use oteryn_protocol_oteryn::{
-    ChannelId, DomainSnapshot, GameSessionId, ServerAcceptedValue, WorldId,
-    encode_server_accepted, encode_single_chunk_snapshot,
+    ChannelId, DomainSnapshot, GameSessionId, ServerAcceptedValue, WorldId, encode_server_accepted,
+    encode_single_chunk_snapshot,
 };
 use oteryn_session::{Admission, CharacterId, Session, read_frame, write_frame};
 use std::collections::BTreeSet;
@@ -195,25 +195,35 @@ fn replay() -> Result<(), Error> {
         return Err("origin needs x,y,floor".into());
     };
     assert_eq!(
-        (map.header.origin.x, map.header.origin.y, i32::from(map.header.origin.floor)),
+        (
+            map.header.origin.x,
+            map.header.origin.y,
+            i32::from(map.header.origin.floor)
+        ),
         (x, y, floor)
     );
-    assert_eq!(map.header.reset_epoch.to_string(), value(&expected, "reset_epoch")?);
+    assert_eq!(
+        map.header.reset_epoch.to_string(),
+        value(&expected, "reset_epoch")?
+    );
     assert_eq!(map.tiles.len().to_string(), value(&expected, "tiles")?);
 
     // The server's walkable ground becomes remembered exploration, and only that.
     let mut minimap = Minimap::default();
     minimap.observe(&map);
-    assert_eq!(minimap.cells.len().to_string(), value(&expected, "walkable")?);
+    assert_eq!(
+        minimap.cells.len().to_string(),
+        value(&expected, "walkable")?
+    );
     assert_remembered_cells(&minimap, &walkable);
     let remembered = minimap.cells.clone();
     minimap.observe(&map);
     assert_eq!(minimap.cells, remembered);
 
-    // The tracked view is centred on the server-reported position.
+    // The tracked view is centred on the server-reported position; 60, 48 is its middle pixel.
     let floor = i16::try_from(floor)?;
     minimap.follow(x, y, floor);
-    assert_eq!(minimap.position(15, 12), Some((x, y, floor)));
+    assert_eq!(minimap.position(60, 48), Some((x, y, floor)));
 
     // Markers are edited at that position; an invalid edit leaves them unchanged.
     minimap.edit_marker(x, y, floor, "Depot".into(), 2)?;
@@ -236,7 +246,11 @@ fn replay() -> Result<(), Error> {
         }]
     );
     let kept = minimap.markers.clone();
-    assert!(minimap.edit_marker(x, y, -5, "Invalid floor".into(), 0).is_err());
+    assert!(
+        minimap
+            .edit_marker(x, y, -5, "Invalid floor".into(), 0)
+            .is_err()
+    );
     assert!(minimap.edit_marker(x, y, floor, "  ".into(), 0).is_err());
     assert_eq!(minimap.markers, kept);
     minimap.remove_marker(x, y, floor)?;
@@ -260,12 +274,14 @@ fn e2e_n07d_rejects_wrong_coordinates_with_the_right_count() {
 
 #[test]
 fn cgap_0018_world_map_view() -> Result<(), Box<dyn std::error::Error>> {
-    e2e_n07d_replays_admitted_map_into_the_explored_minimap().map_err(|error| format!("{error:?}"))?;
+    e2e_n07d_replays_admitted_map_into_the_explored_minimap()
+        .map_err(|error| format!("{error:?}"))?;
     crate::registration_tests::assert_handler("0018-world-map-view", "supported", &[])
 }
 
 #[test]
 fn cgap_0029_map_state() -> Result<(), Box<dyn std::error::Error>> {
-    e2e_n07d_replays_admitted_map_into_the_explored_minimap().map_err(|error| format!("{error:?}"))?;
+    e2e_n07d_replays_admitted_map_into_the_explored_minimap()
+        .map_err(|error| format!("{error:?}"))?;
     crate::registration_tests::assert_handler("0029-map-state", "retired", &[])
 }

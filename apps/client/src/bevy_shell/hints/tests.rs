@@ -311,7 +311,16 @@ fn cursor_help_and_crosshair_stay_in_map_and_yield_to_text_and_modals() -> TestR
         .display = Display::None;
     app.update();
     assert_eq!(cursor(&mut app)?, SystemCursorIcon::Help);
-    assert!(tile_crosshair(&mut app)?);
+    assert!(!tile_crosshair(&mut app)?, "the lens lies over the map");
+    app.world()
+        .non_send::<HostOwner>()
+        .play
+        .as_ref()
+        .ok_or("play")?
+        .link
+        .lens_toggle();
+    app.update();
+    assert!(tile_crosshair(&mut app)?, "the lens is gone");
     app.world_mut()
         .non_send_mut::<HostOwner>()
         .settings

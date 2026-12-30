@@ -21,7 +21,8 @@ fn foreground_preferences_apply_does_not_join_the_writer() -> Result<(), Box<dyn
         store
     });
     let deadline = std::time::Instant::now() + Duration::from_secs(2);
-    let returned = observed.recv_timeout(deadline.saturating_duration_since(std::time::Instant::now()));
+    let returned =
+        observed.recv_timeout(deadline.saturating_duration_since(std::time::Instant::now()));
     let _ = release.send(());
     while !worker.is_finished() {
         if std::time::Instant::now() >= deadline {

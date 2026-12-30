@@ -1,10 +1,7 @@
 //! The help lens over parts of the whole client: the text, and no action from its click.
 use super::*;
 use crate::{
-    bevy_shell::{
-        click_harness::{Client, SIZES, TestResult, actor, scenario, show_actors},
-        game_ui::fixture_transcript_text,
-    },
+    bevy_shell::click_harness::{Client, SIZES, TestResult, actor, scenario, show_actors},
     combat_input::{CombatCommand, PlayCommand},
     play::{MouseScheme, Outbox, feature_0007_chat::protocol::bevy_chat_fixture},
 };
@@ -44,6 +41,20 @@ fn tooltip(app: &mut App) -> Option<String> {
         .next()
         .map(|text| text.0.clone())
         .filter(|_| shown)
+}
+
+/// Whether this text is on the screen outside the hint.
+fn line_shown(app: &mut App, line: &str) -> bool {
+    let world = app.world_mut();
+    world
+        .query_filtered::<(&Text, &Node, &ComputedNode, &InheritedVisibility), Without<HintText>>()
+        .iter(world)
+        .any(|(text, node, computed, visible)| {
+            text.0 == line
+                && node.display != Display::None
+                && computed.size().min_element() > 0.
+                && visible.get()
+        })
 }
 
 /// The commands of a click on the map, the minimap or the battle list.
@@ -97,7 +108,7 @@ fn the_lens_explains_five_parts_and_its_click_neither_attacks_nor_walks() -> Tes
                 }
             };
             client.drain();
-            client.press_chord("CTRL+ALT+SHIFT+L")?;
+            client.press_chord("CTRL+ALT+SHIFT+G")?;
             client.app.update();
             assert!(
                 client.link()?.lens_active(),
@@ -110,8 +121,12 @@ fn the_lens_explains_five_parts_and_its_click_neither_attacks_nor_walks() -> Tes
             client.player_click_at(point)?;
             assert_eq!(acted(&mut client), Vec::<String>::new(), "{help}");
             assert!(!client.link()?.lens_active(), "{help} the lens stays on");
-            let console = fixture_transcript_text(&client.link()?.chat_panel());
-            assert!(console.contains(help), "{help} missing in {console:?}");
+            let feedback = client.link()?.chat_panel().feedback.unwrap_or_default();
+            assert!(feedback.starts_with(help), "{help} missing in {feedback:?}");
+            assert!(
+                line_shown(&mut client.app, &feedback),
+                "{feedback:?} is not above the input"
+            );
         }
 
         // The same click without the lens is an attack.

@@ -125,7 +125,7 @@ pub fn default_custom_hotkeys() -> std::collections::BTreeMap<String, CustomActi
         ("SHIFT+TAB", PreviousChannel),
         ("CTRL+O", OpenChannelList),
         ("CTRL+H", OpenHelpChannel),
-        ("CTRL+ALT+SHIFT+L", ToggleLensHelp),
+        ("CTRL+ALT+SHIFT+G", ToggleLensHelp),
         ("CTRL+Y", ShowPrey),
         ("CTRL+P", ToggleVipWidget),
         ("ALT+S", ToggleSkillsWidget),
@@ -159,7 +159,7 @@ fn move_help_chords(hotkeys: &mut std::collections::BTreeMap<String, CustomActio
     }
     hotkeys.remove("CTRL+T");
     hotkeys.insert("CTRL+H".into(), help);
-    hotkeys.entry("CTRL+ALT+SHIFT+L".into()).or_insert(lens);
+    hotkeys.entry("CTRL+ALT+SHIFT+G".into()).or_insert(lens);
 }
 
 impl ReferencePreferences {
@@ -217,7 +217,8 @@ impl ReferencePreferences {
             self.take_map_defaults();
             // The old default had no looting click; the right click loots since then.
             if self.gameplay.loot_click == 0 {
-                self.gameplay.loot_click = super::gameplay::GameplayPreferences::default().loot_click;
+                self.gameplay.loot_click =
+                    super::gameplay::GameplayPreferences::default().loot_click;
             }
             self.upgrade_to_v2();
         }

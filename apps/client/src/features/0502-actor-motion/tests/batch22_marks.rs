@@ -1,10 +1,12 @@
 //! The options that mark an NPC and a corpse on the map, from server frames to the drawn pixels.
 use super::*;
 
-/// The speech bubble of an NPC, one bit for each dot, in the upper right corner of its tile.
+/// The speech bubble of an NPC, one bit for each dot, right of its health bar.
 const BUBBLE: [u8; 4] = [0b111, 0b101, 0b111, 0b010];
 const DOT_PX: f32 = 2.;
-const BUBBLE_PX: f32 = 8.;
+/// The corner of the bubble from the corner of the health bar, as `Creature::drawInformation`
+/// puts the icon.
+const FROM_BAR: [f32; 2] = [27., 5.];
 const SKY_BLUE: [u8; 3] = [0, 204, 255];
 const YELLOW: [u8; 3] = [255, 255, 0];
 
@@ -27,16 +29,22 @@ impl Client {
             .collect()
     }
 
-    /// The only bubble is the one of the NPC whose tile is drawn at `tile`.
-    fn batch22_assert_bubble(&self, tile: [f32; 2], when: &str) {
-        let side = self.view.scene().view().tile_px() as f32;
+    /// The only bubble is the one of `npc`, whose tile is drawn at `tile`.
+    fn batch22_assert_bubble(&self, npc: &Remote, tile: [f32; 2], when: &str) {
+        let zoom = self.view.scene().view().tile_px() as f32 / 32.;
+        let [left, top] = npc.art.first().map_or([0; 2], |art| art.displacement);
+        // The bar is 31 pixels wide, over the middle of the tile and moved with the artwork.
+        let bar = [
+            tile[0] + (16 - left) as f32 * zoom - 16.,
+            tile[1] - (top + 2) as f32 * zoom + 3.,
+        ];
         let dots = self.batch22_painted([DOT_PX; 2], SKY_BLUE);
         let mut expected = Vec::new();
         for (row, bits) in BUBBLE.into_iter().enumerate() {
             for column in (0..3).filter(|column| bits & (4 >> column) != 0) {
                 expected.push([
-                    tile[0] + side - BUBBLE_PX + column as f32 * DOT_PX,
-                    tile[1] + row as f32 * DOT_PX,
+                    bar[0] + FROM_BAR[0] + column as f32 * DOT_PX,
+                    bar[1] + FROM_BAR[1] + row as f32 * DOT_PX,
                 ]);
             }
         }
@@ -91,21 +99,21 @@ fn an_npc_has_a_bubble_that_walks_with_it_and_the_creature_has_none() -> TestRes
         assert!(client.batch22_painted([DOT_PX; 2], SKY_BLUE).is_empty());
         client.batch22_prefer(|preferences| preferences.hud_npc_icons = true)?;
         client.frame(now)?;
-        client.batch22_assert_bubble(client.tile(&mage), "standing");
+        client.batch22_assert_bubble(&mage, client.tile(&mage), "standing");
 
         mage.step(EAST, 400);
         client.receive(&mage).await?;
         client.frame(now + Duration::from_millis(200))?;
         let (_, halfway) = mage.drawn(&client.view)?;
         assert!(!near(halfway, client.tile(&mage)), "still walking");
-        client.batch22_assert_bubble(halfway, "walking");
+        client.batch22_assert_bubble(&mage, halfway, "walking");
 
         client.batch22_prefer(|preferences| preferences.hud_npc_icons = false)?;
         client.frame(now + Duration::from_secs(1))?;
         assert!(client.batch22_painted([DOT_PX; 2], SKY_BLUE).is_empty());
         client.batch22_prefer(|preferences| preferences.hud_npc_icons = true)?;
         client.frame(now + Duration::from_secs(1))?;
-        client.batch22_assert_bubble(client.tile(&mage), "arrived");
+        client.batch22_assert_bubble(&mage, client.tile(&mage), "arrived");
         client.remove(&mage).await?;
         client.frame(now + Duration::from_secs(2))?;
         assert!(client.batch22_painted([DOT_PX; 2], SKY_BLUE).is_empty());

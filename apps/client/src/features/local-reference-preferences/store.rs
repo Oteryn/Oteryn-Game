@@ -412,7 +412,7 @@ mod legacy_chords {
             let mut doc = serde_json::to_value(ReferencePreferences::default())?;
             doc["schema_version"] = 1.into();
             let hotkeys = doc["custom_hotkeys"].as_object_mut().ok_or("hotkeys")?;
-            hotkeys.remove("CTRL+ALT+SHIFT+L");
+            hotkeys.remove("CTRL+ALT+SHIFT+G");
             hotkeys.insert(
                 "CTRL+T".into(),
                 serde_json::json!({"kind": "utility", "action": "open_help_channel"}),
@@ -439,7 +439,7 @@ mod legacy_chords {
             let chord = if own { "CTRL+T" } else { "CTRL+H" };
             assert_eq!(loaded.custom_hotkeys.get(chord), Some(&help), "{chord}");
             assert_eq!(loaded.custom_hotkeys.contains_key("CTRL+T"), own);
-            let lens = loaded.custom_hotkeys.get("CTRL+ALT+SHIFT+L");
+            let lens = loaded.custom_hotkeys.get("CTRL+ALT+SHIFT+G");
             assert_eq!(
                 lens,
                 (!own)

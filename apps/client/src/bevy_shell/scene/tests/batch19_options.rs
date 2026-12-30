@@ -21,7 +21,7 @@ const SCENE: Vec2 = Vec2::new(15., 11.);
 
 const GRAPHICS: &str = "options.page.Graphics";
 
-fn grass(x: i32, y: i32, floor: i16) -> MapTile {
+pub(super) fn grass(x: i32, y: i32, floor: i16) -> MapTile {
     MapTile {
         position: ActorPosition { x, y, floor },
         items: vec![MapItem {

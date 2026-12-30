@@ -67,7 +67,10 @@ fn n022_session_utilities_use_existing_callers() -> Result<(), Box<dyn std::erro
     assert!(settings.run_utility(&link, UtilityAction::ClearOldestMessage));
     assert_eq!(commands.try_recv()?, PlayCommand::ChatClearOldest);
     // The Session owner clears history; this caller only queues its request.
-    assert_eq!(lock(&link.mailbox).chat.lines, vec![line("old"), line("new")]);
+    assert_eq!(
+        lock(&link.mailbox).chat.lines,
+        vec![line("old"), line("new")]
+    );
 
     lock(&link.mailbox)
         .chat
@@ -87,7 +90,10 @@ fn n022_session_utilities_use_existing_callers() -> Result<(), Box<dyn std::erro
     let transcript_shown = lock(&link.mailbox).chat.console.show_messages;
     let shown = lock(&link.mailbox).chat.console.show_server_messages;
     assert!(settings.run_utility(&link, UtilityAction::ToggleServerMessages));
-    assert_eq!(lock(&link.mailbox).chat.console.show_server_messages, !shown);
+    assert_eq!(
+        lock(&link.mailbox).chat.console.show_server_messages,
+        !shown
+    );
     assert_eq!(
         lock(&link.mailbox).chat.console.show_messages,
         transcript_shown
@@ -143,7 +149,10 @@ fn chat_channels_utilities_drive_the_console_tabs() -> Result<(), Box<dyn std::e
     let (link, mut commands, outbox) = play_channel();
     let mut settings = bare();
     outbox.chat_initialize(true);
-    outbox.chat_public_initialize(true, Some((oteryn_session::ChatRoomSet::default(), Vec::new())));
+    outbox.chat_public_initialize(
+        true,
+        Some((oteryn_session::ChatRoomSet::default(), Vec::new())),
+    );
     assert!(settings.run_utility(&link, UtilityAction::OpenHelpChannel));
     assert!(matches!(
         commands.try_recv()?,
@@ -195,7 +204,7 @@ fn global_chat_chords_are_the_default_hotkeys_and_conflict_with_nothing()
         ("SHIFT+TAB", PreviousChannel),
         ("CTRL+O", OpenChannelList),
         ("CTRL+H", OpenHelpChannel),
-        ("CTRL+ALT+SHIFT+L", ToggleLensHelp),
+        ("CTRL+ALT+SHIFT+G", ToggleLensHelp),
     ] {
         assert_eq!(defaults.get(chord), Some(&CustomAction::Utility { action }));
     }
@@ -218,7 +227,9 @@ fn global_chat_chords_are_the_default_hotkeys_and_conflict_with_nothing()
     assert!(taken.rebind("0009-highscores-open", "CTRL+H").is_err());
     // A saved profile without the field gets the defaults; one that emptied it keeps it empty.
     let mut old: serde_json::Value = serde_json::to_value(&preferences)?;
-    old.as_object_mut().ok_or("object")?.remove("custom_hotkeys");
+    old.as_object_mut()
+        .ok_or("object")?
+        .remove("custom_hotkeys");
     assert_eq!(
         serde_json::from_value::<ReferencePreferences>(old.clone())?.custom_hotkeys,
         defaults
@@ -248,11 +259,15 @@ fn lens_key(link: &crate::play::PlayLink, play: &crate::play::PlayView) -> bool 
 }
 
 #[test]
-fn global_chat_chords_drive_channels_the_list_and_the_lens() -> Result<(), Box<dyn std::error::Error>> {
+fn global_chat_chords_drive_channels_the_list_and_the_lens()
+-> Result<(), Box<dyn std::error::Error>> {
     let (link, _commands, outbox) = play_channel();
     let play = crate::play::PlayView::new(oteryn_renderer::TileCoord::new(0, 0), 7, &[])?;
     outbox.chat_initialize(true);
-    outbox.chat_public_initialize(true, Some((oteryn_session::ChatRoomSet::default(), Vec::new())));
+    outbox.chat_public_initialize(
+        true,
+        Some((oteryn_session::ChatRoomSet::default(), Vec::new())),
+    );
     assert!(link.chat_open_conversation("Bryn"));
     assert!(link.chat_open_conversation("Ana"));
     let mut settings = bare();
@@ -425,7 +440,10 @@ fn global_ctrl_m_toggles_server_messages_and_the_market_has_no_default_chord()
     assert!(!link.market_input(&routed));
     let shown = lock(&link.mailbox).chat.console.show_server_messages;
     assert!(link.custom_hotkey_action(&play, &actions[0]));
-    assert_eq!(lock(&link.mailbox).chat.console.show_server_messages, !shown);
+    assert_eq!(
+        lock(&link.mailbox).chat.console.show_server_messages,
+        !shown
+    );
     assert!(!link.market_panel().open);
     Ok(())
 }
@@ -633,7 +651,9 @@ fn shift_s_toggles_manual_sort_mode_and_a_container_drop_sends_its_slot()
                 9.try_into().unwrap_or_else(|_| unreachable!("non-zero")),
                 Some(2),
             )));
-            commands.try_recv().ok()
+            commands
+                .try_recv()
+                .ok()
                 .and_then(|marker| outbox.fixture_item_move(&marker))
                 .map(|request| request.destination)
         };
@@ -644,7 +664,8 @@ fn shift_s_toggles_manual_sort_mode_and_a_container_drop_sends_its_slot()
             Some(ItemMoveDestination::Container(container, None))
         );
         outbox.item_move_result(Some(oteryn_client_runtime::inventory::MoveResponse {
-            outcome: oteryn_session::ItemMoveOutcome::Moved, detail: None,
+            outcome: oteryn_session::ItemMoveOutcome::Moved,
+            detail: None,
         }));
         assert_eq!(shift_s(), selected, "510 negotiated: {selected}");
         assert_eq!(link.container_manual_sort_active(), selected);
@@ -654,7 +675,8 @@ fn shift_s_toggles_manual_sort_mode_and_a_container_drop_sends_its_slot()
             Some(ItemMoveDestination::Container(container, slot))
         );
         outbox.item_move_result(Some(oteryn_client_runtime::inventory::MoveResponse {
-            outcome: oteryn_session::ItemMoveOutcome::Moved, detail: None,
+            outcome: oteryn_session::ItemMoveOutcome::Moved,
+            detail: None,
         }));
         assert_eq!(shift_s(), selected);
         assert!(!link.container_manual_sort_active());
@@ -692,12 +714,16 @@ fn the_fullscreen_action_flips_the_saved_option() -> Result<(), Box<dyn std::err
         let saved = PreferenceStore::load(path.clone())?;
         assert_eq!(saved.preferences().graphics.fullscreen, fullscreen);
     }
-    assert!(!crate::play::default_custom_hotkeys().values().any(|action| {
-        *action
-            == CustomAction::Utility {
-                action: ToggleFullscreen,
-            }
-    }));
+    assert!(
+        !crate::play::default_custom_hotkeys()
+            .values()
+            .any(|action| {
+                *action
+                    == CustomAction::Utility {
+                        action: ToggleFullscreen,
+                    }
+            })
+    );
     Ok(())
 }
 
@@ -724,10 +750,7 @@ fn every_utility_action_and_sound_key_takes_a_first_and_a_second_key()
         let mut settings = bare();
         settings.preferences = serde_json::from_str(&text)?;
         assert_eq!(settings.preferences.binding_chord(row), keys[0].0);
-        assert_eq!(
-            settings.preferences.binding_secondary(row),
-            Some(keys[1].0)
-        );
+        assert_eq!(settings.preferences.binding_secondary(row), Some(keys[1].0));
         for (chord, code) in keys {
             let _ = settings.input(&[press(code, true, true)]);
             assert_eq!(

@@ -211,7 +211,9 @@ impl PreferenceStore {
 
     #[cfg(test)]
     pub(in super::super) fn background_write_finished(&self) -> bool {
-        self.save_task.as_ref().is_none_or(bevy_tasks::Task::is_finished)
+        self.save_task
+            .as_ref()
+            .is_none_or(bevy_tasks::Task::is_finished)
     }
 
     pub(in super::super) fn at_path(&self, path: &Path) -> bool {
@@ -307,8 +309,8 @@ fn a_busy_writer_keeps_the_newest_options_instead_of_refusing()
 
 #[cfg(all(test, bevy_shell))]
 #[test]
-fn a_superseded_waiting_save_still_reports_its_completion()
--> Result<(), Box<dyn std::error::Error>> {
+fn a_superseded_waiting_save_still_reports_its_completion() -> Result<(), Box<dyn std::error::Error>>
+{
     let pool = bevy_tasks::IoTaskPool::get_or_init(bevy_tasks::TaskPool::new);
     let folder = tempfile::tempdir()?;
     let mut settings = SettingsState::new(Some(folder.path().join("preferences.json")));

@@ -236,6 +236,9 @@ fn a_refused_step_returns_to_the_tile_it_started_from() -> TestResult {
                     "{disposition:?}: the player must stand"
                 );
             }
+            // The next step starts in real time, never before a frame that is already drawn.
+            let drawn = start + Duration::from_millis(u64::from(STEP_MS + 200));
+            tokio::time::sleep_until(drawn.into()).await;
         }
         Ok(())
     }

@@ -202,7 +202,12 @@ fn own_step_walks_from_tile_to_tile_and_stops_on_the_new_one() -> TestResult {
         }
         assert!(poses.len() > 1, "the walk animation does not advance");
 
-        for elapsed in [STEP_MS, STEP_MS + 200] {
+        // The legs of the reference client rest one server beat after the step.
+        for (elapsed, stands) in [
+            (STEP_MS, false),
+            (STEP_MS + 50, true),
+            (STEP_MS + 200, true),
+        ] {
             let now = start + Duration::from_millis(u64::from(elapsed));
             client.frame(now)?;
             assert_eq!(client.view.camera_offset(now), None);
@@ -215,8 +220,8 @@ fn own_step_walks_from_tile_to_tile_and_stops_on_the_new_one() -> TestResult {
                 client
                     .own_frames(&art)
                     .iter()
-                    .any(|frame| *frame < standing && art[*frame].direction == 3),
-                "the player must stand facing west when the step is over"
+                    .any(|frame| (*frame < standing) == stands && art[*frame].direction == 3),
+                "{elapsed} ms after the start the player must face west and stand: {stands}"
             );
         }
         Ok(())

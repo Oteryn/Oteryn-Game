@@ -360,7 +360,7 @@ fn native_chat_keys_dispatch_saved_bindings_while_composing()
     assert!(key(0x4f, ctrl));
     assert!(link.chat_channel_dialog().0.open);
     let lens = ctrl.with(Modifier::Alt).with(Modifier::Shift);
-    assert!(key(0x4c, lens));
+    assert!(key(0x47, lens));
     assert!(link.lens_active());
     assert!(key(0x45, ctrl));
     assert_eq!(link.chat_panel().console.channels.len(), 1);

@@ -93,9 +93,11 @@ fn three_dots_are_beside_the_name_of_a_player_who_types_until_he_stops() -> Test
             .view();
         let side = view.tile_px() as f32;
         let tile = Vec2::from(view.tile_to_screen(ALLY_TILE));
+        // The name is over the middle of the tile, so the dots start behind half of it.
+        let half_name = "Ally".len() as f32 * 8. / 2.;
         for (column, (size, corner)) in [0., 3., 6.].into_iter().zip(&drawn) {
             assert_eq!(*size, Vec2::splat(2.));
-            let wanted = tile.x + side / 2. + 2. + column;
+            let wanted = tile.x + side / 2. + half_name + 2. + column;
             assert!(
                 (corner.x - wanted).abs() < 0.01,
                 "a dot at {corner}, not at x = {wanted}"

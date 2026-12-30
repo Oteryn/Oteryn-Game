@@ -134,6 +134,11 @@ fn t175_t176_confirmed_conditions_reach_independent_hud_and_status_displays()
                 let task = tokio::spawn(run_session(Resources, commands, outbox));
                 let mut play = view()?;
                 play.enable_resource_hud(true);
+                let mut preferences = play.preferences().clone();
+                preferences.arcs.health = false;
+                preferences.arcs.mana = false;
+                preferences.arcs.opacity = 85;
+                play.set_preferences(preferences)?;
                 tokio::time::timeout(std::time::Duration::from_secs(3), async {
                     loop {
                         play.tick(&link).map_err(|_| "session ended")?;
@@ -280,7 +285,9 @@ fn server_resources_reach_hud(
                 199 => {
                     if let Some(gate) = self.stamina_reply.take() {
                         let _ = gate.dispatched.send(());
-                        gate.reply.await.map_err(|_| SessionError::SessionUnusable)?;
+                        gate.reply
+                            .await
+                            .map_err(|_| SessionError::SessionUnusable)?;
                     }
                     oteryn_session::cyclopedia_character::TabView::GeneralStats(
                         oteryn_session::cyclopedia_character::GeneralStats {

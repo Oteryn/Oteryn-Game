@@ -113,8 +113,13 @@ fn paradox_tower_journal(capabilities: &[u32]) -> Result<(), String> {
     let painted = link.quest_panel();
     let refreshed_row = quest_row_query(&painted, &[threatened_dreams], 0)
         .ok_or("existing row must remain selectable during refresh")?;
-    let _ = link.quest_request(&refreshed_row);
-    assert!(panel_text(&link.quest_panel()).contains("Quest log busy"));
+    // The click during the refresh waits for its reply instead of reporting a busy log.
+    assert!(link.quest_request(&refreshed_row));
+    assert_eq!(
+        mailbox::lock(&outbox.0).quest.wished_quest,
+        Some(threatened_dreams)
+    );
+    assert!(!panel_text(&link.quest_panel()).contains("Quest log busy"));
     accepted(
         2,
         list_payload(vec![
@@ -127,10 +132,7 @@ fn paradox_tower_journal(capabilities: &[u32]) -> Result<(), String> {
     );
     let panel = link.quest_panel();
     assert_eq!(panel.state.revision, open_line.state.revision);
-    assert_eq!(
-        panel_text(&panel).lines().filter(|line| !line.starts_with("Quest log busy")).collect::<Vec<_>>(),
-        panel_text(&open_line).lines().collect::<Vec<_>>()
-    );
+    assert_eq!(panel_text(&panel), panel_text(&open_line));
     assert_eq!(
         tracker_query(&mut mailbox::lock(&outbox.0).quest, refresh_at),
         None

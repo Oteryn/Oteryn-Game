@@ -12,6 +12,9 @@ use bevy::{
 /// GlobalZIndex of the back and front window: above the HUD and the options dialog (at most
 /// 100), below the dialogs a window opens (150 and up).
 pub(in crate::bevy_shell) const BAND: (i32, i32) = (110, 139);
+/// Where the options lift themselves while they are open over the login or the character list,
+/// whose own parts reach 202. The band would put them behind that page.
+pub(in crate::bevy_shell) const OVER_ENTRY: GlobalZIndex = GlobalZIndex(205);
 
 /// The stacking node of an ordinary window, named by its `WindowLayouts` id: either a
 /// full-screen overlay holding the window as its first child, or the window itself.
@@ -221,6 +224,7 @@ pub(in crate::bevy_shell) fn project(
         let depth = GlobalZIndex((BAND.0 + index as i32).min(BAND.1));
         if let Ok(mut current) = depths.get_mut(*window)
             && *current != depth
+            && *current != OVER_ENTRY
         {
             *current = depth;
         }

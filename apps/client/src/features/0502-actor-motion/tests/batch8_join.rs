@@ -156,8 +156,8 @@ async fn send(peer: &mut DuplexStream, join: &Join, others: &[Remote]) -> TestRe
     .map_err(|error| format!("inventory: {error:?}"))?;
     let container = item_view::encode_open_container(&item_view::OpenContainer::default())
         .map_err(|error| format!("container: {error:?}"))?;
-    let clock = world_clock::encode_world_clock(join.clock)
-        .map_err(|error| format!("clock: {error:?}"))?;
+    let clock =
+        world_clock::encode_world_clock(join.clock).map_err(|error| format!("clock: {error:?}"))?;
     let effects = presentation::encode_presentation_snapshot();
     let cooldowns = presentation::encode_actor_cooldowns(&presentation::ActorCooldowns {
         server_now_ms: 1,
@@ -219,7 +219,10 @@ async fn send(peer: &mut DuplexStream, join: &Join, others: &[Remote]) -> TestRe
             &clock,
         ));
     }
-    if join.caps.contains(&presentation::CAPABILITY_PRESENTATION_V1) {
+    if join
+        .caps
+        .contains(&presentation::CAPABILITY_PRESENTATION_V1)
+    {
         domains.push(domain(
             presentation::STATE_DOMAIN_WORLD_PRESENTATION,
             1,
@@ -324,19 +327,27 @@ where
 }
 
 impl Client {
-    /// The light on the ground of `tile`, as the shader gets it for the quad drawn there.
+    /// The light on the ground of `tile` on the player's floor, as the shader gets it for the
+    /// quad drawn there. The floors below are drawn first and dimmed.
     pub(super) fn batch8_light(&self, tile: TileCoord) -> Result<[u8; 3], Failure> {
         let scene = self.view.scene();
         let side = scene.view().tile_px() as f32;
         let at = scene.view().tile_to_screen(tile);
-        let minimap = scene.minimap_quad_range();
+        let own: Vec<_> = scene
+            .floor_quad_ranges()
+            .iter()
+            .filter(|(_, floor)| *floor == self.view.floor)
+            .map(|(range, _)| range)
+            .collect();
         let batch = scene.sprites();
         let (index, quad) = batch
             .instances()
             .iter()
             .enumerate()
             .find(|(index, quad)| {
-                !minimap.contains(index) && quad.size == [side; 2] && near(quad.position, at)
+                own.iter().any(|range| range.contains(index))
+                    && quad.size == [side; 2]
+                    && near(quad.position, at)
             })
             .ok_or("nothing is drawn on the tile")?;
         let layer = oteryn_renderer::lighting::QuadLayer::Overlay;

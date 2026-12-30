@@ -74,10 +74,29 @@ fn real_edge_labels_reuse_dense_projected_entities() -> TestResult {
     use oteryn_session::{
         ActorPosition, EntityDetail, EntityDisplayName, EntityKind, EntityRef, StepDirection,
         VisibleAppearance, WorldSpatialEntity,
+        world_map::{MapViewHeader, WorldMapViewSnapshot},
     };
     let mut view = PlayView::new(TileCoord::new(100, 100), 7, &[])?;
     let origin = view.scene().view().origin();
     let right = origin.x + view.scene().view().columns() as i32 - 1;
+    // The names move into the view; the ground tiles beside it are drawn past its edges.
+    view.set_live_map(&WorldMapViewSnapshot {
+        header: MapViewHeader {
+            content_generation: [1; 32],
+            bundle_digest: [2; 32],
+            reset_epoch: 1,
+            origin: ActorPosition {
+                x: 100,
+                y: 100,
+                floor: 7,
+            },
+            first_visible_floor: 7,
+        },
+        tiles: [origin.x - 1, origin.x, right, right + 1]
+            .map(|x| batch19_options::grass(x, origin.y + 1, 7))
+            .to_vec(),
+    })?;
+    assert_eq!(view.scene().view().origin(), origin);
     let mut appearances = Vec::new();
     for (identity, x) in [(1, right), (2, origin.x)] {
         appearances.push(VisibleAppearance {
@@ -144,8 +163,20 @@ fn real_edge_labels_reuse_dense_projected_entities() -> TestResult {
     let total = scene.tiles().instances().len() + scene.sprites().instances().len();
     assert!(
         expected.len() < total,
-        "real edge label must contain fully clipped glyphs"
+        "the ground beside the view must be fully clipped"
     );
+    let labels = &scene.sprites().instances()[scene.map_quads()..range.start];
+    assert!(labels.len() > 2 * "Longboundarycreaturelabel".len());
+    for quad in labels {
+        let [x, y] = quad.position;
+        assert!(
+            x >= 0.
+                && y >= 0.
+                && x + quad.size[0] <= width as f32
+                && y + quad.size[1] <= height as f32,
+            "a label leaves the view at {x}, {y}"
+        );
+    }
     let mut host = HostOwner::new(None)?;
     let (link, _, _) = play_channel();
     host.play = Some(super::super::owner::ActivePlay { view, link });

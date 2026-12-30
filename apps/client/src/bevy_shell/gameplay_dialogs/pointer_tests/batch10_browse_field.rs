@@ -20,13 +20,13 @@ const TILE: WorldTilePosition = WorldTilePosition {
     floor: FLOOR,
 };
 
-/// The title of the field window; the counter follows the name.
+/// The title of the field window. The menu entry of the same name is gone when this looks.
 fn field_title(app: &mut App) -> Option<Entity> {
     let world = app.world_mut();
     world
         .query::<(Entity, &Text)>()
         .iter(world)
-        .find(|(_, text)| text.0.starts_with("Browse Field ("))
+        .find(|(_, text)| text.0 == "Browse Field")
         .map(|(entity, _)| entity)
 }
 
