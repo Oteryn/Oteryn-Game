@@ -14,8 +14,8 @@ use crate::foundation::CommandRef;
 use oteryn_gameplay_content::content::native_gameplay::NativeGameplayState;
 use oteryn_gameplay_items::fishing;
 use oteryn_gameplay_items::item_craft::{
-    CookingConversion, carried_cooking_conversion_with_quantity, carried_tool_conversion, cooking_conversion,
-    fishing_conversion,
+    CookingConversion, carried_cooking_conversion_with_quantity, carried_tool_conversion,
+    cooking_conversion, fishing_conversion,
 };
 use oteryn_gameplay_items::reward_bag::{
     blue_present as blue_present_plan, is_reward_bag_output, reward_bag_conversion, reward_bag_draw,
@@ -38,10 +38,10 @@ mod harvest;
 pub(crate) mod marriage;
 mod sculpture;
 mod skinning;
-mod thornfire;
-mod variant_fishing;
 pub mod soulpit;
+mod thornfire;
 mod twisted_waters;
+mod variant_fishing;
 pub use crusher::CRUSHER_KEY;
 
 oteryn_gameplay_domain::content_profile!(include_str!("../../../../../content/items/cake-crafting.json"),
@@ -52,7 +52,9 @@ oteryn_gameplay_domain::content_profile!(include_str!("../../../../../content/it
 const COOKIE_TRAY: &str = PROFILE.cookie_tray;
 const CAKE_DOUGH: &str = PROFILE.cake_dough;
 pub use enchanting::EnchantingCraft;
-pub use event_containers::{BLUE_PRESENT, EventContainerReplaySource, RED_CHRISTMAS_BUNDLE, REWARD_BAG_INSTANCE_INTENT_TAG};
+pub use event_containers::{
+    BLUE_PRESENT, EventContainerReplaySource, RED_CHRISTMAS_BUNDLE, REWARD_BAG_INSTANCE_INTENT_TAG,
+};
 pub use harvest::{MapHarvestOperand, MapHarvestRequest, MapHarvestResult};
 pub use sculpture::{GroundSculpture, SculptureGroundTarget};
 pub use skinning::{SkinningOutcome, SkinningRequest};
@@ -281,8 +283,19 @@ impl DurabilityRoot {
         ground: GroundSculpture,
     ) -> Result<Option<UseDisposition>, DurabilityError> {
         self.craft_item_with_lane::<C, ()>(
-            recovery, node, fence, request, native, content, false, None, Some(permit), None, Some(ground),
-        ).await
+            recovery,
+            node,
+            fence,
+            request,
+            native,
+            content,
+            false,
+            None,
+            Some(permit),
+            None,
+            Some(ground),
+        )
+        .await
     }
 
     /// The same craft owner, with a retained live-state successor around COMMIT.
@@ -444,7 +457,8 @@ async fn rottin_charm_hunt_active(
 }
 
 #[allow(
-    clippy::too_many_lines, clippy::too_many_arguments,
+    clippy::too_many_lines,
+    clippy::too_many_arguments,
     reason = "existing craft writer retains its single atomic inventory and audit owner"
 )]
 async fn write<C: ItemLoopContent>(
@@ -468,21 +482,38 @@ async fn write<C: ItemLoopContent>(
     let world = if skinning.is_some() {
         fence.runtime_scope.world_id()
     } else {
-        scope_of(&fence).map_err(|_| DurabilityError::InvalidStoredState)?.0
+        scope_of(&fence)
+            .map_err(|_| DurabilityError::InvalidStoredState)?
+            .0
     };
-    if let Some(gathering)=&request.gathering
-    && u16::try_from(gathering.mutation.before).is_ok_and(|id|matches!(id,fishing::DESERT_FISHING_WATER|fishing::DESERT_FISHING_SPENT))
-    && !super::world_event::changes::variants::desert_fishing_admitted(tx,world,gathering).await? {return Ok(UseDisposition::NothingToUse);}
+    if let Some(gathering) = &request.gathering
+        && u16::try_from(gathering.mutation.before).is_ok_and(|id| {
+            matches!(
+                id,
+                fishing::DESERT_FISHING_WATER | fishing::DESERT_FISHING_SPENT
+            )
+        })
+        && !super::world_event::changes::variants::desert_fishing_admitted(tx, world, gathering)
+            .await?
+    {
+        return Ok(UseDisposition::NothingToUse);
+    }
     // Root serialization precedes all item locks. Only opted-in actions accept nested leaves.
     let source = sqlx::query("SELECT to_jsonb(i) AS before_item,i.definition_family,i.definition_production_key,i.definition_revision_ref,i.quantity,uuid_send(e.parent_item_instance_id) AS parent,e.placement_ordinal::text AS ordinal,NULL::jsonb AS nested_source FROM game_item_instances i JOIN game_item_container_entries e USING(item_instance_id) JOIN game_item_container_slots b ON b.character_id=e.character_id AND b.item_instance_id=e.parent_item_instance_id WHERE i.item_instance_id=encode($1,'hex')::uuid AND e.character_id=encode($2,'hex')::uuid AND i.world_id=encode($3,'hex')::uuid AND i.lifecycle=1 AND e.world_id=i.world_id AND b.world_id=i.world_id FOR UPDATE OF i")
         .bind(request.source.as_slice()).bind(fence.character_id.as_bytes().as_slice()).bind(world.as_bytes().as_slice()).fetch_optional(&mut ***tx).await?;
     let sculpture_target = request.station.as_ref().and_then(source_item_id);
     let crushing = request.tool.is_some()
-        && request.station.as_ref().is_some_and(|station| station.production_key == CRUSHER_KEY);
+        && request
+            .station
+            .as_ref()
+            .is_some_and(|station| station.production_key == CRUSHER_KEY);
     let tray_target = request.ingredient.is_some()
         && request.tool.is_none()
         && request.gathering.is_none()
-        && request.station.as_ref().is_some_and(|station| station.production_key == COOKIE_TRAY);
+        && request
+            .station
+            .as_ref()
+            .is_some_and(|station| station.production_key == COOKIE_TRAY);
     let source = match source {
         Some(source) => Some(source),
         None if crushing
@@ -490,7 +521,8 @@ async fn write<C: ItemLoopContent>(
             || (request.tool.is_none()
                 && ((request.station.is_none() && request.gathering.is_none())
                     || ((request.ingredient.is_some() || request.gathering.is_some())
-                        && sculpture_target.is_some_and(|target| fishing::is_sculpture(5908, target))))) =>
+                        && sculpture_target
+                            .is_some_and(|target| fishing::is_sculpture(5908, target))))) =>
         {
             event_containers::nested_source(tx, fence, request.source, *world.as_bytes()).await?
         }
@@ -506,8 +538,16 @@ async fn write<C: ItemLoopContent>(
         revision_ref: source.try_get("definition_revision_ref")?,
     };
     use super::quest_world_callback::charged_items;
-    let charge=charged_items::CHARGE.as_ref().ok_or(DurabilityError::InvalidStoredState)?;
-    if definition.production_key == charge.source && !charged_items::live(tx,&sqlx::types::Uuid::from_bytes(request.source).to_string()).await? {
+    let charge = charged_items::CHARGE
+        .as_ref()
+        .ok_or(DurabilityError::InvalidStoredState)?;
+    if definition.production_key == charge.source
+        && !charged_items::live(
+            tx,
+            &sqlx::types::Uuid::from_bytes(request.source).to_string(),
+        )
+        .await?
+    {
         return Ok(UseDisposition::Rejected);
     }
     let sculpture_station = source_item_id(&definition)
@@ -588,8 +628,10 @@ async fn write<C: ItemLoopContent>(
             outputs: prepared.conversion.outputs.clone(),
         })
     } else if request.gathering.is_some()
-        && let Some(material @ (oteryn_gameplay_world_change::phase::EMPTY_BUCKET
-            | oteryn_gameplay_world_change::phase::FILLED_BUCKET)) = source_item_id(&definition)
+        && let Some(
+            material @ (oteryn_gameplay_world_change::phase::EMPTY_BUCKET
+            | oteryn_gameplay_world_change::phase::FILLED_BUCKET),
+        ) = source_item_id(&definition)
     {
         thornfire::prepare(tx, fence, request, material, native).await?
     } else if let Some(gathering) = &request.gathering {
@@ -605,9 +647,14 @@ async fn write<C: ItemLoopContent>(
         };
         let tool_id = request.tool.unwrap_or(request.source);
         let tool: Option<(String, String)> = if tool_id == request.source && sculpture_station {
-            Some((definition.production_key.clone(), definition.revision_ref.clone()))
-        } else { sqlx::query_as("SELECT i.definition_production_key,i.definition_revision_ref FROM game_item_instances i JOIN game_item_container_entries e USING(item_instance_id) JOIN game_item_container_slots b ON b.character_id=e.character_id AND b.item_instance_id=e.parent_item_instance_id WHERE i.item_instance_id=encode($1,'hex')::uuid AND e.character_id=encode($2,'hex')::uuid AND i.world_id=encode($3,'hex')::uuid AND e.world_id=i.world_id AND b.world_id=i.world_id AND i.lifecycle=1 AND i.quantity>0 FOR UPDATE OF i")
-            .bind(tool_id.as_slice()).bind(fence.character_id.as_bytes().as_slice()).bind(world.as_bytes().as_slice()).fetch_optional(&mut ***tx).await? };
+            Some((
+                definition.production_key.clone(),
+                definition.revision_ref.clone(),
+            ))
+        } else {
+            sqlx::query_as("SELECT i.definition_production_key,i.definition_revision_ref FROM game_item_instances i JOIN game_item_container_entries e USING(item_instance_id) JOIN game_item_container_slots b ON b.character_id=e.character_id AND b.item_instance_id=e.parent_item_instance_id WHERE i.item_instance_id=encode($1,'hex')::uuid AND e.character_id=encode($2,'hex')::uuid AND i.world_id=encode($3,'hex')::uuid AND e.world_id=i.world_id AND b.world_id=i.world_id AND i.lifecycle=1 AND i.quantity>0 FOR UPDATE OF i")
+            .bind(tool_id.as_slice()).bind(fence.character_id.as_bytes().as_slice()).bind(world.as_bytes().as_slice()).fetch_optional(&mut ***tx).await?
+        };
         let planting = definition
             .production_key
             .strip_prefix("oteryn:item.tibia.i")
@@ -650,7 +697,8 @@ async fn write<C: ItemLoopContent>(
                 && request.tool.is_none()
                 && tool_id == request.source
         });
-        let corpse_deposit = definition.production_key == oteryn_gameplay_world_change::contribution::CORPSE
+        let corpse_deposit = definition.production_key
+            == oteryn_gameplay_world_change::contribution::CORPSE
             && request.tool.is_none()
             && gathering.attempt.consumes_bait
             && gathering.attempt.after.is_none()
@@ -675,17 +723,16 @@ async fn write<C: ItemLoopContent>(
             return Ok(UseDisposition::StaleState);
         }
         let [first_water, last_water] = GATHERING_RULES.shimmer_waters;
-        let yield_item = if (first_water..=last_water).contains(&gathering.mutation.before)
-            && !corpse_deposit
-        {
-            let Some(catch) = twisted_waters::prepare(tx, fence, gathering).await? else {
-                return Ok(UseDisposition::NothingToUse);
+        let yield_item =
+            if (first_water..=last_water).contains(&gathering.mutation.before) && !corpse_deposit {
+                let Some(catch) = twisted_waters::prepare(tx, fence, gathering).await? else {
+                    return Ok(UseDisposition::NothingToUse);
+                };
+                shimmer_caught_at = catch.caught_at;
+                catch.yield_item
+            } else {
+                gathering.attempt.yield_item
             };
-            shimmer_caught_at = catch.caught_at;
-            catch.yield_item
-        } else {
-            gathering.attempt.yield_item
-        };
         gathering_outputs(native, yield_item).map(|outputs| CookingConversion {
             recipe: if corpse_deposit {
                 &GATHERING_RULES.recipes.corpse_deposit
@@ -727,21 +774,44 @@ async fn write<C: ItemLoopContent>(
                     }
                     let direct = sqlx::query("SELECT uuid_send(e.parent_item_instance_id) AS parent,i.quantity,i.definition_family,i.definition_production_key,i.definition_revision_ref,(SELECT f.fluid_subtype FROM game_item_fluid_states f WHERE f.item_instance_id=i.item_instance_id FOR UPDATE) AS fluid_subtype FROM game_item_instances i JOIN game_item_container_entries e USING(item_instance_id) WHERE i.item_instance_id=encode($1,'hex')::uuid AND e.character_id=encode($2,'hex')::uuid AND i.world_id=encode($3,'hex')::uuid AND i.lifecycle=1 AND i.quantity>0 FOR UPDATE OF i")
                         .bind(ingredient_id.as_slice()).bind(fence.character_id.as_bytes().as_slice()).bind(world.as_bytes().as_slice()).fetch_optional(&mut ***tx).await?;
-                    let expected_ground = ground.as_ref().and_then(|ctx| ctx.operand.target.as_ref());
-                    let ingredient = match (direct, carried_sculpture || filling_tray, expected_ground) {
-                        (None, true, Some(target)) => sculpture::lock_ground_material(tx, fence, ingredient_id, target, ground.as_ref().ok_or(DurabilityError::InvalidStoredState)?.operand).await?,
-                        (None, true, None) => {
-                            let nested = event_containers::nested_source(tx, fence, ingredient_id, *world.as_bytes()).await?;
-                            if let Some(row) = &nested {
-                                ingredient_location = row.try_get("nested_source")?;
+                    let expected_ground =
+                        ground.as_ref().and_then(|ctx| ctx.operand.target.as_ref());
+                    let ingredient =
+                        match (direct, carried_sculpture || filling_tray, expected_ground) {
+                            (None, true, Some(target)) => {
+                                sculpture::lock_ground_material(
+                                    tx,
+                                    fence,
+                                    ingredient_id,
+                                    target,
+                                    ground
+                                        .as_ref()
+                                        .ok_or(DurabilityError::InvalidStoredState)?
+                                        .operand,
+                                )
+                                .await?
                             }
-                            nested
-                        }
-                        (direct, _, None) => direct,
-                        _ => None,
-                    };
+                            (None, true, None) => {
+                                let nested = event_containers::nested_source(
+                                    tx,
+                                    fence,
+                                    ingredient_id,
+                                    *world.as_bytes(),
+                                )
+                                .await?;
+                                if let Some(row) = &nested {
+                                    ingredient_location = row.try_get("nested_source")?;
+                                }
+                                nested
+                            }
+                            (direct, _, None) => direct,
+                            _ => None,
+                        };
                     if expected_ground.is_some() {
-                        ingredient_location = ingredient.as_ref().map(|row| row.try_get("ground_source")).transpose()?;
+                        ingredient_location = ingredient
+                            .as_ref()
+                            .map(|row| row.try_get("ground_source"))
+                            .transpose()?;
                     }
                     ingredient.and_then(|row| {
                         if expected_ground.is_none()
@@ -853,7 +923,9 @@ async fn write<C: ItemLoopContent>(
     };
     let retires_source = consumes_source && quantity == consumed_quantity;
     let frees_output_slot = retires_source && nested_source.is_none();
-    let retires_crusher = crusher_charge.as_ref().is_some_and(crusher::Charge::retires);
+    let retires_crusher = crusher_charge
+        .as_ref()
+        .is_some_and(crusher::Charge::retires);
     let retires_ingredient = ingredient_consumed
         .as_ref()
         .is_some_and(|(_, retires)| *retires);
@@ -911,9 +983,18 @@ async fn write<C: ItemLoopContent>(
         )),
         _ => None,
     };
-    let bag_after = occupied + if nested_tray.is_some() { 0 } else { output_count }
+    let bag_after = occupied
+        + if nested_tray.is_some() {
+            0
+        } else {
+            output_count
+        }
         - i64::from(frees_output_slot)
-        - i64::from(crusher_charge.as_ref().is_some_and(crusher::Charge::frees_output_slot))
+        - i64::from(
+            crusher_charge
+                .as_ref()
+                .is_some_and(crusher::Charge::frees_output_slot),
+        )
         - i64::from(retired_carried_ingredient && ingredient_location.is_none());
     let stack_output = if crusher_charge.is_some()
         && (tree_after > 500 || bag_after > i64::from(capacity))
@@ -933,8 +1014,14 @@ async fn write<C: ItemLoopContent>(
         && let [(output, _)] = conversion.outputs.as_slice()
     {
         sculpture::nested_marble_destination(
-            tx, fence.character_id, &parent, !bag_full, output, content,
-        ).await?
+            tx,
+            fence.character_id,
+            &parent,
+            !bag_full,
+            output,
+            content,
+        )
+        .await?
     } else {
         None
     };
@@ -942,7 +1029,9 @@ async fn write<C: ItemLoopContent>(
     // The donor tries to give the present's gift before removing the present.
     let present = conversion.recipe == event_containers::BLUE_PRESENT_RECIPE
         && definition.production_key == BLUE_PRESENT
-        && consumed_quantity == 1 && request.ingredient.is_none() && output_count == 1;
+        && consumed_quantity == 1
+        && request.ingredient.is_none()
+        && output_count == 1;
     if no_carried_room && ground.is_none() && !present {
         return Ok(UseDisposition::NoRoom);
     }
@@ -955,7 +1044,8 @@ async fn write<C: ItemLoopContent>(
     let room_for_present = occupied < i64::from(capacity) && tree_count < 500;
     let overweight = {
         // Whole carried weight and capacity use the same locked projection as the item loop.
-        let carried = match carried_weight(tx, fence.character_id, *world.as_bytes(), content).await {
+        let carried = match carried_weight(tx, fence.character_id, *world.as_bytes(), content).await
+        {
             Ok(w) => w,
             Err(_) => return Ok(UseDisposition::NotPossible),
         };
@@ -1004,9 +1094,15 @@ async fn write<C: ItemLoopContent>(
             }
             _ => 0,
         };
-        let capacity = read_derived_transfer_capacity_centi_oz(tx, fence.character_id, content).await?;
+        let capacity =
+            read_derived_transfer_capacity_centi_oz(tx, fence.character_id, content).await?;
         let crusher_weight = if retires_crusher {
-            let Some(weight) = request.station.as_ref().and_then(|definition| content.loop_facts(definition)).and_then(|facts| facts.weight) else {
+            let Some(weight) = request
+                .station
+                .as_ref()
+                .and_then(|definition| content.loop_facts(definition))
+                .and_then(|facts| facts.weight)
+            else {
                 return Ok(UseDisposition::NotPossible);
             };
             u64::from(weight)
@@ -1021,11 +1117,16 @@ async fn write<C: ItemLoopContent>(
             {
                 (outputs, remaining) = event_containers::blue_present_stack_merges(
                     tx, &parent, reward, *amount, maximum,
-                ).await?;
+                )
+                .await?;
             }
             use blue_present_plan::Admission;
             let admission = blue_present_plan::admit(
-                remaining, room_for_present, carried, output_weight, capacity,
+                remaining,
+                room_for_present,
+                carried,
+                output_weight,
+                capacity,
             );
             match (admission, blue_present) {
                 (Admission::Carried, _) => remaining_gift = Some(remaining),
@@ -1124,9 +1225,6 @@ async fn write<C: ItemLoopContent>(
             ordinal.to_string()
         };
         output["ordinal"] = json!(output_ordinal);
-        if conversion.recipe == charge.recipe && output["key"] == charge.output {
-            charged_items::start(tx,charge,&transaction,native.source_digest().as_slice()).await?;
-        }
         if let Some(placement) = &ground_output {
             output["ground"] = sculpture::ground_proof(fence, placement)?;
         } else if let Some((parent, _)) = nested {
@@ -1153,7 +1251,15 @@ async fn write<C: ItemLoopContent>(
             "content_digest": native.source_digest(), "scope_generation": fence.scope_ownership_generation.get(),
             "lease_generation": fence.character_lease_generation,
         })).map_err(|_| DurabilityError::InvalidStoredState)?;
-        audit::encode_proof(fence, request.command, proof, &transaction, &event, occurred, tuple.tuple())?
+        audit::encode_proof(
+            fence,
+            request.command,
+            proof,
+            &transaction,
+            &event,
+            occurred,
+            tuple.tuple(),
+        )?
     } else if let Some(prepared) = &skinning {
         audit::encode_map_harvest(
             fence,
@@ -1201,9 +1307,23 @@ async fn write<C: ItemLoopContent>(
     {
         return Ok(UseDisposition::StaleState);
     }
-    if matches!(conversion.recipe.as_str(), thornfire::EXTINGUISH | thornfire::RELEASE) {
-        let gathering = request.gathering.as_ref().ok_or(DurabilityError::InvalidStoredState)?;
-        thornfire::record_extinction(tx, fence, gathering, occurred, conversion.recipe == thornfire::RELEASE, &event).await?;
+    if matches!(
+        conversion.recipe.as_str(),
+        thornfire::EXTINGUISH | thornfire::RELEASE
+    ) {
+        let gathering = request
+            .gathering
+            .as_ref()
+            .ok_or(DurabilityError::InvalidStoredState)?;
+        thornfire::record_extinction(
+            tx,
+            fence,
+            gathering,
+            occurred,
+            conversion.recipe == thornfire::RELEASE,
+            &event,
+        )
+        .await?;
     }
     if let Some(prepared) = &skinning {
         skinning::record(tx, fence, prepared, &transaction).await?;
@@ -1228,12 +1348,20 @@ async fn write<C: ItemLoopContent>(
             .bind(ingredient.as_slice()).bind(&transaction).bind(ingredient_count).execute(&mut ***tx).await?;
         if retires_ingredient {
             let removal = match &ingredient_location {
-                Some(location) if location.get("spatial_position").is_some() =>
-                    "DELETE FROM game_item_ground_locations WHERE item_instance_id=encode($1,'hex')::uuid",
-                Some(_) => "DELETE FROM game_item_nested_entries WHERE item_instance_id=encode($1,'hex')::uuid",
-                None => "DELETE FROM game_item_container_entries WHERE item_instance_id=encode($1,'hex')::uuid",
+                Some(location) if location.get("spatial_position").is_some() => {
+                    "DELETE FROM game_item_ground_locations WHERE item_instance_id=encode($1,'hex')::uuid"
+                }
+                Some(_) => {
+                    "DELETE FROM game_item_nested_entries WHERE item_instance_id=encode($1,'hex')::uuid"
+                }
+                None => {
+                    "DELETE FROM game_item_container_entries WHERE item_instance_id=encode($1,'hex')::uuid"
+                }
             };
-            sqlx::query(removal).bind(ingredient.as_slice()).execute(&mut ***tx).await?;
+            sqlx::query(removal)
+                .bind(ingredient.as_slice())
+                .execute(&mut ***tx)
+                .await?;
         }
     }
     if retires_source {
@@ -1284,11 +1412,16 @@ async fn write<C: ItemLoopContent>(
                     last_transaction_id=$2::uuid
                  WHERE item_instance_id=($1->>'item')::uuid",
             )
-            .bind(&output).bind(&transaction).execute(&mut ***tx).await?;
+            .bind(&output)
+            .bind(&transaction)
+            .execute(&mut ***tx)
+            .await?;
             continue;
         }
         if let (Some(ctx), Some(placement)) = (&ground, &ground_output)
-            && let Err(disposition) = ctx.check_room(tx, permit, fence, placement, &output).await?
+            && let Err(disposition) = ctx
+                .check_room(tx, permit, fence, placement, &output)
+                .await?
         {
             return Ok(disposition);
         }
@@ -1305,10 +1438,20 @@ async fn write<C: ItemLoopContent>(
             sqlx::query("INSERT INTO game_item_container_entries(item_instance_id,world_id,character_id,parent_item_instance_id,placement_ordinal,placed_transaction_id) VALUES(($1->>'item')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,encode($4,'hex')::uuid,($1->>'ordinal')::numeric,$5::uuid)")
             .bind(&output).bind(world.as_bytes().as_slice()).bind(fence.character_id.as_bytes().as_slice()).bind(&parent).bind(&transaction).execute(&mut ***tx).await?;
         }
+        if conversion.recipe == charge.recipe && output["key"] == charge.output {
+            charged_items::start(tx, charge, &transaction, native.source_digest().as_slice())
+                .await?;
+        }
         if conversion.recipe == thornfire::REFILL {
             super::spell_item_temporal::schedule_action_item_in_transaction(
-                tx, &transaction, 1, &output, native.source_digest(), occurred,
-            ).await?;
+                tx,
+                &transaction,
+                1,
+                &output,
+                native.source_digest(),
+                occurred,
+            )
+            .await?;
         }
         if let Some(inscription) = &inscription {
             let item = output["item"]
@@ -1324,12 +1467,21 @@ async fn write<C: ItemLoopContent>(
             .await?;
         }
     }
-    if let Some(credit) = request.gathering.as_ref().and_then(|g| g.fishing_credit.as_ref()) {
-        super::quest_state::credit_variant_fishing(tx, fence.character_id, request.command, credit).await?;
+    if let Some(credit) = request
+        .gathering
+        .as_ref()
+        .and_then(|g| g.fishing_credit.as_ref())
+    {
+        super::quest_state::credit_variant_fishing(tx, fence.character_id, request.command, credit)
+            .await?;
         super::account_achievement::grant_missing(
-            tx, fence.character_id, &[credit.site.achievement], "world_change_fishing",
+            tx,
+            fence.character_id,
+            &[credit.site.achievement],
+            "world_change_fishing",
             &super::item_mint::uuid_text(&event)?,
-        ).await?;
+        )
+        .await?;
     }
     if conversion.recipe == GATHERING_RULES.recipes.planting
         && request
@@ -1379,7 +1531,10 @@ async fn write<C: ItemLoopContent>(
         achievement_granters::gathering(&definition.production_key, yield_item)
     } else if conversion.recipe.starts_with("oteryn:reward-bag.") {
         achievement_granters::christmas_bundle(&definition.production_key)
-    } else if conversion.recipe.starts_with("oteryn:item-conversion.cookie-tray-") {
+    } else if conversion
+        .recipe
+        .starts_with("oteryn:item-conversion.cookie-tray-")
+    {
         // TibiaWiki page 62446, revision 753128: one bake, regardless of cookie count.
         Some(achievement_granters::COOKIE_MONSTER)
     } else if conversion.recipe == "oteryn:fishing.global.standard" {
@@ -1388,13 +1543,22 @@ async fn write<C: ItemLoopContent>(
         achievement_granters::baking(&conversion.recipe)
     };
     if let Some(caught_at) = shimmer_caught_at {
-        if request.gathering.as_ref().is_some_and(|g| g.mutation.tool_key == fishing::FISHING_ROD) {
+        if request
+            .gathering
+            .as_ref()
+            .is_some_and(|g| g.mutation.tool_key == fishing::FISHING_ROD)
+        {
             twisted_waters::record(tx, fence, &transaction, caught_at).await?;
         }
         super::account_achievement::add_progress(
-            tx, fence.character_id, "oteryn:achievement/biodegradable", 50,
-            achievement_granters::CRAFT_SOURCE_KIND, event.as_bytes(),
-        ).await?;
+            tx,
+            fence.character_id,
+            "oteryn:achievement/biodegradable",
+            50,
+            achievement_granters::CRAFT_SOURCE_KIND,
+            event.as_bytes(),
+        )
+        .await?;
     }
     if let Some(achievement) = achievement {
         super::account_achievement::add_progress(
@@ -1465,7 +1629,11 @@ pub fn gathering_roll(
 }
 
 fn source_item_id(definition: &TypedDefinitionRef) -> Option<u16> {
-    definition.production_key.strip_prefix("oteryn:item.tibia.i")?.parse().ok()
+    definition
+        .production_key
+        .strip_prefix("oteryn:item.tibia.i")?
+        .parse()
+        .ok()
 }
 
 fn ingredient_fluid_subtype(stored: Option<i16>) -> Option<u32> {
