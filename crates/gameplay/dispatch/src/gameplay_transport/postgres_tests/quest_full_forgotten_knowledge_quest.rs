@@ -369,7 +369,7 @@ async fn source_damage(
             .map_err(debug)?;
         let health = runtime.companion_snapshot(target).map_err(debug)?.health;
         let hit = runtime
-            .borrow_exact_actor_commit_at(now)
+            .borrow_exact_actor_commit_at_us(observed.get())
             .commit_swing_damage_for_bound_attacker(
                 target,
                 player,

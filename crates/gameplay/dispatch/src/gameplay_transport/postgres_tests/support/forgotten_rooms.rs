@@ -277,7 +277,7 @@ async fn hurt(
         health - remaining
     };
     assert!(damage > 0 && damage < health);
-    r.borrow_exact_actor_commit_at(o.owner_now().get() / 1000)
+    r.borrow_exact_actor_commit_at_us(o.owner_now().get())
         .commit_swing_damage_for_bound_attacker(
             target,
             a.runtime_actor.ok_or("player")?,
@@ -331,7 +331,7 @@ async fn ice(o: &ComposedFreshAdmission<'_, '_, '_>, a: &mut AdmittedSession) ->
 async fn dragon(o: &ComposedFreshAdmission<'_, '_, '_>, a: &mut AdmittedSession) -> TestResult {
     enter(o, a, "boss-fight-zyrtarch").await?;
     let mut seq = 5500;
-    for _ in 0..3 {
+    for appearance in 23726..=23728 {
         for _ in 0..100 {
             if find(o, "corrupted_soul").await?.is_some() {
                 break;
@@ -341,6 +341,15 @@ async fn dragon(o: &ComposedFreshAdmission<'_, '_, '_>, a: &mut AdmittedSession)
         }
         seq += 1;
         kill(o, a, "corrupted_soul", seq).await?;
+        o.quests().run_creature_scripts().await;
+        assert!(
+            oteryn_gameplay_dispatch_quests::gameplay_transport::quest_callbacks::scripts::shows(
+                o.bundle_map().ok_or("map")?,
+                pos(33358, 31187, -10),
+                appearance
+            ),
+            "vortex {appearance}"
+        );
     }
     let king = actor(o, "dragonking_zyrtarch").await?;
     {
