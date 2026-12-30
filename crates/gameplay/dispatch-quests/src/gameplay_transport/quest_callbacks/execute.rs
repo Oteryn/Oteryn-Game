@@ -2423,7 +2423,10 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         }
         let deploy = callback.effects.encounter_deployment.is_some();
         if durable && callback.effects.encounter.is_some() && !shared_offering && !deploy {
-            if visit && !super::encounter::visit::admit(runtime, actor, callback) {
+            if visit
+                && (self.states.quest_callbacks.native_visit_occupied(runtime)
+                    || !super::encounter::visit::admit(runtime, actor, callback))
+            {
                 return refused();
             }
             let preflight = self.execute_quest_encounter(

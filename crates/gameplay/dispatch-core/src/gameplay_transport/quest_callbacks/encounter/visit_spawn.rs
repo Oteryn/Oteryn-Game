@@ -23,6 +23,20 @@ impl EncounterVisits {
 }
 
 impl PendingCallbacks {
+    /// A dead defender still belongs to the visitor during the sealing window.
+    pub fn native_visit_occupied(&self, runtime: &ChannelRuntimeV1) -> bool {
+        let visits = self
+            .encounters
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        visits.native.as_ref().is_some_and(|visit| {
+            visit.owner.holds(runtime)
+                && runtime
+                    .read_actor_position(visit.owner.actor)
+                    .is_ok_and(|at| room_contains(&visit.room, at.position()))
+        })
+    }
+
     pub fn leave_native_visit(
         &self,
         runtime: &mut ChannelRuntimeV1,
@@ -44,5 +58,45 @@ impl PendingCallbacks {
             visit.owner.retire(runtime, actor, session);
             visits.native = None;
         }
+    }
+}
+
+impl PendingCallbacks {
+    /// A retired visit, a sealed corpse or a repeated deadline cannot replace a
+    /// live incarnation. The native cell verifies the corpse's exact dead actor.
+    pub(crate) fn wake_visit(
+        &self,
+        runtime: &mut ChannelRuntimeV1,
+        item: [u8; 16],
+    ) -> Option<(ExactActorRef, GameSessionId, MovementLocalPosition)> {
+        let mut visits = self.encounters.lock().ok()?;
+        let visit = visits.native.as_mut()?;
+        let actor = visit.owner.actor;
+        if !visit.owner.holds(runtime)
+            || !room_contains(
+                &visit.room,
+                runtime.read_actor_position(actor).ok()?.position(),
+            )
+            || runtime.contains_live_creature(visit.defender)
+            || !runtime.wake_koshei_from_corpse(item).ok()?
+        {
+            return None;
+        }
+        let [monster] = visit.room.monsters.as_slice() else {
+            return None;
+        };
+        let at = local(monster.position);
+        visit.defender = runtime.creature_spawn_actor(&monster.creature, at)?;
+        let session = visit.owner.session;
+        let claim = Arc::clone(&visit.owner);
+        let defender = visit.defender;
+        if let Some(live) = visits.live.iter_mut().find(|live| {
+            live.native_claim
+                .as_ref()
+                .is_some_and(|c| Arc::ptr_eq(c, &claim))
+        }) {
+            live.creatures = vec![defender];
+        }
+        Some((actor, session, at))
     }
 }

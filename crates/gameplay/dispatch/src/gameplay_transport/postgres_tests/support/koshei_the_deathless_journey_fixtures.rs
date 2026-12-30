@@ -1073,6 +1073,13 @@ pub(super) async fn exercise(
             Some(UseDisposition::Rejected)
         );
     }
+    owner.drain_corpse_deadlines().await;
+    assert!(
+        owner.runtime.lock().await.spawn_point_creatures()[0]
+            .2
+            .is_none(),
+        "a sealed corpse must stay silent"
+    );
     expected.mission[4] = 1;
     expected.items[4] = 0;
     assert_eq!(State::read(h).await?, expected);

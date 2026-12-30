@@ -776,6 +776,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         }
         outcome(
             if tokio::time::Instant::now() < expires
+                && !self.states.quest_callbacks.native_visit_occupied(&runtime)
                 && runtime
                     .wake_koshei_from_corpse(corpse.item.item_instance_id)
                     .unwrap_or(false)

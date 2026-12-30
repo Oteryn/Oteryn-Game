@@ -410,6 +410,7 @@ async fn commission(
 }
 
 async fn seal(
+    expired: [u8; 16],
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
 ) -> TestResult {
@@ -420,7 +421,10 @@ async fn seal(
         .await
         .visible_corpses()
         .into_iter()
-        .find(|corpse| corpse.item.production_key == "oteryn:item.tibia.i7535")
+        .find(|corpse| {
+            corpse.item.item_instance_id != expired
+                && corpse.item.production_key == "oteryn:item.tibia.i7535"
+        })
         .ok_or("the committed encounter kill must produce the fresh Koshei corpse")?;
     let index = owner
         .active_generation
@@ -825,6 +829,71 @@ async fn play(
     expected.mission[3] = 1;
     assert_eq!(State::read(h).await?, expected);
 
+    // Let the first body expire, then defeat the successor and seal only that body.
+    let expired = owner
+        .runtime
+        .lock()
+        .await
+        .visible_corpses()
+        .into_iter()
+        .find(|body| body.item.production_key == "oteryn:item.tibia.i7535")
+        .ok_or("first fresh corpse")?
+        .item
+        .item_instance_id;
+    owner.drain_corpse_deadlines().await;
+    assert!(
+        owner.runtime.lock().await.spawn_point_creatures()[0]
+            .2
+            .is_none()
+    );
+    let remaining:i64 = sqlx::query_scalar(
+        "SELECT greatest(0,expires_at_unix_ms-floor(extract(epoch FROM clock_timestamp())*1000)::bigint)
+         FROM game_spell_field_temporal_schedules
+         WHERE item_instance_id=encode($1,'hex')::uuid AND source_stage=1 AND source_ordinal=0"
+    ).bind(expired.as_slice()).fetch_one(&h.pool).await?;
+    tokio::time::sleep(std::time::Duration::from_millis(
+        u64::try_from(remaining)? + 1,
+    ))
+    .await;
+    owner.drain_corpse_deadlines().await;
+    let revived = {
+        let runtime = owner.runtime.lock().await;
+        let defender = runtime.spawn_point_creatures()[0]
+            .2
+            .ok_or("unsealed corpse must wake")?;
+        assert_ne!(defender, boss.actor);
+        runtime
+            .visible_entities()
+            .creatures
+            .into_iter()
+            .find(|r| r.actor == defender)
+            .ok_or("missing successor")?
+    };
+    owner.drain_corpse_deadlines().await;
+    assert_eq!(
+        owner.runtime.lock().await.spawn_point_creatures()[0].2,
+        Some(revived.actor)
+    );
+    assert_eq!(
+        oteryn_gameplay_content::content::visit_spawn::TAUNT,
+        "YOU FOOL! NOW DIE AND SERVE ME IN HELL!"
+    );
+    super::elvenbane_combat_fixtures::fight_until_lethal(
+        owner,
+        admitted,
+        revived.actor,
+        revived.generation,
+        super::annihilator_combat::PALADIN_POTION,
+        580,
+        ChaseMode::Chase,
+    )
+    .await?;
+    assert_eq!(
+        owner.drain_kill_rewards(session).await,
+        DrainOutcome::Drained
+    );
+    assert_eq!(State::read(h).await?, expected);
+
     let callbacks = oteryn_gameplay_quests::quest::reward_callbacks::load_for(
         owner
             .quest_catalogue
@@ -841,7 +910,7 @@ async fn play(
             "At least I have it back, my precious amulet. I am glad you didn't use it! I allow you to ....ahh....enter door ..... ahh"
         ]
     );
-    seal(owner, admitted).await?;
+    seal(expired, owner, admitted).await?;
     expected.mission[4] = 1;
     expected.items[4] = 0;
     assert_eq!(State::read(h).await?, expected);
