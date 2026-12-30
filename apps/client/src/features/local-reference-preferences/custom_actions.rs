@@ -141,7 +141,8 @@ pub fn default_custom_hotkeys() -> std::collections::BTreeMap<String, CustomActi
 /// OTClient's defaults (`client_options/data_options.lua`), see `adopt_otclient_defaults` and
 /// [`super::map_defaults`], and moved the Help channel to Ctrl+H and the battle list to Ctrl+B.
 /// Version 3 shows the frame rate and the ping and draws without a limit of its own.
-pub(super) const PREFERENCES_SCHEMA_VERSION: u32 = 3;
+/// Version 4 shows the marks of the NPCs, which every earlier file holds as off.
+pub(super) const PREFERENCES_SCHEMA_VERSION: u32 = 4;
 const GLOBAL_CHORDS_V1: [&str; 6] = ["CTRL+M", "CTRL+Y", "CTRL+P", "ALT+S", "CTRL+K", "SHIFT+S"];
 
 /// Keys that version 2 gave to other bindings, with their earlier chords.
@@ -235,6 +236,9 @@ impl ReferencePreferences {
         }
         if self.schema_version < 3 {
             self.take_frame_defaults();
+        }
+        if self.schema_version < 4 {
+            self.hud_npc_icons = true;
         }
         // The default keys that moved after version 2 can collide in a newer file as well.
         self.yield_moved_defaults();

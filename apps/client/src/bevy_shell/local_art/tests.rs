@@ -167,3 +167,15 @@ fn a_sheet_takes_every_part_or_none() -> TestResult {
     }
     Ok(())
 }
+
+#[test]
+fn the_mark_of_an_npc_is_the_first_cell_of_its_strip() -> TestResult {
+    let folder = tempfile::tempdir()?;
+    assert_eq!(super::talk_mark(&LocalArt::at(folder.path())), None);
+    write(folder.path(), super::NPC_MARKS)?;
+    let mark = super::talk_mark(&LocalArt::at(folder.path())).ok_or("no mark")?;
+    let at = |x: usize, y: usize| mark.get((y * 32 + x) * 4..(y * 32 + x) * 4 + 4);
+    assert_eq!(at(17, 17), Some(&[17, 17, 40, 255][..]));
+    assert_eq!(at(18, 0), Some(&[0; 4][..]));
+    Ok(())
+}

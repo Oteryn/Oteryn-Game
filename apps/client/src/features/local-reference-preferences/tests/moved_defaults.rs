@@ -138,3 +138,16 @@ fn the_lens_help_does_not_take_a_key_of_the_player() -> Result {
     );
     Ok(())
 }
+
+#[test]
+fn the_marks_of_the_npcs_are_on_once_and_stay_off_after_that() -> Result {
+    assert!(ReferencePreferences::default().hud_npc_icons);
+    for (version, shown) in [(1, true), (3, true), (4, false)] {
+        let loaded = load(version, |file| {
+            file["hud_npc_icons"] = false.into();
+            Ok(())
+        })?;
+        assert_eq!(loaded.hud_npc_icons, shown, "version {version}");
+    }
+    Ok(())
+}

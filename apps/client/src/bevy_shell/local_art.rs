@@ -40,6 +40,17 @@ impl Art {
     }
 }
 
+/// The speech bubble of an NPC that talks, the first of the four marks, in the upper left corner of
+/// a clear 32x32 cell.
+pub(crate) fn npc_talk_mark() -> Option<Vec<u8>> {
+    talk_mark(&LocalArt::from_env())
+}
+const NPC_MARKS: Art = Art::new("images/creatures/hud/flags/npc-categories.png", 72, 18);
+fn talk_mark(art: &LocalArt) -> Option<Vec<u8>> {
+    art.sheet([32; 2], &[(NPC_MARKS, [0, 0, 18, 18], [0; 2])])?
+        .data
+}
+
 /// The folder and the pictures already asked for, the missing ones included.
 #[derive(Resource, Default)]
 pub(super) struct LocalArt {

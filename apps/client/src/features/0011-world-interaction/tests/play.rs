@@ -45,8 +45,9 @@ fn a_plain_click_on_an_actor_walks_to_it() -> Result<(), BatchError> {
     };
     let creature = actor(EntityKind::Creature, 101, 1);
     let mut view = view()?.with_entities(vec![creature, actor(EntityKind::Npc, 99, 2)])?;
-    // Player and marker, the creature with its two health quads, and the NPC without a bar.
-    assert_eq!(view.scene().sprites().len(), 2 + 3 + 1);
+    // Player and marker, the creature with its two health quads, and the NPC without a bar but
+    // with the ten parts of its speech bubble.
+    assert_eq!(view.scene().sprites().len(), 2 + 3 + 1 + 10);
     for x in [99, 101] {
         view.click(TileCoord::new(x, 200))?;
         assert_eq!(

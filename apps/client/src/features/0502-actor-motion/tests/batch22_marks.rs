@@ -1,13 +1,19 @@
 //! The options that mark an NPC and a corpse on the map, from server frames to the drawn pixels.
 use super::*;
 
-/// The speech bubble of an NPC, one bit for each dot, right of its health bar.
-const BUBBLE: [u8; 4] = [0b111, 0b101, 0b111, 0b010];
-const DOT_PX: f32 = 2.;
+/// The speech bubble of an NPC, 18x18 right of its health bar: the corner and the size of parts
+/// that only the bubble has.
+const BUBBLE: [([f32; 2], [f32; 2]); 5] = [
+    ([0., 2.], [18., 4.]),
+    ([0., 8.], [18., 4.]),
+    ([6., 6.], [2., 2.]),
+    ([10., 6.], [2., 2.]),
+    ([4., 16.], [2., 2.]),
+];
 /// The corner of the bubble from the corner of the health bar, as `Creature::drawInformation`
 /// puts the icon.
 const FROM_BAR: [f32; 2] = [27., 5.];
-const SKY_BLUE: [u8; 3] = [0, 204, 255];
+const WHITE: [u8; 3] = [255; 3];
 const YELLOW: [u8; 3] = [255, 255, 0];
 
 impl Client {
@@ -38,23 +44,21 @@ impl Client {
             tile[0] + (16 - left) as f32 * zoom - 16.,
             tile[1] - (top + 2) as f32 * zoom + 3.,
         ];
-        let dots = self.batch22_painted([DOT_PX; 2], SKY_BLUE);
-        let mut expected = Vec::new();
-        for (row, bits) in BUBBLE.into_iter().enumerate() {
-            for column in (0..3).filter(|column| bits & (4 >> column) != 0) {
-                expected.push([
-                    bar[0] + FROM_BAR[0] + column as f32 * DOT_PX,
-                    bar[1] + FROM_BAR[1] + row as f32 * DOT_PX,
-                ]);
-            }
+        for size in [[18., 4.], [2., 2.]] {
+            let drawn = self.batch22_painted(size, WHITE);
+            let expected: Vec<_> = BUBBLE
+                .iter()
+                .filter(|(_, part)| *part == size)
+                .map(|([x, y], _)| [bar[0] + FROM_BAR[0] + x, bar[1] + FROM_BAR[1] + y])
+                .collect();
+            assert!(
+                drawn.len() == expected.len()
+                    && expected
+                        .iter()
+                        .all(|wanted| drawn.iter().any(|part| near(*part, *wanted))),
+                "{when} the bubble is at {drawn:?}, not at {expected:?}"
+            );
         }
-        assert!(
-            dots.len() == expected.len()
-                && expected
-                    .iter()
-                    .all(|wanted| dots.iter().any(|dot| near(*dot, *wanted))),
-            "{when} the bubble is at {dots:?}, not at {expected:?}"
-        );
     }
 
     /// The yellow frames are around exactly these tiles.
@@ -95,9 +99,7 @@ impl Client {
 fn an_npc_has_a_bubble_that_walks_with_it_and_the_creature_has_none() -> TestResult {
     async fn scenario(mut client: Client, [_, mut mage]: [Remote; 2]) -> TestResult {
         let now = Instant::now();
-        client.frame(now)?;
-        assert!(client.batch22_painted([DOT_PX; 2], SKY_BLUE).is_empty());
-        client.batch22_prefer(|preferences| preferences.hud_npc_icons = true)?;
+        // The mark is there without any choice of the player.
         client.frame(now)?;
         client.batch22_assert_bubble(&mage, client.tile(&mage), "standing");
 
@@ -110,13 +112,13 @@ fn an_npc_has_a_bubble_that_walks_with_it_and_the_creature_has_none() -> TestRes
 
         client.batch22_prefer(|preferences| preferences.hud_npc_icons = false)?;
         client.frame(now + Duration::from_secs(1))?;
-        assert!(client.batch22_painted([DOT_PX; 2], SKY_BLUE).is_empty());
+        assert!(client.batch22_painted([18., 4.], WHITE).is_empty());
         client.batch22_prefer(|preferences| preferences.hud_npc_icons = true)?;
         client.frame(now + Duration::from_secs(1))?;
         client.batch22_assert_bubble(&mage, client.tile(&mage), "arrived");
         client.remove(&mage).await?;
         client.frame(now + Duration::from_secs(2))?;
-        assert!(client.batch22_painted([DOT_PX; 2], SKY_BLUE).is_empty());
+        assert!(client.batch22_painted([18., 4.], WHITE).is_empty());
         Ok(())
     }
     run(scenario)

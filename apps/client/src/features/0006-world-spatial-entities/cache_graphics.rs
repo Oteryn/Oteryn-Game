@@ -114,4 +114,8 @@ impl PresentationCache {
     pub(super) fn hud_graphics(&self) -> (Option<Arc<TibiaGraphics>>, Option<HudIconCells>) {
         (self.graphics.clone(), self.icon_cells)
     }
+
+    pub(super) fn npc_cell(&self) -> Option<u16> {
+        self.npc_cell
+    }
 }

@@ -110,6 +110,7 @@ impl PlayView {
             self.shared_frontend,
             icon_cells,
         );
+        actor_options.npc_cell = self.scene.npc_cell();
         actor_options.offsets = self
             .entities
             .iter()

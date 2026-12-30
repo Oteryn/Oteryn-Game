@@ -131,7 +131,7 @@ fn palette_gauges_health_icons_and_text_reach_bevy_and_native_capture() -> TestR
     let samples = vec![
         // The bar lies over the middle of the tile; the badge hangs right of the place of one.
         ([x + side * 1.5 - 10., y + 2.], [153, 153, 0]),
-        ([x + side / 2. + 12., y + 6.], [0, 204, 255]),
+        ([x + side / 2. + 12., y + 8.], [255; 3]),
         // The glyph starts two pixels left of the OTClient (+24, +8) anchor.
         ([x + 22., y + 9.], [255, 153, 0]),
     ];

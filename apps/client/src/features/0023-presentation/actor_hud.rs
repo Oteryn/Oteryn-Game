@@ -36,6 +36,8 @@ pub(super) struct Options {
     scale: u16,
     age: std::time::Duration,
     icon_cells: Option<HudIconCells>,
+    /// The player's own picture of the NPC mark.
+    pub(super) npc_cell: Option<u16>,
     /// How far each actor still is from the tile it stepped on.
     pub(super) offsets: std::collections::BTreeMap<EntityRef, [f32; 2]>,
     /// The upper left corner of the bar of each actor, and of the last bar of the player.
@@ -56,6 +58,7 @@ impl Options {
             other_health: preferences.other_hud_enabled && preferences.hud_other_health,
             age,
             icon_cells,
+            npc_cell: None,
             offsets: std::collections::BTreeMap::new(),
             bars: std::collections::BTreeMap::new(),
             own_bar: [0.; 2],
@@ -70,6 +73,54 @@ impl Options {
             own,
         }
     }
+}
+
+/// The built-in speech bubble with three dots in it: column, row, width and height of its white
+/// parts in dots of two pixels, together as large as the original's 18x18 mark.
+const BUBBLE: [[f32; 4]; 10] = [
+    [1., 0., 7., 1.],
+    [0., 1., 9., 2.],
+    [0., 3., 2., 1.],
+    [3., 3., 1., 1.],
+    [5., 3., 1., 1.],
+    [7., 3., 2., 1.],
+    [0., 4., 9., 2.],
+    [1., 6., 7., 1.],
+    [2., 7., 2., 1.],
+    [2., 8., 1., 1.],
+];
+
+/// The server names no services, so every NPC has the mark of a talk.
+fn npc_mark(
+    batch: &mut SpriteBatch,
+    view: &TileView,
+    atlas: &AtlasImage,
+    cell: Option<u16>,
+    [x, y]: [f32; 2],
+    scale: f32,
+) -> Result<(), BatchError> {
+    if let Some(cell) = cell.filter(|cell| u32::from(*cell) < atlas.cell_count()) {
+        if batch.len() < oteryn_renderer::MAX_BATCH_QUADS {
+            batch.push_quad(QuadInstance {
+                position: [x, y],
+                size: [32.0 * scale; 2],
+                uv: atlas.uv_rect(cell)?,
+            })?;
+        }
+        return Ok(());
+    }
+    let dot = 2.0 * scale;
+    for [column, row, width, height] in BUBBLE {
+        pixel(
+            batch,
+            view,
+            atlas,
+            [x + column * dot, y + row * dot],
+            [width * dot, height * dot],
+            PresentationColor::White,
+        )?;
+    }
+    Ok(())
 }
 
 // The guild emblems are a second server mark list beside the party icons.
@@ -175,24 +226,7 @@ pub(super) fn draw(
             crate::scene::summon_icon(batch, atlas, icon(SUMMON_AT), rgb(color), scale)?;
         }
         if options.npc && entity.kind == EntityKind::Npc {
-            let [x, y] = icon(SKULL_AT);
-            for (row, bits) in [7_u8, 5, 7, 2].into_iter().enumerate() {
-                for col in 0..3 {
-                    if bits & (4 >> col) != 0 {
-                        pixel(
-                            batch,
-                            view,
-                            atlas,
-                            [
-                                x + col as f32 * 2.0 * scale,
-                                y + row as f32 * 2.0 * scale,
-                            ],
-                            [2.0 * scale; 2],
-                            PresentationColor::SkyBlue,
-                        )?;
-                    }
-                }
-            }
+            npc_mark(batch, view, atlas, options.npc_cell, icon(SKULL_AT), scale)?;
         }
         if options.own.map_or(tile == own, |own| own == entity.entity) {
             fixed.push(start..batch.len());
@@ -261,6 +295,35 @@ mod health_tests {
         let green = crate::scene::palette_uv(world.atlas(), rgb(PresentationColor::LightGreen));
         assert!(batch.instances().iter().any(|quad| quad.uv == green && quad.position[0] >= 139.0));
         assert!(batch.instances().iter().all(|quad| quad.position[0] >= 115.0));
+        Ok(())
+    }
+
+    #[test]
+    fn an_npc_has_the_players_own_mark_or_the_built_in_bubble() -> Result<(), BatchError> {
+        let world = crate::map::World::builtin()?;
+        let view = TileView::new(TileCoord::new(0, 0), 32, 15, 11)?;
+        let preferences = crate::play::ReferencePreferences::default();
+        let entity = WorldSpatialEntity {
+            motion: None,
+            entity: EntityRef { identity: [1; 16], generation: 1 },
+            position: oteryn_session::ActorPosition { x: 3, y: 3, floor: 0 },
+            kind: EntityKind::Npc,
+            display_name: None,
+            detail: EntityDetail::Actor { direction: oteryn_session::StepDirection::South, appearance_ref: 1, health_percent: 100 },
+        };
+        let absent = world.atlas().cell_count() as u16;
+        for (cell, parts) in [(None, BUBBLE.len()), (Some(absent), BUBBLE.len()), (Some(0), 1)] {
+            let mut options = Options::new(&preferences, 0, None, std::time::Duration::ZERO, false, None);
+            options.npc_cell = cell;
+            options.bars.insert(entity.entity, [100.0, 60.0]);
+            let mut batch = SpriteBatch::new();
+            draw(&mut batch, &view, world.atlas(), TileCoord::new(0, 0), &[entity], &[], &Default::default(), &[], options)?;
+            assert_eq!(batch.len(), parts, "{cell:?}");
+            if parts == 1 {
+                let quad = batch.instances().first().map(|quad| (quad.position, quad.size));
+                assert_eq!(quad, Some(([127.0, 65.0], [32.0; 2])));
+            }
+        }
         Ok(())
     }
 

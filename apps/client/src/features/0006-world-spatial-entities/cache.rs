@@ -22,6 +22,9 @@ pub(super) struct PresentationCache {
     assets: Option<Arc<Mutex<Assets>>>,
     graphics: Option<Arc<TibiaGraphics>>,
     icon_cells: Option<HudIconCells>,
+    /// The mark of an NPC from the player's own pictures, and its atlas cell.
+    pub(super) npc_mark: Option<Vec<u8>>,
+    npc_cell: Option<u16>,
     attempted: bool,
     pixels: Vec<u8>,
     /// By their character, fill and outline.
@@ -68,6 +71,7 @@ impl PresentationCache {
         self.visuals.clear();
         self.item_looks.clear();
         self.icon_cells = None;
+        self.npc_cell = None;
         #[cfg(bevy_shell)]
         self.items.clear();
         self.world_items.clear();
@@ -91,6 +95,10 @@ impl PresentationCache {
         }
         if !self.attempted {
             self.attempted = true;
+            #[cfg(bevy_shell)]
+            if self.npc_mark.is_none() {
+                self.npc_mark = crate::bevy_shell::npc_talk_mark();
+            }
             #[cfg(not(test))]
             let pins = oteryn_client_assets::tibia_graphics::GraphicsPins::default();
             #[cfg(test)]
@@ -121,6 +129,12 @@ impl PresentationCache {
         }
         if self.icon_cells.is_none() {
             self.icon_cells = self.append_icons();
+        }
+        if self.npc_cell.is_none()
+            && let Some(mark) = self.npc_mark.take()
+        {
+            self.npc_cell = self.append(&mark);
+            self.npc_mark = Some(mark);
         }
     }
 

@@ -463,7 +463,7 @@ impl Default for ReferencePreferences {
             hud_mana: true,
             hud_marks_own: true,
             hud_marks_other: true,
-            hud_npc_icons: false,
+            hud_npc_icons: true,
             hud_npc_names: None,
             arc_opacity: 100,
             chat_context_hotkeys: false,
