@@ -75,6 +75,7 @@ pub mod mummy;
 pub mod nearby_credit;
 pub mod paid_projection;
 pub mod party_transfer;
+pub mod passage_feedback;
 pub mod personal_trial;
 pub mod phase;
 pub mod phosphorus;

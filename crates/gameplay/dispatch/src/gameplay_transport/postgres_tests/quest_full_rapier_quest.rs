@@ -106,6 +106,49 @@ async fn play(w: &mut Walk<'_, '_, '_, '_>) -> TestResult {
     assert!(!completed(w, &doc.quest).await?);
     assert_eq!(w.track(track).await?, None);
 
+    let session = w.admitted.game_session_id;
+    w.owner.states.chat.drain(session);
+    let mut replies = Vec::new();
+    // Exercise the same chest with a full backpack and then with room but no capacity.
+    for (key, count) in [
+        ("oteryn:item.tibia.i3031", 20u8),
+        ("oteryn:item.tibia.i3366", 10),
+    ] {
+        let items = (0..count)
+            .map(|i| (110 + i, key, 100 + i64::from(i)))
+            .collect::<Vec<_>>();
+        super::worn_gear_fixtures::seed_in_the_backpack(w.h, &items).await?;
+        let loaded = inventory(w).await?;
+        assert_eq!(
+            use_object(w.owner, w.admitted, chest, ordinal).await?,
+            UseDisposition::Rejected
+        );
+        replies.push(w.owner.states.chat.drain(session));
+        assert_eq!(inventory(w).await?, loaded);
+        assert!(!completed(w, &doc.quest).await?);
+        assert_eq!(w.track(track).await?, None);
+        let mut tx = w.h.pool.begin().await?;
+        sqlx::query("SET LOCAL session_replication_role=replica")
+            .execute(&mut *tx)
+            .await?;
+        for (seed, _, _) in items {
+            for statement in [
+                "DELETE FROM game_item_container_entries WHERE item_instance_id=encode($1,'hex')::uuid",
+                "DELETE FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid",
+            ] {
+                assert_eq!(
+                    sqlx::query(statement)
+                        .bind(id(seed).as_slice())
+                        .execute(&mut *tx)
+                        .await?
+                        .rows_affected(),
+                    1
+                );
+            }
+        }
+        tx.commit().await?;
+        assert_eq!(inventory(w).await?, before);
+    }
     let mut expected = before;
     expected.push((gift.item.clone(), gift.quantity));
     expected.sort();
@@ -114,10 +157,26 @@ async fn play(w: &mut Walk<'_, '_, '_, '_>) -> TestResult {
             use_object(w.owner, w.admitted, chest, ordinal).await?,
             answer
         );
+        replies.push(w.owner.states.chat.drain(session));
         assert_eq!(inventory(w).await?, expected);
         assert_eq!(w.track(track).await?, Some(doc.tracks[track]));
         assert!(completed(w, &doc.quest).await?);
     }
+    assert_eq!(
+        replies,
+        [
+            "You have found a rapier, but you have no room to take it.",
+            "You have found a rapier. Weighing 15.0 oz, it is too heavy for you to carry.",
+            "You have found a rapier.",
+            "It is empty.",
+        ]
+        .map(
+            |text| vec![oteryn_protocol_oteryn::chat::ChatLine::Private {
+                speaker_name: "Game".into(),
+                text: text.into()
+            }]
+        )
+    );
     Ok(())
 }
 

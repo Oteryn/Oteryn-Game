@@ -580,7 +580,22 @@ async fn makeshift(
     for item in [27655, 27656, 27657] {
         material(owner, admitted, item, 1, &mut ordinal).await?;
     }
-    use_native(owner, admitted, 27656, UseDisposition::RequirementNotMet).await?;
+    let session = admitted.game_session_id;
+    owner
+        .states
+        .chat
+        .admit(session, "Warrior", owner.owner_now());
+    for addon in [27656, 27657] {
+        use_native(owner, admitted, addon, UseDisposition::RequirementNotMet).await?;
+        assert_eq!(quantity(h, addon).await?, 1);
+        assert_eq!(
+            owner.states.chat.drain(session),
+            [oteryn_protocol_oteryn::chat::ChatLine::Private {
+                speaker_name: "Game".into(),
+                text: "You need the outfit for this part.".into(),
+            }]
+        );
+    }
     assert_eq!(quantity(h, 27656).await?, 1);
     assert_eq!(achievement().await?, 0);
     let progress = || async {
