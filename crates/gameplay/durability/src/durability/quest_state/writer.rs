@@ -1070,7 +1070,11 @@ impl DurabilityRoot {
             oteryn_gameplay_quests::quest::admission_binding::validate_resolved_world(
                 &catalogue,
                 transition,
-                context.is_some(),
+                // A scheduled script owns its exact credit without a second physical USE.
+                // The nearby-credit and context-free effect checks below still apply.
+                context.is_some()
+                    || (matches!(request.cause, QuestCause::NearbyUse(_))
+                        && oteryn_gameplay_quests::quest::quest_scripts::credits(&transition.key)),
                 world_callbacks,
             )
             .map_err(|_| CharacterProgressionError::InvalidInput)?;
