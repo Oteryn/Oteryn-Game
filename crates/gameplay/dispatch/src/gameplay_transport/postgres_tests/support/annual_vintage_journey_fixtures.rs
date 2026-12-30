@@ -76,9 +76,10 @@ async fn pick_berry(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: AdmittedSession,
     h: &Harness,
+    creature: &str,
     command: u64,
 ) -> TestResult {
-    super::qengine_kill_stories_fixtures::death(owner, &admitted, WOLF, command).await?;
+    super::qengine_kill_stories_fixtures::death(owner, &admitted, creature, command).await?;
     let found: Option<(sqlx::types::Uuid, sqlx::types::Uuid)> = sqlx::query_as(
         "SELECT item_instance_id, parent_item_instance_id
          FROM game_item_corpse_container_entries
@@ -88,7 +89,8 @@ async fn pick_berry(
     .bind(BERRY)
     .fetch_optional(&h.pool)
     .await?;
-    let (berry, corpse) = found.ok_or("the qualified Winter Wolf must drop a winterberry bunch")?;
+    let (berry, corpse) =
+        found.ok_or_else(|| format!("the qualified {creature} must drop a winterberry bunch"))?;
     let fence = owner
         .current_quest_fence(admitted.game_session_id)
         .await
@@ -204,11 +206,34 @@ pub(super) async fn exercise(
     );
 
     arrive(owner, admitted, tile(HUNT)).await?;
+    let hunters = [
+        "oteryn:creature.blue_djinn",
+        "oteryn:creature.dragon_hatchling",
+        "oteryn:creature.renegade_quara_constrictor",
+        "oteryn:creature.renegade_quara_mantassin",
+    ];
     for total in 1..=10 {
-        pick_berry(owner, *admitted, h, 300 + u64::try_from(total)? * 2).await?;
+        let creature = hunters
+            .get(usize::try_from(total - 1)?)
+            .copied()
+            .unwrap_or(WOLF);
+        pick_berry(
+            owner,
+            *admitted,
+            h,
+            creature,
+            300 + u64::try_from(total)? * 2,
+        )
+        .await?;
         assert_eq!(stage(h, COLLECTED).await?, Some(total));
         assert_eq!(carried(h, 12252).await?, total);
     }
+    owner
+        .refresh_quest_session(admitted.game_session_id, false)
+        .await;
+    super::qengine_kill_stories_fixtures::death(owner, admitted, hunters[0], 330).await?;
+    assert_eq!(stage(h, COLLECTED).await?, Some(10));
+    assert_eq!(sqlx::query_scalar::<_,i64>("SELECT count(*) FROM game_item_corpse_container_entries JOIN game_item_instances USING(item_instance_id) WHERE definition_production_key=$1 AND lifecycle=1").bind(BERRY).fetch_one(&h.pool).await?,0);
     arrive(owner, admitted, tile(START)).await?;
     talk(owner, admitted, emilie, 400, "hi").await?;
     talk(owner, admitted, emilie, 401, "cellar").await?;
