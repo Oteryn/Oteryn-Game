@@ -132,7 +132,7 @@ pub(super) async fn exercise(
         .collect();
     choices.sort_unstable_by_key(|c| c.key.clone());
     clock::start(h).await?;
-    for (task, name, xp, gp) in [(1_i64, "milk", 800, 650)] {
+    for (task, name, xp, gp) in [(1_i64, "milk", 800, 650), (2, "steak", 1800, 2250)] {
         let id = 50000 + u64::try_from(task)? * 1000;
         for (n, text) in [(id, "hi"), (id + 1, "mission")] {
             assert_eq!(talk(owner, a, npc, n, text).await?, Accepted);
@@ -155,6 +155,7 @@ pub(super) async fn exercise(
         assert_eq!(balance(h).await?, before);
         match task {
             1 => fluids(owner, a, h, authority, 9, 1).await?,
+            2 => super::uneasy_route::supply(owner, a, "oteryn:item.tibia.i10219", 9812).await?,
             _ => return Err("unhandled assignment".into()),
         }
         let mut last = id + 600;
@@ -168,6 +169,9 @@ pub(super) async fn exercise(
         assert_eq!(balance(h).await?, after);
         assert_eq!(talk(owner, a, npc, last, "yes").await?, Accepted);
         assert_eq!(balance(h).await?, after);
+        if task == 2 {
+            assert_eq!(carried(h, 10219).await?, 0);
+        }
         if task == 1 {
             assert_eq!(carried(h, 2873).await?, 0);
             let grants:i64=sqlx::query_scalar("SELECT count(*) FROM game_account_achievements WHERE achievement_key='oteryn:achievement/the_milkman'").fetch_one(&h.pool).await?;

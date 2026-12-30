@@ -34,7 +34,7 @@ async fn stand(
     );
     Ok(())
 }
-async fn supply(
+pub(super) async fn supply(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     a: &AdmittedSession,
     item: &str,

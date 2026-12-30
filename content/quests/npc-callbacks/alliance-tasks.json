@@ -212,6 +212,159 @@
         "track": "oteryn:quest-progress/quest/u8_54/an_uneasy_alliance/tasks_completed",
         "maximum": 1000000000000
       }
+    },
+    {
+      "key": "oteryn:quest-reward/alliance-steak-start",
+      "quest": "oteryn:quest.an_uneasy_alliance_quest",
+      "npc": "oteryn:npc.curos",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 71,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/an_uneasy_alliance/questline",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 5,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/an_uneasy_alliance/daily_task",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 2
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "We are breeding more and more wolves for our elite cavalry. Unfortunately the orcs have killed nearly all giant caimans that lived here with the lizards. ...",
+        "Those vile predators delivered the finest meat to raise the most fierce war wolves. These days such food has become rare. At least the leader of the wolf pack needs some caiman steaks now and then. ...",
+        "In the lizard territory you'll find some remaining caimans. Take an obsidian knife and slice a caiman steak from one of their corpses."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/An_Uneasy_Alliance_Quest/Spoiler#Transcripts"
+      ],
+      "random_assignment": true,
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/an_uneasy_alliance/last_task",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 72000
+          },
+          "effect": {
+            "kind": "add",
+            "value": 0
+          }
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/alliance-steak-ask",
+      "quest": "oteryn:quest.an_uneasy_alliance_quest",
+      "npc": "oteryn:npc.curos",
+      "keywords": [
+        "task"
+      ],
+      "topic": 0,
+      "next_topic": 73,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/an_uneasy_alliance/questline",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 5,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/an_uneasy_alliance/daily_task",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Did you bring me a caiman steak?"
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/An_Uneasy_Alliance_Quest/Spoiler#Transcripts"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/alliance-steak",
+      "quest": "oteryn:quest.an_uneasy_alliance_quest",
+      "npc": "oteryn:npc.curos",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 73,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/an_uneasy_alliance/questline",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 5,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/an_uneasy_alliance/daily_task",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 0
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i10219",
+          "count": 1
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i3035",
+        "count": 22,
+        "contents": [],
+        "additional": [
+          {
+            "item": "oteryn:item.tibia.i3031",
+            "count": 50
+          }
+        ]
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Excellent. This will serve well to satisfy the hunger of the pack leader at least for now. Here is your reward."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/An_Uneasy_Alliance_Quest/Spoiler#Transcripts"
+      ],
+      "experience": 1800,
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/an_uneasy_alliance/last_task",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 72000
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ],
+      "counter": {
+        "track": "oteryn:quest-progress/quest/u8_54/an_uneasy_alliance/tasks_completed",
+        "maximum": 1000000000000
+      }
     }
   ]
 }
