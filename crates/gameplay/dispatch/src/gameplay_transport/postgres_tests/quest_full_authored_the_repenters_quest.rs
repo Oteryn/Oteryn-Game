@@ -484,6 +484,12 @@ async fn repenters(
     assert_eq!(carried(h, 19108).await?, 0);
     assert_eq!(carried(h, 19124).await?, 1);
     assert_eq!(experience(h).await?, start + 6400);
+    let fire = "oteryn:quest-progress/chosen/repenters/fire/stage";
+    say(o, a, npc, 129, &["fire"]).await?;
+    assert_eq!(track(h, fire).await?, 1);
+    talk_expecting(o, a, npc, 130, "fire", NpcIntentDisposition::Rejected).await?;
+    assert_eq!(carried(h, 19107).await?, 1);
+    say(o, a, npc, 131, &["bye"]).await?;
     // Fandom locates the cave at 127.128,123.76,14. Use its retained spawn.
     let cave: serde_json::Value = serde_json::from_str(include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
@@ -507,16 +513,41 @@ async fn repenters(
         .use_classic_creature_deaths()
         .map_err(debug)?;
     super::questpc6_native_goals_fixtures::prepare(o, a).await?;
-    super::questpc6_native_goals_fixtures::capture_origin(
-        o,
-        a,
-        species,
-        super::quest_world_callbacks_fixtures::local(spot),
-        1,
-        true,
-    )
-    .await?;
-    super::creature_death_fixtures::drain_deaths(o, a, &[]).await?;
+    let mut stage = 1;
+    for serial in 1..=150 {
+        let target = super::questpc6_native_goals_fixtures::capture_origin(
+            o,
+            a,
+            species,
+            super::quest_world_callbacks_fixtures::local(spot),
+            serial,
+            true,
+        )
+        .await?;
+        super::creature_death_fixtures::drain_deaths(o, a, &[]).await?;
+        o.runtime
+            .lock()
+            .await
+            .remove_test_actor(target)
+            .map_err(debug)?;
+        assert_eq!(use_urn(o, a, spot).await?, UseDisposition::Committed);
+        let after = track(h, fire).await?;
+        assert!(after == stage || after == stage + 1);
+        stage = after;
+        assert_eq!(carried(h, 19107).await?, i64::from(stage < 6));
+        assert_eq!(carried(h, 19149).await?, i64::from(stage == 6));
+        if stage == 6 {
+            break;
+        }
+    }
+    assert_eq!(stage, 6);
+    let xp = experience(h).await?;
+    relocate(o, a, home).await?;
+    say(o, a, npc, 132, &["hi", "fire"]).await?;
+    assert_eq!(track(h, fire).await?, 7);
+    assert_eq!(carried(h, 19149).await?, 0);
+    talk_expecting(o, a, npc, 134, "fire", NpcIntentDisposition::Rejected).await?;
+    assert_eq!(experience(h).await?, xp + 2200);
     Ok(())
 }
 
@@ -578,4 +609,43 @@ async fn use_on_creature(
     *admitted = next;
     assert_eq!(result, UseDisposition::Committed);
     Ok(())
+}
+
+async fn use_urn(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    session: &mut AdmittedSession,
+    spot: Position,
+) -> TestResult<UseDisposition> {
+    use super::item_craft_fixtures::{ExchangeOperands, SelectedTarget, exchange_with_operands};
+    use oteryn_protocol_oteryn::world_object::MapUseTarget;
+    use std::num::NonZeroU64;
+    super::explorer_society_journey_fixtures::allow_next_action(owner)?;
+    let urn = owner
+        .active_generation
+        .and_then(|g| g.native_gameplay())
+        .and_then(|n| n.item_index())
+        .and_then(|i| i.definition_ref("Item", "oteryn:item.tibia.i19107", "definition-r1"))
+        .ok_or("urn")?;
+    let payload = encode_item_use_intent(&UseIntent {
+        target: UseTarget::Item(NonZeroU64::MIN),
+        use_with: None,
+        use_with_map_item: Some(MapUseTarget::Item(NonZeroU64::MIN)),
+        use_with_position: None,
+    })
+    .map_err(debug)?;
+    let cell = super::quest_world_callbacks_fixtures::local(spot);
+    let (next, result, _) = exchange_with_operands(
+        owner,
+        *session,
+        session.continuity.next_command_id,
+        &payload,
+        ExchangeOperands {
+            current_source: Some(urn),
+            selected_target: Some(SelectedTarget::OnMap(cell.x, cell.y, cell.floor, 8136)),
+            ..Default::default()
+        },
+    )
+    .await?;
+    *session = next;
+    Ok(result)
 }
