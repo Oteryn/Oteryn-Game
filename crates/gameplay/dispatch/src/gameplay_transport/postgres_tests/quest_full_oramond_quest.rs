@@ -249,7 +249,6 @@ async fn scenario(h: &Harness, recipes: bool) -> TestResult {
         .await
         .map_err(debug)?;
     let ingredients = [
-        ("oteryn:item.tibia.i21769", 1),
         ("oteryn:item.tibia.i21761", 1),
         ("oteryn:item.tibia.i21816", 2),
         ("oteryn:item.tibia.i21819", 16),
@@ -314,6 +313,28 @@ async fn scenario(h: &Harness, recipes: bool) -> TestResult {
         );
         assert_eq!(instance(h, 21768).await?, harvested);
         assert_eq!(carried(h, 21768).await?, 1);
+        let apparatus = sites("oteryn:quest-callback/oramond/distillate-")?
+            .into_iter()
+            .find(|s| approach_cell(o, s.position).is_some())
+            .ok_or("apparatus")?;
+        approach(o, a, apparatus.position).await?;
+        assert_ne!(
+            use_tool(o, a, 21757, apparatus.position, apparatus.ordinal, 0).await?,
+            UseDisposition::Committed
+        );
+        assert_eq!(instance(h, 21768).await?, harvested);
+        assert_eq!(
+            use_tool(o, a, 21768, apparatus.position, apparatus.ordinal, 0).await?,
+            UseDisposition::Committed
+        );
+        assert_eq!(carried(h, 21768).await?, 0);
+        let vial = instance(h, 21769).await?;
+        assert_ne!(
+            use_tool(o, a, 21769, apparatus.position, apparatus.ordinal, 0).await?,
+            UseDisposition::Committed
+        );
+        assert_eq!(instance(h, 21769).await?, vial);
+        assert_eq!(carried(h, 21769).await?, 1);
         // Fandom Oramond Quest/Spoiler, Strong Cloth. A partial stack
         // must survive the winch, and cannot pay for a second spool.
         let winch = sites("oteryn:quest-callback/oramond/silk-winch-")?
@@ -863,7 +884,8 @@ async fn carried_recipes(
     .map(|v| v.try_into().map_err(|_| "floret uuid"))
     .collect::<Result<_, _>>()?;
     assert_eq!(flowers.len(), 3);
-    combine(300, flowers[0], id(71), UseDisposition::NothingToUse).await?;
+    let distillate = instance(h, 21769).await?;
+    combine(300, flowers[0], distillate, UseDisposition::NothingToUse).await?;
     assert_eq!(carried(h, 21853).await?, 3);
     combine(301, flowers[0], flowers[1], UseDisposition::Committed).await?;
     assert_eq!(carried(h, 21853).await?, 1);
@@ -879,15 +901,15 @@ async fn carried_recipes(
     assert_eq!(carried(h, 21857).await?, 0);
     assert_eq!(carried(h, 21856).await?, 1);
 
-    combine(303, id(72), id(71), UseDisposition::NothingToUse).await?;
-    combine(304, id(71), id(72), UseDisposition::Committed).await?;
+    combine(303, id(71), distillate, UseDisposition::NothingToUse).await?;
+    combine(304, distillate, id(71), UseDisposition::Committed).await?;
     assert_eq!(carried(h, 21769).await?, 0);
     assert_eq!(carried(h, 21761).await?, 0);
     assert_eq!(carried(h, 21767).await?, 1);
     let converter = instance(h, 21767).await?;
-    combine(305, id(73), converter, UseDisposition::NothingToUse).await?;
+    combine(305, id(72), converter, UseDisposition::NothingToUse).await?;
     assert_eq!(carried(h, 21816).await?, 2);
-    combine(306, converter, id(73), UseDisposition::Committed).await?;
+    combine(306, converter, id(72), UseDisposition::Committed).await?;
     assert_eq!(carried(h, 21816).await?, 1);
     assert_eq!(carried(h, 21814).await?, 1);
     assert_eq!(instance(h, 21767).await?, converter);
