@@ -313,9 +313,18 @@ async fn play(h: &Harness) -> TestResult {
     assert_eq!(mind().await?, 1);
     talk(&mut owner, &admitted, actor, 103, "hi").await?;
     assert_eq!(
-        talk(&mut owner, &admitted, actor, 104, topic).await?,
+        talk(&mut owner, &admitted, actor, 104, "mission").await?,
         [dialogue["complete"].as_str().ok_or("completion")?]
     );
+    for key in [
+        "oteryn:item.tibia.i16119",
+        "oteryn:item.tibia.i16121",
+        "oteryn:item.tibia.i16120",
+        "oteryn:item.tibia.i3098",
+    ] {
+        inventory.insert(key.into(), 1);
+    }
+    assert_eq!(carried(h).await?, inventory);
     let after = state().await?;
     assert_eq!(after["stage"], 3);
     assert_eq!(after["condition"], true);

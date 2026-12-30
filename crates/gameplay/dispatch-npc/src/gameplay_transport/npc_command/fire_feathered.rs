@@ -48,7 +48,13 @@ pub(super) fn prepare<H: NpcHost>(
                 ORB_DIALOGUE.instructions
             };
             Some(Choice {
-                transition: complete.then(|| quest::COMPLETE.into()),
+                transition: complete.then(|| {
+                    if tracks.get(quest::PERSONAL_COMPLETION) == Some(&1) {
+                        quest::COMPLETE.into()
+                    } else {
+                        quest::CLAIM.into()
+                    }
+                }),
                 next_topic: None,
                 reply: vec![reply.into()],
             })

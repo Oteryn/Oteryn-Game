@@ -1,0 +1,85 @@
+{
+  "schema": 1,
+  "tracks": [],
+  "callbacks": [
+    {
+      "key": "oteryn:quest-reward/fire-feathered-guardian",
+      "quest": "oteryn:quest.fire_feathered_native",
+      "npc": "oteryn:npc.guardian_of_the_deep_seas",
+      "npc_area": {
+        "minimum": {
+          "x": 33553,
+          "y": 31624,
+          "floor": -14
+        },
+        "maximum": {
+          "x": 33553,
+          "y": 31624,
+          "floor": -14
+        }
+      },
+      "keywords": [
+        "orbs"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fire-feathered-native/darkness",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 0
+        },
+        {
+          "track": "oteryn:quest-progress/fire-feathered-native/life",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 0
+        },
+        {
+          "track": "oteryn:quest-progress/fire-feathered-native/light",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 0
+        },
+        {
+          "track": "oteryn:quest-progress/fire-feathered-native/completed",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "completes": true,
+      "take": [],
+      "present": [],
+      "give": {
+        "item": "oteryn:item.tibia.i16119",
+        "count": 1,
+        "contents": [],
+        "additional": [
+          {
+            "item": "oteryn:item.tibia.i16121",
+            "count": 1
+          },
+          {
+            "item": "oteryn:item.tibia.i16120",
+            "count": 1
+          },
+          {
+            "item": "oteryn:item.tibia.i3098",
+            "count": 1
+          }
+        ]
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "You have returned the three orb energies. The Fire-Feathered Sea Serpent's task is complete."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/Twenty_Miles_Beneath_the_Sea_Quest/Spoiler#The_Fire-Feathered_Sea_Serpent",
+        "content/quests/native-facts/fire-feathered-native.json"
+      ]
+    }
+  ]
+}
