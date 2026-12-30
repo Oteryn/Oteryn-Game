@@ -163,7 +163,7 @@ impl Faces {
         let front = self.front(vocation)?;
         let mut out = vec![0; (SIZE * SIZE * 4) as usize];
         over(&mut out, &self.ground, [0; 2], 1.);
-        for (to, place) in out.chunks_exact_mut(4).zip(MAP.iter()) {
+        for (to, place) in out.as_chunks_mut::<4>().0.iter_mut().zip(MAP.iter()) {
             if let Some((index, share, _)) = *place {
                 let index = usize::from(index);
                 let color = COLORS[usize::from(SLOT_DOMAINS[index])];
@@ -175,7 +175,7 @@ impl Faces {
         }
         over(&mut out, front, [0; 2], 1.);
         if look.selected.is_some() {
-            for (to, place) in out.chunks_exact_mut(4).zip(MAP.iter()) {
+            for (to, place) in out.as_chunks_mut::<4>().0.iter_mut().zip(MAP.iter()) {
                 if let Some((index, share, line)) = *place
                     && look.selected == Some(usize::from(index))
                     && (line || share > 245)
@@ -262,7 +262,12 @@ fn over(out: &mut [u8], picture: &Pixels, [left, top]: [u32; 2], strength: f32) 
         let Some(target) = out.get_mut(start..start + row) else {
             return;
         };
-        for (to, from) in target.chunks_exact_mut(4).zip(line.chunks_exact(4)) {
+        for (to, from) in target
+            .as_chunks_mut::<4>()
+            .0
+            .iter_mut()
+            .zip(line.as_chunks::<4>().0)
+        {
             let (Some(under), Some(cover)) = (to.get(3).copied(), from.get(3).copied()) else {
                 continue;
             };

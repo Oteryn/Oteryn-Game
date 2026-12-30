@@ -239,8 +239,11 @@ fn a_window_goes_to_the_second_sidebar_while_that_has_room() -> TestResult {
     })
 }
 
+/// The column, its scroll offset and the windows in it.
+type Docked = (Rect, f32, Vec<(Entity, Rect)>);
+
 /// The windows on show in the right sidebar and the place of that column, in window pixels.
-fn docked(client: &Client) -> TestResult<(Rect, f32, Vec<(Entity, Rect)>)> {
+fn docked(client: &Client) -> TestResult<Docked> {
     let world = client.app.world();
     let rect = |entity: Entity| -> Option<Rect> {
         let node = world.get::<ComputedNode>(entity)?;

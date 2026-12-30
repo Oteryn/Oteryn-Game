@@ -655,6 +655,15 @@ fn check_export_paste(
     }
 }
 
+/// Whether the last channel log is on disk, so that the next one can start.
+#[cfg(test)]
+pub(in crate::bevy_shell::game_ui::chat) fn log_export_idle(world: &World) -> bool {
+    let export = world.get_resource::<LogExport>();
+    export
+        .and_then(|export| export.task.as_ref())
+        .is_none_or(|task| task.is_finished())
+}
+
 impl LogExport {
     fn submit(
         &mut self,

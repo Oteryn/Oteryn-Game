@@ -462,9 +462,12 @@ fn stretched(image: Handle<Image>) -> ImageNode {
     }
 }
 
+/// A colour and its large and small bar, each a file and its height.
+type Fill = ([f32; 3], [(&'static str, u32); 2]);
+
 /// The bar whose colour is nearest to `color` at full strength; `low` bars have their own.
 fn progress_fill(color: Color, low: bool) -> Art {
-    const FILLS: [([f32; 3], [(&str, u32); 2]); 7] = [
+    const FILLS: [Fill; 7] = [
         (
             [0.1, 1., 0.1],
             [

@@ -64,7 +64,10 @@ fn wait_for_log_export(app: &bevy::prelude::App) -> Result<(), Box<dyn std::erro
             .link
             .chat_panel()
             .feedback;
-        if feedback.as_deref() == Some("Channel log written") {
+        // The text can still be the one of the log before, and it comes before the task's end.
+        if feedback.as_deref() == Some("Channel log written")
+            && super::super::widgets::messages::log_export_idle(app.world())
+        {
             return Ok(());
         }
         if std::time::Instant::now() >= deadline {

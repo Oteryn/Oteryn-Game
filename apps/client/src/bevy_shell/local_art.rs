@@ -159,8 +159,10 @@ impl LocalArt {
                 let line = pixels.get_mut(target..target + run)?;
                 // A see-through pixel keeps what an earlier part has put there.
                 for (to, from) in line
-                    .chunks_exact_mut(4)
-                    .zip(from.get(source..source + run)?.chunks_exact(4))
+                    .as_chunks_mut::<4>()
+                    .0
+                    .iter_mut()
+                    .zip(from.get(source..source + run)?.as_chunks::<4>().0)
                 {
                     if to.last() == Some(&0) || from.last().is_some_and(|alpha| *alpha >= 128) {
                         to.copy_from_slice(from);
