@@ -231,14 +231,25 @@ async fn asserted_logout_on_with(
     .await?
     .flatten();
     let held = held.unwrap_or_else(|| super::uuid_text(session.as_bytes()));
+    // A house entry may already have opened an epoch; the logout itself must not add one.
+    let epoch: Option<i64> = sqlx::query_scalar(
+        "SELECT control_loss_epoch::bigint FROM game_durability_reconnect_sessions
+          WHERE game_session_id=$1::text::uuid",
+    )
+    .bind(&held)
+    .fetch_optional(&mut *database)
+    .await?
+    .flatten();
     mechanic_logout_once(async || {
         let outcome = assert_logout_reply(client).await?;
         let released: bool = sqlx::query_scalar(
             "SELECT EXISTS (SELECT 1 FROM game_durability_reconnect_sessions
              WHERE game_session_id=$1::text::uuid AND session_state=3
-               AND current_transport_ref IS NULL AND control_loss_epoch IS NULL)",
+               AND current_transport_ref IS NULL
+               AND control_loss_epoch::bigint IS NOT DISTINCT FROM $2)",
         )
         .bind(&held)
+        .bind(epoch)
         .fetch_one(database)
         .await?;
         require_logout_commit(Some(released))
