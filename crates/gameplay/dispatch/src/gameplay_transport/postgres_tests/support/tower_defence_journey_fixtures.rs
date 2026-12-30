@@ -153,6 +153,11 @@ pub(super) async fn exercise(
     travel(owner, admitted, THANITA_STAND).await?;
     talk(owner, admitted, thanita, 605, "hi").await?;
     talk(owner, admitted, thanita, 606, "mission").await?;
+    let reminder = "I told you all I know about the goblins. Kill their king and life here at the watchtower will return to normal.";
+    for id in [607, 607, 617] {
+        let lines = talk(owner, admitted, thanita, id, "mission").await?;
+        assert!(lines.iter().any(|line| line.contains(reminder)));
+    }
     assert_eq!(progress(owner, admitted, authority, TRACK).await?, 2);
     assert_eq!(progress(owner, admitted, authority, ENTITLEMENT).await?, 2);
     let parcel: i64 = sqlx::query_scalar(
