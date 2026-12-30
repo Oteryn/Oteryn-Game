@@ -29,15 +29,41 @@ impl<'a> Cycle<'a> {
         self.0.iter().map(|schedule| schedule.next).min()
     }
 
+    /// The reset replaces the map, even on a 23 or 25 hour day. Keep its
+    /// timer alive for that entire epoch, independent of process uptime.
+    pub fn tick_epoch(&mut self, map: &BundleMap, world: &[u8; 16], epoch: u64) {
+        for schedule in self.0.iter_mut().filter(|s| {
+            s.next == 0
+                && s.callback
+                    .effects
+                    .startup_transform
+                    .is_some_and(|rule| rule.server_save)
+        }) {
+            let draw = oteryn_gameplay_world_change::daily::draw_for_epoch(
+                world,
+                epoch,
+                &schedule.callback.key,
+            );
+            schedule.apply(map, 0, || Some(draw), Some(u64::MAX));
+            schedule.next = u64::MAX;
+        }
+    }
+
     pub fn tick(&mut self, map: &BundleMap, now: u64, mut draw: impl FnMut() -> Option<u64>) {
         for schedule in self.0.iter_mut().filter(|schedule| schedule.next <= now) {
-            schedule.tick(map, now, &mut draw);
+            schedule.apply(map, now, &mut draw, None);
         }
     }
 }
 
 impl Schedule<'_> {
-    pub fn tick(&mut self, map: &BundleMap, now: u64, draw: impl FnOnce() -> Option<u64>) {
+    fn apply(
+        &mut self,
+        map: &BundleMap,
+        now: u64,
+        draw: impl FnOnce() -> Option<u64>,
+        deadline: Option<u64>,
+    ) {
         let Some(rule) = self.callback.effects.startup_transform else {
             return;
         };
@@ -84,7 +110,7 @@ impl Schedule<'_> {
         let Some(active) = map.facts.movement_item_facts(rule.active) else {
             return;
         };
-        let due = now.saturating_add(duration);
+        let due = deadline.unwrap_or_else(|| now.saturating_add(duration));
         if map
             .facts
             .start_timed_tile_transform(key, revision, entry, active, due)

@@ -1626,7 +1626,7 @@ fn scenario_case(
             Harness::create_quest_reward(
                 admin,
                 "quest_rewards",
-                !name.ends_with("pirate") && !name.contains("-male-"),
+                name != "qengine-rewards-l7-druid-story" && !name.ends_with("pirate") && !name.contains("-male-"),
             )
             .await
         } else {
@@ -2927,6 +2927,7 @@ fn scenario_case(
             || name == "qengine-rewards-m01a-sven"
             || name == super::super::qd_world_fixtures::AHMET
             || (qm03 && name.ends_with("-premium"))
+            || name == "qengine-rewards-l7-druid-story"
             || name.contains("l7-knight-")
             || name.contains("l8-")
             || name.contains("l9-")
@@ -3357,6 +3358,7 @@ fn scenario_case(
             || classic_ice
             || classic_native == Some("nightmare-teddy")
             || premium_classic_reward
+            || name == "qengine-rewards-l7-druid-story"
             || name.contains("l8-hunter-")
             || koshei
             || cook
@@ -4177,7 +4179,7 @@ fn scenario_case(
             ))
             .await?;
         } else if griffinclaw {
-            Box::pin(q115_druid_griffinclaw::exercise(&owner, &mut admitted, &h, &callback, fence)).await?;
+            Box::pin(q115_druid_griffinclaw::exercise(&mut owner, &mut admitted, &h, &callback, fence)).await?;
         } else if m44_flower {
             pin_scenario_future!(super::super::m44_flower_lifecycle_fixtures::exercise(
                 &owner,

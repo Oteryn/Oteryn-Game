@@ -14,6 +14,14 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::{
 use oteryn_gameplay_quests::quest::world_callbacks::{Callback, Trigger};
 use oteryn_protocol_oteryn::world_object::UseDisposition;
 
+mod direct_close;
+
+pub(super) fn delivery(callback: &Callback, item: [u8; 16]) -> Option<(TilePos, [u8; 16])> {
+    let scene = callback.effects.scene.as_ref()?;
+    scene.retry_transfers?;
+    Some((tile(scene.ground_move.as_ref()?.to), item))
+}
+
 pub fn closes_scene(
     map: &BundleMap,
     callback: &Callback,
@@ -98,6 +106,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
     ) -> Option<UseDisposition> {
         let scene = callback.effects.scene.as_ref().filter(|s| s.idle_turn)?;
         let (_, before) = super::callback_source_entry(map, callback, key)?;
+        let mut spent = false;
         let complete = world_requirements_match(map, callback)
             && self.prepare_quest_scene(map, callback, false).is_ok()
             && match &scene.ground_move {
@@ -110,14 +119,65 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                         .host
                         .loop_ground(map.overlay.base(), Some(index))
                         .await?;
-                    ground
+                    let destination = tile(movement.to);
+                    let delivered = map.facts.scene_deliveries(destination)?;
+                    let room = scene.retry_transfers.is_none_or(|limit| {
+                        delivered.len() < usize::from(limit)
+                            && map.facts.movement_items(destination).is_empty()
+                    });
+                    room && ground
                         .overlay()
                         .tile(tile(movement.from))
                         .into_iter()
                         .flat_map(|tile| tile.added())
-                        .filter(|entry| matches!(entry.item(), AddedItem::Ground(_)))
+                        .filter(|entry| matches!(entry.item(), AddedItem::Ground(item) if !delivered.contains(&item.item_instance_id)))
                         .filter_map(|entry| ground.facts(&map.facts).added_entry(entry.item()))
                         .any(|facts| facts.appearance_id == movement.appearance)
+                }
+                None if scene.ground_conversion => {
+                    let [offering] = callback.offerings.as_slice() else {
+                        return Some(UseDisposition::Rejected);
+                    };
+                    let index = {
+                        let runtime = self.runtime.lock().await;
+                        pinned_index(&runtime, self.active_generation)?
+                    };
+                    let ground = self
+                        .host
+                        .loop_ground(map.overlay.base(), Some(index))
+                        .await?;
+                    let runtime = self.runtime.lock().await;
+                    let position = tile(offering.position);
+                    let delivered = map.facts.scene_deliveries(position)?;
+                    let present = |id: Option<&[u8; 16]>| {
+                        ground
+                            .overlay()
+                            .tile(position)
+                            .into_iter()
+                            .flat_map(|cell| cell.added())
+                            .any(|entry| {
+                                matches!(entry.item(), AddedItem::Ground(item)
+                            if item.definition.production_key == offering.item
+                            && item.quantity == u32::from(offering.count)
+                            && id.is_none_or(|id| *id == item.item_instance_id))
+                            })
+                    };
+                    let ready = self.ground_requirements_match(&runtime, map, callback);
+                    if let Some(limit) = scene.retry_transfers {
+                        let loaded =
+                            !delivered.is_empty() && delivered.iter().all(|id| present(Some(id)));
+                        spent = loaded
+                            && !ready
+                            && callback
+                                .lever
+                                .is_some_and(|pair| pair[0] == before.appearance_id);
+                        loaded
+                            && ready
+                            && (!map.facts.conversion_spent(key)
+                                || delivered.len() == usize::from(limit))
+                    } else {
+                        ready && present(None)
+                    }
                 }
                 None => true,
             };
@@ -137,10 +197,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             ..before
         };
         Some(
-            if map
-                .facts
-                .apply_quest_callback(key, revision, after, &[], &[], false, None)
-            {
+            if map.facts.turn_scene_control(key, revision, after, spent) {
                 UseDisposition::Committed
             } else {
                 UseDisposition::StaleState

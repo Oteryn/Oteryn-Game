@@ -1612,6 +1612,7 @@
           "lifetime_ms": 3600000,
           "appearance": 14098,
           "creature": "oteryn:creature.dragon_hatchling",
+          "experience_bonus_percent": 25,
           "npc": "oteryn:npc.rosemarie",
           "npc_at": [
             32534,

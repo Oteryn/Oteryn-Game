@@ -76,6 +76,9 @@ pub use elemental_arrival::ElementalArrivalReservation;
 #[path = "quest_item_batch.rs"]
 mod item_batch;
 pub use item_batch::QuestMapItemMove;
+
+#[path = "scene_deliveries.rs"]
+mod scene_deliveries;
 #[path = "quest_timed_passages.rs"]
 mod timed_passages;
 pub use timed_passages::QuestTimedPassage;
@@ -255,6 +258,8 @@ pub(super) struct CallbackStates {
     pub(super) reserved: BTreeSet<u64>,
     pub(super) reserved_positions: BTreeSet<TilePos>,
     scene_reserved_capacity: usize,
+    deliveries: BTreeMap<TilePos, BTreeSet<[u8; 16]>>,
+    spent_conversions: BTreeSet<u64>,
     pub(super) changed: BTreeMap<u64, (u64, EntryFacts)>,
     pub(super) actions: BTreeMap<u64, Option<u16>>,
     pub(super) hidden: BTreeSet<u64>,
@@ -1185,13 +1190,20 @@ impl PreparedSceneClose {
         states.scene_reserved_capacity -= self.capacity;
     }
 
-    pub fn publish(mut self) {
+    pub fn publish(self) {
+        self.publish_with_delivery(None);
+    }
+
+    pub fn publish_with_delivery(mut self, delivery: Option<(TilePos, [u8; 16])>) {
         let mut states = self
             .callbacks
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let states = Arc::make_mut(&mut states);
         self.release(states);
+        if let Some((cell, item)) = delivery {
+            states.deliveries.entry(cell).or_default().insert(item);
+        }
         // Presentations and unrelated map facts can change while custody commits.
         // Publish just the fields owned by the staged scene.
         for key in &self.keys {

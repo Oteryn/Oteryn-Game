@@ -239,6 +239,7 @@ mod dialogue_snapshot;
 pub use dialogue_snapshot::UnissuedTalkRefusal;
 mod endgame;
 mod fire_feathered;
+pub(super) mod greeting_dismissal;
 mod greeting_encounter;
 mod grizzly;
 mod grizzly_shop;
@@ -269,6 +270,7 @@ pub mod reward_callbacks;
 #[path = "npc_command/vintage.rs"]
 mod vintage;
 pub use reward_callbacks::validate_quest_reward_offers;
+mod reward_dismissal;
 mod reward_facts;
 mod seasonal;
 pub mod service_context;
@@ -845,7 +847,7 @@ pub async fn npc_bank_talk<H: NpcHost>(
     ) {
         drop(runtime);
         drop(_trade_permit);
-        return quest_dialogue::apply(admission, actor, command, intent, step).await;
+        return reward_dismissal::apply(admission, actor, command, intent, step).await;
     }
     if let Some(context) = grizzly::context(admission, &runtime, actor, session, &intent) {
         if ChatText::parse(&intent.text).is_ok_and(|text| asks_to_trade(&text))
@@ -1019,7 +1021,7 @@ pub async fn npc_bank_talk<H: NpcHost>(
     ) {
         drop(runtime);
         drop(_trade_permit);
-        return quest_dialogue::apply(admission, actor, command, intent, step).await;
+        return reward_dismissal::apply(admission, actor, command, intent, step).await;
     }
     if let Some(step) = viola::prepare(admission, actor, command, &intent, &runtime) {
         drop(runtime);

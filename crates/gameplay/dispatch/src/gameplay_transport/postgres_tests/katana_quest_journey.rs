@@ -122,12 +122,39 @@ async fn exercise(
     journey::walk(owner, admitted, tile(lever.x, lever.y + 1, lever.floor)).await?;
     let reward_door = tile(32177, 32148, -11);
     assert!(!world.enterable(reward_door));
+    let lever_approach = tile(lever.x, lever.y + 1, lever.floor);
+    let lever_key = placement_key(tile(lever.x, lever.y, lever.floor), 1).ok_or("lever")?;
     let lever = journey::target(
         world,
         placement_key(tile(lever.x, lever.y, lever.floor), 1).ok_or("hidden lever placement")?,
     );
     assert_eq!(
         use_target(owner, admitted, &lever).await?,
+        UseDisposition::Committed
+    );
+    assert!(world.enterable(reward_door));
+    journey::walk(owner, admitted, tile(32178, 32148, -11)).await?;
+    let door_key = placement_key(reward_door, 1).ok_or("door")?;
+    let door = journey::target(world, door_key);
+    assert_eq!(door.expected_revision, 1);
+    assert_eq!(
+        use_target(owner, admitted, &door).await?,
+        UseDisposition::Committed
+    );
+    assert!(
+        !world.enterable(reward_door),
+        "direct close restores collision"
+    );
+    assert_eq!(
+        use_target(owner, admitted, &door).await?,
+        UseDisposition::StaleState
+    );
+    assert!(!world.enterable(reward_door));
+    journey::walk(owner, admitted, lever_approach).await?;
+    let reset = journey::target(world, lever_key);
+    assert_eq!(reset.expected_revision, 2);
+    assert_eq!(
+        use_target(owner, admitted, &reset).await?,
         UseDisposition::Committed
     );
     assert!(world.enterable(reward_door));

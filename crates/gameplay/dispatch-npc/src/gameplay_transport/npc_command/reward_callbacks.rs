@@ -180,7 +180,7 @@ pub(super) fn needs_quest_clock<H: NpcHost>(
 }
 
 /// The live conditions a question row may ask for. An owner in use admits no such row.
-fn actor_conditions<H: NpcHost>(
+pub(super) fn actor_conditions<H: NpcHost>(
     admission: &NpcOwner<'_, '_, '_, '_, H>,
     runtime: &ChannelRuntimeV1,
     actor: ExactActorRef,
@@ -256,7 +256,7 @@ pub(super) fn prepare<H: NpcHost>(
     runtime: &ChannelRuntimeV1,
     observation: RewardObservation<'_>,
     phase: Phase,
-) -> Option<Step> {
+) -> Option<(Step, Option<u64>)> {
     let RewardObservation {
         inventory,
         quest_now,
@@ -421,6 +421,11 @@ pub(super) fn prepare<H: NpcHost>(
         }
     };
     let mut append_story = santa_story;
+    let mut dismiss = None;
+    let mut transition = |key: &str| {
+        dismiss = super::reward_dismissal::generation(key, context.1);
+        Some(key.to_owned())
+    };
     let step = quest_dialogue::prepare(
         admission,
         actor,
@@ -729,7 +734,7 @@ pub(super) fn prepare<H: NpcHost>(
                         let player = player.to_string();
                         let npc = npc.to_string();
                         return Some(Choice {
-                            transition: Some(callback.key.clone()),
+                            transition: transition(&callback.key),
                             next_topic: Some(Topic::from(callback.next_topic)),
                             reply: callback
                                 .reply
@@ -786,7 +791,7 @@ pub(super) fn prepare<H: NpcHost>(
                             failure_topic = Some(0);
                         }
                         return Some(Choice {
-                            transition: Some(callback.key.clone()),
+                            transition: transition(&callback.key),
                             next_topic: Some(Topic::from(callback.next_topic)),
                             reply: if callback.npc == DIALOGUE.trooper
                                 && callback.key.starts_with(DIALOGUE.parcel_prefix)
@@ -954,7 +959,7 @@ pub(super) fn prepare<H: NpcHost>(
                     failure_topic = offer.failure_topic.or(failure_topic);
                 }
                 let mut choice = spoken(offer);
-                choice.transition.clone_from(&offer.transition);
+                choice.transition = offer.transition.as_deref().and_then(&mut transition);
                 if context.2 == collection.npc
                     && text == collection.mission
                     && offer.next_topic == collection.collection_topic
@@ -1081,7 +1086,7 @@ pub(super) fn prepare<H: NpcHost>(
             failure_topic = callback.failure_topic;
             clear_topic_on_refusal = callback.clear_topic_on_refusal;
             Some(Choice {
-                transition: Some(callback.key.clone()),
+                transition: transition(&callback.key),
                 next_topic: Some(Topic::from(callback.next_topic)),
                 reply: callback_reply(callback),
             })
@@ -1105,9 +1110,11 @@ pub(super) fn prepare<H: NpcHost>(
         if append_story {
             step.append_reply(&DIALOGUE.ruprecht_story);
         }
-        step.with_refusal(refused)
+        let step = step
+            .with_refusal(refused)
             .with_quote_retirement(clear_topic_on_refusal)
-            .with_shop_window(open_shop)
+            .with_shop_window(open_shop);
+        (step, dismiss)
     })
 }
 
