@@ -64,6 +64,7 @@ async fn exercise(h: &Harness) -> TestResult {
         )?;
     let generation = controller.active().ok_or("active generation")?;
     let native = generation.native_gameplay().ok_or("native policies")?;
+    let (initial_xp, expected_xp) = super::l6_spirit_fixtures::initial_experience(h, native).await?;
     let world = super::l6_spirit_fixtures::world(native)?;
     let cells = world
         .movement_cells(activated.qualified_room().movement_cells())
@@ -196,7 +197,6 @@ async fn exercise(h: &Harness) -> TestResult {
     owner.quest_catalogue = Some(catalogue);
     owner.movement_cells = (&cells).into();
     install_rooms(&mut owner, &room, true);
-    let (initial_xp, expected_xp) = expected_reward(h, &owner, &admitted).await?;
     owner.admit_progression_session(&mut admitted).await;
     deps.initialize(&owner).await;
     owner.admit_quest_session(&admitted).await;
@@ -333,22 +333,4 @@ async fn exercise(h: &Harness) -> TestResult {
         "POSTGRES_EXECUTED spirit_mission one confession, three retained wills, both addon offers"
     );
     Ok(())
-}
-
-async fn expected_reward(
-    h: &Harness,
-    owner: &super::ComposedFreshAdmission<'_, '_, '_>,
-    admitted: &super::AdmittedSession,
-) -> TestResult<(i64, i64)> {
-    super::qengine_outfit_stories_fixtures::seed_production_progression_context(
-        h,
-        owner,
-        admitted.game_session_id,
-    )
-    .await?;
-    let (level, initial_xp): (i64, i64) = sqlx::query_as(
-        "SELECT level,total_experience FROM game_character_progression_state WHERE character_id=encode($1,'hex')::uuid",
-    ).bind(id(41).as_slice()).fetch_one(&h.pool).await?;
-    assert!(level > 1);
-    Ok((initial_xp, initial_xp + level * 50))
 }

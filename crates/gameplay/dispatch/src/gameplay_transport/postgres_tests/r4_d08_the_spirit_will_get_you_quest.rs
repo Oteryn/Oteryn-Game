@@ -46,6 +46,7 @@ fn journey() -> TestResult {
                 )?;
             let generation = controller.active().ok_or("active generation")?;
             let native = generation.native_gameplay().ok_or("native policies")?;
+            let (_, expected_xp) = super::l6_spirit_fixtures::initial_experience(&h, native).await?;
             let world = super::l6_spirit_fixtures::world(native)?;
             let cells = world.movement_cells(activated.qualified_room().movement_cells()).map_err(debug)?;
             let frame = world.frame_binding_digest(world_id);
@@ -118,12 +119,6 @@ fn journey() -> TestResult {
             owner.quest_catalogue = Some(catalogue.clone());
             owner.movement_cells = (&cells).into();
             install_rooms(&mut owner, &room, true);
-            super::qengine_outfit_stories_fixtures::seed_production_progression_context(
-                &h, &owner, admitted.game_session_id,
-            ).await?;
-            let expected_xp: i64 = sqlx::query_scalar(
-                "SELECT total_experience + level * 50 FROM game_character_progression_state WHERE character_id=encode($1,'hex')::uuid",
-            ).bind(id(41).as_slice()).fetch_one(&h.pool).await?;
             owner.admit_progression_session(&mut admitted).await;
             deps.initialize(&owner).await;
             owner.admit_quest_session(&admitted).await;
