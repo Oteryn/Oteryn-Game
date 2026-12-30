@@ -46,8 +46,6 @@ pub(super) fn prepare<H: NpcHost>(
     ) {
         (_, "status") => Order::Status,
         (EMILIE, "join vintage") => Order::Work(Action::Join),
-        (GRUFFY, "add sugar") => Order::Work(Action::Sugar),
-        (GRUFFY, "add water") => Order::Work(Action::Water),
         (GRUFFY, "ship vintage") => Order::Work(Action::Ship),
         (GRUFFY, "claim vintage") => Order::Work(Action::Claim),
         _ => return None,

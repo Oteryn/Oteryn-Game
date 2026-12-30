@@ -2818,6 +2818,10 @@ impl DurabilityRoot {
                     {
                         let (Some(admission), Some(tuple)) = (*reward_admission, reward_tuple) else { return Err(DurabilityError::InvalidStoredState); };
                         let (QuestCause::Use(command) | QuestCause::Step(command)) = request.cause else { return Err(DurabilityError::InvalidStoredState); };
+                        if let Some((_, source, _)) = context.as_ref()
+                            && !super::super::world_event::vintage::can_collect(&mut tx, fence, source.reset_epoch, &world.quest, &reward.item).await? {
+                            return Ok(Ok(super::stage_refusal::at_exit(&request)));
+                        }
                         // Fresh value must use the generation proved by the physical
                         // occurrence. Historical receipts returned before this check.
                         let revision = format!("sha256:{}", admission.native.source_digest().iter()

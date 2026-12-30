@@ -378,6 +378,8 @@ pub(super) async fn exercise(
         sqlx::query_scalar::<_,i64>("SELECT count(*) FROM game_account_achievement_grant_requests WHERE achievement_key='oteryn:achievement/berry_picker'").fetch_one(&h.pool).await
     };
     arrive(owner, admitted, tile(MOULD_APPROACH)).await?;
+    // The rest of the World already contributed 97 berries to this load.
+    sqlx::query("UPDATE game_world_production SET state=jsonb_set(state,'{batch,berries}','97') WHERE cycle=20261 AND event_key='autumn_vintage'").execute(&h.pool).await?;
     for remaining in (0..3).rev() {
         if remaining == 1 {
             prior(20221).await?;
@@ -409,5 +411,166 @@ pub(super) async fn exercise(
         );
         assert_eq!(awards().await?, i64::from(remaining < 2));
     }
+    let vat = Position {
+        y: 31570,
+        ..VAT_APPROACH
+    };
+    let sugar = Position {
+        x: 32596,
+        y: 31569,
+        floor: -8,
+    };
+    let fountain = Position {
+        x: 32565,
+        y: 31574,
+        floor: -8,
+    };
+    let bucket = "oteryn:item.tibia.i2873";
+    let sugar_item = "oteryn:item.tibia.i12275";
+    let state = || async {
+        sqlx::query_scalar::<_,sqlx::types::Json<crate::durability::world_event::production::Production>>(
+        "SELECT state FROM game_world_production WHERE cycle=20261 AND event_key='autumn_vintage'"
+    ).fetch_one(&h.pool).await
+    };
+    use crate::durability::world_event::production::{Phase, Supply};
+    assert_eq!(state().await?.0.batch.phase, Phase::Treading);
+    arrive(owner, admitted, tile(VAT_APPROACH)).await?;
+    for direction in [StepDirection::South, StepDirection::North] {
+        let command = admitted.continuity.next_command_id;
+        step(owner, admitted, command, direction).await?;
+    }
+    assert_eq!(
+        state().await?.0.batch.phase,
+        Phase::Interrupted(Supply::Sugar)
+    );
+    arrive(owner, admitted, tile(Position { x: 32595, ..sugar })).await?;
+    for first in [true, false] {
+        let pile = object_target(owner, tile(sugar), 1)?;
+        let command = admitted.continuity.next_command_id;
+        let result = super::questpc8_authored_programmes_fixtures::use_target(
+            owner, admitted, command, &pile,
+        )
+        .await?;
+        assert_eq!(result == UseDisposition::Committed, first);
+        owner
+            .refresh_quest_session(admitted.game_session_id, false)
+            .await;
+        assert_eq!(carried(h, 12275).await?, 1);
+    }
+    let fence = owner
+        .current_quest_fence(admitted.game_session_id)
+        .await
+        .map_err(debug)?
+        .ok_or("bucket fence")?;
+    super::quest_world_callbacks_fixtures::input_item(
+        owner,
+        fence.item_fence(),
+        &oteryn_gameplay_quests::quest::world_callbacks::Offering {
+            position: Position { x: 32595, ..sugar },
+            item: bucket.into(),
+            count: 1,
+        },
+        44,
+        true,
+    )
+    .await?;
+    arrive(
+        owner,
+        admitted,
+        tile(Position {
+            x: 32566,
+            ..fountain
+        }),
+    )
+    .await?;
+    assert_eq!(
+        use_supply(owner, admitted, bucket, fountain, 1).await?,
+        UseDisposition::Committed
+    );
+    arrive(owner, admitted, tile(VAT_APPROACH)).await?;
+    let water = || async {
+        sqlx::query_scalar::<_,i64>("SELECT count(*) FROM game_item_fluid_states f JOIN game_item_instances i USING(item_instance_id) WHERE i.definition_production_key='oteryn:item.tibia.i2873' AND f.fluid_subtype=1").fetch_one(&h.pool).await
+    };
+    assert_ne!(
+        use_supply(owner, admitted, bucket, vat, 0).await?,
+        UseDisposition::Committed
+    );
+    assert_eq!(water().await?, 1);
+    assert_eq!(
+        use_supply(owner, admitted, sugar_item, vat, 0).await?,
+        UseDisposition::Committed
+    );
+    assert_eq!(carried(h, 12275).await?, 0);
+    assert_eq!(state().await?.0.batch.phase, Phase::Treading);
+    for direction in [StepDirection::South, StepDirection::North] {
+        let command = admitted.continuity.next_command_id;
+        step(owner, admitted, command, direction).await?;
+    }
+    assert_eq!(
+        state().await?.0.batch.phase,
+        Phase::Interrupted(Supply::Water)
+    );
+    assert_eq!(
+        use_supply(owner, admitted, bucket, vat, 0).await?,
+        UseDisposition::Committed
+    );
+    owner
+        .refresh_quest_session(admitted.game_session_id, false)
+        .await;
+    assert_ne!(
+        use_supply(owner, admitted, bucket, vat, 0).await?,
+        UseDisposition::Committed
+    );
+    assert_eq!(state().await?.0.batch.phase, Phase::Treading);
+    assert_eq!(carried(h, 2873).await?, 1);
+    assert_eq!(water().await?, 0);
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM game_world_production_actions WHERE action IN ('sugar','water')"
+        )
+        .fetch_one(&h.pool)
+        .await?,
+        2
+    );
     Ok(())
+}
+
+async fn use_supply(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    item: &str,
+    at: Position,
+    ordinal: u8,
+) -> TestResult<UseDisposition> {
+    owner.clock_origin = owner
+        .clock_origin
+        .checked_sub(std::time::Duration::from_secs(2))
+        .ok_or("supply clock")?;
+    let definition = owner
+        .active_generation
+        .and_then(|g| g.native_gameplay())
+        .and_then(|n| n.item_index())
+        .and_then(|i| i.definition_ref("Item", item, "definition-r1"))
+        .ok_or("vat supply")?;
+    let payload = encode_item_use_intent(&UseIntent {
+        target: UseTarget::Item(std::num::NonZeroU64::MIN),
+        use_with: None,
+        use_with_map_item: Some(MapUseTarget::Object(object_target(
+            owner,
+            tile(at),
+            ordinal,
+        )?)),
+        use_with_position: None,
+    })
+    .map_err(debug)?;
+    let (next, result, _) = super::rust_lottery_fixtures::exchange_latest_source(
+        owner,
+        *admitted,
+        admitted.continuity.next_command_id,
+        &payload,
+        Some(definition),
+    )
+    .await?;
+    *admitted = next;
+    Ok(result)
 }

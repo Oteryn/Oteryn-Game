@@ -78,6 +78,17 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             else {
                 return Ok(None);
             };
+            let at = resolved.pos;
+            if crate::durability::world_event::vintage::vat(
+                at.x,
+                at.y,
+                u16::from(at.floor.unsigned_abs()),
+            ) {
+                tools.extend(
+                    crate::durability::world_event::vintage::tools()
+                        .map(|tool| (tool, resolved.placement_key, None, false)),
+                );
+            }
             tools.extend(callbacks.iter().filter_map(|callback| {
                 (crate::gameplay_transport::mount_taming::quest_objects::accepts(callback)
                     && (intent.use_with_position.is_none()
