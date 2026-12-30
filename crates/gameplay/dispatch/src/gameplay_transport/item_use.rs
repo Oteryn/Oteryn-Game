@@ -593,4 +593,40 @@ mod action_bar_cooldown_tests {
         );
         Ok(())
     }
+
+    #[test]
+    fn every_spoken_food_is_a_food_of_the_active_content() -> Result<(), Box<dyn std::error::Error>>
+    {
+        use oteryn_gameplay_dispatch_core::gameplay_transport::item_use::facts::FOODS;
+        use oteryn_gameplay_items::food_words::{food_words, spoken_foods};
+        let world = crate::content::native_gameplay_test_world_id()?;
+        let (controller, _) =
+            crate::content::native_gameplay::test_support::activated_with_loot_tables(world, None);
+        let native = controller
+            .active()
+            .and_then(|active| active.native_gameplay())
+            .ok_or("active native gameplay")?;
+        for id in spoken_foods() {
+            let key = format!("oteryn:item.tibia.i{id}");
+            if let Some(units) = FOODS.units.get(&key) {
+                let speech = if *units == 0 {
+                    &FOODS.empty_speech
+                } else {
+                    &FOODS.speech
+                };
+                assert_eq!(food_words(&key), Some(speech.as_str()), "{key}");
+                continue;
+            }
+            let item = native.item_policy(&key, "definition-r1").ok_or(key)?;
+            assert!(
+                matches!(
+                    &item.record().semantics.consumption,
+                    ReferenceItemField::Known(ReferenceItemConsumption::Food(food))
+                        if food.regeneration_seconds > 0
+                ),
+                "{id}"
+            );
+        }
+        Ok(())
+    }
 }

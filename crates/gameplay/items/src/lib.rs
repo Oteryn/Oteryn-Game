@@ -9,6 +9,7 @@ pub mod event_items;
 pub mod event_planting;
 pub mod fishing;
 pub mod floor_assembly;
+pub mod food_words;
 pub mod forge;
 pub mod hotkey_search;
 pub mod imbuement;
