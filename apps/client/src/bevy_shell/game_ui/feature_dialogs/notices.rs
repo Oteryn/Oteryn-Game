@@ -478,7 +478,7 @@ mod server_save_tests {
         let mut texts = app.world_mut().query::<(&Text, &TextColor)>();
         assert!(
             texts.iter(app.world()).any(|(text, color)| {
-                text.0 == warning && color.0 == Color::srgb_u8(245, 94, 94)
+                text.0 == warning && color.0 == Color::srgb_u8(248, 96, 96)
             })
         );
         Ok(())

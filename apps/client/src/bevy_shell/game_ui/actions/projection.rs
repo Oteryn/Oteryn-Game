@@ -33,6 +33,13 @@ pub(super) struct Projection<'w, 's> {
         (&'static ArrowGroup, &'static mut Node),
         (Without<ActionControl>, Without<BarRow>),
     >,
+    frames: Query<
+        'w,
+        's,
+        (&'static docks::DockFrame, &'static mut Node),
+        (Without<ActionControl>, Without<BarRow>, Without<ArrowGroup>),
+    >,
+    blanks: Query<'w, 's, (&'static docks::SlotBlank, &'static mut Visibility)>,
     controls: Query<
         'w,
         's,
@@ -104,6 +111,18 @@ pub(super) fn project(
         .map_or(1., |scale| scale.get(Module::ActionBars));
     let slot_size = SLOT_SIZE * zoom;
     let scroll_size = SCROLL_SIZE * zoom;
+    let bars_visible = owner.settings.preferences.action_bar.visible;
+    for (frame, mut node) in &mut ui.frames {
+        let shown = bars_visible
+            && layout
+                .rows
+                .iter()
+                .any(|row| row.enabled && row.dock == frame.0);
+        let display = if shown { Display::Flex } else { Display::None };
+        if node.display != display {
+            node.display = display;
+        }
+    }
     let mut capacities = [12; 9];
     for (entity, bar, mut node, computed, parent) in &mut ui.rows {
         let row = &layout.rows[bar.0];
@@ -118,14 +137,6 @@ pub(super) fn project(
         } else {
             FlexDirection::Row
         };
-        let alignment = if side {
-            JustifyContent::FlexStart
-        } else {
-            JustifyContent::Center
-        };
-        if node.justify_content != alignment {
-            node.justify_content = alignment;
-        }
         let width = if side { px(slot_size) } else { percent(100.) };
         let height = if side { percent(100.) } else { px(slot_size) };
         let min_height = if side { px(0.) } else { px(slot_size) };
@@ -146,13 +157,12 @@ pub(super) fn project(
             computed.size().x
         } * computed.inverse_scale_factor;
         if available > 0. {
-            let lock_size = if side { LOCK_SIZE.y } else { LOCK_SIZE.x } * zoom;
-            capacities[bar.0] = ((available - lock_size - 2. * (scroll_size + SLOT_GAP))
+            capacities[bar.0] = ((available - 2. * (scroll_size + SLOT_GAP))
                 / (slot_size + SLOT_GAP))
                 .floor()
                 .max(0.) as usize;
         }
-        let display = if row.enabled && owner.settings.preferences.action_bar.visible {
+        let display = if row.enabled && bars_visible {
             Display::Flex
         } else {
             Display::None
@@ -298,9 +308,12 @@ pub(super) fn project(
     }
     let pl = super::cooldown::polish();
     let mut compact = String::new();
+    let mut empty = [false; ROW_SLOTS * 9];
     for (slot, mut text) in &mut ui.labels {
         let value = labels.get(slot.0).map(String::as_str).unwrap_or("");
         let action = owner.settings.preferences.bar_actions.0.get(&slot.0);
+        let unassigned =
+            action.is_none() && !artwork.contains_key(&slot.0) && !value.lines().any(tells_use);
         let object = matches!(
             action,
             Some(crate::play::BarAction::Use { .. } | crate::play::BarAction::Equip { .. })
@@ -326,6 +339,16 @@ pub(super) fn project(
         if text.0 != compact {
             text.0.clone_from(&compact);
         }
+        if let Some(entry) = empty.get_mut(slot.0) {
+            *entry = unassigned && compact.is_empty();
+        }
+    }
+    for (slot, mut visibility) in &mut ui.blanks {
+        visibility.set_if_neq(if empty.get(slot.0) == Some(&true) {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
+        });
     }
     for (slot, mut text) in &mut ui.seconds {
         let left = labels
@@ -368,10 +391,11 @@ pub(super) fn project(
         }
     }
     for (parent, mut icon) in &mut ui.locks {
-        let Ok((ActionControl::Lock(bar), _, _)) = ui.controls.get(parent.parent()) else {
+        let Ok((ActionControl::Lock(dock), _, _)) = ui.controls.get(parent.parent()) else {
             continue;
         };
-        let slot = if layout.rows[*bar].locked {
+        let locked = docks::locked_bar(&layout, *dock).is_some_and(|bar| layout.rows[bar].locked);
+        let slot = if locked {
             ArtSlot::ActionBarLocked
         } else {
             ArtSlot::ActionBarUnlocked
@@ -623,6 +647,11 @@ fn compact_caption(
             break;
         }
     }
+}
+
+/// A label line that only a slot with an action has.
+fn tells_use(line: &str) -> bool {
+    line == "Ready" || line.starts_with("Cooldown") || cooldown_line(line).is_some()
 }
 
 /// The milliseconds of a label line that tells the time left.

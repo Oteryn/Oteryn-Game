@@ -37,6 +37,7 @@ mod arrows;
 mod cooldown;
 #[cfg(test)]
 mod cooldown_tests;
+mod docks;
 mod drag_picture;
 mod dragdrop;
 mod editor;
@@ -56,13 +57,12 @@ pub(super) mod tests;
 
 use super::otui::action_style::{self, ICON_SIZE, SCROLL_SIZE, SLOT_GAP, SLOT_SIZE};
 pub(super) const ROW_SLOTS: usize = 50;
-// Tibia Global action bar QML: a 12 x 16 lock button on each bar, 17 x 17 scroll buttons.
-const LOCK_SIZE: Vec2 = Vec2::new(12., 16.);
 
 #[derive(Component, Clone, Copy, PartialEq, Eq)]
 enum ActionControl {
     Slot(usize),
-    Lock(usize),
+    /// One lock for all bars of a side.
+    Lock(crate::play::BarDock),
     Scroll(usize, i8),
     Jump(usize, i8),
 }
@@ -142,48 +142,18 @@ pub(super) fn install(app: &mut App) {
         );
 }
 
-fn setup(mut commands: Commands, skins: Res<Skins>, regions: Res<super::GameRegions>) {
-    for dock in [
-        crate::play::BarDock::Bottom,
-        crate::play::BarDock::Left,
-        crate::play::BarDock::Right,
-    ] {
-        let side = dock != crate::play::BarDock::Bottom;
-        let anchor = commands
-            .spawn((
-                DockAnchor(dock),
-                Node {
-                    position_type: if side {
-                        PositionType::Absolute
-                    } else {
-                        PositionType::Relative
-                    },
-                    left: if dock == crate::play::BarDock::Left {
-                        px(0.)
-                    } else {
-                        Val::Auto
-                    },
-                    right: if dock == crate::play::BarDock::Right {
-                        px(0.)
-                    } else {
-                        Val::Auto
-                    },
-                    top: if side { px(0.) } else { Val::Auto },
-                    width: if side { Val::Auto } else { percent(100.) },
-                    height: if side { percent(100.) } else { Val::Auto },
-                    flex_direction: if side {
-                        FlexDirection::Row
-                    } else {
-                        FlexDirection::Column
-                    },
-                    ..default()
-                },
-            ))
-            .id();
-        commands
-            .entity(if side { regions.world } else { regions.bars })
-            .add_child(anchor);
-    }
+fn setup(
+    mut commands: Commands,
+    skins: Res<Skins>,
+    regions: Res<super::GameRegions>,
+    mut images: ResMut<Assets<Image>>,
+    local: Option<ResMut<crate::bevy_shell::local_art::LocalArt>>,
+    parents: Query<&ChildOf>,
+    children: Query<&Children>,
+) {
+    let empty_slot = docks::empty_slot(&mut images, local);
+    // The bottom node holds every bar until its dock is known.
+    let [bars, _, _] = docks::spawn(&mut commands, &skins, &regions, &parents, &children);
     for bar in 0..9 {
         let row = commands
             .spawn((
@@ -229,6 +199,23 @@ fn setup(mut commands: Commands, skins: Res<Skins>, regions: Res<super::GameRegi
                 .observe(drag_picture::start)
                 .observe(drag_picture::end)
                 .observe(drag_picture::cancel);
+            let blank = commands
+                .spawn((
+                    docks::SlotBlank(slot),
+                    ImageNode::new(empty_slot.clone()),
+                    Node {
+                        position_type: PositionType::Absolute,
+                        left: px(0.),
+                        top: px(0.),
+                        width: px(SLOT_SIZE),
+                        height: px(SLOT_SIZE),
+                        ..default()
+                    },
+                    bar_size(Vec2::splat(SLOT_SIZE)),
+                    Visibility::Hidden,
+                    Pickable::IGNORE,
+                ))
+                .id();
             let icon = commands
                 .spawn((
                     SlotIcon(slot, None),
@@ -344,38 +331,12 @@ fn setup(mut commands: Commands, skins: Res<Skins>, regions: Res<super::GameRegi
                 .id();
             commands
                 .entity(entity)
-                .add_children(&[icon, grey, overlay, seconds, caption, hotkey]);
+                .add_children(&[blank, icon, grey, overlay, seconds, caption, hotkey]);
             commands.entity(row).add_child(entity);
         }
         let next = arrows(&mut commands, &skins, bar, 1);
-        // The bar's lock replaces the old "1 on / Locked" configuration row.
-        let lock = control_button(&mut commands, &skins, ActionControl::Lock(bar), LOCK_SIZE.x);
-        commands
-            .entity(lock)
-            .try_insert(bar_size(LOCK_SIZE))
-            .try_insert(Node {
-                width: px(LOCK_SIZE.x),
-                min_width: px(LOCK_SIZE.x),
-                height: px(LOCK_SIZE.y),
-                min_height: px(LOCK_SIZE.y),
-                flex_shrink: 0.,
-                align_self: AlignSelf::Center,
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                ..default()
-            });
-        let icon = art::icon(
-            &mut commands,
-            ArtSlot::ActionBarLocked,
-            skins.font.clone(),
-            LOCK_SIZE - Vec2::splat(2.),
-        );
-        commands
-            .entity(icon)
-            .try_insert(bar_size(LOCK_SIZE - Vec2::splat(2.)));
-        commands.entity(lock).add_child(icon);
-        commands.entity(row).add_children(&[next, lock]);
-        commands.entity(regions.bars).add_child(row);
+        commands.entity(row).add_child(next);
+        commands.entity(bars).add_child(row);
     }
     let cooldown = commands
         .spawn((
@@ -433,8 +394,24 @@ fn arrows(commands: &mut Commands, skins: &Skins, bar: usize, step: i8) -> Entit
     commands
         .entity(jump)
         .try_insert(Name::new(format!("{caption} action button {}", bar + 1)));
+    // The arrows after the slots stand at the far end; the free room is before them.
+    let margin = if first {
+        UiRect::default()
+    } else {
+        UiRect {
+            left: Val::Auto,
+            top: Val::Auto,
+            ..UiRect::default()
+        }
+    };
     commands
-        .spawn((ArrowGroup(bar), Node::default()))
+        .spawn((
+            ArrowGroup(bar),
+            Node {
+                margin,
+                ..default()
+            },
+        ))
         .add_children(&[single, jump])
         .id()
 }
@@ -587,7 +564,7 @@ fn activate(
                 play.link.cast_spell_slot(slot);
             }
         }
-        ActionControl::Lock(bar) => configure(&play.link, bar, false, true),
+        ActionControl::Lock(dock) => docks::toggle_lock(&play.link, dock),
         ActionControl::Jump(bar, _) | ActionControl::Scroll(bar, _) => {
             let row = &layout.rows[bar];
             if !row.enabled || !owner.settings.preferences.action_bar.visible {

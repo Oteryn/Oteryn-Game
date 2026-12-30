@@ -84,7 +84,8 @@ fn enter_on_a_focused_bar_lock_changes_the_lock_and_leaves_the_chat_off() -> Tes
                 .query::<(Entity, &ActionControl)>()
                 .iter(world)
                 .find_map(|(entity, control)| {
-                    matches!(control, ActionControl::Lock(0)).then_some(entity)
+                    matches!(control, ActionControl::Lock(crate::play::BarDock::Bottom))
+                        .then_some(entity)
                 })
         })?;
         assert_ne!(client.link()?.bar_layout().rows[0].locked, locked);

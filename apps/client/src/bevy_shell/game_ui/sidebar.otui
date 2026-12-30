@@ -297,7 +297,7 @@ Panel
   size: 220 28
   Panel
     id: contentsPanel2
-    margin-left: 5
+    margin-left: 1
     SpellGroupIcon
       id: groupIconAttack
       margin-left: 2

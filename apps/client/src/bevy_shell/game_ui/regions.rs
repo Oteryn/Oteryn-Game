@@ -47,6 +47,8 @@ pub(in crate::bevy_shell) fn setup(
             width: percent(100.),
             min_height: px(0.),
             flex_grow: 1.,
+            // The slots of the side bars take the row's height and never ask for more.
+            flex_basis: px(0.),
             ..default()
         })
         .id();

@@ -12,6 +12,7 @@ mod batch18_gift_of_life;
 mod batch19_held_key;
 mod batch19_lock;
 mod batch20_slot_labels;
+mod docks_look;
 mod editor_windows;
 mod layout;
 mod menu_labels;
@@ -247,16 +248,13 @@ fn visible_slots_follow_real_computed_width_and_saved_scroll_offset() -> TestRes
             locked: true,
         });
         let side = dock != crate::play::BarDock::Bottom;
-        let anchor = app
+        let frame = app
             .world_mut()
-            .query::<(Entity, &DockAnchor)>()
+            .query::<(Entity, &docks::DockFrame)>()
             .iter(app.world())
-            .find_map(|(entity, anchor)| (anchor.0 == dock).then_some(entity))
-            .ok_or("dock anchor")?;
-        let mut node = app
-            .world_mut()
-            .get_mut::<Node>(anchor)
-            .ok_or("anchor node")?;
+            .find_map(|(entity, frame)| (frame.0 == dock).then_some(entity))
+            .ok_or("dock frame")?;
+        let mut node = app.world_mut().get_mut::<Node>(frame).ok_or("frame node")?;
         if side {
             node.height = px(extent);
         } else {
@@ -264,14 +262,18 @@ fn visible_slots_follow_real_computed_width_and_saved_scroll_offset() -> TestRes
         }
         app.update();
         app.update();
-        let (lock, row) = app
+        let lock = app
             .world_mut()
-            .query::<(Entity, &ActionControl, &ChildOf)>()
+            .query::<(Entity, &ActionControl)>()
             .iter(app.world())
-            .find_map(|(entity, control, parent)| {
-                matches!(control, ActionControl::Lock(0)).then_some((entity, parent.parent()))
-            })
+            .find_map(|(entity, control)| (*control == ActionControl::Lock(dock)).then_some(entity))
             .ok_or("lock")?;
+        let row = app
+            .world_mut()
+            .query::<(Entity, &BarRow)>()
+            .iter(app.world())
+            .find_map(|(entity, row)| (row.0 == 0).then_some(entity))
+            .ok_or("row")?;
         let visible = app
             .world()
             .get::<Children>(row)
@@ -294,12 +296,16 @@ fn visible_slots_follow_real_computed_width_and_saved_scroll_offset() -> TestRes
             .collect::<Vec<_>>();
         let row = rect(&app, row)?;
         let lock = rect(&app, lock)?;
-        assert_eq!(if side { row.height() } else { row.width() }, extent);
-        assert_eq!(lock.size(), LOCK_SIZE);
-        assert!(
-            row.contains(lock.min) && row.contains(lock.max),
-            "{lock:?} outside {row:?}"
-        );
+        // One lock takes 12 pixels at the end of the bottom bars and 16 under the side bars.
+        if side {
+            assert_eq!(row.height(), extent - 16.);
+            assert_eq!(lock.size(), Vec2::new(row.width(), 16.));
+            assert_eq!(lock.min.y, row.max.y);
+        } else {
+            assert_eq!(row.width(), extent - 12.);
+            assert_eq!(lock.size(), Vec2::new(12., row.height()));
+            assert_eq!(lock.min.x, row.max.x);
+        }
         assert_eq!(visible, expected.collect::<Vec<_>>());
         let mut arrows = app.world_mut().query::<(Entity, &ActionControl)>();
         for by in [1, -1] {
@@ -395,7 +401,7 @@ fn nonprimary_clicks_leave_lock_and_scroll_arrows_alone() -> TestResult {
         .filter_map(|(entity, control)| {
             matches!(
                 control,
-                ActionControl::Lock(0) | ActionControl::Scroll(0, _)
+                ActionControl::Lock(crate::play::BarDock::Bottom) | ActionControl::Scroll(0, _)
             )
             .then_some(entity)
         })
@@ -471,7 +477,9 @@ fn unlocking_and_selecting_slot_opens_shared_editor_without_casting() -> TestRes
         .world_mut()
         .query::<(Entity, &ActionControl)>()
         .iter(app.world())
-        .find_map(|(entity, control)| matches!(control, ActionControl::Lock(0)).then_some(entity))
+        .find_map(|(entity, control)| {
+            (*control == ActionControl::Lock(crate::play::BarDock::Bottom)).then_some(entity)
+        })
         .ok_or("lock")?;
     // The bars start unlocked, as in OTClient: the first click locks the bar.
     app.world_mut().trigger(Activate { entity: lock });
@@ -862,41 +870,6 @@ fn side_bars_project_their_dock_and_vertical_capacity() -> TestResult {
             assert_eq!(node.flex_direction, FlexDirection::Row);
         }
     }
-    Ok(())
-}
-
-#[test]
-fn each_bar_has_a_twelve_by_sixteen_lock_and_no_configuration_row() -> TestResult {
-    let (mut app, _) = fixture()?;
-    let mut locks = app
-        .world_mut()
-        .query::<(&ActionControl, &Node, &Children)>();
-    let mut found = Vec::new();
-    for (control, node, children) in locks.iter(app.world()) {
-        if let ActionControl::Lock(bar) = control {
-            found.push(*bar);
-            assert_eq!((node.width, node.height), (px(12.), px(16.)));
-            assert!(
-                children
-                    .iter()
-                    .any(|child| app.world().get::<art::ArtIcon>(child).is_some())
-            );
-        }
-    }
-    found.sort_unstable();
-    assert_eq!(found, (0..9).collect::<Vec<_>>());
-    // The removed "1 on / Locked" row left no text captions behind.
-    let captions: Vec<String> = app
-        .world_mut()
-        .query::<&Text>()
-        .iter(app.world())
-        .map(|text| text.0.clone())
-        .collect();
-    assert!(
-        !captions
-            .iter()
-            .any(|text| text == "Locked" || text.ends_with(" on"))
-    );
     Ok(())
 }
 
