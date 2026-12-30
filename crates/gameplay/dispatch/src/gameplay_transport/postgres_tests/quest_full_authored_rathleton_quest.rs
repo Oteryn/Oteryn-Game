@@ -217,13 +217,21 @@ async fn scenario(h: &Harness) -> TestResult {
     let o = &mut owner;
     let a = &mut admitted;
     let election = oteryn_gameplay_world_change::owner::civic::rathleton().ok_or("election")?;
-    let [chavis, marvin] = install(o, a, [&report.npc, &election.npc]).await?;
+    let [chavis, marvin, alaistar] =
+        install(o, a, [&report.npc, &election.npc, "oteryn:npc.alaistar"]).await?;
+    let products = Sale {
+        actor: alaistar,
+        key: "oteryn:npc.alaistar",
+        item: 21204,
+        price: 210,
+    };
     let highest = election.ranks.last().ok_or("Squire")?.threshold;
     // Direct dispatch does not advance the wire session. Keep its first ID
     // reserved for the factory STEP and give each direct call a unique ID.
     let mut commands = (a.continuity.next_command_id + 1)..;
     voting_board(o, a, h, &mut commands).await?;
     relocate(o, a, start).await?;
+    products.check(o, a, h, &mut commands, false).await?;
     let denied = speak(o, a, &mut commands, marvin, &["hi", "voting", "boss"]).await?;
     assert!(!denied.is_empty());
     assert_eq!(
@@ -370,6 +378,11 @@ async fn scenario(h: &Harness) -> TestResult {
                 .is_some_and(|s| s.completed),
             spent == highest
         );
+        if rank.title == "Commoner" {
+            speak(o, a, &mut commands, marvin, &["bye"]).await?;
+            products.check(o, a, h, &mut commands, true).await?;
+            speak(o, a, &mut commands, marvin, &["hi", "voting"]).await?;
+        }
         if rank.title == "Citizen" {
             speak(o, a, &mut commands, marvin, &["bye"]).await?;
             approach(o, a, gate, factory.teleport).await?;
@@ -534,4 +547,52 @@ async fn voting_board(
         }
     }
     Ok(())
+}
+
+struct Sale {
+    actor: EntityRef,
+    key: &'static str,
+    item: u32,
+    price: i64,
+}
+
+impl Sale {
+    async fn check(
+        &self,
+        o: &mut ComposedFreshAdmission<'_, '_, '_>,
+        a: &mut AdmittedSession,
+        h: &Harness,
+        commands: &mut std::ops::RangeFrom<u64>,
+        unlocked: bool,
+    ) -> TestResult {
+        use super::questpc8_trader as trader;
+        use oteryn_protocol_oteryn::npc_service::NpcTradeSide;
+        if !unlocked {
+            trader::prepare_item(o, a, self.item, 1, u64::from(self.item)).await?;
+        }
+        assert_eq!(trader::quantity(h, self.item).await?, 1);
+        let before = trader::gold(h).await?;
+        speak(o, a, commands, self.actor, &["hi", "trade"]).await?;
+        let intent = trader::trade_intent(
+            o,
+            self.actor,
+            self.key,
+            &format!("oteryn:item.tibia.i{}", self.item),
+            NpcTradeSide::Sell,
+        )
+        .await?;
+        assert_eq!(i64::try_from(intent.expected_unit_price)?, self.price);
+        let number = commands.next().ok_or("sale command")?;
+        trader::sell(o, a, intent, number, unlocked).await?;
+        if unlocked {
+            trader::sell(o, a, intent, number, true).await?;
+        }
+        assert_eq!(trader::quantity(h, self.item).await?, i64::from(!unlocked));
+        assert_eq!(
+            trader::gold(h).await?,
+            before + if unlocked { self.price } else { 0 }
+        );
+        speak(o, a, commands, self.actor, &["bye"]).await?;
+        Ok(())
+    }
 }
