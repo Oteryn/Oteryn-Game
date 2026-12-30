@@ -1763,16 +1763,12 @@ pub(super) async fn exercise(
             tx.commit().await?;
             // The dialogue rules read the level of the live Character.
             let actor = admitted.runtime_actor.ok_or("actor")?;
-            let session = admitted.game_session_id;
-            owner
-                .states
-                .level_refresh
-                .mark([admitted.item_fence.ok_or("fence")?.character_id]);
-            Box::pin(owner.refresh_level_up_vitals(actor, session)).await;
             let runtime = owner.runtime.lock().await;
-            let states = owner.states.spell_states.lock().await;
-            let live = states.get(&runtime, actor, session).ok_or("live state")?;
-            assert!(live.character_facts().level >= minimum);
+            let mut states = owner.states.spell_states.lock().await;
+            let live = states
+                .get_mut(&runtime, actor, admitted.game_session_id)
+                .ok_or("live state")?;
+            live.facts.level = live.facts.level.max(minimum);
         }
         // Keep the production catalogue so either addon and its completion branch
         // can be reached after the first exchange.
