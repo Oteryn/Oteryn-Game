@@ -1,7 +1,18 @@
-//! Compact blessing ownership over the retained 0199 self-only query.
+//! The blessings window over the retained 0199 self-only query.
 use super::*;
-use crate::bevy_shell::local_art::Art;
+use crate::bevy_shell::{
+    game_ui::{
+        GameModal,
+        install::dialog_frame,
+        parts::{Symbol, Tile, tile},
+        store,
+    },
+    local_art::{Art, skin::Dress},
+    ui::window_layout::WindowLayer,
+    window_drag::DraggableDialog,
+};
 use bevy::{
+    input_focus::tab_navigation::{TabGroup, TabIndex},
     picking::hover::Hovered,
     ui::ScrollPosition,
     ui_widgets::{Activate, ScrollArea},
@@ -56,9 +67,30 @@ fn blessing_labels_load_in_catalogue_order() {
 
 /// The way to the Store as the original draws it in the list of blessings.
 const STORE: Art = Art::new("images/button-store-small-up.png", 66, 20);
+/// The width of Tibia's own window.
+const WIDTH: f32 = 615.;
+/// The picture of a blessing, its frame of one pixel around it.
+const SLOT: f32 = 64.;
+/// What stands below the picture: the owned copies or the way to the Store.
+const AMOUNT: Vec2 = Vec2::new(66., 20.);
+/// The highest list of details; the longer text scrolls.
+const DETAILS: f32 = 300.;
 
+/// The window's layer and the row of the eight blessings.
 #[derive(Component)]
 struct Panel(Entity);
+/// The part that tells the active blessings while the pointer is over it.
+#[derive(Component)]
+struct Owned;
+/// The server's word in the place of the blessings that are not known yet.
+#[derive(Component)]
+struct Waiting;
+/// A picture with a word of its own for the pointer.
+#[derive(Component)]
+struct Slot;
+/// The short rules of a death, in the place of the closed details.
+#[derive(Component)]
+struct Rules;
 #[derive(Component)]
 struct Tooltip;
 #[derive(Component)]
@@ -79,6 +111,7 @@ struct State {
 /// Mount the panel and its projection together from the HUD's single spawn call.
 pub(super) fn spawn(app: &mut App) {
     app.init_resource::<Hover>()
+        .add_message::<bevy::input::keyboard::KeyboardInput>()
         .init_resource::<UiScale>()
         .add_systems(
             Startup,
@@ -86,106 +119,122 @@ pub(super) fn spawn(app: &mut App) {
                 .after(super::setup)
                 .after(crate::bevy_shell::ui::setup),
         )
-        .add_systems(Update, project_details.after(super::project))
-        .add_systems(Update, (hover, project).chain().after(super::project));
+        .add_systems(Update, (project_details, waiting).after(super::project))
+        .add_systems(
+            Update,
+            (keyboard, hover, project).chain().after(super::project),
+        );
 }
-fn setup(mut commands: Commands, regions: Res<super::super::GameRegions>, skins: Res<Skins>) {
-    let icons = commands
-        .spawn(Node {
-            width: percent(100.),
-            flex_wrap: FlexWrap::Wrap,
-            column_gap: px(6.),
-            row_gap: px(2.),
-            ..default()
-        })
-        .id();
+fn setup(mut commands: Commands, skins: Res<Skins>) {
     let root = commands
         .spawn((
-            Name::new("Blessings status"),
-            Panel(icons),
-            Hovered::default(),
-            source::frame(skins.inset.clone(), [1.; 4]),
+            GameModal,
+            WindowLayer("blessings"),
+            TabGroup {
+                order: 2,
+                modal: true,
+            },
             Node {
+                position_type: PositionType::Absolute,
                 width: percent(100.),
-                padding: UiRect::all(px(4.)),
-                flex_direction: FlexDirection::Column,
+                height: percent(100.),
+                justify_content: JustifyContent::Center,
+                align_items: AlignItems::Center,
                 display: Display::None,
                 ..default()
             },
         ))
         .id();
-    let title = commands
-        .spawn(source::text(
-            "Blessings",
-            source::font(skins.font.clone(), false),
-        ))
-        .id();
-    let toggle = commands
+    let window = commands
         .spawn((
-            bevy::ui_widgets::Button,
-            ToggleDetails,
-            source::text(
-                "Ankh — blessing details",
-                source::font(skins.font.clone(), false),
-            ),
-        ))
-        .try_insert(bevy::picking::Pickable::default())
-        .observe(toggle_details)
-        .id();
-    let store = commands
-        .spawn((
-            Name::new("blessings.store"),
-            bevy::ui_widgets::Button,
+            Name::new("Blessings window"),
+            DraggableDialog,
+            dialog_frame(skins.frame.clone()),
             Node {
-                align_self: AlignSelf::FlexStart,
+                width: px(WIDTH),
+                max_width: percent(100.),
+                max_height: percent(100.),
+                padding: UiRect::new(px(16.), px(16.), px(29.), px(16.)),
+                flex_direction: FlexDirection::Column,
+                row_gap: px(10.),
                 ..default()
             },
-            super::super::parts::Symbol {
-                pictures: [STORE; 2],
-                size: [66., 20.],
-                hover: oteryn_client_ui::tr!("Store").into(),
-            },
+            ChildOf(root),
         ))
-        .with_child(source::text(
-            oteryn_client_ui::tr!("Store"),
-            source::font(skins.font.clone(), false),
-        ))
-        .observe(open_store)
         .id();
+    source::dialog_caption(
+        &mut commands,
+        window,
+        oteryn_client_ui::tr!("Blessings"),
+        skins.font.clone(),
+    );
+    let owned = section(
+        &mut commands,
+        &skins,
+        window,
+        oteryn_client_ui::tr!("Blessings"),
+    );
+    commands
+        .entity(owned)
+        .try_insert((Name::new("Blessings status"), Owned, Hovered::default()));
+    let icons = commands
+        .spawn((
+            Node {
+                width: percent(100.),
+                flex_wrap: FlexWrap::Wrap,
+                justify_content: JustifyContent::Center,
+                column_gap: px(5.),
+                row_gap: px(5.),
+                ..default()
+            },
+            ChildOf(owned),
+        ))
+        .id();
+    commands.entity(root).try_insert(Panel(icons));
+    wrapped(&mut commands, &skins, owned, "", Waiting);
+    let death = section(
+        &mut commands,
+        &skins,
+        window,
+        oteryn_client_ui::tr!("Blessings / death protection"),
+    );
+    rules(&mut commands, &skins, death);
     let details = commands
         .spawn((
             ScrollArea,
             ScrollPosition::default(),
             Pickable::default(),
-            GlobalZIndex(110),
-            BackgroundColor(Color::srgb_u8(25, 25, 25)),
             Node {
-                position_type: PositionType::Absolute,
                 flex_direction: FlexDirection::Column,
-                width: px(420.),
-                max_height: px(480.),
+                width: percent(100.),
+                min_height: px(0.),
+                max_height: px(DETAILS),
                 overflow: Overflow::scroll_y(),
                 ..default()
             },
+            ChildOf(death),
         ))
         .id();
-    let text = commands
-        .spawn((
-            Details,
-            source::text("", source::font(skins.font.clone(), false)),
-            Node {
-                display: Display::None,
-                flex_shrink: 0.,
-                ..default()
-            },
-        ))
-        .try_insert(TextLayout::default())
-        .id();
-    commands.entity(details).add_child(text);
+    let text = wrapped(&mut commands, &skins, details, "", Details);
     commands
-        .entity(root)
-        .add_children(&[title, toggle, store, icons, details]);
-    commands.entity(regions.equipment).add_child(root);
+        .entity(text)
+        .entry::<Node>()
+        .and_modify(|mut node| node.display = Display::None);
+    commands.spawn((
+        Name::new("blessings.separator"),
+        Dress::Groove,
+        Node {
+            width: percent(100.),
+            height: px(2.),
+            flex_shrink: 0.,
+            border: UiRect::bottom(px(1.)),
+            ..default()
+        },
+        BorderColor::all(Color::srgb_u8(112, 112, 112)),
+        BackgroundColor(Color::srgb_u8(31, 31, 31)),
+        ChildOf(window),
+    ));
+    footer(&mut commands, &skins, window);
     commands
         .spawn((
             Name::new("Blessings tooltip"),
@@ -198,9 +247,268 @@ fn setup(mut commands: Commands, regions: Res<super::super::GameRegions>, skins:
                 ..default()
             },
             BackgroundColor(Color::srgb_u8(25, 25, 25)),
-            GlobalZIndex(120),
+            GlobalZIndex(140),
         ))
         .try_insert(TextLayout::default());
+}
+
+/// A framed part of the window under its own title.
+fn section(commands: &mut Commands, skins: &Skins, window: Entity, title: &str) -> Entity {
+    let part = commands
+        .spawn((
+            source::frame(skins.inset.clone(), [1.; 4]),
+            Node {
+                width: percent(100.),
+                min_height: px(0.),
+                padding: UiRect::new(px(10.), px(10.), px(27.), px(10.)),
+                flex_direction: FlexDirection::Column,
+                row_gap: px(2.),
+                ..default()
+            },
+            ChildOf(window),
+        ))
+        .id();
+    let head = commands
+        .spawn((
+            Node {
+                position_type: PositionType::Absolute,
+                left: px(0.),
+                top: px(0.),
+                width: percent(100.),
+                height: px(17.),
+                justify_content: JustifyContent::Center,
+                align_items: AlignItems::Center,
+                ..default()
+            },
+            Pickable::IGNORE,
+            ChildOf(part),
+        ))
+        .id();
+    commands.spawn((
+        source::text(title, source::font(skins.font.clone(), false)),
+        ChildOf(head),
+    ));
+    part
+}
+
+/// A text that breaks at the width of its part.
+fn wrapped(
+    commands: &mut Commands,
+    skins: &Skins,
+    parent: Entity,
+    value: &str,
+    role: impl Component,
+) -> Entity {
+    commands
+        .spawn((
+            role,
+            source::text(value, source::font(skins.font.clone(), false)),
+            Node {
+                max_width: percent(100.),
+                flex_shrink: 0.,
+                ..default()
+            },
+            ChildOf(parent),
+        ))
+        .try_insert(TextLayout::default())
+        .id()
+}
+
+fn rules(commands: &mut Commands, skins: &Skins, parent: Entity) {
+    let list = commands
+        .spawn((
+            Rules,
+            Node {
+                width: percent(100.),
+                flex_direction: FlexDirection::Column,
+                flex_shrink: 0.,
+                row_gap: px(2.),
+                ..default()
+            },
+            ChildOf(parent),
+        ))
+        .id();
+    for rule in DEATH {
+        let row = commands
+            .spawn((
+                Node {
+                    width: percent(100.),
+                    column_gap: px(5.),
+                    ..default()
+                },
+                ChildOf(list),
+            ))
+            .id();
+        commands.spawn((
+            source::text("\u{2022}", source::font(skins.font.clone(), false)),
+            Node {
+                flex_shrink: 0.,
+                ..default()
+            },
+            ChildOf(row),
+        ));
+        commands
+            .spawn((
+                source::text(rule, source::font(skins.font.clone(), false)),
+                Node {
+                    flex_grow: 1.,
+                    flex_basis: px(0.),
+                    min_width: px(0.),
+                    ..default()
+                },
+                ChildOf(row),
+            ))
+            .try_insert(TextLayout::default());
+    }
+}
+
+/// The Store and the details at the left, Close at the right.
+fn footer(commands: &mut Commands, skins: &Skins, window: Entity) {
+    let row = commands
+        .spawn((
+            Node {
+                width: percent(100.),
+                flex_shrink: 0.,
+                column_gap: px(5.),
+                align_items: AlignItems::Center,
+                ..default()
+            },
+            ChildOf(window),
+        ))
+        .id();
+    let store = store_button(commands, skins, row);
+    commands
+        .entity(store)
+        .try_insert(Name::new("blessings.store"));
+    let holder = commands
+        .spawn((
+            source::frame(skins.buttons.up.clone(), [1.; 4]),
+            Node {
+                height: px(20.),
+                align_items: AlignItems::Center,
+                flex_shrink: 0.,
+                ..default()
+            },
+            ChildOf(row),
+        ))
+        .id();
+    commands
+        .spawn((
+            bevy::ui_widgets::Button,
+            TabIndex(0),
+            ToggleDetails,
+            source::text(
+                "Ankh — blessing details",
+                source::font(skins.font.clone(), false),
+            ),
+            Node {
+                padding: UiRect::axes(px(6.), px(3.)),
+                flex_shrink: 0.,
+                ..default()
+            },
+            ChildOf(holder),
+        ))
+        .try_insert(Pickable::default())
+        .observe(toggle_details);
+    commands.spawn((
+        Node {
+            flex_grow: 1.,
+            ..default()
+        },
+        ChildOf(row),
+    ));
+    commands
+        .spawn((
+            Name::new("blessings.close"),
+            source::button(skins.buttons.clone(), 43.),
+            ChildOf(row),
+        ))
+        .with_child(source::button_caption(
+            oteryn_client_ui::tr!("Close"),
+            skins.font.clone(),
+        ))
+        .observe(press_close);
+}
+
+fn store_button(commands: &mut Commands, skins: &Skins, parent: Entity) -> Entity {
+    commands
+        .spawn((
+            source::button(skins.buttons.clone(), AMOUNT.x),
+            Symbol {
+                pictures: [STORE; 2],
+                size: [AMOUNT.x, AMOUNT.y],
+                hover: oteryn_client_ui::tr!("Store").into(),
+            },
+            ChildOf(parent),
+        ))
+        .with_child(source::button_caption(
+            oteryn_client_ui::tr!("Store"),
+            skins.font.clone(),
+        ))
+        .observe(open_store)
+        .id()
+}
+
+/// The session's panel opens the window again, so both are closed together.
+fn close(owner: &HostOwner, widget: &mut super::EquipmentWidget) {
+    widget.blessings = false;
+    if let Some(play) = &owner.play {
+        play.link.blessings_set_open(false);
+    }
+}
+fn press_close(
+    event: On<Activate>,
+    guard: ModalGuard,
+    owner: NonSend<HostOwner>,
+    mut widget: ResMut<super::EquipmentWidget>,
+) {
+    if guard.allows(event.entity) {
+        close(&owner, &mut widget);
+    }
+}
+fn keyboard(
+    mut events: MessageReader<bevy::input::keyboard::KeyboardInput>,
+    guard: ModalGuard,
+    owner: NonSend<HostOwner>,
+    layers: Query<Entity, With<Panel>>,
+    widget: Option<ResMut<super::EquipmentWidget>>,
+) {
+    let pressed = events.read().any(|event| {
+        event.key_code == KeyCode::Escape
+            && event.state == bevy::input::ButtonState::Pressed
+            && !event.repeat
+    });
+    if pressed
+        && let Some(mut widget) = widget.filter(|widget| widget.blessings)
+        && layers.iter().any(|layer| guard.allows(layer))
+    {
+        close(&owner, &mut widget);
+    }
+}
+fn waiting(owner: NonSend<HostOwner>, mut words: Query<(&mut Text, &mut Node), With<Waiting>>) {
+    let Some(play) = &owner.play else {
+        return;
+    };
+    let panel = play.link.blessings_panel();
+    let next = panel
+        .holdings()
+        .is_none()
+        .then(|| panel.feedback.unwrap_or(WAITING));
+    for (mut text, mut node) in &mut words {
+        let display = if next.is_some() {
+            Display::Flex
+        } else {
+            Display::None
+        };
+        if node.display != display {
+            node.display = display;
+        }
+        if let Some(next) = next
+            && text.0 != next
+        {
+            text.0 = next.to_owned();
+        }
+    }
 }
 fn open_store(
     event: On<Activate>,
@@ -219,24 +527,26 @@ fn toggle_details(
     event: On<Activate>,
     guard: ModalGuard,
     owner: NonSend<HostOwner>,
-    details: Query<Entity, With<Details>>,
-    mut commands: Commands,
+    mut parts: Query<&mut Node, Or<(With<Details>, With<Rules>)>>,
 ) {
     if !owner.input_locked() && guard.allows(event.entity) {
-        for entity in &details {
-            commands
-                .entity(entity)
-                .entry::<Node>()
-                .and_modify(|mut node| {
-                    node.display = if node.display == Display::None {
-                        Display::Flex
-                    } else {
-                        Display::None
-                    };
-                });
+        // One of the two shows: the short rules or the server's details.
+        for mut node in &mut parts {
+            node.display = if node.display == Display::None {
+                Display::Flex
+            } else {
+                Display::None
+            };
         }
     }
 }
+const WAITING: &str = "Waiting for blessing state from the server.";
+const DEATH: [&str; 4] = [
+    "Regular blessings and promotion reduce experience loss. Skill and magic progress are preserved on death.",
+    "Five or more regular blessings protect equipment and containers; red or black skulls override this protection.",
+    "Twist of Fate protects regular blessings on qualifying PvP deaths, rather than adding regular death-loss protection.",
+    "Exact next-death losses are unavailable in the ownership-only reply.",
+];
 fn ownership_text(keys: &[String]) -> String {
     let mut text = String::from("Blessing ownership\n");
     for (key, _, name) in *BLESSINGS {
@@ -252,20 +562,34 @@ fn ownership_text(keys: &[String]) -> String {
 }
 fn details_text(keys: &[String]) -> String {
     let mut text = ownership_text(keys);
-    text.push_str("Death penalty details\nRegular blessings and promotion reduce experience loss. Skill and magic progress are preserved on death.\nFive or more regular blessings protect equipment and containers; red or black skulls override this protection.\nTwist of Fate protects regular blessings on qualifying PvP deaths, rather than adding regular death-loss protection.\nExact next-death losses are unavailable in the ownership-only reply.");
+    text.push_str("Death penalty details");
+    for rule in DEATH {
+        text.push('\n');
+        text.push_str(rule);
+    }
     text
 }
 fn project_details(
     owner: NonSend<HostOwner>,
-    mut details: Query<(&mut Text, &mut Node), With<Details>>,
+    mut details: Query<&mut Text, With<Details>>,
+    mut parts: Query<(&mut Node, Has<Details>), Or<(With<Details>, With<Rules>)>>,
 ) {
-    for (mut text, mut node) in &mut details {
+    if owner.play.is_none() {
+        for (mut node, details) in &mut parts {
+            let display = if details {
+                Display::None
+            } else {
+                Display::Flex
+            };
+            if node.display != display {
+                node.display = display;
+            }
+        }
+    }
+    for mut text in &mut details {
         let Some(play) = &owner.play else {
             if !text.0.is_empty() {
                 text.0.clear();
-            }
-            if node.display != Display::None {
-                node.display = Display::None;
             }
             continue;
         };
@@ -291,10 +615,12 @@ fn project_details(
 fn hover(
     owner: NonSend<HostOwner>,
     guard: ModalGuard,
-    panels: Query<(Entity, &Hovered), With<Panel>>,
+    panels: Query<(Entity, &Hovered), With<Owned>>,
+    slots: Query<&Hovered, With<Slot>>,
     mut hover: ResMut<Hover>,
 ) {
     hover.0 = !owner.input_locked()
+        && !slots.iter().any(Hovered::get)
         && panels
             .iter()
             .any(|(entity, hovered)| hovered.get() && guard.allows(entity));
@@ -415,12 +741,7 @@ fn project(
         state.copies = copies;
     }
     let next = snapshot.map_or_else(
-        || {
-            blessings
-                .feedback
-                .unwrap_or("Waiting for blessing state from the server.")
-                .to_owned()
-        },
+        || blessings.feedback.unwrap_or(WAITING).to_owned(),
         |keys| {
             if keys.is_empty() {
                 "You are not protected by any blessing.".into()
@@ -481,6 +802,7 @@ fn project(
         tooltip.display = Display::None;
     }
 }
+/// A blessing: its picture and below it the owned copies, or the way to the Store.
 fn icon(
     commands: &mut Commands,
     skins: &Skins,
@@ -489,21 +811,84 @@ fn icon(
     short: &str,
     active: bool,
 ) {
-    let entity = commands
+    let cell = commands
+        .spawn((
+            Node {
+                width: px(AMOUNT.x),
+                flex_shrink: 0.,
+                flex_direction: FlexDirection::Column,
+                row_gap: px(2.),
+                ..default()
+            },
+            ChildOf(parent),
+        ))
+        .id();
+    let product = key.replacen("oteryn:blessing.", "store:blessing:", 1);
+    let slot = tile(
+        commands,
+        skins,
+        cell,
+        Tile {
+            picture: store::product(&product),
+            size: SLOT,
+            disabled: !active,
+            hover: label(key),
+            ..default()
+        },
+    );
+    commands.entity(slot).try_insert(Slot);
+    let room = if active {
+        commands
+            .spawn((
+                source::frame(skins.inset.clone(), [1.; 4]),
+                Node {
+                    width: px(AMOUNT.x),
+                    min_height: px(AMOUNT.y),
+                    padding: UiRect::horizontal(px(4.)),
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+                ChildOf(cell),
+            ))
+            .id()
+    } else {
+        store_button(commands, skins, cell);
+        commands
+            .spawn((
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: px(4.),
+                    right: px(1.),
+                    bottom: px(2.),
+                    ..default()
+                },
+                ZIndex(3),
+                Pickable::IGNORE,
+                ChildOf(slot),
+            ))
+            .id()
+    };
+    commands
         .spawn((
             Name::new(key.to_owned()),
             source::text(
                 format!("{} {short}", if active { "+" } else { "-" }),
                 source::font(skins.font.clone(), false),
             ),
+            Node {
+                max_width: percent(100.),
+                ..default()
+            },
+            ChildOf(room),
         ))
-        .try_insert(TextColor(if active {
-            Color::srgb_u8(120, 220, 120)
-        } else {
-            source::DISABLED_TEXT_COLOR
-        }))
-        .id();
-    commands.entity(parent).add_child(entity);
+        .try_insert((
+            TextLayout::default(),
+            TextColor(if active {
+                Color::srgb_u8(120, 220, 120)
+            } else {
+                source::DISABLED_TEXT_COLOR
+            }),
+        ));
 }
 fn label(key: &str) -> String {
     let short = key.strip_prefix("oteryn:blessing.").unwrap_or(key);

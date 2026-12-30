@@ -1,6 +1,7 @@
 use super::super::*;
 mod batch17_ankh;
 mod batch35_key;
+mod layout;
 mod pictures;
 use crate::{
     combat_input::{CombatCommand, CombatReport},
@@ -747,10 +748,10 @@ fn blessing_details_wrap_and_scroll() -> TestResult {
     run(|app| {
         let world = app.world_mut();
         let panel = world
-            .query_filtered::<(Entity, &GlobalZIndex), With<bevy::ui_widgets::ScrollArea>>()
-            .iter(world)
-            .find_map(|(entity, z)| (z.0 == 110).then_some(entity))
-            .ok_or("scrollable blessing details")?;
+            .query_filtered::<&ChildOf, With<super::Details>>()
+            .single(world)?
+            .parent();
+        assert!(world.get::<bevy::ui_widgets::ScrollArea>(panel).is_some());
         let child = world
             .get::<Children>(panel)
             .and_then(|children| children.first().copied())

@@ -36,7 +36,11 @@ const HELD: [(&str, &str); 2] = [
 
 /// The Character tab reply of the progression dispatch's gameplay_transport/
 /// cyclopedia_character.rs. The first request is refused, as during a character's fence change.
-fn blessing_server(kind: u32, payload: &[u8], refused: &mut bool) -> Result<Answer, String> {
+pub(super) fn blessing_server(
+    kind: u32,
+    payload: &[u8],
+    refused: &mut bool,
+) -> Result<Answer, String> {
     if kind != CHARACTER_TAB || payload != STORE_SUMMARY || !std::mem::replace(refused, true) {
         return Ok(Answer::reject(Vec::new()));
     }
@@ -52,7 +56,7 @@ fn blessing_server(kind: u32, payload: &[u8], refused: &mut bool) -> Result<Answ
 }
 
 /// The next Character tab request, apart from the HUD's own reads, is for the blessings.
-fn blessings_asked(played: &mut Played) -> TestResult {
+pub(super) fn blessings_asked(played: &mut Played) -> TestResult {
     let mut asked = played.sent(CHARACTER_TAB)?;
     while [HUD_STAMINA, HUD_OFFENCE, HUD_DEFENCE, HUD_MISC]
         .iter()
@@ -65,7 +69,7 @@ fn blessings_asked(played: &mut Played) -> TestResult {
 }
 
 /// Clicks the Blessings button of the inventory widget.
-fn toggle(played: &mut Played) -> TestResult {
+pub(super) fn toggle(played: &mut Played) -> TestResult {
     played.client.click("the Blessings button", |app| {
         let world = app.world_mut();
         world
@@ -96,8 +100,7 @@ fn a_held_blessing_is_lit_and_the_ankh_lists_it_as_owned() -> TestResult {
             })?;
             toggle(&mut played)?;
             blessings_asked(&mut played)?;
-            // The open details cover their own button and the widget's, so the refusal is read from
-            // the tooltip of the widget's status panel.
+            // The window tells the refusal in the place of the blessings.
             played
                 .client
                 .reach(ANKH, |app| button_captioned(app, ANKH))?;

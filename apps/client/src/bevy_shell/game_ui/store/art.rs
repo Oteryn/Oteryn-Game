@@ -39,7 +39,7 @@ pub(super) fn category(key: &str) -> Option<LocalPicture> {
 }
 
 /// The picture of a service; without the file the unknown one stays.
-pub(super) fn product(offer: &str) -> Picture {
+pub(in crate::bevy_shell::game_ui) fn product(offer: &str) -> Picture {
     let file = match offer {
         "store:character-name-change" => "store/Product_CharacterNameChange.png",
         "store:main-character-change" => "store/Product_MainCharacterChange.png",
