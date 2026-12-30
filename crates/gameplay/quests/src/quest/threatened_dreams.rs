@@ -5,6 +5,8 @@ use std::collections::BTreeMap;
 
 use crate::quest::mechanic_facts::facts;
 
+pub(super) mod dialogue;
+
 facts!(
     "../../../../../content/quests/mechanic-facts/threatened-dreams.json",
     LIGHT_PREFIX: str = light_prefix,
@@ -250,7 +252,7 @@ pub(super) fn light_charge_cue(callback: &super::world_callbacks::Callback, cue:
         && matches!((operations.next(), operations.next()), (Some(operation), None)
             if matches!(operation.from, StateCondition::Between { minimum: LAST_CHARGE, maximum: LAST_CHARGE }
                 | StateCondition::Between { minimum: MULTIPLE_CHARGES, maximum: FULL_CHARGE })
-                && operation.effect == (StateMutation::Add { value: -1 }))
+                && operation.effect == (StateMutation::Add { value: dialogue::CHARGE_DELTA }))
 }
 
 /// Crystal maelyrra.lua:94–100 sums the two species and requires Kroazur separately.
@@ -289,7 +291,7 @@ pub fn choose(
     // messages before this default callback. Captured lore remains source-only:
     // interception must preserve the old topic and cannot manufacture a writer.
     // Global spoiler revision 1202454 uses "map" to request the Tired Tree mission.
-    let tree_map = npc == NPC_TIRED_TREE && text.trim().eq_ignore_ascii_case("map");
+    let tree_map = npc == NPC_TIRED_TREE && text.trim().eq_ignore_ascii_case(dialogue::WORD_MAP);
     if (!tree_map && keyword_handler_intercepts(npc, text)?)
         || super::quests_2_focus::intercepts(text)
     {
@@ -315,281 +317,417 @@ pub fn choose(
     match npc {
         ALKESTIOS => {
             // npc/alkestios.lua:61-111, including source elseif precedence.
-            if contains(text, "mission") {
+            if contains(text, dialogue::WORD_MISSION) {
                 return match animals {
                     // Global spoiler revision 1202454 opens the offer with "mission".
-                    ..POACHER if text.trim().eq_ignore_ascii_case("mission") => {
-                        Some(answer(80, 1, None))
+                    ..POACHER if text.trim().eq_ignore_ascii_case(dialogue::WORD_MISSION) => {
+                        Some(answer(
+                            dialogue::ALKESTIOS_OFFER,
+                            dialogue::ALKESTIOS_OFFER_TOPIC,
+                            None,
+                        ))
                     }
-                    POACHER if value(&format!("{BASE}{POACHER_CHEST_TRACK}")) == FLAG_SET => {
-                        Some(answer(63, topic.map_or(0, |t| t.step), None))
-                    }
-                    POACHER_REPORT => Some(answer(65, topic.map_or(0, |t| t.step), None)),
-                    REAL_ANIMALS => Some(answer(67, 2, None)),
+                    POACHER if value(&format!("{BASE}{POACHER_CHEST_TRACK}")) == FLAG_SET => Some(
+                        answer(dialogue::ALKESTIOS_BOOK, topic.map_or(0, |t| t.step), None),
+                    ),
+                    POACHER_REPORT => Some(answer(
+                        dialogue::ALKESTIOS_REPORT,
+                        topic.map_or(0, |t| t.step),
+                        None,
+                    )),
+                    REAL_ANIMALS => Some(answer(
+                        dialogue::ALKESTIOS_REAL,
+                        dialogue::ALKESTIOS_REAL_TOPIC,
+                        None,
+                    )),
                     ACCESS_STAGE => Some(answer(
-                        73,
+                        dialogue::ALKESTIOS_ACCESS,
                         topic.map_or(0, |t| t.step),
                         Some(ALKESTIOS_ACCESS),
                     )),
                     _ => None,
                 };
             }
-            if contains(text, "help") && animals < POACHER {
-                return Some(answer(80, 1, None));
+            if contains(text, dialogue::WORD_HELP) && animals < POACHER {
+                return Some(answer(
+                    dialogue::ALKESTIOS_OFFER,
+                    dialogue::ALKESTIOS_OFFER_TOPIC,
+                    None,
+                ));
             }
-            if contains(text, "yes") {
-                if at(1) {
+            if contains(text, dialogue::WORD_YES) {
+                if at(dialogue::ALKESTIOS_OFFER_TOPIC) {
                     return Some(if value(QUESTLINE) == FLAG_SET {
-                        answer(88, 0, None)
+                        answer(dialogue::ALKESTIOS_REPEAT, 0, None)
                     } else {
-                        answer(91, 0, Some(ALKESTIOS_START))
+                        answer(dialogue::ALKESTIOS_ACCEPT, 0, Some(ALKESTIOS_START))
                     });
                 }
-                if at(2) {
-                    return Some(answer(101, 0, Some(ALKESTIOS_REAL_ANIMALS)));
+                if at(dialogue::ALKESTIOS_REAL_TOPIC) {
+                    return Some(answer(
+                        dialogue::ALKESTIOS_HELP,
+                        0,
+                        Some(ALKESTIOS_REAL_ANIMALS),
+                    ));
                 }
-            } else if contains(text, "no") {
-                return Some(answer(109, 0, None));
+            } else if contains(text, dialogue::WORD_NO) {
+                return Some(answer(dialogue::ALKESTIOS_DECLINE, 0, None));
             }
         }
         NPC_IKASSIS => {
             // npc/ikassis.lua:61-89. Topic1 yes also grants a talisman; the
             // inventory owner handles it, never this state-only path.
-            if contains(text, "mission") {
+            if contains(text, dialogue::WORD_MISSION) {
                 return Some(match animals {
-                    TALISMAN => answer(63, 1, None),
-                    WOLF_PEACE_STAGE => answer(70, 0, Some(IKASSIS_SWAN)),
-                    _ => answer(74, 0, None),
+                    TALISMAN => {
+                        answer(dialogue::IKASSIS_OFFER, dialogue::IKASSIS_OFFER_TOPIC, None)
+                    }
+                    WOLF_PEACE_STAGE => answer(dialogue::IKASSIS_SWAN, 0, Some(IKASSIS_SWAN)),
+                    _ => answer(dialogue::IKASSIS_WAIT, 0, None),
                 });
             }
-            if !contains(text, "yes") && contains(text, "no") {
-                return Some(answer(88, 0, None));
+            if !contains(text, dialogue::WORD_YES) && contains(text, dialogue::WORD_NO) {
+                return Some(answer(dialogue::IKASSIS_DECLINE, 0, None));
             }
         }
         NPC_GHOSTLY_WOLF => {
             // Global spoiler revision 1202454 reports the laid fur with "whelp".
-            if contains(text, "mission") || (animals >= WHELP && contains(text, "whelp")) {
+            if contains(text, dialogue::WORD_MISSION)
+                || (animals >= WHELP && contains(text, dialogue::WORD_WHELP))
+            {
                 return Some(match animals {
-                    WOLF_OFFER => answer(68, 1, None),
-                    WHELP => answer(74, 0, Some(WOLF_PEACE)),
-                    WOLF_PEACE_STAGE.. => answer(78, 0, None),
-                    _ => answer(81, 0, None),
+                    WOLF_OFFER => answer(
+                        dialogue::GHOSTLY_WOLF_OFFER,
+                        dialogue::GHOSTLY_WOLF_OFFER_TOPIC,
+                        None,
+                    ),
+                    WHELP => answer(dialogue::GHOSTLY_WOLF_PEACE, 0, Some(WOLF_PEACE)),
+                    WOLF_PEACE_STAGE.. => answer(dialogue::GHOSTLY_WOLF_FINISHED, 0, None),
+                    _ => answer(dialogue::GHOSTLY_WOLF_WAIT, 0, None),
                 });
             }
-            if contains(text, "yes") && at(1) {
-                return Some(answer(86, 0, Some(WOLF_SEARCH)));
+            if contains(text, dialogue::WORD_YES) && at(dialogue::GHOSTLY_WOLF_OFFER_TOPIC) {
+                return Some(answer(dialogue::GHOSTLY_WOLF_SEARCH, 0, Some(WOLF_SEARCH)));
             }
-            if !contains(text, "yes") && contains(text, "no") {
-                return Some(answer(94, 0, None));
+            if !contains(text, dialogue::WORD_YES) && contains(text, dialogue::WORD_NO) {
+                return Some(answer(dialogue::GHOSTLY_WOLF_DECLINE, 0, None));
             }
         }
         NPC_A_SWAN => {
             // npc/a_swan.lua:56-88. Stage14 requires five feathers atomically.
-            if contains(text, "mission") {
+            if contains(text, dialogue::WORD_MISSION) {
                 return match animals {
-                    SWAN_OFFER => Some(answer(58, 1, None)),
+                    SWAN_OFFER => Some(answer(
+                        dialogue::A_SWAN_OFFER,
+                        dialogue::A_SWAN_OFFER_TOPIC,
+                        None,
+                    )),
                     FEATHERS => None,
-                    _ => Some(answer(78, 0, None)),
+                    _ => Some(answer(dialogue::A_SWAN_WAIT, 0, None)),
                 };
             }
-            if contains(text, "yes") && at(1) {
-                return Some(answer(83, 0, Some(SWAN_SEARCH)));
+            if contains(text, dialogue::WORD_YES) && at(dialogue::A_SWAN_OFFER_TOPIC) {
+                return Some(answer(dialogue::A_SWAN_SEARCH, 0, Some(SWAN_SEARCH)));
             }
         }
         NPC_CHIEF_GRARKHAROK => {
             // npc/chief_grarkharok.lua:66-72; the Troll Sabotage branches have
             // their own owner and are never claimed by this selector.
-            if ["cloak", "feather", "swan", "maiden"]
-                .iter()
-                .any(|word| contains(text, word))
+            if [
+                dialogue::WORD_CLOAK,
+                dialogue::WORD_FEATHER,
+                dialogue::WORD_SWAN,
+                dialogue::WORD_MAIDEN,
+            ]
+            .iter()
+            .any(|word| contains(text, word))
             {
                 return Some(if animals == CLOAK {
-                    answer(68, topic.map_or(0, |t| t.step), None)
+                    answer(
+                        dialogue::CHIEF_GRARKHAROK_CLOAK,
+                        topic.map_or(0, |t| t.step),
+                        None,
+                    )
                 } else {
-                    answer(70, 0, None)
+                    answer(dialogue::CHIEF_GRARKHAROK_WAIT, 0, None)
                 });
             }
         }
         NPC_AURITA => {
             // npc/aurita.lua:56-108.
-            if contains(text, "mission") {
+            if contains(text, dialogue::WORD_MISSION) {
                 return Some(match couple {
-                    ..COUPLE_STARTED => answer(58, 1, None),
-                    COUPLE_STARTED => answer(65, 0, None),
+                    ..COUPLE_STARTED => {
+                        answer(dialogue::AURITA_OFFER, dialogue::AURITA_OFFER_TOPIC, None)
+                    }
+                    COUPLE_STARTED => answer(dialogue::AURITA_FAIRY, 0, None),
                     COUPLE_ITEM => return None,
-                    SUN_CATCHER => answer(70, 0, None),
-                    _ => answer(75, 0, None),
+                    SUN_CATCHER => answer(dialogue::AURITA_SPELL, 0, None),
+                    _ => answer(dialogue::AURITA_THANKS, 0, None),
                 });
             }
-            if contains(text, "starlight vial") || contains(text, "empty starlight vial") {
+            if contains(text, dialogue::WORD_STARLIGHT_VIAL)
+                || contains(text, dialogue::WORD_EMPTY_STARLIGHT_VIAL)
+            {
                 return (couple == STARLIGHT_VIAL && value(EMPTY_STARLIGHT_VIAL) >= FLAG_SET)
-                    .then(|| answer(91, topic.map_or(0, |t| t.step), None));
+                    .then(|| answer(dialogue::AURITA_VIAL, topic.map_or(0, |t| t.step), None));
             }
-            if contains(text, "yes") && at(1) {
-                return Some(answer(98, 0, Some(AURITA_START)));
+            if contains(text, dialogue::WORD_YES) && at(dialogue::AURITA_OFFER_TOPIC) {
+                return Some(answer(dialogue::AURITA_ACCEPT, 0, Some(AURITA_START)));
             }
-            if !contains(text, "yes") && contains(text, "no") {
-                return Some(answer(107, 0, None));
+            if !contains(text, dialogue::WORD_YES) && contains(text, dialogue::WORD_NO) {
+                return Some(answer(dialogue::AURITA_DECLINE, 0, None));
             }
         }
         NPC_TAEGEN => {
             // npc/taegen.lua:108-198. Stage2 and topic2/3 require Item facts.
-            if contains(text, "mission") {
+            if contains(text, dialogue::WORD_MISSION) {
                 return match couple {
-                    ..COUPLE_STARTED => Some(answer(110, 1, None)),
-                    COUPLE_STARTED | COUPLE_ITEM => Some(answer(117, 0, None)),
-                    SUN_CATCHER => Some(answer(HERB_REQUEST, 2, None)),
-                    _ => Some(answer(131, 0, None)),
+                    ..COUPLE_STARTED => Some(answer(
+                        dialogue::TAEGEN_OFFER,
+                        dialogue::TAEGEN_OFFER_TOPIC,
+                        None,
+                    )),
+                    COUPLE_STARTED | COUPLE_ITEM => Some(answer(dialogue::TAEGEN_FAIRY, 0, None)),
+                    SUN_CATCHER => Some(answer(HERB_REQUEST, dialogue::TAEGEN_HERB_TOPIC, None)),
+                    _ => Some(answer(dialogue::TAEGEN_THANKS, 0, None)),
                 };
             }
-            if contains(text, "sun catcher") {
+            if contains(text, dialogue::WORD_SUN_CATCHER) {
                 return match couple {
-                    SUN_CATCHER => Some(answer(138, 2, None)),
-                    STARLIGHT_VIAL => Some(answer(143, 3, None)),
+                    SUN_CATCHER => Some(answer(
+                        dialogue::TAEGEN_HERB,
+                        dialogue::TAEGEN_HERB_TOPIC,
+                        None,
+                    )),
+                    STARLIGHT_VIAL => Some(answer(
+                        dialogue::TAEGEN_GEMS,
+                        dialogue::TAEGEN_GEMS_TOPIC,
+                        None,
+                    )),
                     _ => None,
                 };
             }
-            if contains(text, "yes") && at(1) {
-                return Some(answer(151, 0, Some(TAEGEN_START)));
+            if contains(text, dialogue::WORD_YES) && at(dialogue::TAEGEN_OFFER_TOPIC) {
+                return Some(answer(dialogue::TAEGEN_ACCEPT, 0, Some(TAEGEN_START)));
             }
-            if !contains(text, "yes") && contains(text, "no") {
-                return Some(answer(196, 0, None));
+            if !contains(text, dialogue::WORD_YES) && contains(text, dialogue::WORD_NO) {
+                return Some(answer(dialogue::TAEGEN_DECLINE, 0, None));
             }
         }
         NPC_VALINDARA => {
             // Only the fenced delivery can finish an outstanding order.
-            if contains(text, "cloak") || contains(text, "swan") {
+            if contains(text, dialogue::WORD_CLOAK) || contains(text, dialogue::WORD_SWAN) {
                 if value(NIGHTMARE) != BARRIER_RESTORED {
-                    return Some(answer(76, topic.map_or(0, |t| t.step), None));
+                    return Some(answer(
+                        dialogue::VALINDARA_WAIT,
+                        topic.map_or(0, |t| t.step),
+                        None,
+                    ));
                 }
                 if value(CLOAK_PENDING) == FLAG_SET {
                     return None;
                 }
                 let offer = (value(CLOAK_PHASE) < TASK_STARTED).then_some(CLOAK_OFFER);
-                return Some(answer(79, 1, offer));
+                return Some(answer(
+                    dialogue::VALINDARA_OFFER,
+                    dialogue::VALINDARA_OFFER_TOPIC,
+                    offer,
+                ));
             }
         }
         NPC_TIRED_TREE => {
             // npc/tired_tree.lua:64-87. Story conclusion also mints map24944.
             let tired = value(&format!("{BASE}{TIRED_TREE_TRACK}"));
-            if contains(text, "mission") || tree_map {
+            if contains(text, dialogue::WORD_MISSION) || tree_map {
                 if tired < TASK_STARTED
                     && value(&format!("{BASE}{TOOTH_FAIRY_TRACK}")) == TASK_FINISHED
                 {
-                    return Some(answer(66, 1, None));
+                    return Some(answer(
+                        dialogue::TIRED_TREE_OFFER,
+                        dialogue::TIRED_TREE_OFFER_TOPIC,
+                        None,
+                    ));
                 }
                 if tired == TASK_STARTED {
-                    return Some(answer(70, 2, None));
+                    return Some(answer(
+                        dialogue::TIRED_TREE_STORY,
+                        dialogue::TIRED_TREE_STORY_TOPIC,
+                        None,
+                    ));
                 }
                 return None;
             }
-            if contains(text, "yes") {
-                if at(1) {
-                    return Some(answer(74, 0, Some(TREE_START)));
+            if contains(text, dialogue::WORD_YES) {
+                if at(dialogue::TIRED_TREE_OFFER_TOPIC) {
+                    return Some(answer(dialogue::TIRED_TREE_ACCEPT, 0, Some(TREE_START)));
                 }
-                if at(2) {
-                    return Some(answer(78, 3, None));
+                if at(dialogue::TIRED_TREE_STORY_TOPIC) {
+                    return Some(answer(
+                        dialogue::TIRED_TREE_CONTINUE,
+                        dialogue::TIRED_TREE_CONTINUE_TOPIC,
+                        None,
+                    ));
                 }
             }
         }
         NPC_GRUMPY_STONE => {
             // npc/grumpy_stone.lua:64-97. The five-stone completion also mints24945.
             let stage = value(&format!("{BASE}{GRUMPY_STONE_TRACK}"));
-            if contains(text, "mission") {
+            if contains(text, dialogue::WORD_MISSION) {
                 if stage < TASK_STARTED
                     && value(&format!("{BASE}{TIRED_TREE_TRACK}")) == TASK_FINISHED
                 {
-                    return Some(answer(67, 1, None));
+                    return Some(answer(
+                        dialogue::GRUMPY_STONE_OFFER,
+                        dialogue::GRUMPY_STONE_OFFER_TOPIC,
+                        None,
+                    ));
                 }
                 if stage == TASK_STARTED
                     && (1..=STONES).any(|i| value(&format!("{BASE}{STONE_TRACK}{i}")) != FLAG_SET)
                 {
-                    return Some(answer(91, topic.map_or(0, |t| t.step), None));
+                    return Some(answer(
+                        dialogue::GRUMPY_STONE_WAIT,
+                        topic.map_or(0, |t| t.step),
+                        None,
+                    ));
                 }
                 return None;
             }
-            if contains(text, "yes") && at(1) {
-                return Some(answer(95, 0, Some(STONE_START)));
+            if contains(text, dialogue::WORD_YES) && at(dialogue::GRUMPY_STONE_OFFER_TOPIC) {
+                return Some(answer(dialogue::GRUMPY_STONE_ACCEPT, 0, Some(STONE_START)));
             }
         }
         NPC_MAELYRRA => {
             // Crystal npc/maelyrra.lua:61–170. The Character writer rechecks
             // the combined kill count and Kroazur's flag for the hunt report.
             let nightmare = value(NIGHTMARE);
-            if contains(text, "mission") {
+            if contains(text, dialogue::WORD_MISSION) {
                 return Some(match nightmare {
-                    ..HUNT => answer(63, 1, None),
-                    HUNT..=HUNT_REPORTED => answer(66, 2, None),
-                    FAIRY_HUNT..=FAIRIES_REPORTED => answer(69, 4, None),
-                    VESSELS if couple == STARLIGHT_VIAL => answer(72, 6, None),
-                    GATHER_LIGHTS => answer(75, 7, None),
-                    LIGHTS_GATHERED => answer(78, 8, None),
-                    _ => answer(81, 0, None),
+                    ..HUNT => answer(
+                        dialogue::MAELYRRA_OFFER,
+                        dialogue::MAELYRRA_OFFER_TOPIC,
+                        None,
+                    ),
+                    HUNT..=HUNT_REPORTED => {
+                        answer(dialogue::MAELYRRA_HUNT, dialogue::MAELYRRA_HUNT_TOPIC, None)
+                    }
+                    FAIRY_HUNT..=FAIRIES_REPORTED => answer(
+                        dialogue::MAELYRRA_RESCUE,
+                        dialogue::MAELYRRA_REPORT_TOPIC,
+                        None,
+                    ),
+                    VESSELS if couple == STARLIGHT_VIAL => answer(
+                        dialogue::MAELYRRA_VESSELS,
+                        dialogue::MAELYRRA_GATHER_TOPIC,
+                        None,
+                    ),
+                    GATHER_LIGHTS => answer(
+                        dialogue::MAELYRRA_GATHER,
+                        dialogue::MAELYRRA_RESTORE_TOPIC,
+                        None,
+                    ),
+                    LIGHTS_GATHERED => answer(
+                        dialogue::MAELYRRA_RESTORE,
+                        dialogue::MAELYRRA_FINISH_TOPIC,
+                        None,
+                    ),
+                    _ => answer(dialogue::MAELYRRA_WAIT, 0, None),
                 });
             }
-            if contains(text, "yes") {
-                if at(1) {
-                    return Some(answer(86, 0, Some(MAELYRRA_START)));
+            if contains(text, dialogue::WORD_YES) {
+                if at(dialogue::MAELYRRA_OFFER_TOPIC) {
+                    return Some(answer(dialogue::MAELYRRA_ACCEPT, 0, Some(MAELYRRA_START)));
                 }
-                if at(2) {
+                if at(dialogue::MAELYRRA_HUNT_TOPIC) {
                     if nightmare == HUNT_REPORTED {
-                        return Some(answer(102, 3, None));
+                        return Some(answer(
+                            dialogue::MAELYRRA_REPORTED,
+                            dialogue::MAELYRRA_RESCUE_TOPIC,
+                            None,
+                        ));
                     }
                     if nightmare == HUNT && nightmare_report_ready(tracks) {
-                        return Some(answer(98, 3, Some(NIGHTMARE_REPORT)));
+                        return Some(answer(
+                            dialogue::MAELYRRA_REPORT,
+                            dialogue::MAELYRRA_RESCUE_TOPIC,
+                            Some(NIGHTMARE_REPORT),
+                        ));
                     }
-                    return Some(answer(105, 0, None));
+                    return Some(answer(dialogue::MAELYRRA_INCOMPLETE, 0, None));
                 }
-                if at(3) {
-                    return Some(answer(109, 0, Some(MAELYRRA_FAIRIES)));
+                if at(dialogue::MAELYRRA_RESCUE_TOPIC) {
+                    return Some(answer(dialogue::MAELYRRA_FREE, 0, Some(MAELYRRA_FAIRIES)));
                 }
-                if at(4) {
+                if at(dialogue::MAELYRRA_REPORT_TOPIC) {
                     if value(FAIRIES) == FAIRY_TARGET && value(MOON_MIRROR) == FLAG_SET {
-                        return Some(answer(119, 5, Some(MAELYRRA_FAIRIES_REPORT)));
+                        return Some(answer(
+                            dialogue::MAELYRRA_RESCUED,
+                            dialogue::MAELYRRA_VESSELS_TOPIC,
+                            Some(MAELYRRA_FAIRIES_REPORT),
+                        ));
                     }
                     return Some(if nightmare == FAIRIES_REPORTED {
-                        answer(123, 5, None)
+                        answer(
+                            dialogue::MAELYRRA_REMINDER,
+                            dialogue::MAELYRRA_VESSELS_TOPIC,
+                            None,
+                        )
                     } else {
-                        answer(126, 0, None)
+                        answer(dialogue::MAELYRRA_CAPTIVE, 0, None)
                     });
                 }
-                if at(5) {
-                    return Some(answer(130, 0, Some(MAELYRRA_VESSELS)));
+                if at(dialogue::MAELYRRA_VESSELS_TOPIC) {
+                    return Some(answer(
+                        dialogue::MAELYRRA_REQUEST,
+                        0,
+                        Some(MAELYRRA_VESSELS),
+                    ));
                 }
-                if at(6) {
-                    return Some(answer(137, 0, Some(MAELYRRA_GATHER_LIGHTS)));
+                if at(dialogue::MAELYRRA_GATHER_TOPIC) {
+                    return Some(answer(
+                        dialogue::MAELYRRA_COLLECT,
+                        0,
+                        Some(MAELYRRA_GATHER_LIGHTS),
+                    ));
                 }
                 // Topics7/8 require current held items or an atomic bag mint.
-            } else if contains(text, "no") {
-                return Some(answer(169, 0, None));
+            } else if contains(text, dialogue::WORD_NO) {
+                return Some(answer(dialogue::MAELYRRA_DECLINE, 0, None));
             }
         }
         NPC_DANCING_FAIRY => {
             // npc/dancing_fairy.lua:56-82. Source topic1 has no writer in this
             // NPC; do not fabricate a route to its otherwise unreachable yes.
             // Global spoiler revision 1202454 accepts "fishtail" for the spell.
-            if contains(text, "spell") || contains(text, "fishtail") {
+            if contains(text, dialogue::WORD_SPELL) || contains(text, dialogue::WORD_FISHTAIL) {
                 return Some(
                     if couple == COUPLE_STARTED && value(COUPLE_PROGRESS) == FLAG_SET {
-                        answer(58, 0, Some(FAIRY_SPELL))
+                        answer(dialogue::DANCING_FAIRY_SPELL, 0, Some(FAIRY_SPELL))
                     } else {
-                        answer(66, 0, None)
+                        answer(dialogue::DANCING_FAIRY_WAIT, 0, None)
                     },
                 );
             }
-            if !contains(text, "yes") && contains(text, "no") {
-                return Some(answer(81, 0, None));
+            if !contains(text, dialogue::WORD_YES) && contains(text, dialogue::WORD_NO) {
+                return Some(answer(dialogue::DANCING_FAIRY_DECLINE, 0, None));
             }
         }
         NPC_TOOTH_FAIRY => {
             // The fenced reward owner handles the item exchanges from
             // npc/tooth_fairy.lua:69-130. The older dialogue can still resume an offer.
-            if contains(text, "mission") {
+            if contains(text, dialogue::WORD_MISSION) {
                 return None;
             }
-            if ["cause", "tooth", "teeth", "fang"]
-                .iter()
-                .any(|word| contains(text, word))
+            if [
+                dialogue::WORD_CAUSE,
+                dialogue::WORD_TOOTH,
+                dialogue::WORD_TEETH,
+                dialogue::WORD_FANG,
+            ]
+            .iter()
+            .any(|word| contains(text, word))
                 && value(&format!("{BASE}{TOOTH_FAIRY_TRACK}")) == TASK_FINISHED
             {
                 let collection = value(&format!("{BASE}{TEETH_COLLECTION_TRACK}"));
@@ -597,13 +735,20 @@ pub fn choose(
                     // Consecutive if statements observe the just-written one,
                     // so both literal replies belong to one atomic operation.
                     return Some(Choice {
-                        topic: Some(Topic { npc, step: 2 }),
-                        branches: vec![109, 116],
+                        topic: Some(Topic {
+                            npc,
+                            step: dialogue::TOOTH_FAIRY_TEETH_TOPIC,
+                        }),
+                        branches: vec![dialogue::TOOTH_FAIRY_OFFER, dialogue::TOOTH_FAIRY_REMINDER],
                         transition: Some(TOOTH_COLLECTION_OFFER),
                     });
                 }
                 if collection == TASK_STARTED {
-                    return Some(answer(116, 2, None));
+                    return Some(answer(
+                        dialogue::TOOTH_FAIRY_REMINDER,
+                        dialogue::TOOTH_FAIRY_TEETH_TOPIC,
+                        None,
+                    ));
                 }
             }
             // The six-item hand-in belongs to the fenced reward owner.

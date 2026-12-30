@@ -458,6 +458,10 @@ fn scenario(configured_admin: &str) -> TestResult {
                 };
             }
             stage!(0);
+            say!(alkestios, "hi", "mission", "no");
+            stage!(0);
+            say!(alkestios, "mission", "no");
+            stage!(0);
             say!(alkestios, "hi", "mission", "yes");
             stage!(1);
             let (x, y, floor) = chest.position;
