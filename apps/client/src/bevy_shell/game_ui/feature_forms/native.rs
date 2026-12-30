@@ -19,6 +19,7 @@ mod friends;
 mod hotkeys;
 mod memorial;
 mod podium;
+mod returner;
 use captions::caption;
 pub(super) use captions::title;
 
@@ -48,6 +49,7 @@ pub(super) fn window(title: &str) -> Option<&'static Window> {
         ("Outfit Memorial", &memorial::WINDOW),
         (tr!("Item hotkeys — Ctrl+Shift+E"), &hotkeys::WINDOW),
         ("Account Friends", &friends::WINDOW),
+        (tr!("Welcome-back reward"), &returner::WINDOW),
     ]
     .into_iter()
     .find_map(|(known, window)| (known == title).then_some(window))
