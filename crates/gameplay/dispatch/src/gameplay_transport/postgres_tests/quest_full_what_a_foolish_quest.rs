@@ -1,4 +1,4 @@
-//! Bozo through the mission-eight sulphur hand-in. One Premium character, real quest state. Travel, NPC staging, combat targets,
+//! Bozo through the Jester Staff reward. One Premium character, real quest state. Travel, NPC staging, combat targets,
 //! purchased tools, cloth, wine, flour, cash and sewing materials are fixture inputs.
 use super::fixture::{Harness, debug, id, run};
 use super::quest_world_callbacks_fixtures::{input_item, local, wire};
@@ -52,6 +52,7 @@ fn cat_door() -> TestResult<Position> {
     let [x, y, z]: [u16; 3] = serde_json::from_value(door["position"].clone())?;
     Ok(at(x, y, -i8::try_from(z)?))
 }
+const BUSH: Position = at(32666, 32725, -7);
 const BOZO: Position = at(32313, 32183, -7);
 const START: Position = at(32312, 32183, -7);
 const MIRABELL: Position = at(33172, 31801, -6);
@@ -134,6 +135,7 @@ fn world(
         native,
         vec![
             first,
+            crop!("region-z07-x127-y127.b3", BUSH, 1, 1),
             crop!(
                 "region-z07-x126-y124.b3",
                 site("seat-cushion")?.position,
@@ -389,15 +391,21 @@ async fn exercise(
         .ok_or("phase")?
         .track;
     // Stage Carina near Bozo. Mirabell stays in Edron.
-    let [bozo, mirabell, carina] = super::classic_quests_fixtures::install_positions(
+    let [bozo, mirabell, carina, theodore] = super::classic_quests_fixtures::install_positions(
         owner,
         a,
         [
             "oteryn:npc.bozo",
             "oteryn:npc.mirabell",
             "oteryn:npc.carina",
+            "oteryn:npc.theodore_loveless",
         ],
-        [BOZO, MIRABELL, at(START.x - 1, START.y - 1, START.floor)],
+        [
+            BOZO,
+            MIRABELL,
+            at(START.x - 1, START.y - 1, START.floor),
+            at(START.x, START.y + 1, START.floor),
+        ],
     )
     .await?;
     let fence = a.item_fence.ok_or("inventory fence")?;
@@ -743,8 +751,7 @@ async fn exercise(
     verify!(21,124=>1);
     mission!(22, "yes");
     verify!(22,124=>0);
-    // The selected-tool registry has no knife-on-jungle-dweller-bush route.
-    // No quest leaves are supplied by the fixture.
+    // An empty hand and ordinary leaves must both be refused.
     let cmd = a.continuity.next_command_id;
     super::grizzly_npc_fixtures::wire::talk_refused(
         owner,
@@ -754,6 +761,32 @@ async fn exercise(
     )
     .await?;
     verify!(22,3129=>0,120=>0,141=>0,895=>0);
+    stock!(3129, 1);
+    let cmd = a.continuity.next_command_id;
+    super::grizzly_npc_fixtures::wire::talk_refused(
+        owner,
+        a,
+        bozo,
+        &[(cmd, "hi"), (cmd + 1, "mission"), (cmd + 2, "yes")],
+    )
+    .await?;
+    verify!(22,3129=>1,120=>0,141=>0);
+    move_to!(at(BUSH.x - 1, BUSH.y, BUSH.floor));
+    use_selected(owner, a, 3469, Some((BUSH, 1)), UseDisposition::Committed).await?;
+    verify!(22,3469=>2,120=>1,3129=>1);
+    use_selected(owner, a, 3469, Some((BUSH, 1)), UseDisposition::Rejected).await?;
+    verify!(22,3469=>2,120=>1,3129=>1);
+    mission!(23, "yes");
+    verify!(23,120=>0,3129=>1);
+    mission!(24);
+    verify!(24,141=>1);
+    say!(theodore, "cigar", "yes");
+    verify!(24,141=>0);
+    let report = a.continuity.next_command_id + 2;
+    mission!(25, "yes");
+    verify!(25,895=>1);
+    super::grizzly_npc_fixtures::wire::talk(owner, a, bozo, &[(report, "yes")]).await?;
+    verify!(25,895=>1);
     journal(owner, a).await?;
 
     Ok(())
