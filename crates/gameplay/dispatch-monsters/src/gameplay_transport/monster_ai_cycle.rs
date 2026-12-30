@@ -755,6 +755,7 @@ impl<H: MonsterHost> MonsterOwner<'_, '_, '_, '_, H> {
                 return Ok(());
             };
             let Ok(next) = self.host.next_source_work_due(&runtime, &states, content) else {
+                states.source_death_stop = Some("source_work");
                 return Ok(());
             };
             let source_due = next.is_some_and(|due| due <= now.get());
@@ -845,6 +846,7 @@ impl<H: MonsterHost> MonsterOwner<'_, '_, '_, '_, H> {
                 .await?;
             return Ok(());
         }
+        states.source_death_stop = Some("turn");
         #[cfg(any(test, feature = "test-support"))]
         trace.set("ai_rotten");
         if states.rotten_area.pending()

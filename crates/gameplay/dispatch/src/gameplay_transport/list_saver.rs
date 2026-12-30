@@ -242,7 +242,9 @@ impl Log {
                 characters.len(),
                 reason.key()
             )),
-            SaveReport::LostRight => Some("event=channel_save_right_lost".into()),
+            SaveReport::LostRight { site } => {
+                Some(format!("event=channel_save_right_lost site={site}"))
+            }
             // It has a line of its own.
             SaveReport::BodiesLeft { .. } => None,
         };

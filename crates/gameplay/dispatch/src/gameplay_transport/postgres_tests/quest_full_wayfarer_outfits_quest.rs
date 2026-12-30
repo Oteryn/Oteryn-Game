@@ -282,10 +282,7 @@ fn hand_ins(
     ] {
         transitions.push(catalogue.transition(key).ok_or(key.as_str())?.clone());
     }
-    Ok(
-        QuestStateCatalogue::new(catalogue.content_revision(), tracks, transitions)
-            .map_err(debug)?,
-    )
+    QuestStateCatalogue::new(catalogue.content_revision(), tracks, transitions).map_err(debug)
 }
 
 async fn verify(

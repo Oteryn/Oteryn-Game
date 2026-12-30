@@ -39,14 +39,14 @@ Você pode ver e copiar o código desta página.
 | location  = Subsolo do [[Jakundaf Desert|Deserto de Jakundaf]] <noinclude>({{mapa|32649,32093,7:5|aqui}}).</noinclude>
 | questloc  = Mainland
 | lvl       = 20
-| lvlreq    = 
-| duration  = Média 
+| lvlreq    =
+| duration  = Média
 | team      = 5 jogadores
 | teamnote  = 1 de cada [[vocação]]
 | dif       = 1
-| imgleg    = 
+| imgleg    =
 | quests    =
-| implemented = 
+| implemented =
 | expanded1   = 15.00.249ccc
 | dangers   = Dependendo da rota você pode evitar todas as criaturas difíceis. Se você for pelo caminho errado, você pode achar [[Fire Devil]]s, [[Orc Berserker]]s e [[Bonelord]]s juntos com outras criaturas.
 | legend    = Um velho mito, quase enterrado pelas areias do tempo, foi descoberto por bravos guerreiros que se aventuraram pelo complicado deserto e acharam o segredo.
@@ -64,7 +64,7 @@ Jogadores apenas podem completar essa quest em grupos de cinco pessoas. Você pr
 Em adição a tudo isso, pelo menos um jogador precisa carregar uma [[shovel]] para abrir o buraco no começo da quest.
 
 === Começando a quest ===
-Para um jogador experiente, localizar quatro outros membros para a quest é a parte mais difícil. 
+Para um jogador experiente, localizar quatro outros membros para a quest é a parte mais difícil.
 
 Quando estiver procurando outras pessoas para a quest, cuidado para não sair gritando sobre a mesma. É comum para [[PK]]s que ouvem sobre a quest esperarem do lado de fora, lhes matando assim que o time sai da sala dos prêmios em mundos [[Open PvP]], e mais ainda em servidores lançados recentemente.<br />
 Para sua segurança, chame seus amigos ou pessoas de forma cuidadosa para evitar um fim trágico.

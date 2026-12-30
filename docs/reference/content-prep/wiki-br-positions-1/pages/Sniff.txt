@@ -37,14 +37,14 @@ Você pode ver e copiar o código desta página.
 | job         = Roleplay
 | city        = Venore
 | subarea     = Venore City
-| location    = [[Venore City]] ({{mapa|33002,32096,7:2|aqui}}). 
+| location    = [[Venore City]] ({{mapa|33002,32096,7:2|aqui}}).
 | implemented = 12.60
 | notes       = Sniff é um dos quatro irmãos Coryms que guardam um valioso segredo.
 <noinclude><p><spoiler>
 * Faz parte da [[A Pirate's Tail Quest]].
 </spoiler></p></noinclude>
 | buysell     = não
-| buys        = 
+| buys        =
 | sells       =
 }}<noinclude>[[Categoria:NPC em Revisão]]</noinclude>
 

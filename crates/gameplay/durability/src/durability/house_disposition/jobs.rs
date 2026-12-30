@@ -2,23 +2,7 @@ use super::*;
 
 /// Whether World `$1` has a due House disposition, a committed staff decision about one, or a
 /// Guildhall whose rent, auction, release or disband is due.
-const DUE_HOUSES: &str = "SELECT EXISTS(SELECT 1 FROM game_house_dispositions
-    WHERE world_id=encode($1,'hex')::uuid AND state IN(1,2)
-      AND due_at<=game_house_calendar_milliseconds(statement_timestamp()))
-  OR EXISTS(SELECT 1 FROM game_house_admin_jobs WHERE world_id=encode($1,'hex')::uuid)
-  OR EXISTS(SELECT 1 FROM game_house_properties q
-    WHERE q.world_id=encode($1,'hex')::uuid AND q.kind='guildhall' AND (
-      (q.owner_guild_id IS NOT NULL AND (q.paid_until<=clock_timestamp() OR q.state=5
-        OR EXISTS(SELECT 1 FROM game_house_dispositions d WHERE d.world_id=q.world_id
-             AND d.house_key=q.house_key AND d.state=3 AND d.released_at IS NULL)
-        OR EXISTS(SELECT 1 FROM game_guilds g WHERE g.guild_id=q.owner_guild_id AND g.state=3)))
-      OR EXISTS(SELECT 1 FROM game_house_auctions a WHERE a.world_id=q.world_id
-           AND a.house_key=q.house_key
-           AND (a.ends_at<=clock_timestamp() OR EXISTS(SELECT 1 FROM game_house_bids b
-             JOIN game_guilds g ON g.guild_id=b.guild_id
-             WHERE b.auction_id=a.auction_id AND b.state=1 AND g.state=3))
-           AND (NOT a.settled OR EXISTS(SELECT 1 FROM game_house_bids b
-             WHERE b.auction_id=a.auction_id AND b.state=1)))))";
+const DUE_HOUSES: &str = "SELECT game_house_work_due(encode($1,'hex')::uuid)";
 
 impl DurabilityRoot {
     /// Reload due work using a current execution Channel in the same World, without an actor.

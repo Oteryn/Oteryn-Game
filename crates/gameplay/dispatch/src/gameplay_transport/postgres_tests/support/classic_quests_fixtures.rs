@@ -570,7 +570,15 @@ pub(super) async fn exercise(
 
     talk(owner, admitted, queen, 1229, "hi").await?;
     talk(owner, admitted, queen, 1230, "seventh seal").await?;
-    let refused = talk(owner, admitted, queen, 1231, "yes").await?;
+    let refused = talk_expecting(
+        owner,
+        admitted,
+        queen,
+        1231,
+        "yes",
+        NpcIntentDisposition::Rejected,
+    )
+    .await?;
     assert!(
         refused
             .iter()

@@ -29,7 +29,8 @@ pub(super) type Written<T> = Result<T, DurabilityError>;
 /// Why the statements stopped. It leaves the transaction beside the error that rolls it back.
 #[derive(Debug, Clone)]
 pub(super) enum Stopped {
-    LostRight,
+    /// The name of the check that found another owner.
+    LostRight(&'static str),
     Refused(SaveRefusal),
 }
 

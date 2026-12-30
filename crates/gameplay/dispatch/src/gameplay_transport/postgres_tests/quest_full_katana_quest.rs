@@ -369,7 +369,7 @@ async fn play(h: &Harness) -> TestResult {
             (key, "oteryn:item.tibia.i2969", 1, Some(4603))
         ]
     );
-    relog(h, &mut owner, &mut admitted).await?;
+    relog(h, &owner, &mut admitted).await?;
     assert_eq!(rewards(h, &admitted).await?, items);
     let replay =
         super::katana_quest_journey_fixtures::target(&world, corpse(sword)?.bundle_placement_key);

@@ -1,5 +1,7 @@
 //! Premium, an empty backpack, nearby NPCs and travel between plants are arranged.
-//! Every right comes from Chavis. Election effects after the tally are out of scope.
+//! Every right from 1 to 500 comes from Chavis, one report at a time. The reports are shared
+//! out between three characters, each beginning with the rights that the one before earned.
+//! Election effects after the tally are out of scope.
 use super::classic_quest_native_fixtures::{self as native, walkable};
 use super::classic_quests_fixtures::{install, talk};
 use super::fixture::{Harness, debug, id, run};
@@ -21,29 +23,39 @@ use oteryn_protocol_oteryn::world_object::WorldObjectTarget;
 use oteryn_protocol_oteryn::world_spatial::{StepDirection, StepDisposition};
 use oteryn_protocol_oteryn::{world_object::UseDisposition, world_spatial_entities::EntityRef};
 #[test]
+fn earned_votes_from_nothing() -> TestResult {
+    journey("rathleton-earned-first", 0, 150)
+}
+
+#[test]
+fn earned_votes_continue() -> TestResult {
+    journey("rathleton-earned-middle", 150, 300)
+}
+
+#[test]
 fn earned_votes_to_squire() -> TestResult {
+    journey("rathleton-earned", 300, 500)
+}
+
+/// Earns the rights after `prepared` up to `target`; the last journey also spends them.
+fn journey(name: &'static str, prepared: i64, target: i64) -> TestResult {
     let start = std::time::Instant::now();
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
-    super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(
-        "rathleton-earned",
-        256 << 20,
-        move || {
-            run(async move |admin| {
-                let h =
-                    Harness::create_with_admission_seed(admin, "quest_routes", true, false).await?;
-                let result = scenario(&h).await;
-                h.cleanup().await?;
-                result?;
-                eprintln!(
-                    "POSTGRES_CASE_COMPLETED rathleton-earned duration={:?}",
-                    start.elapsed()
-                );
-                Ok(())
-            })
-        },
-    )
+    super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(name, 256 << 20, move || {
+        run(async move |admin| {
+            let h = Harness::create_with_admission_seed(admin, "quest_routes", true, false).await?;
+            let result = scenario(&h, prepared, target).await;
+            h.cleanup().await?;
+            result?;
+            eprintln!(
+                "POSTGRES_CASE_COMPLETED {name} duration={:?}",
+                start.elapsed()
+            );
+            Ok(())
+        })
+    })
 }
 
 fn tile(pos: Position) -> TilePos {
@@ -54,7 +66,7 @@ fn tile(pos: Position) -> TilePos {
     }
 }
 
-async fn scenario(h: &Harness) -> TestResult {
+async fn scenario(h: &Harness, prepared: i64, target: i64) -> TestResult {
     prepare_current_session(h).await?;
     let seal = h.recovery.seal_current().map_err(debug)?;
     let authority = h
@@ -219,10 +231,21 @@ async fn scenario(h: &Harness) -> TestResult {
     let election = oteryn_gameplay_world_change::owner::civic::rathleton().ok_or("election")?;
     let [chavis, marvin] = install(o, a, [&report.npc, &election.npc]).await?;
     let highest = election.ranks.last().ok_or("Squire")?.threshold;
+    if prepared > 0 {
+        super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
+            h,
+            o,
+            a,
+            &[(election.rights.clone(), prepared)],
+            199,
+        )
+        .await?;
+        o.refresh_quest_session(a.game_session_id, false).await;
+    }
     // Direct dispatch does not advance the wire session. Keep its first ID
     // reserved for the factory STEP and give each direct call a unique ID.
     let mut commands = (a.continuity.next_command_id + 1)..;
-    for earned in 1..=highest {
+    for earned in prepared + 1..=target {
         // Direct dispatch has no source_item_cycle tick between gathering trips.
         o.states.world_gate.lock().map_err(debug)?.begin_turn();
         speak(o, a, &mut commands, chavis, &["hi", "food", "bye"]).await?;
@@ -266,7 +289,11 @@ async fn scenario(h: &Harness) -> TestResult {
             eprintln!("Chavis credited {earned} rights");
         }
     }
-    assert_eq!(receipts(h, &report.key, None).await?, highest);
+    assert_eq!(receipts(h, &report.key, None).await?, target - prepared);
+    if target < highest {
+        return Ok(());
+    }
+    assert_eq!(target, highest);
     // https://tibia.fandom.com/index.php?curid=68051&oldid=1141625
     // Marvin tells the player how to request promotion after spending votes.
     let menu = speak(o, a, &mut commands, marvin, &["hi", "voting"]).await?;

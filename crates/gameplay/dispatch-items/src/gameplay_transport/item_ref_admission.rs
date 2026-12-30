@@ -596,13 +596,22 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
                 self.root,
             );
         loop {
-            let result = self.use_inventory(fence).await;
+            // A busy read that this loop repeats must not park the command after a later success.
+            let (result, busy) =
+                oteryn_gameplay_dispatch_core::gameplay_transport::observe_parking(Box::pin(
+                    self.use_inventory(fence),
+                ))
+                .await;
             if !matches!(
                 &result,
                 Err(crate::durability::item_use::ItemUseError::Unavailable(error))
                     if error.is_holder_unavailable()
                         || matches!(error, crate::durability::DurabilityError::RootPassDeadlineExceeded)
             ) {
+                busy.map_or(
+                    (),
+                    oteryn_gameplay_dispatch_core::gameplay_transport::park_command,
+                );
                 return result;
             }
             #[cfg(any(test, feature = "test-support"))]
@@ -617,6 +626,7 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
                     .await
                 || !outside_lane(true).await
             {
+                busy.map_or((), oteryn_gameplay_dispatch_core::gameplay_transport::park_command);
                 return result;
             }
         }

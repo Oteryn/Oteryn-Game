@@ -634,11 +634,12 @@ async fn deliveries(
     let mut next = admitted.continuity.next_command_id;
     say(owner, admitted, dock, &mut next, &["mission", "yes"]).await?;
     assert_eq!(stage(h, FISH).await?, Some(1));
-    super::grizzly_npc_fixtures::wire::talk_refused(
+    super::grizzly_npc_fixtures::wire::talk_with_final_reply(
         owner,
         admitted,
         dock,
         &[(next, "hi"), (next + 1, "bait")],
+        "I need all five fish for this delivery.",
     )
     .await?;
     assert_eq!(stage(h, FISH).await?, Some(1));

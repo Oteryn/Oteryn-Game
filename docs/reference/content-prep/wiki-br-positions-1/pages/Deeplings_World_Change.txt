@@ -37,14 +37,14 @@ Você pode ver e copiar o código desta página.
 | location    = [[Ancestorial Grounds]], [[Fiehonja]].
 | type        = wchange
 | lvl         = 0
-| lvlreq      = 150 
+| lvlreq      = 150
 | duration    = Longa
 | dif         = 3
 | premium     = sim
 | imgleg      = Warrior's Shield
 | dangers     = [[Deepling Brawler]], [[Deepling Elite]], [[Deepling Guard]], [[Deepling Master Librarian]], [[Deepling Scout]], [[Deepling Spellsinger]], [[Deepling Tyrant]], [[Deepling Warrior]], [[Deepling Worker]], [[Jellyfish]] e [[Shark]].
 | mini        = Nenhum.
-| bosses      = [[Jaul]], [[Obujos]] e [[Tanjis]]. 
+| bosses      = [[Jaul]], [[Obujos]] e [[Tanjis]].
 | legend      = Na misteriosa Quirefang, uma enorme escadaria foi descoberta no meio do oceano. Enfrente as profundezas e desvende os segredos de um civilização antiga.
 | implemented = 9.4
 | spoiler     =

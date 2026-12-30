@@ -34,23 +34,23 @@ A ação que você tentou executar está limitada a usuários de um dos seguinte
 Você pode ver e copiar o código desta página.
 {{Infobox_Quest|List={{{1|}}}|GetValue={{{GetValue|}}}
 | name        = Unnatural Selection Quest
-| reward      = [[Arquivo:Outfit Warmaster Male Addon 2.gif]] [[Arquivo:Outfit Warmaster Female Addon 2.gif]]</br>2º [[Addon]] para o [[Warmaster Outfits]], [[Tribal Crest]], [[Tome of Knowledge]] e [[Achievement]]. 
+| reward      = [[Arquivo:Outfit Warmaster Male Addon 2.gif]] [[Arquivo:Outfit Warmaster Female Addon 2.gif]]</br>2º [[Addon]] para o [[Warmaster Outfits]], [[Tribal Crest]], [[Tome of Knowledge]] e [[Achievement]].
 | location    = Começa em [[Farmine]] com missões na cidades de [[Edron]], [[Ab'Dendriel]], [[Darashia]], [[Ankrahmun]], [[Port Hope]], [[Liberty Bay]], [[Yalahar]], [[Svargrond]], [[Thais]], [[Carlin]], [[Venore]] e em outras regiões.
 | lvl         = 0
-| lvlreq      = 
+| lvlreq      =
 | duration    = Média
 | team        = 1 jogador
 | teamnote    =
-| dif         = 1 
+| dif         = 1
 | imgleg      = Tibian Shield
-| quests      = 
+| quests      =
 | premium     = sim
 | dangers     = [[Orc]]s, [[Lizard Chosen]], [[Lizard Dragon Priest]], [[Lizard High Guard]], [[Lizard Legionnaire]], [[Lizard Zaogun]], [[Minotaur]]s e outros.
 | mini        = Nenhum.
 | bosses      = Nenhum.
 | legend      = Lazaran, o líder dos humanos primitivos que vivem nas montanhas de Farmine, precisa de sua ajuda para mostrar ao mundo a cultura e conhecimento de seu povo.
 | implemented = 8.54
-| spoiler     = 
+| spoiler     =
 {{TOC left}}
 {{clear}}
 = Requerimentos =
@@ -64,7 +64,7 @@ Você pode ver e copiar o código desta página.
 
 {{DASH|'''Notas:'''
 * É recomendável obter todos os itens antes de começar a Quest para poupar tempo. A cerveja pode ser comprada em Farmine no NPC [[Swolt]], e os outros itens pelo [[market]].
-* A cada ação feita na missões com sucesso, a mensagem "'''Your questlog has been updated.'''" aparecerá avisando no seu [[Server Log]] e será atualizado o texto encontrado no [[Quest Log]].}} 
+* A cada ação feita na missões com sucesso, a mensagem "'''Your questlog has been updated.'''" aparecerá avisando no seu [[Server Log]] e será atualizado o texto encontrado no [[Quest Log]].}}
 
 = Método =
 == [[Arquivo:Large Totem Pole.gif|50px|link=]] Missão 01: Skulled [[Arquivo:Large Totem Pole.gif|50px|link=]] ==
@@ -105,7 +105,7 @@ Ao encontrar Lazaran, fale '''Hi - Mission - Yes - Mission - Yes''' para [[Lazar
 ''Jogador:'' '''Yes'''</br>
 [[Lazaran]]: You hero of our tribe if bring back holy skull!}}
 
-Vá para a fortaleza de Orcs ao noroeste de Zao e suba a escada ({{mapa|33060,31329,7:2|aqui}}), siga para o norte até encontrar uma escada e desça. Em seguida passe pela [[Door (Sealed)|porta selada]], ao desçer você encontrará alguns [[Cave Rat]]s e [[Slime (Criatura)|Slimes]], clique na pilha de ossos no canto direito da caverna para receber a [[Skull of a Caveman]] [[Arquivo:Skull of a Caveman.gif|link=]]. 
+Vá para a fortaleza de Orcs ao noroeste de Zao e suba a escada ({{mapa|33060,31329,7:2|aqui}}), siga para o norte até encontrar uma escada e desça. Em seguida passe pela [[Door (Sealed)|porta selada]], ao desçer você encontrará alguns [[Cave Rat]]s e [[Slime (Criatura)|Slimes]], clique na pilha de ossos no canto direito da caverna para receber a [[Skull of a Caveman]] [[Arquivo:Skull of a Caveman.gif|link=]].
 
 <gallery mode="nolines" widths="250px" heights="250px">
 Arquivo:Unnatural Selection Quest Mapa 1-1.png

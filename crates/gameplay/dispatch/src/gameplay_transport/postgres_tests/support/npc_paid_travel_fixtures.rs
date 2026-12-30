@@ -1205,8 +1205,8 @@ pub(super) fn scenario_with_client(
                 .map(|town|format!("oteryn:quest-progress/quest/u8_4/in_service_of_yalahar/searoutes_around_yalahar/{town}")));
             if let Some(track) = track {
                 let reply = line(&talk(&owner, &dependencies, npc, command_id + 1, destination).await?);
-                // Karith asks for the town's speciality, the others only refuse.
-                let refusal = if *captain == "karith" {
+                // Karith's quest rules, inactive under the reward fixture, ask for the town's speciality.
+                let refusal = if *captain == "karith" && !reward_fixture {
                     "Or did you find something interesting there?"
                 } else {
                     "don't sail there"

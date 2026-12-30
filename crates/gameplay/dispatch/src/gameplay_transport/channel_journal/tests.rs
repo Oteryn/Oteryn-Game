@@ -1190,7 +1190,7 @@ async fn a_saver_that_starts_after_a_newer_owner_stops() {
     let end = tokio::time::timeout(Duration::from_secs(1), run).await;
     assert_eq!(end.expect("it does not go on"), RunEnd::LostRight);
     assert!(
-        owner.with(|reports| reports.contains(&SaveReport::LostRight)),
+        owner.with(|reports| reports.contains(&SaveReport::LostRight { site: "unknown" })),
         "never silent"
     );
     assert_eq!(journal.ending(session(A)), Some(Ended::LostRight));
@@ -3322,6 +3322,37 @@ async fn an_entry_waits_for_every_save_that_shares_an_owner() {
     assert_eq!(cut_items(&journal, 0), Some([3, 4].map(id).to_vec()));
 }
 
+/// Item actions with values take a save number, also when the store ends the save behind them. The
+/// next save has the number after it, or the store takes it for the save of another owner.
+#[tokio::test(start_paused = true)]
+async fn a_shorter_save_of_item_actions_with_values_keeps_its_number() {
+    let journal = journal();
+    load(&journal, A);
+    for number in [1, 2] {
+        let from = journal
+            .carried(session(A))
+            .expect("the carried items are known");
+        let action = QueuedItem {
+            values: true,
+            ..item(number, A, &[50 + number])
+        };
+        journal
+            .record_item(action, &from, inventory(u16::from(number)))
+            .expect("potion");
+    }
+    journal
+        .record_position(session(A), position(1, 100))
+        .expect("the values of both");
+    let number = |save: &ChannelSave| save.batch.as_ref().map(|batch| batch.number);
+    let first = cut(&journal, 0).expect("both actions");
+    assert_eq!((first.items.len(), number(&first)), (2, Some(1)));
+    let shorter = first.up_to(1).expect("the first action alone");
+    assert_eq!((shorter.items.len(), number(&shorter)), (1, Some(1)));
+    settle(&journal, 0, saved(1));
+    let second = cut(&journal, 0).expect("the second action");
+    assert_eq!((second.items.len(), number(&second)), (1, Some(2)));
+}
+
 /// The Ground is one owner of the store: a drop waits while another save under the lane is on its
 /// way, and so does the later play of its Character. Who waits for a third one alone goes on.
 #[tokio::test(start_paused = true)]
@@ -3495,7 +3526,7 @@ async fn a_lost_scope_ends_every_stream() {
         assert_eq!((durable.sends, durable.out.len()), (2, 0));
         assert!(durable.items.is_empty());
     });
-    let told = |report: &&SaveReport| matches!(report, SaveReport::LostRight);
+    let told = |report: &&SaveReport| matches!(report, SaveReport::LostRight { .. });
     assert_eq!(owner.with(|reports| reports.iter().filter(told).count()), 1);
 }
 

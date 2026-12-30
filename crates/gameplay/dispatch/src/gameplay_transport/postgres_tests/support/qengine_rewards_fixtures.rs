@@ -347,7 +347,7 @@ fn offer_words(key: &str) -> &'static [&'static str] {
         "l7-druid-water" => &["waterskin"],
         "l7-druid-dust" => &["dust"],
         "l7-druid-chain" => &["chain"],
-        "l7-druid-hat" => &["addon"],
+        "l7-druid-hat" | "l7-druid-hat-female" => &["addon"],
         "l7-assassin-base-start" => &["sober", "potion", "yes"],
         "l7-assassin-eyes" => &["30 bonelord eyes"],
         "l7-assassin-scales" => &["10 red dragon scales"],
@@ -1966,10 +1966,18 @@ pub(super) async fn exercise(
         command += 1;
         assert_eq!(counts(h).await?, before);
         for s in &callback.storage {
+            let kept = if key == "outfox-helmet" {
+                1
+            } else if key.starts_with("l1-") || key == "elane-gloves-sale" {
+                // These routes leave an unset donor storage unwritten, which reads as 0.
+                s.minimum.max(0)
+            } else {
+                s.minimum
+            };
             assert_eq!(
                 super::classic_quests_fixtures::progress(owner, admitted, authority, &s.track)
                     .await?,
-                if key == "outfox-helmet" { 1 } else { s.minimum }
+                kept
             );
         }
     }

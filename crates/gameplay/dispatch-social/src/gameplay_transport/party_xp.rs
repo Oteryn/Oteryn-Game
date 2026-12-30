@@ -1,7 +1,7 @@
 //! PARTY-XP-1 planning under the consuming runtime/player and SQL locks.
 use crate::domain::CharacterId;
 use crate::durability::{
-    DurabilityRoot,
+    DurabilityError, DurabilityRoot,
     kill_picture::KillPicture,
     spell_item_transaction::{SpellItemError, SpellItemScopeAuthority},
     world_party,
@@ -62,17 +62,29 @@ pub async fn plan_shared_xp_in_transaction(
 ) -> Result<PartyXpPlan> {
     let mut groups = Groups::new(runtime, entry)?;
     while let Some((actor, session)) = groups.take_next() {
-        let observed = world_party::read_world_party_xp_for_scope_actor_in_transaction(
+        let observed = match world_party::read_world_party_xp_for_scope_actor_in_transaction(
             tx, root, scope, runtime, actor, session,
         )
-        .await?;
+        .await
+        {
+            Ok(observed) => observed,
+            // The body still plays here but its stored claim does not match yet: the kill
+            // waits. Once the body has left, the refusal is final.
+            Err(SpellItemError::Rejected(_))
+                if runtime.bound_attacker_lease(actor, session).is_ok() =>
+            {
+                return Err(DurabilityError::Unavailable.into());
+            }
+            Err(error) => return Err(error),
+        };
         let mut source = observed.source;
         source.shared_xp_enabled = observed.enabled;
         let mut local = local_members(runtime, states, entry, &source)?;
         for member in &mut local {
             let current = crate::durability::admission_journal::party_target_binding::current_colocated_party_character_for_scope_in_transaction(tx, root, scope, runtime, member.actor, member.session).await?;
             if current != Some(*member.character.as_bytes()) {
-                return Err(SpellItemError::Rejected("XP current actor"));
+                // This member has a body here, so its stale claim passes or the body leaves.
+                return Err(DurabilityError::Unavailable.into());
             }
             let level: Option<i64> = sqlx::query_scalar(
                 "SELECT level FROM game_character_progression_state WHERE character_id=encode($1,'hex')::uuid",

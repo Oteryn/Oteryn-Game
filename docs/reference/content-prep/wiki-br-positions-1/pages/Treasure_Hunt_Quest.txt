@@ -40,7 +40,7 @@ Você pode ver e copiar o código desta página.
 | premium     = sim
 | duration    = Média
 | team        = 1 jogador
-| teamnote    = 
+| teamnote    =
 | dif         = 1
 | imgleg      = Bejeweled Ship's Telescope
 | quests      =
@@ -70,7 +70,7 @@ Primeiro de tudo, você precisa conseguir um [[Very Old Piece of Paper]]. Esse p
 
 [[Arquivo:treasurehunt1.jpg]]
 
-Quando você possuir seu [[Very Old Piece of Paper|papel]], use um [[Fire Bug]] sobre ele. Será revelado algumas escritas no [[Old Encrypted Text|papel]], mas você não consegue ler. Por isso, precisará de alguém que possa ler. 
+Quando você possuir seu [[Very Old Piece of Paper|papel]], use um [[Fire Bug]] sobre ele. Será revelado algumas escritas no [[Old Encrypted Text|papel]], mas você não consegue ler. Por isso, precisará de alguém que possa ler.
 
 Vá até o NPC [[Wyrdin]], em [[Edron]], ele fica bem no centro da [[Noodles Academy of Modern Magic]]. Peça para ele examinar o [[Old Encrypted Text|papel]], dizendo '''"hi - old encrypted text"''', ele pegará de você o papel e pedirá que você retorne depois (Uma hora real), para ele ter  tempo para decifrar.
 
@@ -88,7 +88,7 @@ Depois de uma hora, fale: '''"Hi - Decryption"''', ele dirá que conseguiu tradu
 
 ''Após uma hora''
 
-{{transcrições|npc=Wyrdin|texto= 
+{{transcrições|npc=Wyrdin|texto=
 ''Jogador:'' '''Hi'''<br />
 '''Wyrdin:''' Hello, what brings you here?<br />
 ''Jogador:'' '''Decryption'''<br />
@@ -127,11 +127,11 @@ Ao norte da sala existe uma [[Crate (Usable)|caixa]] que pode dar algum item ale
 == Missão 3 ==
 ''Nota: para essa missão é necessário acesso a taverna de [[Nargor]] e 5.000 [[gp]]s.''
 
-Vá até nargor e fale com [[Klaus]] em sua taverna, ({{mapa|31982,32827,2:2|aqui}}). No caminho para taverna você encontrará uma grande quantidade de piratas e '''na taverna há uma quantidade maior [[Pirate Corsair]]s, sendo fácil ser cercado por eles, por isso tome cuidado'''. 
+Vá até nargor e fale com [[Klaus]] em sua taverna, ({{mapa|31982,32827,2:2|aqui}}). No caminho para taverna você encontrará uma grande quantidade de piratas e '''na taverna há uma quantidade maior [[Pirate Corsair]]s, sendo fácil ser cercado por eles, por isso tome cuidado'''.
 
 [[Arquivo:TreasureHuntQuestKlaus01.jpg]]
 
-Ao chegar no [[Klaus]], fale para ele sobre o mapa que você encontrou, basta dizer: '''Hi - Treasure Map'''. Ele então irá vender a outra parte e você poderá pegar também o [[Logbook of Klaus (Book)|diário]] dele que está na porta próxima. 
+Ao chegar no [[Klaus]], fale para ele sobre o mapa que você encontrou, basta dizer: '''Hi - Treasure Map'''. Ele então irá vender a outra parte e você poderá pegar também o [[Logbook of Klaus (Book)|diário]] dele que está na porta próxima.
 
 [[Arquivo:TreasureHuntQuestKlaus02.jpg]]
 
@@ -149,13 +149,13 @@ Agora você deve ir para o extremo norte de [[Tiquanda]], {{mapa|32994,32610,7:6
 
 [[Arquivo:treasurehunt8.jpg]]
 
-A última parte está no continente principal no [[Mac Noodles]], aquela construção ao sul da [[Dwarven Bridge]], {{mapa|32624,32004,7:5|aqui}}. Para entrar use uma [[crowbar]] (Você pode usar outro item) na porta na esquerda da construção. 
+A última parte está no continente principal no [[Mac Noodles]], aquela construção ao sul da [[Dwarven Bridge]], {{mapa|32624,32004,7:5|aqui}}. Para entrar use uma [[crowbar]] (Você pode usar outro item) na porta na esquerda da construção.
 
 Retire o [[Trough]] e dê "Use" no chão para obter a quarta e última parte. (Mapa do pirata Rapp Scallion)
 
 [[Arquivo:treasurehunt9.jpg]]
 
-Ao pegar todas as partes, volte até o NPC [[Klaus]] em nargor e fale '''Hi - Map''', ele irá juntá-las e você terá um mapa completo. 
+Ao pegar todas as partes, volte até o NPC [[Klaus]] em nargor e fale '''Hi - Map''', ele irá juntá-las e você terá um mapa completo.
 
 Agora é necessário encontrar um capitão que possa ler o mapa para você e te levar ao local indicado. Vá para Liberty Bay.
 
@@ -174,7 +174,7 @@ Agora é necessário encontrar um capitão que possa ler o mapa para você e te 
 '''Após pegar o diário.'''
 
 {{transcrições|npc=Klaus|texto=
-''Jogador:'' '''Hi'''<br /> 
+''Jogador:'' '''Hi'''<br />
 '''Klaus:''' Ho matey!<br />
 ''Jogador:'' '''Logbook'''<br />
 '''Klaus:''' Alright what do you want to know about the story?<br />
@@ -203,7 +203,7 @@ Lá, fale com o [[Captain Waverider|Capitão Waverider]] sobre o [[Pirate Treasu
 
 [[Arquivo:treasurehunt10.jpg]]
 
-Chegando lá, desça a escada. Você encontrará um teleport com duas [[Pirate Statue|estátuas de pirata]] (marcado no mapa abaixo). 
+Chegando lá, desça a escada. Você encontrará um teleport com duas [[Pirate Statue|estátuas de pirata]] (marcado no mapa abaixo).
 
 <gallery mode="nolines">
 Arquivo:TreasureHuntQuestEstatuas.jpg|Estátuas dos piratas e o teleporter.
@@ -217,7 +217,7 @@ Arquivo:TreasureHuntQuestSnakeHead.jpg|Snake Head e a mensagem do sacrifício de
 Arquivo:treasurehunt12.jpg|Mapa do local mostrando os diversos caminhos.
 </gallery>
 
-Encontre uma "Snake Head" (no centro do mapa acima). Então, use um de seus copos de rum no [[Coal Basin|basin]] e corra o mais rápido para o teleporter que te leva mais próximo das estátuas e entre no teleporter. 
+Encontre uma "Snake Head" (no centro do mapa acima). Então, use um de seus copos de rum no [[Coal Basin|basin]] e corra o mais rápido para o teleporter que te leva mais próximo das estátuas e entre no teleporter.
 
 Caso você não queira explorar, recomendamos o caminho marcado com '''X''', mas antes de usar o rum, tire as teias de aranha com uma arma [[melee|corpo-a-corpo]] ou um [[Fire Bug]].
 
@@ -245,7 +245,7 @@ Você deve cruzar a sala sem acordá-los. Siga a imagem andando pelas moedas:
 
 [[Arquivo:treasurehunt16.jpg]]
 
-Se você errar, [[Ghostly Apparition]]s, aparecerão e começarão a te atacar. Você pode entrar em qualquer teleporter para a sala voltar ao normal e as criaturas sumirem. 
+Se você errar, [[Ghostly Apparition]]s, aparecerão e começarão a te atacar. Você pode entrar em qualquer teleporter para a sala voltar ao normal e as criaturas sumirem.
 
 [[Arquivo:TreasureHuntQuestFantasmas.jpg]]
 
@@ -253,19 +253,19 @@ Nessa missão você deve aprender a idade do capitão de dois papagaios, [[Polly
 
 [[Arquivo:treasurehunt17.jpg]]
 
-Comece falando o número '''1'''. Agora pegue a resposta deles e adicione os números falados. Se um papagaio grita '''1''' e o outro '''3''', a resposta é '''4'''. Agora a idade do capitão, quando algum papagaio fala: 
+Comece falando o número '''1'''. Agora pegue a resposta deles e adicione os números falados. Se um papagaio grita '''1''' e o outro '''3''', a resposta é '''4'''. Agora a idade do capitão, quando algum papagaio fala:
 <pre>Polly: Ish number.
 Skip:   ...
-Skip: ...ONE!</pre> 
+Skip: ...ONE!</pre>
 
 Isso significa que você conseguiu o primeiro dígito da idade. Quando algum gritar "TWO", é o segundo dígito.
 
-Agora vá e fale com o [[Skeleton Guard]] sua resposta para passar pelo último teleporte para a sala da recompensa. 
+Agora vá e fale com o [[Skeleton Guard]] sua resposta para passar pelo último teleporte para a sala da recompensa.
 
 [[Arquivo:treasurehunt18.jpg]]
 
 === Diálogos ===
-{{transcrições|npc=Captain Waverider|texto= 
+{{transcrições|npc=Captain Waverider|texto=
 ''Jogador:'' '''Hi'''<br />
 '''Captain Waverider:''' Greetings, daring adventurer. If you need a return passage, let me know.<br />
 ''Jogador:'' '''Map'''<br />
@@ -275,7 +275,7 @@ Agora vá e fale com o [[Skeleton Guard]] sua resposta para passar pelo último 
 
 ''Papagaios''
 
-{{transcrições|npc=Skip|texto= 
+{{transcrições|npc=Skip|texto=
 ''Jogador:'' '''Hi'''<br />
 '''Polly:''' <CRUNCH> GRAAAAA!<br />
 '''Skip:''' <CRUNCH> RAAAAAH!<br />
@@ -306,7 +306,7 @@ Agora vá e fale com o [[Skeleton Guard]] sua resposta para passar pelo último 
 '''Polly:''' Now get losht! CAAAW!<br />
 '''Skip:''' Get lofft! CAAAW!}}
 
-{{transcrições|npc=Skeleton Guard|texto= 
+{{transcrições|npc=Skeleton Guard|texto=
 ''Jogador:'' '''Hi'''<br />
 '''Skeleton Guard:''' How old is the Captain, mate?<br />
 ''Jogador:'' '''47'''<br />

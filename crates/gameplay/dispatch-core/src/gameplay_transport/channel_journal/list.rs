@@ -2356,8 +2356,11 @@ impl List {
                 // prefix of the save, and the rest goes back to its place in the list.
                 let done = prefix(&flight.entries, saved.items);
                 let written = || flight.entries.iter().take(done);
+                // An item action takes the number of its batch too when it carries values.
                 if let Some(batch) = &flight.save.batch
-                    && written().any(|entry| !matches!(entry.change, Change::Item(_)))
+                    && written().any(|entry| {
+                        !matches!(entry.change, Change::Item(_)) || entry.values.is_some()
+                    })
                     && let Some(number) = self.saved_batch.get_mut(usize::from(stream))
                 {
                     *number = batch.number;

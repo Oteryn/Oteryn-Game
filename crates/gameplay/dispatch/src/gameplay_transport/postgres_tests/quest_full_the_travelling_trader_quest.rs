@@ -191,7 +191,7 @@ async fn use_object(
         encode_use_intent(&target).map_err(debug)?,
     )
     .await?;
-    Ok(decode_use_result(&bytes).map_err(debug)?)
+    decode_use_result(&bytes).map_err(debug)
 }
 
 async fn play(

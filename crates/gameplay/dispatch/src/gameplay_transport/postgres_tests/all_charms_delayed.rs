@@ -1030,11 +1030,12 @@ fn equipment_activation(
         .content_revision = "content-1".into();
     let pin = input.item_profiles.as_mut().ok_or("items")?;
     let mut document: serde_json::Value = serde_json::from_slice(&pin.bytes)?;
+    // Slots store 6529; equipped offence reads its worn form, 3549.
     let item = document["records"]
         .as_array_mut()
         .ok_or("records")?
         .iter_mut()
-        .find(|r| r["production_definition"]["production_key"] == "oteryn:item.tibia.i6529")
+        .find(|r| r["production_definition"]["production_key"] == "oteryn:item.tibia.i3549")
         .ok_or("equipped item")?;
     item["attributes"]["spell_augments"] = serde_json::json!([]);
     let modifier = |kind, value| {

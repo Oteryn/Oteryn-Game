@@ -704,95 +704,23 @@ async fn wardrobe(
     callback: &Callback,
     trigger: Position,
 ) -> TestResult {
-    use oteryn_gameplay_quests::quest::reward_callbacks::RewardCallback;
     use oteryn_protocol_oteryn::appearance::{Change, ChangeResult, Selection};
     let reward = callback
         .effects
         .outfit_reward
         .clone()
         .ok_or("wardrobe outfit")?;
-    let seed = RewardCallback {
-        weekday: None,
-        mint_decay: None,
-        fragile_on_drop: false,
-        world_contribution: None,
-        blessing_purchase: None,
-        blessing_turn_in: None,
-        msg_contains: false,
-        clear_topic_on_refusal: false,
-        account_reservation: None,
-        repeatable: false,
-        required_claims: Vec::new(),
-        counter: None,
-        requirements: None,
-        completes: false,
-        required_receipts: vec![],
-        experience: None,
-        per_occurrence_mint: false,
-        map_mark: None,
-        npc_area: None,
-        survey: None,
-        world_claim: None,
-        magic_effects: vec![],
-        carried_item: None,
-        temporary_creature: None,
-        greeting_encounter: Vec::new(),
-        carried_exchange: false,
-        requires_raid_reset: None,
-        requires_completed_quests: vec![],
-        carried_target: None,
-        peer_requires: None,
-        corpse_target: None,
-        creature_target: None,
-        fresh_corpse: false,
-        capture_creature: false,
-        driven_out: None,
-        self_target: None,
-        minimum_level: None,
-        maximum_level: None,
-        requires_addons: vec![],
-        forbids_outfits: vec![],
-        key: callback.key.clone(),
-        quest: callback.quest.clone(),
-        npc: "oteryn:npc.fixture".into(),
-        keywords: vec!["fixture".into()],
-        exclude_keywords: vec![],
-        topic: 0,
-        next_topic: 0,
-        storage: callback.storage.clone(),
-        requires: vec![],
-        participants: vec![],
-        state_ops: vec![],
-        requires_premium: false,
-        addon_only: false,
-        progress_requirements: None,
-        requires_outfits: vec![],
-        requires_actor_conditions: vec![],
-        forbids_addons: vec![],
-        creation_sex: None,
-        take: vec![],
-        fee: None,
-        dice_outcome: None,
-        present: vec![],
-        inventory: vec![],
-        give: None,
-        weighted_rewards: Vec::new(),
-        uniform_rewards: false,
-        weighted_exchange: None,
-        outfit: Some(reward.clone()),
-        mount: None,
-        outfits: vec![],
-        exact_take: false,
-        achievement: None,
-        achievement_requires_full_outfit: false,
-        achievement_progress: vec![],
-        reply: vec![],
-        failure_reply: vec![],
-        failure_topic: None,
-
-        sources: vec![],
-    };
-    super::qengine_rewards_fixtures::seed(owner, admitted, &seed, 9000).await?;
+    // The source storage includes a protected quest track, so arrange it as saved progress.
+    let saved = callback
+        .storage
+        .iter()
+        .map(|state| (state.track.clone(), state.minimum))
+        .collect::<Vec<_>>();
+    super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(h, owner, admitted, &saved, 150)
+        .await?;
+    owner
+        .refresh_quest_session(admitted.game_session_id, false)
+        .await;
     let mut selected = admitted
         .continuity
         .selected_capabilities

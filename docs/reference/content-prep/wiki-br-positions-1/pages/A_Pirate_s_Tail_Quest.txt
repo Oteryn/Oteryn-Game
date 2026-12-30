@@ -38,7 +38,7 @@ Você pode ver e copiar o código desta página.
 | location    = [[Darashia]], [[Issavi]], [[Krailos]], [[Liberty Bay]], [[Plains of Havoc]], [[Rascacoon]], [[Thais]], [[The Wreckoning]], [[Tiquanda]], [[Venore]].
 | questloc    = Mainland
 | lvl         = 200
-| lvlreq      = 
+| lvlreq      =
 | duration    = Longa
 | team        = 1 jogador
 | teamnote    = 5 para os bosses
@@ -113,7 +113,7 @@ Irão surgir três tipos de invasões diferentes de forma randômica e os itens 
 '''OBS:''' Muitas vezes não percebemos que a invasão esta ocorrendo, utilize a Orb na borda da grama/areia para adentrar na água e avistar os Spyrats.
 
 
-* '''Segundo Tipo - Invasão do Navio Pirat:''' 
+* '''Segundo Tipo - Invasão do Navio Pirat:'''
 ** '''Pontuação máxima: 300 pontos.'''
 ** Neste tipo de invasão, você verá um barco e algumas catapultas ao redor, agora você precisará usar uma [[Pick]] nas pedras cinzas próximas das catapultas para obter um [[Ballistic Boulder]]s [[Arquivo:Ballistic Boulder.gif|link=]] que deverão ser colocados nas catapultas, para isso dê "''Use With''..." nas pedras em seguida clique na catapulta, você verá que a pedra foi carregada, depois acenda a catapulta com a [[Greenish Flintstone]] [[Arquivo:Greenish Flintstone.gif|link=]], e por último de ''Use'' na catapulta para lançar o ataque contra o barco. A invasão acabará após '''50 catapultas''' serem utilizadas.
 
@@ -156,7 +156,7 @@ Após conseguir os 1500 pontos, fale '''Hi - Status''' novamente com [[Eustacio]
 
 === [[Arquivo:Portal (Rascacoon) 2.gif|50px|link=]] Rascacoon Tasks [[Arquivo:Portal (Rascacoon) 2.gif|50px|link=]] ===
 Dirija-se ao norte do depot de Issavi. Existe uma pequena concha no chão ({{mapa|33917,31471,7:2|aqui}}), que na verdade é um interruptor. Clique nela e você será levado para uma caverna subterrânea. '''Esteja preparado''', você enfrentará: [[Exotic Cave Spider]]s, [[Exotic Bat]]s, [[Pirat Bombardier|Pirats Bombardiers]], [[Pirat Cutthroat|Pirats Cutthroats]], [[Pirat Scoundrel|Pirats Scoundrels]]</br></br>
-Siga o caminho nos mapas abaixo até chegar a superfície de [[Rascacoon]]. 
+Siga o caminho nos mapas abaixo até chegar a superfície de [[Rascacoon]].
 
 {{DASH|'''Atenção:''' Clique na concha localizada na praia e tome cuidado para não entrar no buraco mais ao norte que dá acesso ao bueiro de Issavi.}}
 
@@ -172,7 +172,7 @@ Arquivo:A Pirates Tale 1-8.png
 Arquivo:A Pirates Tale Issavi Beach.png|Concha que dá acesso a [[Trail to Rascacoon]].
 </gallery>
 
-Após chegar à ilha, vá para oeste e encontre-se com [[Tik'hi Tak'he]]. Diga '''Hi - Mission - Yes''', ele dirá que seu povo e os Pirats, antes conhecidos como Coryms, viviam em relativa paz, porém isso mudou a partir do momento em que o Coryms encontraram um livro de ensinamentos piratas e adotaram isso como modo de vida. [[Tik'hi Tak'he]] dirá que antes de mais nada, você precisará provar que é alguém que se possa confiar, portanto você deverá realizar algumas tarefas para conquistar '''1200 Trust Points'''. 
+Após chegar à ilha, vá para oeste e encontre-se com [[Tik'hi Tak'he]]. Diga '''Hi - Mission - Yes''', ele dirá que seu povo e os Pirats, antes conhecidos como Coryms, viviam em relativa paz, porém isso mudou a partir do momento em que o Coryms encontraram um livro de ensinamentos piratas e adotaram isso como modo de vida. [[Tik'hi Tak'he]] dirá que antes de mais nada, você precisará provar que é alguém que se possa confiar, portanto você deverá realizar algumas tarefas para conquistar '''1200 Trust Points'''.
 
 '''Falando com Tik'hi Tak'he'''
 
@@ -313,7 +313,7 @@ Após conquistar '''1200 Trust Points''', Fale '''Hi - Trust Points''' para [[Ti
 ''Jogador:'' '''Yes'''</br>
 '''Tik'hi Tak'he:''' I hereby name you trusted friend of the Rascoohan people!}}
 
-Ele dirá agora que é chegada a hora de investigar e sabotar as operações dos Pirats, para isso ele pedirá que você vá para um teleport [[Arquivo:Magic Forcefield (Cyan).gif|link=]] no sudeste da ilha ({{mapa|33800,31358,7:2|aqui}}) e irá usar uma magia que transformará você em um Pirat <span style="display:inline-block; width:50px; margin: -22px 15px 0px -20px; vertical-align:30px;">[[Arquivo:Pirat Player.gif|link=]]</span> ('''você só será transformado quando passar pelo teleport'''). 
+Ele dirá agora que é chegada a hora de investigar e sabotar as operações dos Pirats, para isso ele pedirá que você vá para um teleport [[Arquivo:Magic Forcefield (Cyan).gif|link=]] no sudeste da ilha ({{mapa|33800,31358,7:2|aqui}}) e irá usar uma magia que transformará você em um Pirat <span style="display:inline-block; width:50px; margin: -22px 15px 0px -20px; vertical-align:30px;">[[Arquivo:Pirat Player.gif|link=]]</span> ('''você só será transformado quando passar pelo teleport''').
 
 {{DASH|'''Nota:''' Ao dizer '''Yes''' você irá gastar seus '''1200 pontos''', para conseguir negociar novamente com Tik'hi Tak'he, você deverá continuar acumulando pontos através das tasks da ilha e derrotar pelo menos uma vez o boss [[Ratmiral Blackwhiskers]].}}
 
@@ -348,7 +348,7 @@ Ao derrotar o boss Tentugly's Head, você receberá um [[Krakoloss]].</br>
 '''Montaria:'''</br>
 [[Arquivo:Krakoloss.gif|link=]]</br>
 
-Na primeira vez que fizer o boss você irá ganhar uma [[Cheesy Key]] [[Arquivo:Cheesy Key.gif|link=]], guarde ela pois será necessária mais a frente. Após alguns instantes na sala ou se entrarem no teleport na parte esquerda da sala, você e seu time serão teleportados para o [[The Wreckoning]], obtendo o acesso permanente a esta área. 
+Na primeira vez que fizer o boss você irá ganhar uma [[Cheesy Key]] [[Arquivo:Cheesy Key.gif|link=]], guarde ela pois será necessária mais a frente. Após alguns instantes na sala ou se entrarem no teleport na parte esquerda da sala, você e seu time serão teleportados para o [[The Wreckoning]], obtendo o acesso permanente a esta área.
 
 {{DASH|'''Nota:''' Para acessar [[The Wreckoning]] a partir de Rascacoon após derrotar o boss [[Tentugly's Head]] basta falar '''Hi - Sail - Safe - Yes''' ao npc [[Captain Jack Rat]] que está localizado ao norte da alavanca do boss [[Tentugly's Head]].}}
 
@@ -370,9 +370,9 @@ Para derrotar o boss, é necessário passar por suas quatro fases. Durante as tr
 
 '''Primeira Fase – Rateye Ric'''
 
-Inicialmente, seu objetivo é derrotar o [[Weak Spot]] que é o portão ao norte da sala. Para fazer isso, você deverá arrastar o [[Rum Barrel]] até o sqm em frente ao portão, você pode matar o barril de três formas: 
+Inicialmente, seu objetivo é derrotar o [[Weak Spot]] que é o portão ao norte da sala. Para fazer isso, você deverá arrastar o [[Rum Barrel]] até o sqm em frente ao portão, você pode matar o barril de três formas:
 * Mantendo-se próximo ao barril na posição final e recebendo danos em área dos [[Pirat Artillerist]].
-* Sumonando um [[Demon Skeleton]] com alvo travado no [[Weak Spot]], caso o [[Rum Barrel]] esteja no caminho o summon o destruirá instantaneamente. 
+* Sumonando um [[Demon Skeleton]] com alvo travado no [[Weak Spot]], caso o [[Rum Barrel]] esteja no caminho o summon o destruirá instantaneamente.
 * Conduzir o [[Rateye Ric]] em direção ao [[Rum Barrel]] após posicioná-lo em frente ao [[Weak Spot]], ele o destruirá imediatamente ao tocá-lo.
 
 Assim que o barril for destruído o [[Weak Spot]] tomará um grande dano, este último morre após realizado 2 vezes esta mecânica.
@@ -422,13 +422,13 @@ Ao derrotar o boss [[Ratmiral Blackwhiskers]] e reportar a missão para [[Tik'hi
 
 == [[Arquivo:Portal (Rascacoon) 2.gif|50px|link=]] Hidden Treasure [[Arquivo:Portal (Rascacoon) 2.gif|50px|link=]] ==
 <span class="titulo-quest">'''Liberty Bay'''</span></br>
-Para iniciar essa missão você terá que procurar uma pista no [[Corym Black Market]] que fica abaixo de Liberty Bay. A entrada fica ({{mapa|32268,32837,7:2|aqui}}). Desça ao andar -4 e encontre a [[Rita's Letter]] [[Arquivo:Rita's Letter.gif|link=]] ({{mapa|32301,32790,11:2|aqui}}). 
+Para iniciar essa missão você terá que procurar uma pista no [[Corym Black Market]] que fica abaixo de Liberty Bay. A entrada fica ({{mapa|32268,32837,7:2|aqui}}). Desça ao andar -4 e encontre a [[Rita's Letter]] [[Arquivo:Rita's Letter.gif|link=]] ({{mapa|32301,32790,11:2|aqui}}).
 
-Seguindo a história que Rita nos conta em sua carta, ela e seus irmãos [[Ra'Clette]], [[Sniff]] e Queso encontraram um tesouro em uma ilha e tinham medo de um capitão-guaxinim suspeito, que também vagava pelo mar ao redor da ilha. [[Ra'Clette]], que é uma poderosa bruxa, teve a ótima ideia de selar o portal mágico que dava acesso ao tesouro. 
+Seguindo a história que Rita nos conta em sua carta, ela e seus irmãos [[Ra'Clette]], [[Sniff]] e Queso encontraram um tesouro em uma ilha e tinham medo de um capitão-guaxinim suspeito, que também vagava pelo mar ao redor da ilha. [[Ra'Clette]], que é uma poderosa bruxa, teve a ótima ideia de selar o portal mágico que dava acesso ao tesouro.
 
-Eles então pensaram em um rima com 4 versos e a usaram como senha secreta para o portal. Para garantir que nenhum deles fosse até lá sozinho, cada um dos irmãos anotou 1 verso em um papel. A bruxa lançou um feitiço que os fez esquecer a rima. Rita não tinha boa memória e com medo de alguém encontrar seu papel com seu verso anotado, não o manteve e ensinou seu verso ao seu papagaio. Sua missão é recuperar os 4 versos da rima e ter o acesso para o portal do crânio. 
+Eles então pensaram em um rima com 4 versos e a usaram como senha secreta para o portal. Para garantir que nenhum deles fosse até lá sozinho, cada um dos irmãos anotou 1 verso em um papel. A bruxa lançou um feitiço que os fez esquecer a rima. Rita não tinha boa memória e com medo de alguém encontrar seu papel com seu verso anotado, não o manteve e ensinou seu verso ao seu papagaio. Sua missão é recuperar os 4 versos da rima e ter o acesso para o portal do crânio.
 
-No mesmo andar onde encontrou a carta, caminhe para a esquerda ({{mapa|32268,32811,11:2|aqui}}) e encontrará [[Larry]]. Conversando com ele, diga '''Hi - Rita''' e ele te dirá o primeiro verso:</br> 
+No mesmo andar onde encontrou a carta, caminhe para a esquerda ({{mapa|32268,32811,11:2|aqui}}) e encontrará [[Larry]]. Conversando com ele, diga '''Hi - Rita''' e ele te dirá o primeiro verso:</br>
 
 "'''Cheddar is spicy!'''" (Cheddar é picante!).</br>
 
@@ -506,7 +506,7 @@ Com a [[Bag of Smuggled Goods]] [[Arquivo:Bag of Smuggled Goods.gif|link=]] em m
 ''Jogador:'' '''Ra'Clette'''
 '''Sniff:''' You brought back my goods. Perhaps me can trust you now. Listen, oldest sister, she a powerful witch. Works together with the charlatans now, the little ones. You find her above their camp.}}
 
-Encontre [[Ra'Clette]] a direita de [[Venore]], caminhe até {{mapa|33007,32133,7:2|o pântano}} e suba 2 andares ({{mapa|33029,32139,5:2|aqui}}). Diga '''Hi - Help - Yes'''. Ela contará que [[Eustacio]] a irrita repetidamente dizendo que ela não é uma bruxa de verdade. Para dar-lhe uma lição, ela está fazendo um boneco voodoo mas precisa de algo pessoal de Eustacio. Ela pede que você encontre algo útil na casa dele. 
+Encontre [[Ra'Clette]] a direita de [[Venore]], caminhe até {{mapa|33007,32133,7:2|o pântano}} e suba 2 andares ({{mapa|33029,32139,5:2|aqui}}). Diga '''Hi - Help - Yes'''. Ela contará que [[Eustacio]] a irrita repetidamente dizendo que ela não é uma bruxa de verdade. Para dar-lhe uma lição, ela está fazendo um boneco voodoo mas precisa de algo pessoal de Eustacio. Ela pede que você encontre algo útil na casa dele.
 
 <gallery mode="nolines">
 Arquivo:A Pirates Tail Ra'Clette.png|Encontrando Ra'Clette
@@ -563,7 +563,7 @@ Vá para prisão de Thais, a mesma onde se encontra o NPC [[Henricus]], e procur
 Arquivo:A Pirates Tail Queso.png|Escritas na parede na cela de Queso em Thais.
 </gallery>
 
-Com a rima completa e a [[Cheesy Key]] [[Arquivo:Cheesy Key.gif|link=]] (que obtivemos ao matar o boss [[Tentugly's Head]]) será possível passar pelo portal da caveira na ilha do tesouro mas para chegar lá precisaremos encarar mais uma jornada pelos mares e só existe um Capitão bom o suficiente para isso em [[Rascacoon]], o capitão guaxinim mencionado na carta de Rita, o NPC [[Captain Coohan]]!. 
+Com a rima completa e a [[Cheesy Key]] [[Arquivo:Cheesy Key.gif|link=]] (que obtivemos ao matar o boss [[Tentugly's Head]]) será possível passar pelo portal da caveira na ilha do tesouro mas para chegar lá precisaremos encarar mais uma jornada pelos mares e só existe um Capitão bom o suficiente para isso em [[Rascacoon]], o capitão guaxinim mencionado na carta de Rita, o NPC [[Captain Coohan]]!.
 
 === [[Arquivo:Portal (Rascacoon) 2.gif|50px|link=]] The Trekkie's Journey [[Arquivo:Portal (Rascacoon) 2.gif|50px|link=]] ===
 Vá para [[Rascacoon]] e entre no portal localizado no norte da ilha, ({{mapa|33734,31273,7:2|aqui}}). Após passar o portal você e seu time estarão na sala da alavanca, ao puxar ela vocês serão teleportados para jangada do NPC [[Captain Coohan]] que estará pilotando a embarcação. Durante a viagem que dura '''10 minutos''' ele irá avisar quais são as ameaças iminentes a integridade da jangada, você e seu time devem acabar com essas ameaças e garantir que todos cheguem a ilha do tesouro. Existem no total 6 tipos de ameaças possíveis durante a viagem:
@@ -575,7 +575,7 @@ Estas rajadas de vento são relativamente fortes, para derrotá-las rapidamente,
 Angry Elementals são [[Water Elemental]]s mais fortes que irão aparecer em grande quantidade, eles não causam nenhum dano a jangada. Para derrotá-los o time deve fazer com que fiquem o mais próximo possível uns dos outros e utilizar magias de área para matá-los rapidamente.
 
 <span class="titulo-quest">'''Quara Saboteur'''</span> [[Arquivo:Quara Saboteur.gif|link=]]</br>
-Em determinado momento estas Quaras irão aparecer e invadir a jangada, é fundamental que o time e principalmente os knights utilizem a magia ''Exeta Res'' para impedir que elas ataquem os [[Raccoon Supplies|suprimentos]] [[Arquivo:Raccoon Supplies.gif|link=]], para cada caixa que for destrúida, a jangada irá perder 5 pontos de vida. 
+Em determinado momento estas Quaras irão aparecer e invadir a jangada, é fundamental que o time e principalmente os knights utilizem a magia ''Exeta Res'' para impedir que elas ataquem os [[Raccoon Supplies|suprimentos]] [[Arquivo:Raccoon Supplies.gif|link=]], para cada caixa que for destrúida, a jangada irá perder 5 pontos de vida.
 
 <span class="titulo-quest">'''Mean Termites'''</span> [[Arquivo:Mean Termite.gif|link=]]</br>
 Em determinado momento, Termites irão aparecer e invadir a jangada, o objetivo delas é causar dano a jangada "danificando" a madeira da embarcação. Elas sempre andarão para longe de você portanto é recomendável que o time use firebomb runes por toda jangada para que as larvas tomem mais dano enquanto fogem do jogador. Durante a invasão, as Termites serão teleportadas para mesmo SQM do mastro da jangada que é onde elas de fato causarão dano, portanto um dos membros do time deve ficar ao lado do mastro para que as Termites saiam de perto do mastro o mais rápido possível. Cada termite que atacar a jangada fará com que a mesma perca 1 ponto de vida.
@@ -584,7 +584,7 @@ Em determinado momento, Termites irão aparecer e invadir a jangada, o objetivo 
 Durante as invasões citadas acima é possível que uma ou mais [[Sea Serpent]]s apareçam ao lado da jangada (norte e sul da "sala"), elas não podem ser atacadas, sua única opção é desviar das waves que ela dispara pois estas podem causar danos de até 2000 nos jogadores.
 
 <span class="titulo-quest">'''Trash & Reefs'''</span> [[Arquivo:Floating Crate.gif|link=]]</br>
-Também durante as invasões citadas acima, detritos e recifes apareçam ao lado da jangada (norte, sul e/ou oeste da "sala"), eles devem ser atacados/destruídos com os [[Coohan Cannon|canhões]] <span style="display:inline-block; width:50px; margin: -22px 15px 0px -20px; 
+Também durante as invasões citadas acima, detritos e recifes apareçam ao lado da jangada (norte, sul e/ou oeste da "sala"), eles devem ser atacados/destruídos com os [[Coohan Cannon|canhões]] <span style="display:inline-block; width:50px; margin: -22px 15px 0px -20px;
  vertical-align:text-bottom;">[[Arquivo:Coohan Cannon.gif|link=]]</span>, para cada um desses detritos e recifes que atingir a jangada, ela irá perder 5 pontos de vida.</br></br>
 
 <span class="titulo-quest">'''Recompensa'''</span></br>
@@ -605,7 +605,7 @@ Para o segundo baú [[Arquivo:Dragon Chest.gif|40px|link=]] você precisará da 
 <gallery mode="nolines">
 Arquivo:A Pirates Tail Treasure Reward 1.png|Passe pela caveira para entrar na área dos baús.
 Arquivo:A Pirates Tail Treasure Reward 2.png|Ao conseguir a figurine da sua vocação, você obtém um novo Familiar.
-Arquivo:A Pirates Tail Treasure Reward 3.png|Clique na ponta esquerda do barco para retornar a Rascacoon. 
+Arquivo:A Pirates Tail Treasure Reward 3.png|Clique na ponta esquerda do barco para retornar a Rascacoon.
 Arquivo:A Pirates Tail Treasure Reward 4.png|Mensagem ao chegar em Rascacoon.
 </gallery>
 
@@ -624,7 +624,7 @@ Arquivo:A Pirates Tail Treasure Reward 4.png|Mensagem ao chegar em Rascacoon.
                   </tr>
                   <tr>
                      <td style="width:100%; text-align:center;">[[Arquivo:Mossmasher.gif|link=]]</td>
-                  </tr> 
+                  </tr>
             </table>
          </td>
          <td style="width:20%; vertical-align:top; padding:5px 8px 5px 8px; border-radius:12px; border:1px dashed #A8CBE2; background-color:#D3E5F0;">
@@ -640,7 +640,7 @@ Arquivo:A Pirates Tail Treasure Reward 4.png|Mensagem ao chegar em Rascacoon.
                   </tr>
                   <tr>
                      <td style="width:100%; text-align:center;">[[Arquivo:Snowbash.gif|link=]]</td>
-                  </tr> 
+                  </tr>
             </table>
          </td>
          <td style="width:20%; vertical-align:top; padding:5px 8px 5px 8px; border-radius:12px; border:1px dashed #FFB07F; background-color:#FFE0CC;">
@@ -657,8 +657,8 @@ Arquivo:A Pirates Tail Treasure Reward 4.png|Mensagem ao chegar em Rascacoon.
                   </tr>
                   <tr>
                      <td style="width:100%; text-align:center;">[[Arquivo:Moonhunter.gif|link=]]</td>
-                  </tr> 
-            </table> 
+                  </tr>
+            </table>
          </td>
          <td style="width:20%; vertical-align:top; padding:5px 8px 5px 8px; border-radius:12px; border:1px dashed #FACF87; background-color:#FCE7C3;">
             <table style="width:100%;">
@@ -673,7 +673,7 @@ Arquivo:A Pirates Tail Treasure Reward 4.png|Mensagem ao chegar em Rascacoon.
                   </tr>
                   <tr>
                      <td style="width:100%; text-align:center;">[[Arquivo:Sandscourge.gif|link=]]</td>
-                  </tr> 
+                  </tr>
             </table>
          </td>
          <td style="width:20%; vertical-align:top; padding:5px 8px 5px 8px; border-radius:12px; border:1px dashed #CDB4E7; background-color:#E6D9F3;">
@@ -689,8 +689,8 @@ Arquivo:A Pirates Tail Treasure Reward 4.png|Mensagem ao chegar em Rascacoon.
                   </tr>
                   <tr>
                      <td style="width:100%; text-align:center;">[[Arquivo:Bladespark.gif|link=]]</td>
-                  </tr> 
-            </table> 
+                  </tr>
+            </table>
          </td>
       </tr>
 </table>

@@ -43,11 +43,11 @@ Você pode ver e copiar o código desta página.
 | team        = 1 jogador
 | dif         = 1
 | imgleg      = Hoard of Dragon Gold
-| quests      = 
+| quests      =
 | dangers     = [[Dragon]]s, [[Dragon Hatchling]]s, [[Dragon Lord]]s e [[Dragon Lord Hatchling]]s.
 | legend      = Nas profundezas de Kha'zeel, descansa o tentador tesouro dos dragões. Riquezas aguardam aqueles que ousarem derrotar seus guardiões.
 | implemented = 10.80
-| spoiler     = 
+| spoiler     =
 {{TOC_left}}
 {{Aviso Questline|questline=Adventurers Guild}}
 = Método =
@@ -55,7 +55,7 @@ Para começar essa quest, siga para o covil dos dragões ao nordeste de [[Port H
 
 [[Arquivo:The Great Dragon Hunt Quest Mapa 1.png]]
 
-Ao entrar nesta caverna pela primeira vez, você pode pegar uma [[Red Dragon Scale]] em um cadáver e aparecerá uma mensagens dizendo que você encontrou restos de um falecido guerreiro que falhou em uma missão de caçar os terríveis dragões. Assim, a quest automaticamente se iniciará. 
+Ao entrar nesta caverna pela primeira vez, você pode pegar uma [[Red Dragon Scale]] em um cadáver e aparecerá uma mensagens dizendo que você encontrou restos de um falecido guerreiro que falhou em uma missão de caçar os terríveis dragões. Assim, a quest automaticamente se iniciará.
 
 [[Arquivo:The Great Dragon Hunt Quest Imagem 1.png]]
 

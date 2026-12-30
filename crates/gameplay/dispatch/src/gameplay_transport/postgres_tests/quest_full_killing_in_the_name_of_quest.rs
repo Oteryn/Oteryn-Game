@@ -628,6 +628,22 @@ async fn hunt(
                 .await?;
                 assert_eq!(earned, i64::from(EDGE), "the first deaths are credited");
                 super::grizzly_npc_fixtures::seed(h, &[(counter, i64::from(index))]).await?;
+                // A hunt of the chosen campaign counts the same deaths in its own track.
+                // Repeat hunts leave that track at 0.
+                let mut tx = h.pool.begin().await?;
+                sqlx::query("SET LOCAL session_replication_role=replica")
+                    .execute(&mut *tx)
+                    .await?;
+                sqlx::query(
+                    "UPDATE game_character_quest_tracks SET value=$3 WHERE character_id=encode($1,'hex')::uuid AND track_key=$2 AND value=$4",
+                )
+                .bind(id(41).as_slice())
+                .bind(quest::campaign::COUNT)
+                .bind(i64::from(index))
+                .bind(earned)
+                .execute(&mut *tx)
+                .await?;
+                tx.commit().await?;
                 // The seed wrote past the owner, so its copy is read again.
                 owner
                     .refresh_quest_session(admitted.game_session_id, false)

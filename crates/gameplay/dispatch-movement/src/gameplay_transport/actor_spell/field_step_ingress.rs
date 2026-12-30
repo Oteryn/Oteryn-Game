@@ -428,10 +428,11 @@ impl StepIngressRead<'_, '_> {
                 }
             }
         }
-        if first_magic_field
-            || (player_contact.is_none()
-                && non_player_contact.is_none()
-                && self.destination == atrad_fire())
+        if self.before.is_some()
+            && (first_magic_field
+                || (player_contact.is_none()
+                    && non_player_contact.is_none()
+                    && self.destination == atrad_fire()))
         {
             non_player_contact = bundle_environment_contact(
                 room.movement_cells(),
@@ -544,9 +545,11 @@ impl<'o, H: MovementHost> MovementOwner<'o, '_, '_, '_, H> {
         }
         drop(pass);
         let cells = self.movement_cells();
+        // An actor without spell state has no health to burn: a field of the map lets it pass.
         let contact = self
             .active_generation
             .and_then(|active| active.native_gameplay())
+            .filter(|_| states.get(runtime, actor, session).is_some())
             .and_then(|source| {
                 let to = destination(runtime, cells, actor, session, origin, direction, blocking)
                     .ok()?;

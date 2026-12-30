@@ -108,11 +108,10 @@ async fn exercise(
     let (kept, passes) = step(StepDirection::East).await;
     assert_eq!((kept?, passes), (StepDisposition::Moved, 0));
     ground.invalidate();
-    let (waiting, _) = step(StepDirection::West).await;
-    assert!(
-        !matches!(waiting, Ok(StepDisposition::Moved)),
-        "without a list the store decides, and it is busy: {waiting:?}"
-    );
+    // This World requires no field capability, so no player field can lie on a tile and the step
+    // needs no list. The `field_runes` cases cover a World with fields.
+    let (unlisted, passes) = step(StepDirection::West).await;
+    assert_eq!((unlisted?, passes), (StepDisposition::Moved, 0));
     drop(held);
 
     // The start tile is on the list: the step reads it, and with nothing there it commits.

@@ -2507,6 +2507,8 @@ fn scenario_case(
         let initial_level: Option<u32> = match name {
             // Kesar checks the live level as well as the durable Stag prerequisite.
             "catalogue-npc" => Some(250),
+            // Ongulf's last report asks for level 77.
+            "qengine-rewards-m39-tomes-new-horizons" => Some(77),
             _ if custom.is_some_and(|case| case.level.is_some()) => custom.and_then(|case| case.level),
             // The quest admits level 100; the Firewalker Boots it ends with are worn from 130.
             beregar_railway::NAME => Some(130),
@@ -2941,10 +2943,10 @@ fn scenario_case(
             || name == "dreamers-challenge-fire-bug-ignite"
             || matches!(
                 name,
-                "npc-item-exchanges" | "m42-hot-typed" | "m42-hot-final"
+                "engnpc-m04" | "npc-item-exchanges" | "m42-hot-typed" | "m42-hot-final"
             )
             || name.contains("l6-beggar-")
-            || name.contains("l1-yalaharian-base-")
+            || name.contains("l1-yalaharian")
             || name == "npcfix-m38-mistrock"
             || name == "qengine-rewards-m01a-sven"
             || name == super::super::qd_world_fixtures::AHMET
@@ -3020,10 +3022,15 @@ fn scenario_case(
                     | "sea-of-light"
                     | "qengine-rewards-joe-start"
                     | "qengine-rewards-l2-elementalist-story"
+                    | "qengine-rewards-l2-festive-story"
+                    | "qengine-rewards-l4-nobleman-story"
                     | "qengine-rewards-l6-amber-main-outfit-pin"
                     | "qengine-rewards-l6-citizen-rook-story"
+                    | "qengine-rewards-l7-assassin-story"
+                    | "qengine-rewards-l7-druid-story"
                     | "qengine-rewards-quest-slice-bloody-tusks"
             )
+            || name.starts_with("engoutfit-source")
             || name == "catalogue-npc-inventory"
             || matches!(
                 name,
@@ -3044,6 +3051,8 @@ fn scenario_case(
             || name.starts_with("qengine-rewards-qb-")
             || name == "questpc7-friends-draconian-other-services"
             || name.starts_with("qengine-rewards-l1-warmaster")
+            // Dorian enrols a current Premium account only.
+            || name == "qengine-rewards-cq29-thieves"
             || (name.starts_with("qengine-rewards-l1-wayfarer") && !name.ends_with("-free"))
             || name == "qengine-rewards-elane-gloves-completed"
         {

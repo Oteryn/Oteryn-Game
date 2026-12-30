@@ -186,7 +186,8 @@ pub struct ArenaCaller {
     pub supplied: crate::durability::item_transfer::CurrentCharacterItemFence,
     pub world: crate::foundation::WorldId,
     pub channel: crate::foundation::ChannelId,
-    /// Set before the first pass that may commit the answer of this command.
+    /// Set before the first pass that may commit the answer of this command, and when the caller
+    /// is not the current session of its Character. Neither gets a Busy answer.
     pub issued: std::sync::Arc<std::sync::atomic::AtomicBool>,
 }
 
@@ -194,6 +195,11 @@ impl ArenaCaller {
     fn issue(&self) {
         self.issued
             .store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// A replaced session or a wrong actor is refused without an answer.
+    fn refuse(&self) {
+        self.issue();
     }
 }
 
@@ -447,23 +453,24 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         );
         let mut fence = self.current_quest_fence(session).await.ok()??;
         if fence.item_fence() != supplied {
+            caller.refuse();
             return None;
         }
         let mut slot = self.revision_sequencer.acquire(fence.character_id).await;
         fence.expected_character_revision = slot.cursor(self.root, self.character).await.ok()?;
         {
             let mut runtime = self.runtime.lock().await;
+            let Ok(control) = runtime.player_control_facts(actor, session) else {
+                caller.refuse();
+                return None;
+            };
             let binding = runtime.binding();
             if binding.world_id() != caller.world
                 || binding.channel_id() != Some(caller.channel)
                 || binding.runtime_scope() != fence.runtime_scope
                 || binding.scope_generation() != fence.scope_ownership_generation
                 || runtime.owner_fence().is_err()
-                || runtime
-                    .player_control_facts(actor, session)
-                    .ok()?
-                    .control_loss
-                    .is_some()
+                || control.control_loss.is_some()
                 || !runtime
                     .bound_attacker_lease(actor, session)
                     .is_ok_and(|lease| {

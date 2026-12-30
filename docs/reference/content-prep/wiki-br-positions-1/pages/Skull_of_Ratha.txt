@@ -38,11 +38,11 @@ Você pode ver e copiar o código desta página.
 | flavortext     =
 | itemclass      = Outros Itens
 | primarytype    = Itens de Quest
-| secondarytype  = 
+| secondarytype  =
 | stackable      = sim
 | attrib         =
 | weight         = 21.80
-| value          = 
+| value          =
 | npcvalue       = 250
 | droppedby      = Ninguém.
 | buyfrom        = Jogadores.

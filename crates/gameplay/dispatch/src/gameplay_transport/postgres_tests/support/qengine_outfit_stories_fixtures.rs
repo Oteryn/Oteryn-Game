@@ -188,7 +188,7 @@ fn other_outfit_addon(key: &str) -> Option<(&'static str, i64)> {
         "l8-hunter-hat" => (
             "oteryn:quest-progress/quest/u7_8/hunter_outfits/hunter/addon_glove", 1,
         ),
-        "l8-hunter-gloves" => (
+        "l8-hunter-gloves" | "elane-gloves" => (
             "oteryn:quest-progress/quest/u7_8/hunter_outfits/hunter_hat_addon", 5,
         ),
         "qb-warrior-shoulder" => (
@@ -1479,7 +1479,7 @@ pub(super) async fn exercise(
                 ("chain-start", None, None, None),
                 ("chain", Some((5940, 1)), None, None),
                 ("language", None, None, None),
-                ("hat", None, None, Some(2)),
+                ("hat-female", None, None, Some(2)),
             ],
             148,
         ),
@@ -1842,6 +1842,13 @@ pub(super) async fn exercise(
                 minimum: 2,
                 maximum: 2,
             }]
+        } else if family == "assassin" && *suffix == "second-start" {
+            vec![Requirement {
+                track: "oteryn:quest-progress/quest/u7_8/assassin_outfits/assassin_first_addon"
+                    .into(),
+                minimum: 8,
+                maximum: 8,
+            }]
         } else if family == "festive" && *suffix != "base" {
             vec![Requirement {
                 track: FEATHERS.into(),
@@ -2101,10 +2108,13 @@ pub(super) async fn exercise(
     } else {
         vec![]
     };
-    // Ice Islands, Ape City, The Secret Library and The Demon Oak own these
-    // prerequisite tracks. Arrange their prior progress as saved state before
-    // exercising the outfit hand-ins.
-    let import_prerequisites = matches!(family, "battle-mage" | "demon" | "norseman" | "knight");
+    // Ice Islands, Ape City, The Secret Library, The Demon Oak, Shattered Isles and
+    // Roshamuul own these prerequisite tracks. Arrange their prior progress as saved
+    // state before exercising the outfit hand-ins.
+    let import_prerequisites = matches!(
+        family,
+        "assassin" | "battle-mage" | "demon" | "dream-warden" | "norseman" | "knight"
+    );
     let mut setup = BTreeMap::<String, Vec<QuestEffect>>::new();
     for (key, value) in initial.iter().filter(|_| !import_prerequisites) {
         let track = tracks.get(key).ok_or("setup track")?;
@@ -2207,6 +2217,7 @@ pub(super) async fn exercise(
         family,
         "barbarian"
             | "battle-mage"
+            | "festive"
             | "royal-costume"
             | "pirate"
             | "oriental"
@@ -2217,7 +2228,7 @@ pub(super) async fn exercise(
             | "warrior"
     ) {
         // The fixture carries full source batches and a surplus unit to verify exact
-        // consumption. Trisha's 100 hardened bones alone weigh 600 oz.
+        // consumption. Trisha's 100 hardened bones alone weigh 600 oz. Muriel serves level 40.
         let carrying_level = if family == "royal-costume" { 200 } else { 50 };
         earn_level(owner, admitted, authority, carrying_level).await?;
     }
@@ -2505,7 +2516,11 @@ pub(super) async fn exercise(
                 .refresh_quest_session(admitted.game_session_id, false)
                 .await;
         }
-        let glove_offer = family == "hunter" && callback.key.ends_with("-gloves");
+        let glove_offer = family == "hunter"
+            && callback
+                .key
+                .trim_end_matches("-full-outfit")
+                .ends_with("-gloves");
         if glove_offer {
             use super::classic_quests_fixtures::talk;
             let current = owner.premium_coordinator.take();
@@ -2993,10 +3008,11 @@ pub(super) async fn exercise(
                 "exact source gift delivered once"
             );
         }
+        let grants_base = !earned_base && !callback.addon_only;
         let mut new_facts = callback
             .outfit
             .as_ref()
-            .map_or(0, |o| if o.addons != 0 && !earned_base { 2 } else { 1 });
+            .map_or(0, |o| if o.addons != 0 && grants_base { 2 } else { 1 });
         for target in &callback.outfits {
             for bit in [0, 1, 2] {
                 if (bit == 0 || target.addons & bit != 0)
@@ -3048,8 +3064,11 @@ pub(super) async fn exercise(
             .bind(key)
             .fetch_one(&h.pool)
             .await?;
+            let complete =
+                !callback.achievement_requires_full_outfit || step_index + 1 == callbacks.len();
             assert_eq!(
-                earned, 1,
+                earned,
+                i64::from(complete),
                 "source achievement rides the same committed reward"
             );
         }
@@ -3318,6 +3337,9 @@ pub(super) async fn exercise(
         6
     } else if family == "mage" {
         3
+    } else if family == "druid" {
+        // Every druid already owns the base outfit; the hand-ins grant the addons alone.
+        2
     } else {
         1 + i64::from(expected_addons.count_ones())
     };

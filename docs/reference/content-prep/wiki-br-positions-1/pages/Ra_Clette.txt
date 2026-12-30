@@ -38,13 +38,13 @@ Você pode ver e copiar o código desta página.
 | city        = Venore
 | subarea     = Marshland
 | location    = [[Marshland]] ({{mapa|33029,32141,5:2|aqui}}).
-| implemented = 12.60 
+| implemented = 12.60
 | notes       = Ra'Clette é um dos quatro irmãos Coryms que guardam um valioso segredo.
 <noinclude><p><spoiler>
 * Faz parte da [[A Pirate's Tail Quest]].
 </spoiler></p></noinclude>
 | buysell     = não
-| buys        = 
+| buys        =
 | sells       =
 }}<noinclude>[[Categoria:NPC em Revisão]]</noinclude>
 

@@ -35,21 +35,21 @@ Você pode ver e copiar o código desta página.
 {{Infobox_Quest|List={{{1|}}}|GetValue={{{GetValue|}}}
 | name        = Ravenous Madness Quest
 | reward      = Knight: [[Protection Amulet]], Paladin: 25 [[Poison Arrow]]s e 25 [[Burst Arrow]]s, Druid: 10 [[Intense Healing Rune]]s, 10 [[Cure Poison Rune]]s e 10 [[Destroy Field Rune]]s, Sorcerer: 10 [[Fire Field Rune]]s, 10 [[Energy Field Rune]]s e 10 [[Poison Field Rune]]s, Monk: [[Power Ring]] .
-| city        = 
+| city        =
 | location    = [[Thais]], [[Thais Peninsula]] e [[Thais Wolf Den]]<noinclude>.</noinclude>
 | lvl         = 0
 | lvlreq      = 8
 | dif         = 3
 | duration    = Curta
 | premium     = não
-| team        = 
-| teamnote    = 
+| team        =
+| teamnote    =
 | implemented = 13.32.14520
 | expanded1   = 15.00.249ccc
 | dangers     = [[Rabid Wolf]], [[Ragged Rabid Wolf]].
 | bosses      = [[Trollwut]].
 | imgleg      =
-| legend      = 
+| legend      =
 | spoiler     =
 __NOTOC__
 {{Aviso Questline|questline=Tibia Tales}}
@@ -78,8 +78,8 @@ Para começar esta quest, dirija-se à saída leste de Thais e busque pelo npc [
 '''Hector the Mentor:''' That would be excellent, I would be forever in your debt! Just follow the trail of bones other unfortunate individuals left, leading to the cave. ...<br/>
 '''Hector the Mentor:''' And please, be careful. These wolves are not to be trifled with.}}
 
-Agora, vá até a entrada da caverna na montanha onde há uma nota de aviso informando para tomar cuidado e sobre o perigo abaixo. 
-Ao descer, temos uma caverna dividida em duas partes, sendo a segunda acessada por um buraco ao norte da primeira parte. Elas estão repletas de Rabid Wolfs, alguns Raged Rabid Wolfs presos em celas e uma porta selada que não podemos entrar ainda. 
+Agora, vá até a entrada da caverna na montanha onde há uma nota de aviso informando para tomar cuidado e sobre o perigo abaixo.
+Ao descer, temos uma caverna dividida em duas partes, sendo a segunda acessada por um buraco ao norte da primeira parte. Elas estão repletas de Rabid Wolfs, alguns Raged Rabid Wolfs presos em celas e uma porta selada que não podemos entrar ainda.
 Mate 20 criaturas no local e então retorne ao NPC Hector The Mentor para reportar a missão falando '''Hi - Mission'''.
 
 '''Reportando a Missão'''
@@ -96,13 +96,13 @@ Devemos então voltar a segunda parte da caverna e entrarmos na porta selada.
 Ao entrarmos na sala encontramos a causa dos problemas. Um troll chamado Trollwut está utilizando um cogumelo que enlouquece os animais. Basta matá-lo e o seu questlog será atualizado. <br/>
 Após derrotar Trollwut, você conseguirá entrar na cela ao norte da sala. Nessa cela, terá o corpo de um monge que possui o Mushroom Madness. Também temos 5 celas, cada uma destinada a uma vocação diferente. Você estará habilitado a receber uma premiação baseado na sua vocação, sendo impossibilitado de abrir os demais portões.<br/>
 
-Abrindo o portão da sua respectiva vocação e clicando no esqueleto você receberá uma Grey Backpack contendo: 
+Abrindo o portão da sua respectiva vocação e clicando no esqueleto você receberá uma Grey Backpack contendo:
 
 <gallery mode="nolines">
 Arquivo:RavenousMadness_Recompensa.png|Sala de Recompensas
 </gallery>
 
-'''Lado esquerdo da sala:''' 
+'''Lado esquerdo da sala:'''
 
 Oeste - '''Knight''': [[Protection Amulet]].<br/>
 Sudoeste - '''Monk''': [[Power Ring]].<br/>

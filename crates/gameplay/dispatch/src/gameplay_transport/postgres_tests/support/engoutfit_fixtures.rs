@@ -21,6 +21,20 @@ pub(super) async fn exercise_source(
     let program = source
         .program("oteryn:quest.in_service_of_yalahar_quest")
         .ok_or("Yalahar source")?;
+    // The outfit grants ask for level 80, their mission stage and the finished tenth mission of
+    // Blood Brothers. Seed them while the full catalogue is still installed.
+    super::qengine_outfit_stories_fixtures::earn_level(owner, admitted, authority, 80).await?;
+    super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
+        h,
+        owner,
+        admitted,
+        &[
+            (TRACK.into(), 52),
+            ("oteryn:quest-progress/quest/u8_4/blood_brothers/mission10".into(), 2),
+        ],
+        150,
+    )
+    .await?;
     let canonical = owner.quest_catalogue.as_ref().ok_or("catalogue")?;
     let tracks = program
         .document
@@ -44,38 +58,14 @@ pub(super) async fn exercise_source(
             .collect::<String>()
     );
     let marker = canonical.transition(&pin).cloned().ok_or("source pin")?;
-    let setup = "oteryn:quest-transition/engoutfit/precondition";
-    let addon_setup = "oteryn:quest-transition/engoutfit/addon-precondition";
     owner.quest_catalogue = Some(std::sync::Arc::new(
         oteryn_gameplay_quests::quest::QuestStateCatalogue::new(
             canonical.content_revision(),
             tracks,
-            vec![
-                marker,
-                oteryn_gameplay_quests::quest::QuestTransition {
-                    key: setup.into(),
-                    quest: "oteryn:quest.in_service_of_yalahar_quest".into(),
-                    effects: vec![oteryn_gameplay_quests::quest::QuestEffect {
-                        track: TRACK.into(),
-                        from: oteryn_gameplay_quests::quest::QuestComparison::Any,
-                        effect: oteryn_gameplay_quests::quest::QuestEffectKind::Set(52),
-                    }],
-                    completes: false,
-                    experience: None,
-                    world_change: None,
-                },
-            oteryn_gameplay_quests::quest::QuestTransition {
-                key: addon_setup.into(), quest:"oteryn:quest.in_service_of_yalahar_quest".into(),
-                effects: vec![
-                    oteryn_gameplay_quests::quest::QuestEffect { track:TRACK.into(), from:oteryn_gameplay_quests::quest::QuestComparison::Any, effect:oteryn_gameplay_quests::quest::QuestEffectKind::Set(54) },
-                    oteryn_gameplay_quests::quest::QuestEffect { track:"oteryn:quest-progress/quest/u8_4/in_service_of_yalahar/side_decision".into(), from:oteryn_gameplay_quests::quest::QuestComparison::Any, effect:oteryn_gameplay_quests::quest::QuestEffectKind::Set(1) },
-                ], completes:false, experience:None, world_change:None,
-            },
-            ],
+            vec![marker],
         )
         .map_err(debug)?,
     ));
-    super::qengine_outfit_stories_fixtures::commit_fixture(owner, admitted, setup, 2799).await?;
     let fence = owner
         .current_quest_fence(admitted.game_session_id)
         .await
@@ -199,7 +189,20 @@ pub(super) async fn exercise_source(
     }
     let after: i64 = sqlx::query_scalar("SELECT count(*) FROM game_account_appearance_unlocks WHERE unlock_key='oteryn:outfit.yalaharian/quest-grant/0'").fetch_one(&h.pool).await?;
     assert_eq!(count, after);
-    super::qengine_outfit_stories_fixtures::commit_fixture(owner, admitted, addon_setup, 2810).await?;
+    super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
+        h,
+        owner,
+        admitted,
+        &[
+            (TRACK.into(), 54),
+            (
+                "oteryn:quest-progress/quest/u8_4/in_service_of_yalahar/side_decision".into(),
+                1,
+            ),
+        ],
+        151,
+    )
+    .await?;
     owner
         .refresh_quest_session(admitted.game_session_id, false)
         .await;

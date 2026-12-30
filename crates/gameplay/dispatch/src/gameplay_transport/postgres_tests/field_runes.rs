@@ -3065,7 +3065,7 @@ fn field_world_inner(
                 family: Family::Terrain,
                 key: format!("oteryn:terrain.tibia.i{appearance}"),
                 id: u32::from(appearance),
-                terrain: manifest.palette[0].terrain.clone(),
+                terrain: manifest.palette[0].terrain,
             });
         }
     }

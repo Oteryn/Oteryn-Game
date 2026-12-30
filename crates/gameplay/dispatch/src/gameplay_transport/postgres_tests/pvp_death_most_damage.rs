@@ -52,6 +52,17 @@ fn pvp_death_captures_the_largest_harm_total_as_the_most_damage_dealer() -> Test
         }
         // Both historical receipts precede this life. The old attacker damage
         // would otherwise give the final-blow attacker the most-damage credit.
+        // The victim's receipt is its revision 2, which the next death continues.
+        for table in ["game_character_roots", "game_character_progression_state"] {
+            let moved = sqlx::query(sqlx::AssertSqlSafe(format!(
+                "UPDATE {table} SET character_revision=2
+                 WHERE character_id=encode($1,'hex')::uuid AND character_revision=1"
+            )))
+            .bind(id(41).as_slice())
+            .execute(&mut *tx)
+            .await?;
+            assert_eq!(moved.rows_affected(), 1, "{table}");
+        }
         sqlx::query(
             "INSERT INTO game_character_death_receipts(
              death_occurrence_id,command_binding,policy_digest,character_id,
@@ -62,7 +73,7 @@ fn pvp_death_captures_the_largest_harm_total_as_the_most_damage_dealer() -> Test
              ruleset_revision,content_revision,simulation_revision,evidence_revision,
              declaration_revision,policy_revision,reward_revision,committed_at)
              SELECT game_character_uuid_v7(), decode('01','hex'), decode(repeat('01',32),'hex'),
-               character_id, 1000, 1001, 20, 20, 0, 0, 0, '{}', '{}', '{}', world_id,
+               character_id, 1, 2, 50, 50, 1000, 1000, 0, '{}', '{}', '{}', world_id,
                encode($2,'hex')::uuid, decode('01','hex'), 'fixture', decode('01','hex'),
                'fixture','fixture','fixture','fixture','fixture','fixture','fixture','fixture',
                'fixture', floor(extract(epoch FROM clock_timestamp()-interval '1 minute')*1000)::bigint
@@ -93,7 +104,7 @@ fn pvp_death_captures_the_largest_harm_total_as_the_most_damage_dealer() -> Test
                 character_id: id(60),
             },
         );
-        let mut current = fence(1)?;
+        let mut current = fence(2)?;
         current.character_lease_generation = 2;
         owner
             .settle_source_player_death(current, request, None, None)

@@ -606,7 +606,7 @@ async fn talk(
         let Some((greeting, reply)) = lines.split_first() else {
             return Err("missing Sinatuki greeting".into());
         };
-        assert_eq!(greeting, "Greetings, Fixture Hero.");
+        assert_eq!(greeting, "Sajoq, jinuma!");
         assert_eq!(reply, expected_reply.unwrap_or_default(), "{text}");
         Ok(())
     };

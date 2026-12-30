@@ -7,6 +7,7 @@ use super::super::db::{
     begin_semantic_transaction, commit_semantic_read, commit_semantic_transaction,
     lock_admission_relations,
 };
+use super::super::house_hireling::fence::active_house_session_account;
 use super::super::runtime_scope_assignment::NodeIncarnationProof;
 use super::super::{DurabilityError, DurabilityRoot};
 use super::codec::{MAX_ANSWER_BYTES, PurchaseRequest, StoreValidationError, uuid_string, uuid_v7};
@@ -556,9 +557,16 @@ pub(super) async fn assert_character_purchase_fence(
     fence: &CurrentCharacterGameplayFence,
     request: &PurchaseRequest,
 ) -> Result<bool, DurabilityError> {
-    Ok(request.character_id == *fence.character_id.as_bytes()
-        && assert_item_only_fence(tx, &fence.item_fence(), node).await?.is_ok()
-        && account_matches(tx, fence, &request.account_id).await?)
+    if request.character_id != *fence.character_id.as_bytes() {
+        return Ok(false);
+    }
+    let item_fence = fence.item_fence();
+    // A Hireling is also bought inside a House, whose session has its own proof.
+    let current = assert_item_only_fence(tx, &item_fence, node).await?.is_ok()
+        || active_house_session_account(tx, node, &item_fence)
+            .await?
+            .is_some();
+    Ok(current && account_matches(tx, fence, &request.account_id).await?)
 }
 
 /// Answer a sent request once, with its optional immutable display row.

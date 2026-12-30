@@ -123,15 +123,17 @@ fn nomads_land_referral_to_cellar_postgres() -> TestResult {
             // The no-casket ending still requires a completed trip through the hideout.
             let before = carried(j.h, 3035).await?;
             assert_eq!(carried(j.h, 7527).await?, 0);
-            super::classic_quests_fixtures::talk_expecting(
+            // Muhad, like the donor, does not answer "casket" before that trip.
+            let silent = super::classic_quests_fixtures::talk_expecting(
                 &mut j.owner,
                 &j.admitted,
                 muhad,
                 115,
                 "casket",
-                NpcIntentDisposition::Rejected,
+                NpcIntentDisposition::Ok,
             )
             .await?;
+            assert!(silent.is_empty(), "{silent:?}");
             assert_eq!(carried(j.h, 3035).await?, before);
             assert_eq!(
                 stage(

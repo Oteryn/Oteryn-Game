@@ -401,9 +401,11 @@
       "event": "channel_save_right_lost",
       "level": "warn",
       "span": false,
-      "fields": [],
+      "fields": [
+        "site"
+      ],
       "codes": [],
-      "note": "Another owner has the Channel's scope: this process may not write its list any more, and its sessions are closed."
+      "note": "Another owner has the Channel's scope: this process may not write its list any more, and its sessions are closed. Site is a closed token for the check of the store that found it."
     },
     {
       "event": "channel_save_training_late",
@@ -2344,6 +2346,17 @@
       ],
       "codes": [],
       "note": "A creature that a monster death script calls could not be placed. Creature is the content key and reason the owner's typed refusal. No player identity."
+    },
+    {
+      "event": "source_death_silent",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "creature",
+        "cause"
+      ],
+      "codes": [],
+      "note": "The owner turns for the head of the Channel's death queue ended without an error and left it queued. Reported once per death. Creature is a static content key and cause a closed token for the last step, the holder of a reservation or the earlier source work. No player identity."
     },
     {
       "event": "source_death_unported",

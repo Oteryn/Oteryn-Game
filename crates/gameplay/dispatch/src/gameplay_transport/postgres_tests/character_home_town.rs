@@ -637,6 +637,8 @@ async fn premium_ended<'a>(
             .is_err()
     );
     lock.rollback().await?;
+    // The read that ran out of time closed its connection.
+    owner.root.await_ready().await?;
     // Current Premium keeps the premium-area town.
     consumer.prove_for_test(evidence(EntitlementState::Active));
     assert_eq!(owner.premium_ended_temple(id(40), session).await, None);

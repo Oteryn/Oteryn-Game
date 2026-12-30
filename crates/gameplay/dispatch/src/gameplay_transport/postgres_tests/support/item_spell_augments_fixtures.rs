@@ -32,8 +32,9 @@ pub(super) fn activate(
         .content_revision = "content-1".into();
     let pin = input.item_profiles.as_mut().ok_or("item profiles")?;
     let mut document: serde_json::Value = serde_json::from_slice(&pin.bytes)?;
+    // Slots store 6529; equipped offence reads its worn form, 3549.
     let key = if equipment_leech {
-        "oteryn:item.tibia.i6529"
+        "oteryn:item.tibia.i3549"
     } else {
         "oteryn:item.tibia.i2854"
     };

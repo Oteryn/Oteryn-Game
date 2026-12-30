@@ -172,7 +172,10 @@ fn white_raven_ghostlands_slice() -> TestResult {
             j.seat(south(abbot)).await?;
             assert_eq!(j.talk(costello, &["hi", "fugio", "yes"]).await?, Accepted);
             investigation(j, false).await?;
-            assert_eq!(j.talk(costello, &["hi", "diary", "yes"]).await?, Rejected);
+            // Without the diary the abbot answers "Uhm, as you wish." and nothing changes.
+            assert_eq!(j.talk(costello, &["hi", "diary", "yes"]).await?, Accepted);
+            assert!(j.inventory().await?.is_empty());
+            investigation(j, false).await?;
             j.seat(threshold).await?;
             j.use_at(door, 1, Committed).await?;
             let outside = open_walls(j).await?;

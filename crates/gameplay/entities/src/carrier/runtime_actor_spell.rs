@@ -891,6 +891,22 @@ impl ChannelRuntimeV1 {
     pub fn actor_spell_reserved(&self, actor: ExactActorRef) -> bool {
         self.assert_actor_spell_unreserved(actor).is_err()
     }
+    /// What refuses [`Self::assert_actor_spell_unreserved`] for `actor`, as a closed word for the
+    /// log. `None` when nothing does.
+    pub fn actor_reservation_holder(&self, actor: ExactActorRef) -> Option<&'static str> {
+        let Ok(index) = self.carrier.validate_ref(&self.continuity, actor.0) else {
+            return Some("actor_gone");
+        };
+        if self.carrier.encounter_slot_reserved(index) {
+            return Some("encounter_access");
+        }
+        match state(&self.carrier.slots[index]) {
+            Ok(state) if state.pending_owner.is_some() => Some("spell_batch"),
+            Ok(state) if state.pending_source.is_some() => Some("source_action"),
+            Ok(_) => None,
+            Err(_) => Some("actor_gone"),
+        }
+    }
     /// Whether an unresolved spell or PvP batch holds `actor`. Its install replaces exactly the
     /// state it staged, so no other writer may replace that state before the batch resolves.
     pub fn spell_batch_pending(&self, actor: ExactActorRef) -> bool {

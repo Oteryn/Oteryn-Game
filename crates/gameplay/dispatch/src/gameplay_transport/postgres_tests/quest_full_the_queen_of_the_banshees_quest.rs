@@ -3,14 +3,16 @@
 //! No character is given any seal, door flag or quest completion.
 use super::{
     TestResult,
-    classic_quests_fixtures::talk,
+    classic_quests_fixtures::{talk, talk_expecting},
     quest_catalogue_chests_fixtures as chests,
     quest_world_callbacks_fixtures::callback,
     the_way_of_the_monk_journey_fixtures::{self, Journey},
 };
 use crate::map::view::MapFacts;
 use oteryn_gameplay_quests::quest::{classic_talk::QUEEN, world_callbacks::Position};
-use oteryn_protocol_oteryn::{world_object::UseDisposition, world_spatial::StepDirection};
+use oteryn_protocol_oteryn::{
+    npc_service::NpcIntentDisposition, world_object::UseDisposition, world_spatial::StepDirection,
+};
 use std::time::Instant;
 
 const QUEST: &str = "oteryn:quest.the_queen_of_the_banshees_quest";
@@ -176,7 +178,15 @@ async fn entry(j: &mut Journey<'_, '_, '_>) -> TestResult {
         super::questl2_fixture::install_at(&j.owner, &j.admitted, [QUEEN], [QUEEN_SITE]).await?;
     talk(&mut j.owner, &j.admitted, queen, 101, "hi").await?;
     talk(&mut j.owner, &j.admitted, queen, 102, "seventh seal").await?;
-    let refused = talk(&mut j.owner, &j.admitted, queen, 103, "yes").await?;
+    let refused = talk_expecting(
+        &mut j.owner,
+        &j.admitted,
+        queen,
+        103,
+        "yes",
+        NpcIntentDisposition::Rejected,
+    )
+    .await?;
     assert!(
         refused
             .iter()

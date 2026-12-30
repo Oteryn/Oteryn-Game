@@ -689,9 +689,10 @@ async fn refused_takes(
         sqlx::query("UPDATE game_coin_operations SET next_attempt=clock_timestamp() WHERE operation_id=$1::uuid")
             .bind(uuid(&id(121))).execute(&h.pool).await?;
         // The scheduling COMMIT succeeds without an answer: that attempt never goes to
-        // Platform, so it cannot keep the later final refusal from returning the fee.
+        // Platform, so it cannot keep the later final refusal from returning the fee. The
+        // first COMMIT is the read that asks whether an operation is due.
         let (lost, reached) =
-            crate::durability::with_single_stalled_commit_response(0, worker.pending()).await;
+            crate::durability::with_single_stalled_commit_response(1, worker.pending()).await;
         assert!(reached && lost.is_err(), "{lost:?}");
         h.root.await_ready().await?;
         let open: i32 = sqlx::query_scalar(

@@ -118,12 +118,11 @@ fn replayed_death_after_lost_tracker_delta_rejoins_with_one_credit() -> TestResu
             owner.cyclopedia_tracker_join(admitted).await.is_err(),
             "generation one cannot publish a join"
         );
-        assert!(
-            owner
-                .refresh_cyclopedia_tracker(resumed, true)
-                .await
-                .is_empty(),
-            "replay cannot produce a second kill refresh"
+        // The replay marks the tracker again, because its first reply may have been lost.
+        assert_eq!(
+            owner.refresh_cyclopedia_tracker(resumed, true).await,
+            lost,
+            "replay repeats the committed count, never a second kill"
         );
         let snapshot = owner
             .cyclopedia_tracker_join(resumed)
