@@ -1676,6 +1676,7 @@ fn load_callback_documents(
     )?);
     callbacks.extend(super::carried_step::callbacks());
     callbacks.extend(super::children_puzzle::callbacks());
+    callbacks.extend(super::column_puzzle::BOARD.callbacks()?);
     callbacks.extend(super::shared_switches::callbacks());
     callbacks.extend(parse_with_provenance(
         include_str!("../../../../../content/quests/authored-world-callbacks.json"),
@@ -2037,7 +2038,9 @@ fn validate_registry(callbacks: &[Callback]) -> Result<(), String> {
             callback.trigger,
             bewitched_item,
             &callback.selector,
-            super::children_puzzle::binding(&callback.key).map(|(_, solved)| solved),
+            super::children_puzzle::binding(&callback.key)
+                .or_else(|| super::column_puzzle::BOARD.binding(&callback.key))
+                .map(|(_, solved)| solved),
             callback
                 .effects
                 .direct_use_area

@@ -39,6 +39,7 @@ pub mod carried_step;
 pub mod children_puzzle;
 pub mod classic_dialogue;
 pub mod classic_talk;
+pub mod column_puzzle;
 pub mod committed_actions;
 pub mod completion_sets;
 #[cfg(test)]

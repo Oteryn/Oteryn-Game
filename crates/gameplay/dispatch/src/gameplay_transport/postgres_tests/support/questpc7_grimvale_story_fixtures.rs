@@ -66,6 +66,12 @@ pub(super) fn objects() -> TestResult<Vec<(Position, u16)>> {
             c.selector.appearance.ok_or("appearance")?,
         );
     }
+    for (p, appearance) in super::grimvale_edron::cells() {
+        cells.insert((p.x, p.y, p.floor), appearance);
+    }
+    for (p, appearance) in super::grimvale_board::board()?.cells() {
+        cells.insert((p.x, p.y, p.floor), appearance);
+    }
     for o in oteryn_gameplay_quests::quest::death_objectives::load()
         .map_err(debug)?
         .iter()
@@ -80,7 +86,7 @@ pub(super) fn objects() -> TestResult<Vec<(Position, u16)>> {
         .collect())
 }
 
-async fn carried(h: &Harness, item: u32) -> TestResult<i64> {
+pub(super) async fn carried(h: &Harness, item: u32) -> TestResult<i64> {
     Ok(sqlx::query_scalar("SELECT coalesce(sum(i.quantity),0)::bigint FROM game_item_instances i JOIN game_item_container_entries e USING(item_instance_id) WHERE e.character_id=encode($1,'hex')::uuid AND i.lifecycle=1 AND i.definition_production_key=$2").bind(super::fixture::id(41).as_slice()).bind(format!("oteryn:item.tibia.i{item}")).fetch_one(&h.pool).await?)
 }
 
@@ -225,11 +231,45 @@ pub(super) async fn exercise(
         assert_eq!(value(owner, a, &track("flowers")).await?, i + 1);
         at(owner, a, c.teleport.ok_or("plot destination")?).await?;
     }
+    let contact = |name| -> TestResult<Position> {
+        let p = callback(&rows, name)?.teleport.ok_or("contact approach")?;
+        Ok(Position { y: p.y + 1, ..p })
+    };
+    let [maeryn, rhargu, domizian, daniel, milos] = super::classic_quests_fixtures::install_positions(
+        owner,
+        a,
+        [
+            "oteryn:npc.maeryn",
+            "oteryn:npc.rhargu",
+            "oteryn:npc.domizian",
+            "oteryn:npc.daniel_steelsoul",
+            "oteryn:npc.milos",
+        ],
+        [
+            contact("nightshade-4")?,
+            contact("leader-passage-3")?,
+            contact("hyaena-passage")?,
+            super::grimvale_edron::CONTACTS[0],
+            super::grimvale_edron::CONTACTS[1],
+        ],
+    )
+    .await?;
+    assert_eq!(carried(h, 22082).await?, 5);
+    for _ in 0..2 {
+        let mut sequence = a.continuity.next_command_id;
+        super::questpc7_outfit_items_fixtures::talk(owner, a, maeryn, &mut sequence, "nightshade")
+            .await?;
+        assert_eq!(carried(h, 22082).await?, 2, "only one delivery to Maeryn");
+        assert_eq!(value(owner, a, TRACK).await?, 1);
+    }
     assert_eq!(value(owner, a, TRACK).await?, 1);
     let prepare = callback(&rows, "prepare-trap")?;
-    for i in 0..10 {
-        if i == 9 {
-            assert_eq!(value(owner, a, &track("afflicted")).await?, 9);
+    for i in 0..50 {
+        if i == 9 || i == 49 {
+            assert_eq!(
+                value(owner, a, &track("afflicted")).await?,
+                i64::try_from(i)?
+            );
             assert_eq!(click(owner, a, prepare).await?, UseDisposition::Rejected);
             assert_eq!(carried(h, 22074).await?, 0);
             assert_eq!(value(owner, a, TRACK).await?, 1);
@@ -248,7 +288,7 @@ pub(super) async fn exercise(
     }
     assert_eq!(click(owner, a, prepare).await?, UseDisposition::Committed);
     assert_eq!(carried(h, 22074).await?, 1);
-    assert_eq!(carried(h, 22082).await?, 5);
+    assert_eq!(carried(h, 22082).await?, 2);
     assert_eq!(value(owner, a, TRACK).await?, 2);
     at(owner, a, prepare.teleport.ok_or("Feroxa approach")?).await?;
     let deploy = callback(&rows, "deploy-trap")?;
@@ -277,7 +317,13 @@ pub(super) async fn exercise(
     assert_eq!(value(owner, a, &track("feroxa")).await?, 1);
     passage(owner, a, callback(&rows, "feroxa-passage")?).await?;
     assert_eq!(value(owner, a, TRACK).await?, 4);
+    let back = callback(&rows, "feroxa-passage")?.teleport.ok_or("Edron")?;
+    super::grimvale_edron::investigate(owner, a, h, daniel, milos, back).await?;
     for (i, name) in ["edron", "cormaya"].iter().enumerate() {
+        if *name == "cormaya" {
+            let back = callback(&rows, "survey-edron")?.teleport.ok_or("approach")?;
+            super::grimvale_board::board()?.play(owner, a, back).await?;
+        }
         passage(owner, a, callback(&rows, &format!("survey-{name}"))?).await?;
         assert_eq!(
             value(owner, a, &track("sites")).await?,
@@ -298,9 +344,6 @@ pub(super) async fn exercise(
         );
     }
     assert_eq!(value(owner, a, TRACK).await?, 6);
-    let [rhargu, domizian] =
-        super::classic_quests_fixtures::install(owner, a, ["oteryn:npc.rhargu", "oteryn:npc.domizian"])
-            .await?;
     let mut sequence = a.continuity.next_command_id;
     super::questpc7_outfit_items_fixtures::talk(owner, a, rhargu, &mut sequence, "feud").await?;
     assert_eq!(value(owner, a, TRACK).await?, 7);
@@ -379,7 +422,7 @@ pub(super) async fn exercise(
     at(owner, a, gate.teleport.ok_or("earned reentry")?).await?;
     assert_eq!(facts(h).await?, earned);
     eprintln!(
-        "QUESTPC7_GRIMVALE_STORY all13 selected stages,35 native kills,5 blossoms,exact trap,amulet,two achievements,completion,replay and earned island travel PASS"
+        "QUESTPC7_GRIMVALE_STORY all 13 selected stages,75 native kills,5 blossoms gathered and 3 delivered,Daniel and Milos,four notes,tablet and crimson blossoms,shared board reset,exact trap,amulet,two achievements,completion,replay and earned island travel PASS"
     );
     Ok(())
 }

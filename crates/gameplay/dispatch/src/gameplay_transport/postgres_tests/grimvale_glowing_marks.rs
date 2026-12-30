@@ -188,10 +188,10 @@ async fn scenario(h: &Harness) -> TestResult {
         let state = states
             .get(&runtime, deps.actor, session)
             .ok_or("actor state")?;
-        assert_eq!(state.health, 201.min(state.character_facts().max_health));
-        assert_ne!(
+        assert_eq!(state.health, 251.min(state.character_facts().max_health));
+        assert_eq!(
             state.conditions.active_speed_delta(owner.owner_now().get()),
-            0
+            90
         );
     }
     h.root.advance_test_quest_clock(60)?;

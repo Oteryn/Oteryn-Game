@@ -485,9 +485,17 @@ impl CallbackStates {
     }
 
     fn readset_matches(&self, entries: impl IntoIterator<Item = (u64, u64)>) -> bool {
+        self.bounded_readset_matches(entries, 8)
+    }
+
+    fn bounded_readset_matches(
+        &self,
+        entries: impl IntoIterator<Item = (u64, u64)>,
+        limit: usize,
+    ) -> bool {
         let mut keys = BTreeSet::new();
         for (key, revision) in entries {
-            if keys.len() == 8
+            if keys.len() == limit
                 || !keys.insert(key)
                 || revision == u64::MAX
                 || self.hidden.contains(&key)
@@ -614,8 +622,11 @@ impl CallbackStates {
             }
             QuestCallbackProjection::ReadsetTransforms { entries, reset } => {
                 if entries.iter().any(|(key, _, _)| *key == owner)
-                    || !self
-                        .readset_matches(entries.iter().map(|(key, revision, _)| (*key, *revision)))
+                    // A column puzzle fences all 5 × 5 cells, including unchanged ones.
+                    || !self.bounded_readset_matches(
+                        entries.iter().map(|(key, revision, _)| (*key, *revision)),
+                        25,
+                    )
                 {
                     return false;
                 }
@@ -3614,6 +3625,11 @@ impl BundleFacts {
                     .saturating_mul(3)
                     .saturating_add(1 + usize::from(source_timer.is_some()))
             }
+            Some(QuestCallbackProjection::ReadsetTransforms { entries, reset }) => entries
+                .iter()
+                .filter(|(_, _, after)| after.is_some())
+                .count()
+                .saturating_add(1 + usize::from(reset.is_some())),
             Some(QuestCallbackProjection::Scene {
                 mutations,
                 source_reset,
@@ -5501,6 +5517,26 @@ mod readset_tests {
         assert_eq!(facts.object_revision(1), 2);
         assert_eq!(facts.object_revision(10), 1);
         assert_eq!(facts.object_revision(11), 1);
+        let board = |size: u64| QuestCallbackProjection::ReadsetTransforms {
+            entries: (20..20 + size)
+                .map(|key| (key, 0, (key == 20).then_some(after)))
+                .collect(),
+            reset: None,
+        };
+        assert!(!facts.apply_quest_callback(2, 0, after, &[], &[], false, Some(&board(26))));
+        assert_eq!(facts.object_revision(20), 0);
+        assert!(facts.apply_quest_callback(2, 0, after, &[], &[], false, Some(&board(25))));
+        assert_eq!(facts.object_revision(20), 1);
+        assert_eq!(facts.object_revision(44), 0);
+        assert!(facts.apply_quest_callback(44, 0, after, &[], &[], false, None));
+        let stale_board = QuestCallbackProjection::ReadsetTransforms {
+            entries: (20..45)
+                .map(|key| (key, u64::from(key == 20), (key == 20).then_some(before)))
+                .collect(),
+            reset: None,
+        };
+        assert!(!facts.apply_quest_callback(2, 1, after, &[], &[], false, Some(&stale_board)));
+        assert_eq!(facts.object_revision(20), 1);
         assert_eq!(facts.next_movement_decay_time(), None);
     }
 }
