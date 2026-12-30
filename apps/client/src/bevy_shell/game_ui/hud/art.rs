@@ -16,6 +16,7 @@ pub(in crate::bevy_shell) fn skill_icon(icons: &LocalIcons, family: u8) -> Optio
 }
 #[path = "own_icons.rs"]
 mod own_icons;
+pub(super) use own_icons::mark as own_mark;
 #[path = "pixel_controls.rs"]
 pub(super) mod pixel_controls;
 #[path = "sidebar_glyphs.rs"]
@@ -31,6 +32,8 @@ pub(in crate::bevy_shell) struct ArtSlot {
     pub key: String,
     handle: Option<Handle<Image>>,
     fallback_only: bool,
+    /// The key of the symbol for a title bar, where a button with this key has a larger picture.
+    title: Option<String>,
 }
 impl ArtSlot {
     /// The image this slot loads, relative to the UI asset root.
@@ -120,6 +123,8 @@ pub(in crate::bevy_shell) fn spawn(
                 key: key.clone(),
                 handle: None,
                 fallback_only: false,
+                title: (key.starts_with("control-") && size.max_element() <= 13.)
+                    .then(|| format!("small-{key}")),
             },
             ImageNode {
                 color: Color::NONE,
@@ -169,7 +174,12 @@ pub(in crate::bevy_shell) fn fixed(
 
 pub(in crate::bevy_shell) fn install(app: &mut App) {
     app.add_systems(Startup, local_icons::setup);
-    app.add_systems(PostUpdate, project.before(bevy::ui::UiSystems::Prepare));
+    app.add_systems(
+        PostUpdate,
+        (own_icons::fit, project)
+            .chain()
+            .before(bevy::ui::UiSystems::Prepare),
+    );
 }
 /// Artwork slots with the state that picks their image clip.
 type ArtSlots<'w, 's> = Query<
@@ -201,7 +211,8 @@ fn project(
             {
                 return Some((strip, Some(cell)));
             }
-            let (handle, mode) = icons.get(&slot.key)?;
+            let title = slot.title.as_ref().and_then(|key| icons.get(key));
+            let (handle, mode) = title.or_else(|| icons.get(&slot.key))?;
             Some((handle, local_icons::clip(*mode, pressed || checked)))
         });
         if let Some((handle, rect)) = picture {

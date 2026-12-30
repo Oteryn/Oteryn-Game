@@ -2,10 +2,21 @@
 //! its days on the left, the bars of the day, the week and the month on the right.
 use super::super::hud::Glyphs;
 use super::*;
+use crate::bevy_shell::local_art::{Art, skin::Dress};
 use bevy::{picking::hover::Hovered, window::PrimaryWindow};
 use std::time::Duration;
 
 const SOCKET: f32 = 15.;
+const TRACK: Art = Art::new(
+    "images/skin/classic/unjustified-points-bar-background.png",
+    71,
+    5,
+);
+const DENT: Art = Art::new(
+    "images/skin/classic/unjustified-points-skull-dent.png",
+    15,
+    15,
+);
 
 #[derive(Component)]
 pub(super) struct Summary;
@@ -92,6 +103,7 @@ pub(super) fn spawn(commands: &mut Commands, skins: &Skins) -> Entity {
                     ..default()
                 },
                 BackgroundColor(Color::srgb_u8(14, 14, 14)),
+                Dress::Back(TRACK),
             ))
             .id();
         let fill = commands
@@ -103,6 +115,7 @@ pub(super) fn spawn(commands: &mut Commands, skins: &Skins) -> Entity {
                     ..default()
                 },
                 BackgroundColor(Color::NONE),
+                Dress::Points,
             ))
             .id();
         commands.entity(track).add_child(fill);
@@ -139,6 +152,7 @@ fn socket(commands: &mut Commands, skull: Skull) -> Entity {
                 ..default()
             },
             BackgroundColor(Color::srgb_u8(14, 14, 14)),
+            Dress::Back(DENT),
         ))
         .id();
     let picture = commands
@@ -264,6 +278,7 @@ pub(super) fn draw(
     mut skulls: Query<(&Skull, &mut Node, &mut ImageNode)>,
     mut glyphs: Local<Glyphs>,
     mut images: ResMut<Assets<Image>>,
+    own: Option<Res<super::super::art::LocalIcons>>,
 ) {
     if lines.is_empty() {
         return;
@@ -295,7 +310,12 @@ pub(super) fn draw(
     }
     let (graphics, _) = play.view.scene().hud_graphics();
     for (skull, mut node, mut image) in &mut skulls {
-        let handle = glyphs.skull(graphics.clone(), view.picture(*skull), &mut images);
+        let handle = glyphs.skull(
+            graphics.clone(),
+            view.picture(*skull),
+            &mut images,
+            own.as_deref(),
+        );
         let display = if handle.is_some() {
             Display::Flex
         } else {

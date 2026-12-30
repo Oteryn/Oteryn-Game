@@ -55,13 +55,21 @@ pub(in crate::bevy_shell::game_ui::hud) fn captions(
     mut icons: Query<(&glyphs::IconSlot, &mut ImageNode, &mut Node), Without<glyphs::Mark>>,
     mut glyphs: Local<glyphs::Glyphs>,
     mut images: ResMut<Assets<Image>>,
+    own: Option<Res<crate::bevy_shell::game_ui::art::LocalIcons>>,
     time: Res<Time<Real>>,
 ) {
     let Some(play) = &owner.play else { return };
     let panel = play.link.battle_panel();
     let party = play.link.party_skull_panel();
     let (graphics, _) = play.view.scene().hud_graphics();
-    glyphs.project(graphics, &party.icons, &mut images, &time, &mut marks);
+    glyphs.project(
+        graphics,
+        &party.icons,
+        &mut images,
+        own.as_deref(),
+        &time,
+        &mut marks,
+    );
     glyphs.creature_icons(&panel.visible_actors, &mut images, &mut icons);
     let target = panel.combat.and_then(|combat| combat.target);
     let follow = play.link.actor_live_state().follow_target();

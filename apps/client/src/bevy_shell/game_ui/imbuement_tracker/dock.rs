@@ -190,6 +190,17 @@ pub(super) fn header(
         ))
         .id();
     commands.entity(root).add_child(header);
+    crate::bevy_shell::game_ui::parts::icon(
+        commands,
+        skins,
+        header,
+        crate::bevy_shell::game_ui::parts::LocalPicture::whole(
+            "images/skin/classic/icon-imbuementtracker-widget.png",
+            12,
+            12,
+        ),
+        12.,
+    );
     let title = commands
         .spawn((
             source::text(

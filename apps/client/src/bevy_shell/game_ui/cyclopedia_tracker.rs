@@ -17,7 +17,7 @@ use super::{
         model::{shorten, title},
     },
     modal::ModalGuard,
-    parts::{Picture, picture},
+    parts::{self, Picture, picture},
 };
 use crate::{
     bevy_shell::gameplay_dialogs::popup::context_caption as loc,
@@ -347,6 +347,21 @@ fn build(commands: &mut Commands, skins: &Skins, boss: bool, view: View, generat
             },
         ))
         .id();
+    parts::icon(
+        commands,
+        skins,
+        header,
+        parts::LocalPicture::whole(
+            if boss {
+                "images/skin/classic/icon-bosstiarytracker-widget.png"
+            } else {
+                "images/skin/classic/icon-bestiarytracker-widget.png"
+            },
+            12,
+            12,
+        ),
+        12.,
+    );
     text(
         commands,
         skins,

@@ -198,11 +198,17 @@ fn project(
                 },
             ))
             .id();
-        source::dialog_caption(
+        let caption = source::dialog_caption(
             &mut commands,
             root,
             crate::bevy_shell::ui::toolbar::shortcut_label("Unjustified Points"),
             skins.font.clone(),
+        );
+        crate::bevy_shell::game_ui::parts::caption_icon(
+            &mut commands,
+            &skins,
+            caption,
+            "images/skin/classic/icon-unjustified-points-widget.png",
         );
         let actions = commands
             .spawn(Node {
@@ -384,6 +390,7 @@ fn project(
                 let fill = commands
                     .spawn((
                         RiskFill,
+                        crate::bevy_shell::local_art::skin::Dress::Points,
                         Node {
                             width: percent((ratio * 100.) as f32),
                             height: percent(100.),

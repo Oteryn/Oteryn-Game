@@ -205,11 +205,17 @@ fn project(
             }
             entity
         };
-        source::dialog_caption(
+        let caption = source::dialog_caption(
             &mut commands,
             root,
             crate::bevy_shell::ui::toolbar::shortcut_label("Quest tracker"),
             skins.font.clone(),
+        );
+        crate::bevy_shell::game_ui::parts::caption_icon(
+            &mut commands,
+            &skins,
+            caption,
+            "images/skin/classic/icon-questtracker-widget.png",
         );
         let actions = commands
             .spawn(Node {

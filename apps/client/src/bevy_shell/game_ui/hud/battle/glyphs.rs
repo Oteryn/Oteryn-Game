@@ -1,4 +1,5 @@
 use super::*;
+use crate::bevy_shell::game_ui::art::{LocalIcons, own_mark};
 use bevy::{
     asset::RenderAssetUsages,
     image::ImageSampler,
@@ -99,7 +100,11 @@ impl Glyphs {
         graphics: Option<Arc<TibiaGraphics>>,
         value: u8,
         images: &mut Assets<Image>,
+        own: Option<&LocalIcons>,
     ) -> Option<Handle<Image>> {
+        if let Some(own) = own_mark(own, false, value) {
+            return Some(own);
+        }
         self.follow(graphics);
         let entry = self.skulls.get_mut(usize::from(value).checked_sub(1)?)?;
         let pixels = self.graphics.as_ref().and_then(|art| art.skull(value));
@@ -158,6 +163,7 @@ impl Glyphs {
         graphics: Option<Arc<TibiaGraphics>>,
         party: &[PartyIcon],
         images: &mut Assets<Image>,
+        own: Option<&LocalIcons>,
         time: &Time<Real>,
         marks: &mut Query<(&Mark, &mut ImageNode, &mut Node)>,
     ) {
@@ -180,11 +186,13 @@ impl Glyphs {
                 .and_then(|index| glyphs.get_mut(index));
             let display = if let Some(entry) = entry {
                 let handle = entry.get_or_insert_with(|| {
-                    let pixels = self.graphics.as_ref().and_then(|art| match mark.1 {
-                        Kind::Shield => art.shield(value),
-                        Kind::Skull => art.skull(value),
-                    });
-                    images.add(glyph_image(pixels, mark.1, value))
+                    own_mark(own, mark.1 == Kind::Shield, value).unwrap_or_else(|| {
+                        let pixels = self.graphics.as_ref().and_then(|art| match mark.1 {
+                            Kind::Shield => art.shield(value),
+                            Kind::Skull => art.skull(value),
+                        });
+                        images.add(glyph_image(pixels, mark.1, value))
+                    })
                 });
                 if image.image != *handle {
                     image.image = handle.clone();

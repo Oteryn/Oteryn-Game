@@ -14,6 +14,7 @@ fn sprite(action: &Action, mode: Mode, down: bool) -> Option<(&'static str, Rect
         Action::Channels => ("console_buttons", 16., 0.),
         Action::Close => ("console_buttons", 16., 48.),
         Action::Link(widgets::ChatLink::IgnoreList) => ("console_buttons", 16., 32.),
+        Action::Link(widgets::ChatLink::ServerMessages) => ("console_messages", 16., 0.),
         Action::Mode => (
             match mode {
                 Mode::Yell => "console_yell",
@@ -128,6 +129,14 @@ fn active_and_pressed_console_regions_match_the_sheet() {
             );
         }
     }
+    assert_eq!(
+        sprite(
+            &Action::Link(widgets::ChatLink::ServerMessages),
+            Mode::Say,
+            true
+        ),
+        Some(("console_messages", Rect::new(16., 0., 32., 16.)))
+    );
     for (mode, key) in [
         (Mode::Say, "console_say"),
         (Mode::Whisper, "console_whisper"),

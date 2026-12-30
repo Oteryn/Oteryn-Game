@@ -39,6 +39,29 @@ pub(in crate::bevy_shell::game_ui) fn icon(
     entity
 }
 
+/// The 12x12 symbol at the left end of a window's caption, which stays in the middle.
+pub(in crate::bevy_shell::game_ui) fn caption_icon(
+    commands: &mut Commands,
+    skins: &Skins,
+    caption: Entity,
+    file: &'static str,
+) {
+    let entity = icon(
+        commands,
+        skins,
+        caption,
+        LocalPicture::whole(file, 12, 12),
+        12.,
+    );
+    commands
+        .entity(entity)
+        .entry::<Node>()
+        .and_modify(|mut node| {
+            node.position_type = PositionType::Absolute;
+            node.left = px(-5.);
+        });
+}
+
 /// Lets the picture of the folder be larger than the built-in one, over the space around it.
 pub(in crate::bevy_shell::game_ui) fn local_size(
     commands: &mut Commands,

@@ -75,8 +75,122 @@ const SMALL_BUTTONS: &[Pair] = &[
     ),
     ("widget-close", up_down!("skin/classic/exit-button-small")),
     ("widget-maximise", up_down!("skin/classic/max-button-small")),
+    (
+        "widget-menu",
+        [
+            "images/skin/classic/button-contextmenu-12x12-idle.png",
+            "images/skin/classic/button-contextmenu-12x12-pressed.png",
+        ],
+    ),
     ("widget-minimise", up_down!("skin/classic/min-button-small")),
+    ("widget-up", up_down!("skin/classic/container-level-up")),
 ];
+/// Toolbar buttons of which the player has only the symbol: it is laid on the grey button.
+const SYMBOLS: &[(&str, Art)] = &[
+    (
+        "control-bestiary-tracker",
+        Art::new("images/skin/classic/icon-bestiarytracker.png", 15, 12),
+    ),
+    (
+        "control-bosstiary-tracker",
+        Art::new("images/skin/classic/icon-bosstiarytracker.png", 15, 14),
+    ),
+    (
+        "control-imbuement-tracker",
+        Art::new(
+            "images/skin/classic/icon-imbuementtracker-button.png",
+            15,
+            14,
+        ),
+    ),
+    (
+        "control-lens-help",
+        Art::new("images/skin/classic/icon-lenshelp.png", 8, 13),
+    ),
+    (
+        "control-player-guide",
+        Art::new(
+            "images/skin/classic/icon-playerguidewidget-button.png",
+            14,
+            13,
+        ),
+    ),
+    (
+        "control-prey",
+        Art::new("images/skin/classic/icon-preydialogue.png", 14, 13),
+    ),
+    (
+        "control-quest-tracker",
+        Art::new("images/skin/classic/icon-questtracker.png", 13, 14),
+    ),
+    (
+        "control-task-board",
+        Art::new("images/skin/classic/icon-taskboard-button.png", 13, 18),
+    ),
+    (
+        "control-wheel",
+        Art::new("images/skin/classic/icon-skillwheeldialog.png", 14, 14),
+    ),
+];
+const GREY: [Art; 2] = [
+    Art::new("images/skin/classic/button-grey-up.png", 98, 40),
+    Art::new("images/skin/classic/button-grey-down.png", 98, 40),
+];
+/// The released and the pressed grey button from its corners, with the symbol in the middle.
+fn symbol(local: &LocalArt, art: Art) -> Option<Image> {
+    let [left, top] = [(20 - art.width) / 2, (20 - art.height) / 2];
+    let mut parts = Vec::new();
+    for (button, down) in GREY.into_iter().zip([0, 1]) {
+        let x = 20 * down;
+        for (from, to) in [
+            ([0, 0], [0, 0]),
+            ([button.width - 10, 0], [10, 0]),
+            ([0, button.height - 10], [0, 10]),
+            ([button.width - 10, button.height - 10], [10, 10]),
+        ] {
+            parts.push((button, [from[0], from[1], 10, 10], [x + to[0], to[1]]));
+        }
+        parts.push((
+            art,
+            [0, 0, art.width, art.height],
+            [x + left + down, top + down],
+        ));
+    }
+    local.sheet([40, 20], &parts)
+}
+
+/// The marks of a creature by their number on the wire, from one: the strips hold them in the
+/// order that `tibia_graphics` reads.
+const SKULLS: [&str; 6] = [
+    "skull-1", "skull-2", "skull-3", "skull-4", "skull-5", "skull-6",
+];
+const SHIELDS: [&str; 11] = [
+    "shield-1",
+    "shield-2",
+    "shield-3",
+    "shield-4",
+    "shield-5",
+    "shield-6",
+    "shield-7",
+    "shield-8",
+    "shield-9",
+    "shield-10",
+    "shield-11",
+];
+const SKULL_STRIP: Art = Art::new("images/creatures/hud/flags/playerkiller.png", 66, 11);
+const SHIELD_STRIP: Art = Art::new("images/creatures/hud/flags/party.png", 121, 11);
+fn marks(shield: bool) -> &'static [&'static str] {
+    if shield { &SHIELDS } else { &SKULLS }
+}
+/// The player's own picture of a skull or of a party shield.
+pub(in crate::bevy_shell::game_ui) fn mark(
+    icons: Option<&Icons>,
+    shield: bool,
+    value: u8,
+) -> Option<Handle<Image>> {
+    let key = marks(shield).get(usize::from(value).checked_sub(1)?)?;
+    icons?.get(key).map(|(image, _)| image.clone())
+}
 const PURSE: &[Pair] = &[("inventory-purse", up_down!("button-store-inbox"))];
 const SIDEBAR: &[Pair] = &[
     ("sidebar-add", up_down!("button-sidebar-left-add")),
@@ -139,6 +253,62 @@ const WHOLE: &[(&str, Art)] = &[
         "minimap-rose",
         Art::new("images/automap-rose-idle.png", 43, 43),
     ),
+    (
+        "report-boss",
+        Art::new("images/skin/classic/icon-bosstracker-widget.png", 12, 12),
+    ),
+    (
+        "report-chart",
+        Art::new(
+            "images/skin/classic/icon-analyticsselector-widget.png",
+            12,
+            12,
+        ),
+    ),
+    (
+        "report-coins",
+        Art::new("images/skin/classic/icon-lootanalyser-widget.png", 12, 12),
+    ),
+    (
+        "report-drop",
+        Art::new("images/skin/classic/icon-loottracker-widget.png", 12, 12),
+    ),
+    (
+        "report-hunt",
+        Art::new(
+            "images/skin/classic/icon-huntingsessionanalyser-widget.png",
+            12,
+            12,
+        ),
+    ),
+    (
+        "report-impact",
+        Art::new("images/skin/classic/icon-impactanalyser-widget.png", 12, 12),
+    ),
+    (
+        "report-party",
+        Art::new("images/skin/classic/icon-partyhunt-widget.png", 12, 12),
+    ),
+    (
+        "report-potion",
+        Art::new("images/skin/classic/icon-wasteanalyser-widget.png", 12, 12),
+    ),
+    (
+        "report-shield",
+        Art::new(
+            "images/skin/classic/icon-defensiveanalyser-widget.png",
+            12,
+            12,
+        ),
+    ),
+    (
+        "report-xp",
+        Art::new(
+            "images/skin/classic/icon-progressanalyser-widget.png",
+            12,
+            12,
+        ),
+    ),
     ("slot-ammo", slot("images/inventory-hip.png")),
     ("slot-armor", slot("images/inventory-torso.png")),
     ("slot-backpack", slot("images/inventory-back.png")),
@@ -150,10 +320,34 @@ const WHOLE: &[(&str, Art)] = &[
     ("slot-right-hand", slot("images/inventory-right-hand.png")),
     ("slot-ring", slot("images/inventory-finger.png")),
     (
+        "small-control-analysers",
+        Art::new(
+            "images/skin/classic/icon-analyticsselector-widget.png",
+            12,
+            12,
+        ),
+    ),
+    (
+        "small-control-spellbook",
+        Art::new("images/skin/classic/icon-spell-list-widget.png", 12, 12),
+    ),
+    (
+        "small-control-vip",
+        Art::new("images/skin/classic/icon-vip-widget.png", 12, 12),
+    ),
+    (
+        "status-harmony",
+        Art::new("images/icon-combopoint-filled.png", 13, 13),
+    ),
+    (
         "status-health",
         Art::new("images/hitpoints-symbol.png", 12, 11),
     ),
     ("status-mana", Art::new("images/mana-symbol.png", 12, 11)),
+    (
+        "status-serene",
+        Art::new("images/icon-serene-on.png", 13, 13),
+    ),
     (
         "widget-battle",
         Art::new("images/skin/classic/icon-battlelist.png", 12, 12),
@@ -183,6 +377,14 @@ const SHEETS: &[(&str, [u32; 2], &[Part])] = &[
             part("images/console-buttonignore-down.png", 16, 16, [16, 32]),
             part("images/console-buttonclose-up.png", 16, 16, [0, 48]),
             part("images/console-buttonclose-down.png", 16, 16, [16, 48]),
+        ],
+    ),
+    (
+        "console_messages",
+        [32, 16],
+        &[
+            part("images/console-buttonmessages-up.png", 16, 16, [0, 0]),
+            part("images/console-buttonmessages-down.png", 16, 16, [16, 0]),
         ],
     ),
     (
@@ -272,6 +474,21 @@ pub(super) fn fill(
             }
         }
     }
+    for (key, art) in SYMBOLS {
+        if let Some(sheet) = local.made(images, key, |local| symbol(local, *art)) {
+            icons.set(key, sheet, 1);
+        }
+    }
+    for (strip, shield) in [(SKULL_STRIP, false), (SHIELD_STRIP, true)] {
+        for (key, x) in marks(shield).iter().zip((0..).step_by(11)) {
+            let cell = local.made(images, key, |art| {
+                art.sheet([11, 11], &[(strip, [x, 0, 11, 11], [0, 0])])
+            });
+            if let Some(cell) = cell {
+                icons.set(key, cell, 0);
+            }
+        }
+    }
     for (key, art) in WHOLE {
         if let Some(image) = local.get(images, *art) {
             icons.set(key, image, 0);
@@ -287,6 +504,22 @@ pub(super) fn fill(
     }
     if let Some(floors) = local.get(images, FLOORS) {
         strips.floors = Some(floors);
+    }
+}
+
+/// The player's monk symbols are larger than the place of the built-in ones.
+pub(super) fn fit(
+    icons: Option<Res<Icons>>,
+    mut slots: Query<(&super::ArtSlot, &mut Node), Added<super::ArtSlot>>,
+) {
+    let Some(icons) = icons else { return };
+    for (slot, mut node) in &mut slots {
+        if matches!(slot.key.as_str(), "status-harmony" | "status-serene")
+            && icons.get(&slot.key).is_some()
+        {
+            node.width = px(13.);
+            node.height = px(13.);
+        }
     }
 }
 
@@ -312,6 +545,8 @@ mod tests {
         for (.., parts) in SHEETS {
             arts.extend(parts.iter().map(|(art, ..)| *art));
         }
+        arts.extend(SYMBOLS.iter().map(|(_, art)| *art));
+        arts.extend([GREY[0], GREY[1], SKULL_STRIP, SHIELD_STRIP]);
         arts.extend([TIME, FLOORS]);
         arts
     }
@@ -340,9 +575,21 @@ mod tests {
                 assert_eq!(both[1].map(|r| r.max), Some(size), "{key}");
             }
         }
-        for (key, _) in WHOLE {
+        for (key, _) in WHOLE.iter().chain(SYMBOLS) {
             assert!(icons.get(key).is_some(), "{key}");
         }
+        for (shield, count) in [(false, 6), (true, 11)] {
+            assert!(mark(Some(&icons), shield, 0).is_none());
+            assert!(mark(Some(&icons), shield, count).is_some());
+            assert!(mark(Some(&icons), shield, count + 1).is_none());
+        }
+        // The third skull is the third cell; red is the picture's own x.
+        let red = |shield, value| {
+            let image = images.get(&mark(Some(&icons), shield, value)?)?;
+            image.data.as_ref()?.first().copied()
+        };
+        assert_eq!(red(false, 3), Some(22));
+        assert_eq!(red(true, 11), Some(110));
         for (key, size, _) in SHEETS {
             let (handle, _) = icons.get(key).ok_or(*key)?;
             assert_eq!(
@@ -374,6 +621,8 @@ mod tests {
     #[test]
     fn slots_show_present_pictures_with_their_state_and_else_their_text() -> TestResult {
         let folder = tempfile::tempdir()?;
+        let title = Art::new("images/skin/classic/icon-vip-widget.png", 12, 12);
+        write(folder.path(), title)?;
         for file in up_down!("button-skills") {
             write(folder.path(), Art::new(file, 20, 20))?;
         }
@@ -398,11 +647,26 @@ mod tests {
         let skills = slot("control-skills");
         let options = slot("control-options");
         let state = slot("player-state-flags-31");
+        let vip = slot("control-vip");
+        let badge = spawn(
+            &mut commands,
+            &default(),
+            "control-vip",
+            "T",
+            Vec2::splat(12.),
+        );
         app.world_mut().flush();
         app.update();
         let up = Rect::new(0., 0., 20., 20.);
         assert_eq!(shown(&app, skills), (Some(up), Some(Display::None)));
         assert_eq!(shown(&app, options), (None, Some(Display::Flex)));
+        // The title of a widget has a symbol of its own; its button keeps the present look.
+        let picture = app.world().get::<ImageNode>(badge).map(|n| n.image.clone());
+        assert_eq!(
+            picture.as_ref(),
+            app.world().resource::<LocalArt>().known(title)
+        );
+        assert_eq!(shown(&app, vip), (None, Some(Display::Flex)));
         let cell = Rect::new(279., 0., 288., 9.);
         assert_eq!(shown(&app, state), (Some(cell), Some(Display::None)));
         app.world_mut().entity_mut(skills).insert(Pressed);
