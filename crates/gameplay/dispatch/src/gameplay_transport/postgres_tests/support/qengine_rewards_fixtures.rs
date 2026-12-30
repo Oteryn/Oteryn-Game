@@ -1992,15 +1992,9 @@ pub(super) async fn exercise(
     let before = counts(h).await?;
     // Missing inputs must refuse without even a consumption receipt or progress change.
     if !callback.take.is_empty() || !callback.present.is_empty() {
-        // Palimuth answers "Come back when you do." and drops the offer; the others stay silent.
-        let palimuth = matches!(key, "l1-yalaharian-sage" | "l1-yalaharian-villain");
         assert_eq!(
             talk(owner, admitted, npc, command, &callback.keywords[0]).await?,
-            if palimuth {
-                NpcIntentDisposition::Ok
-            } else {
-                NpcIntentDisposition::Rejected
-            }
+            NpcIntentDisposition::Rejected
         );
         command += 1;
         assert_eq!(counts(h).await?, before);
