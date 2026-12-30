@@ -101,12 +101,7 @@ pub(in crate::bevy_shell::game_ui::chat) fn message_row(
             if label.is_empty() {
                 return;
             }
-            // TibiaWiki's NPCs Channel article documents the highlight as #1F9FFE.
-            let color = if keyword {
-                Color::srgb_u8(0x1f, 0x9f, 0xfe)
-            } else {
-                row.ink()
-            };
+            let color = if keyword { KEYWORD } else { row.ink() };
             let mut span = commands.spawn((
                 TextSpan::new(label),
                 font.clone(),
@@ -249,13 +244,25 @@ fn keyword_click(
     }
 }
 
-// OTClient's `SpeakTypesSettings` in `game_console/console.lua`.
-/// `say`, `whisper`, `yell` and `channelYellow`.
-const SPEECH: Color = Color::srgb_u8(255, 255, 0);
-/// `private` and `privateNpcToPlayer`.
-const PRIVATE_RECEIVED: Color = Color::srgb_u8(95, 247, 247);
-/// `privatePlayerToPlayer`.
-const PRIVATE_SENT: Color = Color::srgb_u8(159, 157, 253);
+// Measured in Tibia's own console.
+/// What is said, whispered or yelled near the player.
+const SPEECH: Color = Color::srgb_u8(240, 240, 0);
+/// A private message or an NPC's answer to the player.
+const PRIVATE_RECEIVED: Color = Color::srgb_u8(96, 248, 248);
+/// The player's own words to one player or to an NPC.
+const PRIVATE_SENT: Color = Color::srgb_u8(160, 160, 255);
+/// A word of an NPC that can be clicked.
+const KEYWORD: Color = Color::srgb_u8(32, 160, 255);
+/// The answer to a look.
+const LOOK: Color = Color::srgb_u8(0, 240, 0);
+/// Server and client information.
+const INFORMATION: Color = Color::srgb_u8(240, 240, 240);
+/// A server warning.
+const WARNING: Color = Color::srgb_u8(248, 96, 96);
+
+// Not seen there: OTClient's `SpeakTypesSettings` in `game_console/console.lua`.
+/// `channelYellow`.
+const CHANNEL_SPEECH: Color = Color::srgb_u8(255, 255, 0);
 /// `channelOrange`.
 const CHANNEL_HIGHLIGHT: Color = Color::srgb_u8(246, 167, 49);
 /// `channelRed`.
@@ -271,15 +278,15 @@ pub(super) fn speech_color(line: Option<&oteryn_session::ChatLine>) -> Color {
             room: ChatRoom::Gamemaster,
             ..
         }) => CHANNEL_RED,
+        Some(ChatLine::Local { .. }) => SPEECH,
         Some(
-            ChatLine::Local { .. }
-            | ChatLine::Room { .. }
+            ChatLine::Room { .. }
             | ChatLine::Party { .. }
             | ChatLine::PrivateChannel(_)
             | ChatLine::Guild(_),
-        ) => SPEECH,
+        ) => CHANNEL_SPEECH,
         Some(ChatLine::Dropped) => Color::srgb_u8(250, 96, 96),
-        Some(ChatLine::System { .. }) | None => Color::WHITE,
+        Some(ChatLine::System { .. }) | None => INFORMATION,
     }
 }
 
@@ -287,19 +294,14 @@ impl RenderedRow {
     fn ink(&self) -> Color {
         use oteryn_client_ui::chat::NoticeClass;
         if let Some(class) = self.notice {
-            // `MessageSettings` in OTClient's `game_textmessage/textmessage.lua`: centerGreen,
-            // centerRed, and white for the rest.
             return match class {
-                NoticeClass::Look => Color::srgb_u8(0, 235, 0),
-                NoticeClass::Warning => CHANNEL_RED,
-                NoticeClass::Event
-                | NoticeClass::Status
-                | NoticeClass::Store
-                | NoticeClass::Loot => Color::WHITE,
+                NoticeClass::Look => LOOK,
+                NoticeClass::Warning => WARNING,
+                NoticeClass::Event | NoticeClass::Status | NoticeClass::Store => INFORMATION,
+                NoticeClass::Loot => Color::WHITE,
             };
         }
         if let Some(npc) = &self.npc {
-            // `privatePlayerToNpc` and `privateNpcToPlayer`.
             if npc.own {
                 PRIVATE_SENT
             } else {

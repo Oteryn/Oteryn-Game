@@ -70,7 +70,7 @@ fn a_click_on_an_unreachable_tile_shows_no_way_at_the_bottom() -> TestResult {
             })?;
             assert_eq!(
                 message(&mut live.client.app, Area::Bottom).map(|(_, colour)| colour),
-                Some(Color::srgb_u8(255, 255, 255))
+                Some(Color::srgb_u8(240, 240, 240))
             );
             let world = live.client.app.world_mut();
             let tutorial = world

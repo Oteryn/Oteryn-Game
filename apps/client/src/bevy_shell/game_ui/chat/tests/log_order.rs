@@ -134,8 +134,8 @@ fn a_look_text_is_green_in_the_server_log() -> TestResult {
                     .and_then(|row| world.get::<TextColor>(*row))
                     .map(|color| color.0)
             };
-            assert_eq!(color("You see Ally"), Some(Color::srgb_u8(0, 235, 0)));
-            assert_eq!(color("Your depot"), Some(Color::WHITE));
+            assert_eq!(color("You see Ally"), Some(Color::srgb_u8(0, 240, 0)));
+            assert_eq!(color("Your depot"), Some(Color::srgb_u8(240, 240, 240)));
         }
         Ok(())
     })

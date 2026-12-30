@@ -111,7 +111,7 @@ fn each_speech_frame_is_over_its_speaker_in_the_wording_and_colour_of_its_mode()
         // Speech is what arrives after the map opened.
         app.update();
 
-        let yellow = Color::srgb_u8(239, 239, 0);
+        let yellow = Color::srgb_u8(240, 240, 0);
         let orange = Color::srgb_u8(254, 101, 0);
         let cases = [
             (

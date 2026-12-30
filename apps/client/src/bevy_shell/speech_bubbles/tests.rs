@@ -107,7 +107,7 @@ fn header_and_colour_follow_the_mode() {
     assert_eq!(header(Mode::Yell, "Ann"), "Ann yells:\n");
     assert_eq!(header(Mode::MonsterSay, "Rat"), "");
     for mode in [Mode::Say, Mode::Whisper, Mode::Yell] {
-        assert_eq!(colour(mode), [239, 239, 0]);
+        assert_eq!(colour(mode), [240, 240, 0]);
     }
     assert_eq!(colour(Mode::MonsterSay), [254, 101, 0]);
     let mut texts = Texts::default();

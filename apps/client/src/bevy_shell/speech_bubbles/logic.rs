@@ -109,7 +109,7 @@ pub(super) fn header(mode: Mode, name: &str) -> String {
 pub(super) const fn colour(mode: Mode) -> [u8; 3] {
     match mode {
         Mode::MonsterSay | Mode::Spell => [254, 101, 0],
-        Mode::Say | Mode::Whisper | Mode::Yell => [239, 239, 0],
+        Mode::Say | Mode::Whisper | Mode::Yell => [240, 240, 0],
         Mode::Npc => [95, 247, 247],
     }
 }

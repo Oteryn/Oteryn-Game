@@ -116,7 +116,7 @@ fn otc_textmsg_setup_mounts_wrapping_noninteractive_areas_in_world() -> TestResu
 #[test]
 fn otc_textmsg_look_is_green_and_replaces_only_its_own_area() -> TestResult {
     let mut state = ScreenMessages::default();
-    state.show(Area::Center, "warning", [245, 94, 94], Duration::ZERO);
+    state.show(Area::Center, "warning", [248, 96, 96], Duration::ZERO);
     state.observe_look(
         &LookMessage {
             receipt: 1,
@@ -128,7 +128,7 @@ fn otc_textmsg_look_is_green_and_replaces_only_its_own_area() -> TestResult {
         .visible(Area::Look, Duration::ZERO)
         .ok_or("look area")?;
     assert_eq!(look.text, "You see a sword.");
-    assert_eq!(look.colour, [0, 235, 0]);
+    assert_eq!(look.colour, [0, 240, 0]);
     assert_eq!(
         state
             .visible(Area::Center, Duration::ZERO)
@@ -179,12 +179,12 @@ fn otc_textmsg_routes_real_server_delivery_and_keeps_chat() -> TestResult {
         (
             ServerMessage::StatusText("status".into()),
             Area::Bottom,
-            [255; 3],
+            [240; 3],
         ),
         (
             ServerMessage::Warning("warning".into()),
             Area::Center,
-            [245, 94, 94],
+            [248, 96, 96],
         ),
         (
             ServerMessage::Advance("advance".into()),
@@ -277,7 +277,7 @@ fn otc_textmsg_expiry_replacement_and_identical_new_receipt() -> TestResult {
     state.show(
         Area::Center,
         "replacement",
-        [245, 94, 94],
+        [248, 96, 96],
         Duration::from_secs(6),
     );
     assert_eq!(
@@ -386,7 +386,7 @@ fn otc_textmsg_bevy_areas_clear_on_session_end() -> TestResult {
     {
         assert_eq!(text.0, if area.0 == Area::Center { "Danger" } else { "" });
         if area.0 == Area::Center {
-            assert_eq!(colour.0, Color::srgb_u8(245, 94, 94));
+            assert_eq!(colour.0, Color::srgb_u8(248, 96, 96));
         }
     }
     app.world_mut()

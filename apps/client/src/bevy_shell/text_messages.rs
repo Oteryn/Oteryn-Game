@@ -8,6 +8,12 @@ use bevy::prelude::*;
 use oteryn_session::ServerMessage;
 use std::time::Duration;
 
+// Measured in Tibia's own window; the areas not seen there keep pure white.
+const STATUS: [u8; 3] = [240; 3];
+const LOOK: [u8; 3] = [0, 240, 0];
+const WARNING: [u8; 3] = [248, 96, 96];
+const PRIVATE: [u8; 3] = [96, 248, 248];
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Area {
     Loot,
@@ -100,11 +106,11 @@ impl ScreenMessages {
                     {
                         (Area::Loot, Cow::Owned(report), [255; 3])
                     } else {
-                        (Area::Bottom, Cow::Borrowed(text.as_str()), [255; 3])
+                        (Area::Bottom, Cow::Borrowed(text.as_str()), STATUS)
                     }
                 }
                 ServerMessage::Warning(text) => {
-                    (Area::Center, Cow::Borrowed(text.as_str()), [245, 94, 94])
+                    (Area::Center, Cow::Borrowed(text.as_str()), WARNING)
                 }
                 ServerMessage::Advance(text) => (Area::Top, Cow::Borrowed(text.as_str()), [255; 3]),
                 ServerMessage::BossDefeated(creature) => (
@@ -127,7 +133,7 @@ impl ScreenMessages {
     }
     fn observe_look(&mut self, message: &LookMessage, now: Duration) {
         if self.last_look != Some(message.receipt) {
-            self.show(Area::Look, &message.text, [0, 235, 0], now);
+            self.show(Area::Look, &message.text, LOOK, now);
             self.last_look = Some(message.receipt);
         }
     }
@@ -329,9 +335,9 @@ fn project(
                 continue;
             }
             let (area, colour) = match notice.kind {
-                NoticeKind::Private => (Area::Private, [95, 247, 247]),
+                NoticeKind::Private => (Area::Private, PRIVATE),
                 NoticeKind::WorldInfo => (Area::WorldInfo, [255; 3]),
-                _ => (Area::Bottom, [255; 3]),
+                _ => (Area::Bottom, STATUS),
             };
             state.show(area, &notice.text, colour, now);
             if let Some(slot) = &mut state.slots[area as usize] {
@@ -347,7 +353,7 @@ fn project(
                 .as_ref()
                 .filter(|text| Some(*text) != told.as_ref())
             {
-                state.show(Area::Bottom, text, [255; 3], now);
+                state.show(Area::Bottom, text, STATUS, now);
             }
         }
         state.item_notices = item_notices;
@@ -368,11 +374,11 @@ fn project(
         }
         let feedback = play.view.take_minimap_feedback();
         if !feedback.is_empty() {
-            state.show(Area::Bottom, &feedback, [255; 3], now);
+            state.show(Area::Bottom, &feedback, STATUS, now);
         }
         if banners && owner.settings.preferences.game_window.messages {
             if let Some(receipts) = play.link.take_live_receipt_results() {
-                state.show(Area::Bottom, &receipts, [255; 3], now);
+                state.show(Area::Bottom, &receipts, STATUS, now);
             }
         } else if owner.settings.preferences.panel_visible("chat") {
             play.link.present_receipt_results_in_chat();

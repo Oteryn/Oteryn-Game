@@ -17,8 +17,10 @@ use oteryn_session::test_support::wire::{
 
 // OTClient's TextColors white, red and green.
 const WHITE: Color = Color::srgb_u8(255, 255, 255);
-const RED: Color = Color::srgb_u8(245, 94, 94);
-const GREEN: Color = Color::srgb_u8(0, 235, 0);
+/// The status line at the bottom of the map.
+const STATUS: Color = Color::srgb_u8(240, 240, 240);
+const RED: Color = Color::srgb_u8(248, 96, 96);
+const GREEN: Color = Color::srgb_u8(0, 240, 0);
 
 fn message(app: &mut App, area: Area) -> Option<(Entity, String, Color)> {
     let world = app.world_mut();
@@ -137,7 +139,7 @@ fn server_messages_use_their_own_place_colour_and_time() -> TestResult {
                 (
                     ServerMessage::StatusText("Your depot is full.".into()),
                     Area::Bottom,
-                    WHITE,
+                    STATUS,
                 ),
                 (
                     ServerMessage::Warning("Orcs are attacking the town!".into()),
@@ -149,7 +151,7 @@ fn server_messages_use_their_own_place_colour_and_time() -> TestResult {
                     Area::Top,
                     WHITE,
                 ),
-                (ServerMessage::StatusText(long), Area::Bottom, WHITE),
+                (ServerMessage::StatusText(long), Area::Bottom, STATUS),
             ];
             for (base, (value, area, colour)) in (0_u64..).zip(&messages) {
                 let (ServerMessage::StatusText(text)

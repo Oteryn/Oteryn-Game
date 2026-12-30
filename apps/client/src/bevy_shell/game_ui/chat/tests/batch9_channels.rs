@@ -21,11 +21,12 @@ use std::num::NonZeroU64;
 
 const GUILD_ID: [u8; 16] = [2, 2, 2, 2, 2, 2, 0x70, 2, 0x80, 2, 2, 2, 2, 2, 2, 2];
 // OTClient's colours of its SpeakTypesSettings.
+const SPEECH: Color = Color::srgb_u8(240, 240, 0);
 const YELLOW: Color = Color::srgb_u8(255, 255, 0);
 const ORANGE: Color = Color::srgb_u8(246, 167, 49);
 const RED: Color = Color::srgb_u8(245, 94, 94);
-const PRIVATE_RECEIVED: Color = Color::srgb_u8(95, 247, 247);
-const PRIVATE_SENT: Color = Color::srgb_u8(159, 157, 253);
+const PRIVATE_RECEIVED: Color = Color::srgb_u8(96, 248, 248);
+const PRIVATE_SENT: Color = Color::srgb_u8(160, 160, 255);
 
 pub(super) fn tab(app: &mut App, wanted: &Tab) -> Option<Entity> {
     let world = app.world_mut();
@@ -278,7 +279,7 @@ fn speech_and_channel_lines_are_yellow() -> TestResult {
             ];
             for (revision, (mode, text)) in (1_u64..).zip(modes) {
                 line(&mut live, revision, &speech(mode, text)?)?;
-                drawn(&mut live, text, YELLOW)?;
+                drawn(&mut live, text, SPEECH)?;
             }
             line(&mut live, 4, &room_line(ChatRoom::World, "good morning"))?;
             line(&mut live, 5, &guild_line(3, "hunt at eight"))?;
@@ -299,7 +300,7 @@ fn a_monster_does_not_speak_in_the_console() -> TestResult {
             let mut live = member(size, 3)?;
             line(&mut live, 1, &speech(ChatSpeechMode::MonsterSay, "Meep!")?)?;
             line(&mut live, 2, &speech(ChatSpeechMode::Say, "a rat!")?)?;
-            drawn(&mut live, "a rat!", YELLOW)?;
+            drawn(&mut live, "a rat!", SPEECH)?;
             assert!(!shows(&live.client.app, "Meep!"));
         }
         Ok(())

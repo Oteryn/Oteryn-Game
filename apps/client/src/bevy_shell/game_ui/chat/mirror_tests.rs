@@ -193,7 +193,7 @@ fn mirrored_conversation_keeps_its_partner_shares_the_console_and_closes_with_it
         .ok_or("the copied line")?;
     assert_eq!(
         world.get::<TextColor>(copy).map(|colour| colour.0),
-        Some(Color::srgb_u8(95, 247, 247))
+        Some(Color::srgb_u8(96, 248, 248))
     );
 
     // The original moves on; the mirror keeps the conversation.

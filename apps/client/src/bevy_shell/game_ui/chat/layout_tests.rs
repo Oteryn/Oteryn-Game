@@ -356,7 +356,7 @@ fn npc_tab_styles_and_sends_only_live_keyword_spans() -> TestResult {
             (text.0 == "trade").then_some((entity, parent.parent(), color.0))
         })
         .ok_or("inline trade keyword missing from rendered NPC reply")?;
-    assert_eq!(color, Color::srgb_u8(0x1f, 0x9f, 0xfe));
+    assert_eq!(color, Color::srgb_u8(32, 160, 255));
     let row = world.get::<ChildOf>(parent).ok_or("keyword row")?.parent();
     assert_eq!(
         world

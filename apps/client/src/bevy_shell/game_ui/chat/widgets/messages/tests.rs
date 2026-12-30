@@ -203,9 +203,9 @@ fn plain_npc_rows_keep_the_npc_colour_without_keyword_spans() {
     panel.console.current = Some(ChannelTab::Npc);
     panel.console.npc_log = vec![npc_entry("hello", false), npc_entry("hi", true)];
     let rows = transcript_rows(&panel);
-    assert_eq!(rows[0].ink(), Color::srgb_u8(95, 247, 247));
+    assert_eq!(rows[0].ink(), Color::srgb_u8(96, 248, 248));
     // The player's own words to the NPC, `privatePlayerToNpc`.
-    assert_eq!(rows[1].ink(), Color::srgb_u8(159, 157, 253));
+    assert_eq!(rows[1].ink(), Color::srgb_u8(160, 160, 255));
     assert_eq!(
         speech_color(Some(&oteryn_session::ChatLine::Dropped)),
         Color::srgb_u8(250, 96, 96)
@@ -214,6 +214,33 @@ fn plain_npc_rows_keep_the_npc_colour_without_keyword_spans() {
         speech_color(Some(&oteryn_session::ChatLine::System {
             text: "ok".into()
         })),
-        Color::WHITE
+        Color::srgb_u8(240, 240, 240)
     );
+}
+
+#[test]
+fn every_message_has_the_colour_measured_in_the_original_console() {
+    use oteryn_client_ui::chat::NoticeClass;
+    let mut panel = ChatPanel::default();
+    panel.console.current = Some(ChannelTab::Npc);
+    panel.console.npc_log = vec![npc_entry("hello", false)];
+    let rows = transcript_rows(&panel);
+    let notice = |class| {
+        let mut row = rows[0].clone();
+        row.notice = Some(class);
+        row.ink()
+    };
+    let information = Color::srgb_u8(240, 240, 240);
+    for (class, colour) in [
+        (NoticeClass::Look, Color::srgb_u8(0, 240, 0)),
+        (NoticeClass::Warning, Color::srgb_u8(248, 96, 96)),
+        (NoticeClass::Event, information),
+        (NoticeClass::Status, information),
+        (NoticeClass::Store, information),
+        // Loot was not seen in the original and keeps its white.
+        (NoticeClass::Loot, Color::WHITE),
+    ] {
+        assert_eq!(notice(class), colour, "{class:?}");
+    }
+    assert_eq!(KEYWORD, Color::srgb_u8(32, 160, 255));
 }

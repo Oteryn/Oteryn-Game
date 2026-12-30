@@ -32,7 +32,7 @@ fn received_speech_is_shown_over_its_tile_and_expires() -> TestResult {
     app.update();
     assert_eq!(
         app.world().get::<TextColor>(entity).map(|paint| paint.0),
-        Some(Color::srgb_u8(239, 239, 0))
+        Some(Color::srgb_u8(240, 240, 0))
     );
     let (tile, scene) = {
         let host = app

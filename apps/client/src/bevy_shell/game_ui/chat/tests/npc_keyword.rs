@@ -165,7 +165,7 @@ fn a_keyword_that_an_npc_says_aloud_is_highlighted_without_its_braces() -> TestR
                 for (keyword, color) in keywords(&mut client.app) {
                     assert_eq!(
                         (keyword.as_str(), color),
-                        ("lantern", Color::srgb_u8(0x1f, 0x9f, 0xfe))
+                        ("lantern", Color::srgb_u8(32, 160, 255))
                     );
                 }
                 let world = client.app.world_mut();

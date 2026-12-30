@@ -154,7 +154,7 @@ fn an_npc_talks_in_light_blue_and_a_player_in_yellow() -> TestResult {
         (
             EntityKind::Player,
             "Ally says:\nJust ask for a {trade}.",
-            [239, 239, 0],
+            [240, 240, 0],
         ),
     ] {
         let (mut app, outbox) = app_with(actor(kind, speaker)?)?;
