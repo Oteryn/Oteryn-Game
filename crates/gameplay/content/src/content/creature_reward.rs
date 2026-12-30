@@ -187,6 +187,30 @@ impl CreatureRewardTable {
                 );
             }
         }
+        // Crystal 201189f8 creaturescripts_lokathmor.lua:7-9. A scripted
+        // body replaces an absent corpse, never an admitted loot table.
+        static BODIES: std::sync::LazyLock<HashMap<String, u32>> = std::sync::LazyLock::new(|| {
+            serde_json::from_str(include_str!(
+                "../../../../../content/encounters/bosses/r4_secret_library_bodies.json"
+            ))
+            .expect("scripted death bodies")
+        });
+        for (key, id) in BODIES.iter() {
+            if !self.rows.get(key).is_some_and(Result::is_err) {
+                continue;
+            }
+            if let Some(item) = self.admitted_source_items.get(id) {
+                let mut row = self
+                    .corpse_free_progression
+                    .get(key)
+                    .map(|row| (**row).clone())
+                    .unwrap_or_else(|| corpse_free_row(ExactI64::new(0), None));
+                row.corpse_item = Some(item.clone());
+                self.reward_boss_corpses
+                    .entry(key.clone())
+                    .or_insert_with(|| Arc::new(row));
+            }
+        }
         for facts in self.encounter_facts.values_mut() {
             facts.soul_core = facts.source_soul_core.as_ref().and_then(|(id, expected)| {
                 self.admitted_source_items

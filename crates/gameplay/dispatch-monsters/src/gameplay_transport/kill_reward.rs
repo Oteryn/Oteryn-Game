@@ -17,6 +17,7 @@ pub mod boss_reward_settlement;
 pub mod late_prey;
 pub mod list_experience;
 pub mod list_kill;
+mod party_reward;
 mod seasonal_experience;
 
 use crate::combat::{
@@ -1293,7 +1294,7 @@ pub fn record_quest_encounter_kill<H: MonsterHost>(
         }
     }
     let boss_reward = if let Some(reward) = personal_reward_row {
-        let Some(frozen) =
+        let Some(mut frozen) =
             sink.queue
                 .freeze_boss_death(runtime, target, &damage_shares, reward, |member| {
                     creature != cradle_boss()
@@ -1307,6 +1308,10 @@ pub fn record_quest_encounter_kill<H: MonsterHost>(
             refuse("boss_contribution_unavailable", &creature);
             return;
         };
+        if !party_reward::capture(runtime, sink.prey, target, &creature, &mut frozen) {
+            refuse("boss_party_unavailable", &creature);
+            return;
+        }
         // A reward boss has exactly one loot route: the private chests. XP/Bosstiary and
         // the empty physical corpse keep their existing independent owner paths.
         Arc::make_mut(&mut row).loot_table.entries.clear();

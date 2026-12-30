@@ -45,6 +45,7 @@ pub mod mimar;
 pub mod moonsnow;
 pub mod occupied;
 pub mod thalassara_access;
+mod timed_victory;
 pub(crate) mod visit;
 
 #[derive(serde::Deserialize)]
@@ -272,15 +273,16 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             .lock()
             .is_ok_and(|visits| {
                 visits.iter().any(|visit| {
-                    visit.recovery.as_ref().is_some_and(|recovery| {
-                        recovery.source == source
-                            && recovery.quest == callback.quest
-                            && (recovery.defeated
-                                || visit
-                                    .creatures
-                                    .iter()
-                                    .any(|&creature| runtime.retains_corpse_projection(creature)))
-                    }) && visit.participants.as_slice() == [(actor, session)]
+                    (timed_victory::earned(visit, source, &callback.quest)
+                        || visit.recovery.as_ref().is_some_and(|recovery| {
+                            recovery.source == source
+                                && recovery.quest == callback.quest
+                                && (recovery.defeated
+                                    || visit.creatures.iter().any(|&creature| {
+                                        runtime.retains_corpse_projection(creature)
+                                    }))
+                        }))
+                        && visit.participants.as_slice() == [(actor, session)]
                         && room_contains(&visit.room, position)
                 })
             })
@@ -385,7 +387,10 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 .quest_callbacks
                 .encounters
                 .lock()
-                .is_ok_and(|visits| {
+                .is_ok_and(|mut visits| {
+                    for pending in visits.returns.iter_mut() {
+                        timed_victory::record(&mut pending.visit, target, creature, position);
+                    }
                     visits
                         .live
                         .iter()

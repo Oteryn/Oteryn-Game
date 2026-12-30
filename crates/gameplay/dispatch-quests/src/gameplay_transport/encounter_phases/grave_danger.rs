@@ -74,6 +74,24 @@ pub fn dispatch_hits(
         .filter_map(|phase| match &mut phase.fight {
             Fight::BossRoom(fight) => Some(std::mem::take(&mut fight.hits)),
             Fight::GraveDanger(fight) => Some(std::mem::take(&mut fight.hits)),
+            Fight::SecretLibrary(fight) => Some(
+                fight
+                    .take_charge_hits()
+                    .into_iter()
+                    .map(|hit| Hit {
+                        actor: hit.actor,
+                        session: hit.session,
+                        amount: hit.amount,
+                        kind: crate::player_lethal::PlayerHitKind::Death,
+                        occurrence: format!(
+                            "charge:{:x?}:{}:{}",
+                            hit.boss.placement_identity(),
+                            hit.boss.actor_local_generation(),
+                            hit.until
+                        ),
+                    })
+                    .collect(),
+            ),
             _ => None,
         })
         .flatten()

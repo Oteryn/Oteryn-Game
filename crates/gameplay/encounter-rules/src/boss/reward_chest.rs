@@ -188,6 +188,9 @@ pub fn reward_chest_eligibility(
         .iter()
         .map(|participant| participant.contribution)
         .collect::<Vec<_>>();
+    if let Some(policy) = super::party_reward::for_boss(boss_key) {
+        return vec![participants.len() <= policy.maximum_players; participants.len()];
+    }
     let mut eligible = super::reward_eligibility_for_boss(boss_key, &contributions);
     if eligible.iter().filter(|&&value| value).count() > BOSS_REWARD_PARTICIPANTS_MAX {
         let scores = super::normalized_contribution_scores(&contributions);

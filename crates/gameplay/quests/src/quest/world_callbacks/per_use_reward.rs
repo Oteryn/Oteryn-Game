@@ -56,7 +56,12 @@ pub(super) fn admitted(callback: &Callback) -> bool {
                         && tool.replacement.is_none()
                         && tool.target_replacement.is_none()
                         && !tool.target_remove
-                })))
+                }))
+            || (effects.reward_lifetime_ms.is_some()
+                && callback
+                    .item_on_target
+                    .as_ref()
+                    .is_some_and(|i| i.selected_instance && i.reusable)))
         && callback.experience.is_none()
         && callback.monk_reward.is_none()
         && effects.item_reward.is_some()

@@ -2596,11 +2596,14 @@ fn validate_document(
                 .is_some_and(|rule| !rule.valid_for(callback))
             || callback.effects.native_teleport_from.is_some_and(|from| {
                 !valid_pos(from)
-                    || !callback.is_read_only()
+                    || !(callback.is_read_only() && callback.teleport.is_some_and(|to| to != from)
+                        || callback.effects.encounter.as_ref().is_some_and(|room| {
+                            room.visit_timeout.is_some() && room.players.len() == 1
+                                && room.players[0].to != from && callback.teleport.is_none()
+                        }))
                     || callback.trigger != Trigger::StepIn
                     || callback.selector.native.is_none()
                     || !callback.return_on_failure
-                    || callback.teleport.is_none_or(|to| to == from)
             })
             || callback.head_equipment().is_some_and(|head| {
                 !callback.is_read_only()
@@ -2845,7 +2848,7 @@ fn validate_document(
                 !(1..=20).contains(&subtype)
                     || callback.trigger != Trigger::Use
                     || callback.selector.native.is_none()
-                    || callback.effects.target_transform.is_none()
+                    || (callback.effects.target_transform.is_none() && callback.effects.next_fluid.is_none())
                     || !callback.has_personal_state()
                     || !callback.item_on_target.as_ref().is_some_and(|tool| {
                         tool.selected_instance && tool.reusable && tool.ingredients.is_empty()
@@ -3003,7 +3006,7 @@ fn validate_document(
                     || s.set_if.is_some_and(|value| {
                         !(s.minimum..=s.maximum).contains(&value)
                             || s.preserve || s.read_only || s.at_least || s.increment || s.add.is_some()
-                            || callback.native_rule.is_some() || (callback.requires_world_admission && !scene::machine::ride(callback)) || callback.opening_only
+                            || callback.native_rule.is_some() || (callback.requires_world_admission && !scene::machine::ride(callback) && callback.effects.requires_boss_ready.is_none()) || callback.opening_only
                     })
                     || (s.at_least && (s.preserve || s.increment || callback.native_rule.is_some()))
                     || (s.increment
