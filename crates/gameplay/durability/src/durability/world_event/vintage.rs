@@ -1,4 +1,5 @@
 //! Annual Autumn Vintage bindings for the shared production owner.
+mod participation;
 use super::production::{Action as ProductionAction, Phase, Production, Rules, Supply};
 use super::*;
 use crate::durability::character_progression::CurrentCharacterGameplayFence;
@@ -56,6 +57,8 @@ struct Vintage {
     bonus_days: i64,
     daily_limit: i64,
     admission_berries: i64,
+    participation_years: u16,
+    participation_achievement: &'static str,
     load: u16,
     treads: u16,
     interruptions: [(u16, Supply); 2],
@@ -420,6 +423,9 @@ pub(crate) async fn apply(
         .bind(&request.transition_key).bind(epoch.to_string())
         .bind(i32::try_from(state.batch_number).map_err(|_| DurabilityError::InvalidStoredState)?)
         .bind(action.name()).execute(&mut **tx).await?;
+    if action == Action::Deposit {
+        participation::credit(tx, fence, input.command).await?;
+    }
     sqlx::query("UPDATE game_world_production SET state=$4 WHERE world_id=encode($1,'hex')::uuid AND event_key=$2 AND cycle=$3")
         .bind(id).bind(EVENT).bind(cycle).bind(sqlx::types::Json(next)).execute(&mut **tx).await?;
     Ok(true)

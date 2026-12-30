@@ -81,6 +81,8 @@
   "bonus_days": 7,
   "daily_limit": 10,
   "admission_berries": 3,
+  "participation_years": 3,
+  "participation_achievement": "oteryn:achievement/berry_picker",
   "load": 100,
   "treads": 6,
   "interruptions": [
