@@ -182,24 +182,7 @@ fn scenario() -> TestResult {
         )?;
         deps.combat_room = Some(room);
 
-        use crate::gameplay_transport::spell_premium_coordinator::{
-            SpellPremiumCoordinator, purchase_fixture,
-        };
-        let (consumer, clock, activation, _) = purchase_fixture::current(id(40));
-        h.root
-            .latch_premium_activation(
-                &activation.activation_id,
-                activation.switch_over_us,
-                activation.switch_over_us + 60_000_000,
-            )
-            .await
-            .map_err(debug)?;
-        let premium = SpellPremiumCoordinator::new(
-            consumer,
-            Some(clock),
-            Some(activation),
-            Some(h.root.clone()),
-        );
+        let premium = super::plate_armor_fixtures::current_premium(&h).await?;
         let mut owner = deps.owner(&h, &authority);
         owner.active_generation = Some(active);
         owner.movement_cells = (&cells).into();
@@ -342,6 +325,12 @@ fn scenario() -> TestResult {
             &deps,
             &mut admitted,
             &[
+                // Fandom Plate Armor Quest/Spoiler: descend before crossing the gangplank.
+                (North, 1, (33330, 32174, 6)),
+                (West, 1, (33329, 32174, 6)),
+                (North, 2, (33329, 32172, 6)),
+                (West, 5, (33324, 32172, 6)),
+                (South, 1, (33324, 32173, 6)),
                 (South, 9, (33324, 32182, 6)),
                 (West, 3, (33321, 32182, 6)),
                 (South, 2, (33321, 32184, 6)),
