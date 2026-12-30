@@ -237,7 +237,7 @@ fn weekly_entries(rows: &mut Vec<Entry>, panel: &TaskBoardPanel) {
     );
     entry(rows, rewards, None);
     if !w.kills.is_empty() {
-        entry(rows, tr!("Kill Tasks"), None);
+        place(rows, Place::Heading, tr!("Kill Tasks"), None);
     }
     for (index, task) in w.kills.iter().enumerate() {
         let any = task.race.is_empty();
@@ -272,7 +272,7 @@ fn weekly_entries(rows: &mut Vec<Entry>, panel: &TaskBoardPanel) {
         place(rows, Place::Card(card), text, None);
     }
     if !w.deliveries.is_empty() {
-        entry(rows, tr!("Delivery Tasks"), None);
+        place(rows, Place::Heading, tr!("Delivery Tasks"), None);
     }
     for (slot, task) in (0..).zip(&w.deliveries) {
         let mut lines: Vec<Line> = vec![lfmt!("{}/{} items", task.current, task.required).into()];

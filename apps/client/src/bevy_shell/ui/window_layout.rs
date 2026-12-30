@@ -120,7 +120,7 @@ pub(in crate::bevy_shell) const WINDOWS: &[(&str, Geometry)] = &[
     ("stash", panel(otui::STASH, [430., 300.])),
     ("store", panel(otui::STORE, [660., 430.])),
     ("store_inbox", geometry(620., None, [430., 300.])),
-    ("task_board", geometry(1000., None, [460., 300.])),
+    ("task_board", geometry(1000., Some(632.), [460., 300.])),
     ("team_finder", geometry(720., None, [500., 300.])),
     ("wheel", panel(otui::WHEEL, [550., 300.])),
 ];

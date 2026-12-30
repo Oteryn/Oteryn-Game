@@ -64,11 +64,11 @@ pub(super) fn project(
             },
             crate::bevy_shell::game_ui::install::dialog_frame(skins.frame.clone()),
             Node {
-                width: px(360.),
+                width: px(320.),
                 max_width: percent(96.),
                 padding: UiRect {
-                    top: px(25.),
-                    ..px(10.).all()
+                    top: px(29.),
+                    ..px(16.).all()
                 },
                 flex_direction: FlexDirection::Column,
                 row_gap: px(8.),
@@ -98,7 +98,7 @@ pub(super) fn project(
         ))
         .try_insert(TextLayout::default());
     commands
-        .spawn((source::button(skins.buttons.clone(), 100.), ChildOf(frame)))
+        .spawn((source::button(skins.buttons.clone(), 108.), ChildOf(frame)))
         .with_child(source::button_caption(tr!("Close"), skins.font.clone()))
         .observe(
             move |event: On<Activate>, owner: NonSend<HostOwner>, guard: ModalGuard| {

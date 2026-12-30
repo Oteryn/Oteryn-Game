@@ -316,6 +316,7 @@ pub(super) fn search_controls(
             .spawn((
                 Node {
                     width: percent(100.),
+                    margin: px(5.).bottom(),
                     column_gap: px(8.),
                     align_items: AlignItems::Center,
                     ..default()

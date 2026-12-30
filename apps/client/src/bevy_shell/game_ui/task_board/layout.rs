@@ -52,17 +52,25 @@ pub(super) enum Place {
     /// One of several equal choices in columns.
     Choice,
     Card(Card),
+    /// The caption of a framed panel that takes the cards after it.
+    Heading,
 }
 #[derive(Clone, Copy, PartialEq)]
 enum Group {
     Setup,
     Grid,
+    /// The bounties to choose from, framed and in the middle.
+    Offers,
+    /// The tasks of one of the two weekly panels.
+    Tasks,
 }
 impl Place {
-    fn group(&self) -> Option<Group> {
+    fn group(&self, tab: Tab) -> Option<Group> {
         match self {
-            Self::Line => None,
+            Self::Line | Self::Heading => None,
             Self::Setup => Some(Group::Setup),
+            Self::Card(_) if tab == Tab::Bounty => Some(Group::Offers),
+            Self::Card(_) if tab == Tab::Weekly => Some(Group::Tasks),
             Self::Choice | Self::Card(_) => Some(Group::Grid),
         }
     }
@@ -80,10 +88,16 @@ pub(super) struct Page;
 #[derive(Component)]
 pub(super) struct Footer;
 
-const GAP: f32 = 8.;
-/// Four cards or choices stand side by side in the 1000 pixel window, or three wide ones.
-const CARD: f32 = 230.;
-const WIDE_CARD: f32 = 305.;
+const GAP: f32 = 10.;
+/// Four cards or choices stand side by side in the 1000 pixel window.
+const CARD: f32 = 229.;
+/// The width of a bounty and of a shop offer, three in a row, and the height of each.
+const WIDE_CARD: f32 = 296.;
+const BOUNTY_HEIGHT: f32 = 251.;
+const OFFER_HEIGHT: f32 = 146.;
+/// One of the two weekly panels, and a task in its three columns.
+const TASKS: [f32; 2] = [465., 347.];
+const TASK: [f32; 2] = [144., 100.];
 
 pub(super) fn panes(commands: &mut Commands, skins: &Skins) -> Panes {
     let root = commands
@@ -104,6 +118,7 @@ pub(super) fn panes(commands: &mut Commands, skins: &Skins) -> Panes {
         .id();
     let frame = commands
         .spawn((
+            Name::new("task_board.window"),
             crate::bevy_shell::window_drag::DraggableDialog,
             bevy::input_focus::tab_navigation::TabGroup {
                 order: 3,
@@ -112,15 +127,14 @@ pub(super) fn panes(commands: &mut Commands, skins: &Skins) -> Panes {
             crate::bevy_shell::game_ui::install::dialog_frame(skins.frame.clone()),
             Node {
                 width: px(1000.),
-                height: px(602.),
-                max_width: percent(96.),
-                max_height: percent(92.),
+                height: px(632.),
+                max_width: percent(100.),
+                max_height: percent(100.),
                 padding: UiRect {
-                    top: px(25.),
-                    ..px(10.).all()
+                    top: px(29.),
+                    ..px(16.).all()
                 },
                 flex_direction: FlexDirection::Column,
-                row_gap: px(6.),
                 ..default()
             },
             ChildOf(root),
@@ -131,7 +145,7 @@ pub(super) fn panes(commands: &mut Commands, skins: &Skins) -> Panes {
         .spawn((
             Node {
                 width: percent(100.),
-                column_gap: px(4.),
+                margin: px(5.).bottom(),
                 flex_shrink: 0.,
                 ..default()
             },
@@ -143,7 +157,6 @@ pub(super) fn panes(commands: &mut Commands, skins: &Skins) -> Panes {
             Node {
                 width: percent(100.),
                 flex_direction: FlexDirection::Column,
-                row_gap: px(4.),
                 flex_shrink: 0.,
                 ..default()
             },
@@ -153,6 +166,7 @@ pub(super) fn panes(commands: &mut Commands, skins: &Skins) -> Panes {
     let page = commands
         .spawn((
             Page,
+            Name::new("task_board.page"),
             source::frame(skins.inset.clone(), [1.; 4]),
             Node {
                 width: percent(100.),
@@ -173,8 +187,13 @@ pub(super) fn panes(commands: &mut Commands, skins: &Skins) -> Panes {
         .id();
     let footer = commands
         .spawn((
+            Name::new("task_board.footer"),
+            BorderColor::all(Color::srgb_u8(33, 33, 33)),
             Node {
                 width: percent(100.),
+                margin: px(10.).top(),
+                border: px(2.).top(),
+                padding: px(10.).top(),
                 flex_direction: FlexDirection::Column,
                 row_gap: px(4.),
                 flex_shrink: 0.,
@@ -256,7 +275,8 @@ pub(super) fn footer(
         ))
         .id();
     let store = Some(Kind::Store);
-    widget(commands, skins, bar, state, tr!("Task Store offers"), store);
+    let store = widget(commands, skins, bar, state, tr!("Task Store offers"), store);
+    low(commands, store, 100.);
     let refresh = widget(
         commands,
         skins,
@@ -265,6 +285,7 @@ pub(super) fn footer(
         tr!("Refresh"),
         Some(Kind::Refresh),
     );
+    low(commands, refresh, 100.);
     if !ready {
         disable(commands, refresh);
     }
@@ -276,7 +297,20 @@ pub(super) fn footer(
         ChildOf(bar),
     ));
     let close = Some(Kind::Close);
-    widget(commands, skins, bar, state, tr!("Close"), close);
+    let close = widget(commands, skins, bar, state, tr!("Close"), close);
+    low(commands, close, 43.);
+}
+
+/// Gives a button the 20 pixels of the original's rows and at least this width.
+fn low(commands: &mut Commands, button: Entity, width: f32) {
+    commands
+        .entity(button)
+        .entry::<Node>()
+        .and_modify(move |mut node| {
+            node.min_width = px(width);
+            node.min_height = px(20.);
+            node.padding = px(5.).horizontal();
+        });
 }
 
 fn disable(commands: &mut Commands, button: Entity) {
@@ -299,6 +333,7 @@ pub(super) fn question(
             source::frame(skins.inset.clone(), [1.; 4]),
             Node {
                 width: percent(100.),
+                margin: px(5.).bottom(),
                 padding: px(GAP).all(),
                 flex_direction: FlexDirection::Column,
                 align_items: AlignItems::Center,
@@ -324,28 +359,90 @@ pub(super) fn question(
 }
 
 fn group(commands: &mut Commands, skins: &Skins, page: Entity, kind: Group) -> Entity {
-    let framed = kind == Group::Setup;
-    let node = Node {
+    let mut node = Node {
         width: percent(100.),
-        padding: px(if framed { GAP } else { 0. }).all(),
         flex_wrap: FlexWrap::Wrap,
         flex_shrink: 0.,
-        align_items: if framed {
-            AlignItems::Center
-        } else {
-            AlignItems::Stretch
-        },
+        align_items: AlignItems::Stretch,
         column_gap: px(GAP),
         row_gap: px(GAP),
         ..default()
     };
+    let name = match kind {
+        Group::Setup => {
+            node.min_height = px(58.);
+            node.align_items = AlignItems::Center;
+            Some("task_board.setup")
+        }
+        Group::Offers => {
+            node.justify_content = JustifyContent::Center;
+            Some("task_board.offers")
+        }
+        Group::Tasks => {
+            node.column_gap = px(2.);
+            node.row_gap = px(4.);
+            None
+        }
+        Group::Grid => None,
+    };
+    if name.is_some() {
+        node.padding = px(GAP).all();
+    }
     let entity = commands.spawn((node, ChildOf(page))).id();
-    if framed {
+    if let Some(name) = name {
         commands
             .entity(entity)
-            .try_insert(source::frame(skins.inset.clone(), [1.; 4]));
+            .try_insert((source::frame(skins.inset.clone(), [1.; 4]), Name::new(name)));
     }
     entity
+}
+
+/// The line that holds the weekly panels beside each other.
+fn panel_line(commands: &mut Commands, page: Entity) -> Entity {
+    commands
+        .spawn((
+            Node {
+                width: percent(100.),
+                flex_wrap: FlexWrap::Wrap,
+                flex_shrink: 0.,
+                column_gap: px(16.),
+                row_gap: px(GAP),
+                ..default()
+            },
+            ChildOf(page),
+        ))
+        .id()
+}
+
+/// A weekly panel with its caption; returns the grid of its tasks.
+fn task_panel(
+    commands: &mut Commands,
+    skins: &Skins,
+    line: Entity,
+    state: &State,
+    caption: &str,
+) -> Entity {
+    let panel = commands
+        .spawn((
+            Name::new("task_board.tasks"),
+            source::frame(skins.inset.clone(), [1.; 4]),
+            Node {
+                width: px(TASKS[0]),
+                min_height: px(TASKS[1]),
+                padding: px(GAP).all(),
+                flex_direction: FlexDirection::Column,
+                row_gap: px(5.),
+                ..default()
+            },
+            ChildOf(line),
+        ))
+        .id();
+    let title = widget(commands, skins, panel, state, caption, None);
+    commands
+        .entity(title)
+        .entry::<Node>()
+        .and_modify(|mut node| node.align_self = AlignSelf::Center);
+    group(commands, skins, panel, Group::Tasks)
 }
 
 pub(super) fn rows(
@@ -358,6 +455,7 @@ pub(super) fn rows(
 ) {
     let ready = panel.selected && !panel.pending;
     let mut open: Option<(Group, Entity)> = None;
+    let mut line: Option<Entity> = None;
     for mut row in rows {
         if let Some(id) = row.delivery_market
             && let Some(name) = state.names.get(&id)
@@ -367,7 +465,14 @@ pub(super) fn rows(
                 card.title.clone_from(name);
             }
         }
-        open = row.place.group().map(|kind| match open {
+        if matches!(row.place, Place::Heading) {
+            let shared = line.unwrap_or_else(|| panel_line(commands, page));
+            line = Some(shared);
+            let grid = task_panel(commands, skins, shared, state, &row.text);
+            open = Some((Group::Tasks, grid));
+            continue;
+        }
+        open = row.place.group(state.tab).map(|kind| match open {
             Some((shown, entity)) if shown == kind => (kind, entity),
             _ => (kind, group(commands, skins, page, kind)),
         });
@@ -383,9 +488,18 @@ pub(super) fn rows(
             _ if row.button => {
                 // A button that waits keeps its place, and presses nothing.
                 let action = action.unwrap_or(Kind::Cancel);
+                let setup = matches!(row.place, Place::Setup);
                 let entity =
                     pictures::beside(commands, skins, parent, row.mark, |commands, parent| {
-                        widget(commands, skins, parent, state, &row.text, Some(action))
+                        let button =
+                            widget(commands, skins, parent, state, &row.text, Some(action));
+                        if setup {
+                            commands
+                                .entity(button)
+                                .entry::<Node>()
+                                .and_modify(|mut node| node.min_width = px(108.));
+                        }
+                        button
                     });
                 if matches!(row.place, Place::Choice) {
                     commands
@@ -415,14 +529,24 @@ fn framed_card(
     state: &State,
     (card, action): (&Card, Option<Kind>),
 ) -> Entity {
-    let wide = matches!(state.tab, Tab::Bounty | Tab::Shop);
-    let width = if wide { WIDE_CARD } else { CARD };
+    let bounty = state.tab == Tab::Bounty;
+    let shop = state.tab == Tab::Shop;
+    let ([width, height], padding, edge) = match state.tab {
+        Tab::Bounty => ([WIDE_CARD, BOUNTY_HEIGHT], GAP, 66.),
+        Tab::Shop => ([WIDE_CARD, OFFER_HEIGHT], GAP, 64.),
+        Tab::Weekly => (TASK, 8., 32.),
+        _ => ([CARD, 0.], 8., 32.),
+    };
     let entity = commands
         .spawn((
             source::frame(skins.inset.clone(), [1.; 4]),
             Node {
                 width: px(width),
-                padding: px(GAP).all(),
+                min_height: px(height),
+                padding: UiRect {
+                    top: px(if bounty { 6. } else { padding }),
+                    ..px(padding).all()
+                },
                 flex_direction: FlexDirection::Column,
                 align_items: AlignItems::Center,
                 row_gap: px(4.),
@@ -438,16 +562,32 @@ fn framed_card(
     if let Some(kind) = card.reward {
         pictures::corner(commands, skins, entity, kind);
     }
-    widget(commands, skins, entity, state, &card.title, None);
-    if card.picture != Picture::None {
-        let edge = if wide { 64. } else { 32. };
-        let shown = (&card.picture, card.known);
-        pictures::creature(commands, skins, entity, shown, edge);
+    let title = widget(commands, skins, entity, state, &card.title, None);
+    if bounty {
+        // The creature stands 40 pixels below the upper edge.
+        commands
+            .entity(title)
+            .entry::<Node>()
+            .and_modify(|mut node| node.min_height = px(30.));
     }
-    for line in &card.lines {
-        pictures::beside(commands, skins, entity, line.mark, |commands, parent| {
-            widget(commands, skins, parent, state, &line.text, None)
-        });
+    let body = if shop {
+        offer_line(commands, entity)
+    } else {
+        entity
+    };
+    if card.picture != Picture::None {
+        let shown = (&card.picture, card.known);
+        pictures::creature(commands, skins, body, shown, edge);
+    }
+    let column = if shop {
+        offer_texts(commands, body)
+    } else {
+        entity
+    };
+    // The first line of an offer is its price, which stands beside the button.
+    let (price, texts) = card.lines.split_at(usize::from(shop).min(card.lines.len()));
+    for line in texts {
+        card_line(commands, skins, column, state, line);
     }
     if let Some(caption) = &card.button {
         // The buttons of one row of cards stand at the same height.
@@ -458,12 +598,91 @@ fn framed_card(
             },
             ChildOf(entity),
         ));
+        let row = if shop {
+            let row = offer_line(commands, entity);
+            // The separator above the button and the price.
+            commands
+                .entity(row)
+                .try_insert(BorderColor::all(Color::srgb_u8(33, 33, 33)))
+                .entry::<Node>()
+                .and_modify(|mut node| {
+                    node.border = px(2.).top();
+                    node.padding = px(6.).top();
+                });
+            row
+        } else {
+            entity
+        };
         let enabled = action.is_some();
         let action = action.unwrap_or(Kind::Cancel);
-        let button = widget(commands, skins, entity, state, caption, Some(action));
+        let button = widget(commands, skins, row, state, caption, Some(action));
+        if shop {
+            low(commands, button, 64.);
+        }
+        if bounty {
+            commands
+                .entity(button)
+                .entry::<Node>()
+                .and_modify(|mut node| node.width = percent(100.));
+        }
         if !enabled {
             disable(commands, button);
         }
+        for line in price {
+            let field = commands
+                .spawn((
+                    source::frame(skins.inset.clone(), [1.; 4]),
+                    Node {
+                        min_width: px(104.),
+                        min_height: px(20.),
+                        padding: px(4.).horizontal(),
+                        justify_content: JustifyContent::FlexEnd,
+                        align_items: AlignItems::Center,
+                        ..default()
+                    },
+                    ChildOf(row),
+                ))
+                .id();
+            card_line(commands, skins, field, state, line);
+        }
     }
     entity
+}
+
+fn card_line(commands: &mut Commands, skins: &Skins, parent: Entity, state: &State, line: &Line) {
+    pictures::beside(commands, skins, parent, line.mark, |commands, parent| {
+        widget(commands, skins, parent, state, &line.text, None)
+    });
+}
+
+/// A line over the whole width of a shop offer.
+fn offer_line(commands: &mut Commands, card: Entity) -> Entity {
+    commands
+        .spawn((
+            Node {
+                width: percent(100.),
+                column_gap: px(5.),
+                ..default()
+            },
+            ChildOf(card),
+        ))
+        .id()
+}
+
+/// The column of texts at the right of an offer's picture.
+fn offer_texts(commands: &mut Commands, line: Entity) -> Entity {
+    commands
+        .spawn((
+            Node {
+                flex_grow: 1.,
+                flex_basis: px(0.),
+                min_width: px(0.),
+                flex_direction: FlexDirection::Column,
+                align_items: AlignItems::FlexStart,
+                row_gap: px(4.),
+                ..default()
+            },
+            ChildOf(line),
+        ))
+        .id()
 }

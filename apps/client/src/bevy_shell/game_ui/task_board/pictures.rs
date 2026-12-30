@@ -129,7 +129,7 @@ pub(super) fn plate(
     width: f32,
     (grade, raised): (u8, bool),
 ) {
-    let left = (width - 279.) / 2.;
+    let left = ((width - 279.) / 2.).floor();
     let at = |left: f32, top: f32| UiRect {
         left: px(left),
         top: px(top),
@@ -154,10 +154,9 @@ pub(super) fn creature(
     card: Entity,
     (shown, known): (&Picture, bool),
     edge: f32,
-) {
+) -> Entity {
     if !known {
-        picture(commands, skins, card, shown, edge);
-        return;
+        return picture(commands, skins, card, shown, edge);
     }
     let place = commands
         .spawn((
@@ -175,6 +174,7 @@ pub(super) fn creature(
         ..UiRect::AUTO
     };
     pin(commands, skins, place, KNOWN, right);
+    place
 }
 
 /// The kind of a shop reward in the lower right corner of its card.

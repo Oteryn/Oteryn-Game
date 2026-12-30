@@ -1,6 +1,7 @@
 //! How the board stands on screen, after `main_taskboard.html` of OTClient: one strip of tabs,
-//! framed cards beside each other, buttons as wide as their captions and Close in the footer.
+//! framed cards beside each other with a button over their whole width, and Close in the footer.
 use super::*;
+use crate::bevy_shell::game_ui::live_client_tests::batch36_layout::SCREENS;
 use crate::bevy_shell::game_ui::task_board::{
     State, Tab,
     layout::{Footer, Page},
@@ -63,8 +64,9 @@ fn the_board_has_a_tab_strip_cards_in_rows_and_a_footer_with_close() -> TestResu
                 let button = rect(app, button)?;
                 assert!(inside(card, button), "{size:?} {name}: {card:?} {button:?}");
                 assert!(
-                    button.width() < card.width() * 0.75,
-                    "{size:?} {name}: a stretched button"
+                    // The original leaves 10 pixels at each side of the button.
+                    (button.width() - 276.).abs() <= 1.,
+                    "{size:?} {name}: {button:?} in {card:?}"
                 );
                 offers.push((card, button));
             }
@@ -149,5 +151,83 @@ fn a_polish_player_reads_and_uses_the_board_in_polish() -> TestResult {
             }
             Ok(())
         })
+    })
+}
+
+/// A board whose week has begun: one creature to kill and one item to bring.
+fn begun() -> Reply {
+    use oteryn_client_ui::task_board::task_board::full::{DeliveryTask, KillTask};
+    let mut reply = board();
+    reply.weekly.started = true;
+    reply.weekly.kills = vec![KillTask {
+        race: "oteryn:creature.rotworm".into(),
+        current: 3,
+        required: 50,
+    }];
+    reply.weekly.deliveries = vec![DeliveryTask {
+        item: 42,
+        current: 1,
+        required: 5,
+        delivered: false,
+    }];
+    reply
+}
+
+#[test]
+fn the_board_has_the_sizes_of_the_original() -> TestResult {
+    scenario(|| {
+        for size in SCREENS {
+            let mut live = open(size, &begun())?;
+            live.shows("Select task")?;
+            let window = live.measures("task_board.window", 1000., 632.)?;
+            let page = live.measures("task_board.page", 968., 504.)?;
+            assert!((page.min.x - window.min.x - 16.).abs() <= 1., "{size:?}");
+            assert!((page.min.y - window.min.y - 70.).abs() <= 1., "{size:?}");
+            let footer = live.measures("task_board.footer", 968., 32.)?;
+            assert!((window.max.y - footer.max.y - 16.).abs() <= 1., "{size:?}");
+            let setup = live.measures("task_board.setup", 948., 58.)?;
+            let offers = live.measures("task_board.offers", 948., 271.)?;
+            assert!((offers.min.y - setup.max.y - 10.).abs() <= 1., "{size:?}");
+            let mut edge = offers.min.x + 20.;
+            for name in [
+                "rotworm: 0/50 | Ordinary | Available",
+                "cyclops: 0/75 | Silver | Available",
+                "dragon: 0/150 | Gold | Available",
+            ] {
+                let card = live.measures(name, 296., 251.)?;
+                assert!((card.min.x - edge).abs() <= 1., "{size:?} {name}");
+                edge = card.max.x + 10.;
+            }
+            live.texts_fit("task_board.window")?;
+
+            press_exactly(&mut live, "Weekly")?;
+            live.shows("Kill Tasks")?;
+            live.measures("task_board.tasks", 465., 347.)?;
+            let kill = live.part("rotworm: 3/50")?;
+            let delivery = live.part("Item 42: 1/5")?;
+            assert!((kill.width() - 144.).abs() <= 1. && kill.height() >= 99.);
+            assert!((delivery.width() - 144.).abs() <= 1. && delivery.height() >= 99.);
+            assert!((kill.min.x - page.min.x - 20.).abs() <= 1., "{size:?}");
+            assert!((delivery.min.x - kill.min.x).abs() >= 480., "{size:?}");
+            live.texts_fit("task_board.window")?;
+
+            press_exactly(&mut live, "Shop")?;
+            live.shows("Points: 250000 | Bounty points: 40 | Soulseals: 60")?;
+            let mut offers = Vec::new();
+            for start in ["Shop 1", "Shop 2", "Shop 3"] {
+                let nodes = cards(&mut live.client.app, |name| name.starts_with(start));
+                let card = *nodes.first().and_then(|nodes| nodes.first()).ok_or(start)?;
+                let card = rect(&live.client.app, card)?;
+                assert!((card.width() - 296.).abs() <= 1., "{size:?} {card:?}");
+                assert!((card.height() - 146.).abs() <= 1., "{size:?} {card:?}");
+                offers.push(card);
+            }
+            for pair in offers.windows(2) {
+                let [left, right] = pair else { continue };
+                assert!((right.min.x - left.min.x - 306.).abs() <= 1., "{size:?}");
+            }
+            live.texts_fit("task_board.window")?;
+        }
+        Ok(())
     })
 }
