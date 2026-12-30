@@ -2780,6 +2780,12 @@ async fn q4_access(
                     .await
                     .premium_current()
             );
+            super::nightmare_teddy_hunt::qualify(
+                owner,
+                admitted,
+                "oteryn:reward-claim.kv.nightmare_teddy_quest",
+            )
+            .await?;
             // The teddy is above the border on this tile, at source ordinal two.
             (p(33444, 32605, 11), 2, "kv.nightmare_teddy_quest", 21982)
         }

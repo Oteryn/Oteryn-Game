@@ -7,6 +7,8 @@ use std::collections::BTreeMap;
 mod registry;
 pub use registry::{CounterRef, active_for, counter_for, tracks_creature_for};
 
+mod claim;
+pub use claim::claim_counter;
 mod fugue;
 pub(crate) mod great_dragon_hunt;
 mod phase_settlements;
@@ -99,7 +101,9 @@ impl Counter {
     /// The selected First Dragon recipe requires both s4 exploration occurrences.
     #[must_use]
     pub fn gate_value(&self) -> i64 {
-        if self.transition == KILLS.selected {
+        if claim::automatic(self.transition) {
+            0
+        } else if self.transition == KILLS.selected {
             KILLS.explorations
         } else {
             1
@@ -128,7 +132,7 @@ impl Counter {
                 experience: None,
             };
         }
-        if great_dragon_hunt::owns(self.transition) {
+        if claim::automatic(self.transition) || great_dragon_hunt::owns(self.transition) {
             // The native writer fences the skeleton revision so an older kill
             // cannot cross the explorer's reset. A kill only changes the count.
             return QuestTransition {
@@ -319,6 +323,7 @@ pub(super) fn extend(catalogue: QuestStateCatalogue) -> Result<QuestStateCatalog
         }
     }
     let mut tracks: Vec<_> = tracks.into_values().collect();
+    claim::extend_tracks(&mut tracks)?;
     qworld::extend_tracks(&mut tracks)?;
     let mut transitions: Vec<_> = catalogue.transitions.values().cloned().collect();
     for counter in registered_counters()? {

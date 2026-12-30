@@ -280,6 +280,64 @@ async fn play(h: &Harness) -> TestResult {
     use_expect(&mut owner, &mut admitted, &target, NothingToUse).await?;
     check(&admitted, true).await?;
     assert_eq!(rewards(h, &admitted).await?, minted);
+    use super::qengine_rewards_fixtures::talk_outcome;
+    use oteryn_gameplay_world_change::{daily::roll_calendar, rules::Catalogue};
+    use oteryn_protocol_oteryn::npc_service::NpcIntentDisposition::{Ok as Accepted, Rejected};
+    let world = admitted.world_id;
+    let calendar = Catalogue::embedded().map_err(debug)?;
+    let rule = calendar
+        .definitions()
+        .iter()
+        .find(|r| r.key == "bored")
+        .ok_or("Bored rule")?;
+    let epoch = (1..1000)
+        .find(|&e| {
+            !rule.selected(
+                world.as_bytes(),
+                e,
+                1,
+                1,
+                &roll_calendar(world.as_bytes(), e, 1, 1),
+            )
+        })
+        .ok_or("ordinary day")?;
+    super::world_journey_day::publish(h, world, epoch).await?;
+    assert!(!h.root.world_change_active(world, "bored").await?);
+    owner.reset_epoch = epoch;
+    owner.admit_quest_session(&admitted).await;
+    let [wyda] =
+        super::classic_quests_fixtures::install(&owner, &admitted, ["oteryn:npc.wyda"]).await?;
+    for (id, word, expected) in [
+        (1, "hi", Accepted),
+        (2, "mission", Accepted),
+        (3, "blood herb", Accepted),
+        (4, "no", Accepted),
+        (5, "bloodherb", Accepted),
+        (6, "yes", Accepted),
+        (7, "blood herb", Accepted),
+        (8, "yes", Rejected),
+    ] {
+        let reply = talk_outcome(&mut owner, &mut admitted, wyda, id, word).await?;
+        assert_eq!(reply.disposition, expected, "{id} {word}");
+        if id >= 4 {
+            let counts: (i64, i64, i64) = sqlx::query_as(
+                "SELECT count(*) FILTER (WHERE definition_production_key='oteryn:item.tibia.i3734'),
+                        count(*) FILTER (WHERE definition_production_key='oteryn:item.tibia.i3454'),
+                        count(*) FILTER (WHERE definition_production_key='oteryn:item.tibia.i12617')
+                   FROM game_item_instances WHERE lifecycle=1",
+            ).fetch_one(&h.pool).await?;
+            assert_eq!(counts, if id < 6 { (1, 0, 0) } else { (0, 1, 0) });
+        }
+    }
+    let receipts: (i64, i64) = sqlx::query_as(
+        "SELECT count(*), (SELECT count(*) FROM game_character_event_quest_progress
+             WHERE transition_key=$1) FROM game_quest_reward_sources
+         WHERE transition_key=$1 AND plan #>> '{weighted_outcome,inactive}'='true'",
+    )
+    .bind("oteryn:quest-reward/r4-d06-bored-wyda-herb-exchange")
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!(receipts, (1, 0));
     Ok(())
 }
 

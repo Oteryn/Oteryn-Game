@@ -2826,6 +2826,7 @@ mod lane_counter_tests {
             maximum_age_ms: 310_000,
             transform: None,
             advance_decay: false,
+            percentile: None,
         });
         assert!(callback.valid_weighted_rewards());
         if let Some(target) = &mut callback.corpse_target {

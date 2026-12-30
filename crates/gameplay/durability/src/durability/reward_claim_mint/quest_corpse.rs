@@ -51,7 +51,7 @@ pub(super) async fn record(
         .bind(corpse.as_slice())
         .fetch_optional(&mut **tx)
         .await?;
-    if locked.is_none() {
+    if locked.is_none() || !spec.accepts_body(corpse) {
         return Ok(false);
     }
     sqlx::query(

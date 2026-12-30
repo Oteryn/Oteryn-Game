@@ -379,7 +379,7 @@
       "quest": "oteryn:quest.authored.the_repenters_quest",
       "initial": -1,
       "min": -1,
-      "max": 6,
+      "max": 7,
       "sources": [
         "https://tibia.fandom.com/index.php?curid=64475&oldid=1133999#Cultivated_Magic"
       ]
@@ -390,7 +390,7 @@
       "quest": "oteryn:quest.authored.the_repenters_quest",
       "initial": -1,
       "min": -1,
-      "max": 3,
+      "max": 4,
       "sources": [
         "https://tibia.fandom.com/index.php?curid=64475&oldid=1133999"
       ]
@@ -423,7 +423,7 @@
       "quest": "oteryn:quest.authored.the_repenters_quest",
       "initial": -1,
       "min": -1,
-      "max": 2,
+      "max": 3,
       "sources": [
         "https://tibia.fandom.com/index.php?curid=64475&oldid=1133999"
       ]
@@ -3513,6 +3513,17 @@
       ],
       "sources": [
         "https://tibia.fandom.com/index.php?curid=64475&oldid=1133999#Cultivated_Magic"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/chosen/repenters/magic/accepted-at",
+          "from": {
+            "kind": "any"
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
       ]
     },
     {
@@ -3853,7 +3864,7 @@
         {
           "track": "oteryn:quest-progress/chosen/repenters/magic/stage",
           "minimum": 6,
-          "maximum": 6,
+          "maximum": 7,
           "set": 1
         }
       ],
@@ -3882,6 +3893,15 @@
           "effect": {
             "kind": "add",
             "value": 0
+          }
+        },
+        {
+          "track": "oteryn:quest-progress/chosen/repenters/magic/accepted-at",
+          "from": {
+            "kind": "any"
+          },
+          "effect": {
+            "kind": "set_now"
           }
         }
       ]
@@ -3996,6 +4016,17 @@
       ],
       "sources": [
         "https://tibia.fandom.com/index.php?curid=64475&oldid=1133999"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/chosen/repenters/watering/accepted-at",
+          "from": {
+            "kind": "any"
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
       ]
     },
     {
@@ -4011,7 +4042,7 @@
         {
           "track": "oteryn:quest-progress/chosen/repenters/watering/stage",
           "minimum": 3,
-          "maximum": 3,
+          "maximum": 4,
           "set": 1
         }
       ],
@@ -4040,6 +4071,15 @@
           "effect": {
             "kind": "add",
             "value": 0
+          }
+        },
+        {
+          "track": "oteryn:quest-progress/chosen/repenters/watering/accepted-at",
+          "from": {
+            "kind": "any"
+          },
+          "effect": {
+            "kind": "set_now"
           }
         }
       ]
@@ -4153,6 +4193,17 @@
       ],
       "sources": [
         "https://tibia.fandom.com/index.php?curid=64475&oldid=1133999"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/chosen/repenters/mushrooms/accepted-at",
+          "from": {
+            "kind": "any"
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
       ]
     },
     {
@@ -4169,7 +4220,7 @@
         {
           "track": "oteryn:quest-progress/chosen/repenters/mushrooms/stage",
           "minimum": 2,
-          "maximum": 2,
+          "maximum": 3,
           "set": 1
         },
         {
@@ -4276,6 +4327,15 @@
           "effect": {
             "kind": "add",
             "value": 0
+          }
+        },
+        {
+          "track": "oteryn:quest-progress/chosen/repenters/mushrooms/accepted-at",
+          "from": {
+            "kind": "any"
+          },
+          "effect": {
+            "kind": "set_now"
           }
         }
       ]

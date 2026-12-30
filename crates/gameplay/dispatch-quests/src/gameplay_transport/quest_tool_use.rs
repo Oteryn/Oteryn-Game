@@ -815,7 +815,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 .into_iter()
                 .filter(|c| {
                     (if let Some(target) = &c.corpse_target {
-                        corpse.is_some()
+                        corpse.is_some_and(|id| target.accepts_body(id))
                             && (!target.advance_decay
                                 || target_appearance == Some(target.appearance))
                     } else {

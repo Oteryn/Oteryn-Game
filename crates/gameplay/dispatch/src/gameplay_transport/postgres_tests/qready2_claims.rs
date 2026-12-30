@@ -252,6 +252,9 @@ fn scenario(case: Case) -> TestResult {
             owner.admit_progression_session(&mut admitted).await;
             owner.admit_quest_session(&admitted).await;
             deps.initialize(&owner).await;
+            if !cold {
+                super::nightmare_teddy_hunt::qualify(&owner, &admitted, claim).await?;
+            }
             let commands = if cold {
                 vec![(1, &target)]
             } else {

@@ -1,0 +1,599 @@
+{
+  "schema": 1,
+  "tracks": [
+    {
+      "writable": true,
+      "key": "oteryn:quest-progress/chosen/repenters/fire/last-report",
+      "quest": "oteryn:quest.authored.the_repenters_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 9223372036854775807,
+      "sources": [
+        "https://tibia.fandom.com/index.php?curid=64475&oldid=1133999#Catching_Fire"
+      ]
+    },
+    {
+      "writable": true,
+      "key": "oteryn:quest-progress/chosen/repenters/fire/stage",
+      "quest": "oteryn:quest.authored.the_repenters_quest",
+      "initial": -1,
+      "min": -1,
+      "max": 8,
+      "sources": [
+        "https://tibia.fandom.com/index.php?curid=64475&oldid=1133999#Catching_Fire"
+      ]
+    },
+    {
+      "writable": true,
+      "key": "oteryn:quest-progress/chosen/repenters/magic/accepted-at",
+      "quest": "oteryn:quest.authored.the_repenters_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 9223372036854775807,
+      "sources": [
+        "https://tibia.fandom.com/wiki/The_Repenters_Quest/Spoiler#Bonus",
+        "https://tibia.fandom.com/wiki/Repenter_(Achievement)"
+      ]
+    },
+    {
+      "writable": true,
+      "key": "oteryn:quest-progress/chosen/repenters/watering/accepted-at",
+      "quest": "oteryn:quest.authored.the_repenters_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 9223372036854775807,
+      "sources": [
+        "https://tibia.fandom.com/wiki/The_Repenters_Quest/Spoiler#Bonus",
+        "https://tibia.fandom.com/wiki/Repenter_(Achievement)"
+      ]
+    },
+    {
+      "writable": true,
+      "key": "oteryn:quest-progress/chosen/repenters/mushrooms/accepted-at",
+      "quest": "oteryn:quest.authored.the_repenters_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 9223372036854775807,
+      "sources": [
+        "https://tibia.fandom.com/wiki/The_Repenters_Quest/Spoiler#Bonus",
+        "https://tibia.fandom.com/wiki/Repenter_(Achievement)"
+      ]
+    },
+    {
+      "writable": true,
+      "key": "oteryn:quest-progress/chosen/repenters/fire/accepted-at",
+      "quest": "oteryn:quest.authored.the_repenters_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 9223372036854775807,
+      "sources": [
+        "https://tibia.fandom.com/wiki/The_Repenters_Quest/Spoiler#Bonus",
+        "https://tibia.fandom.com/wiki/Repenter_(Achievement)"
+      ]
+    }
+  ],
+  "callbacks": [
+    {
+      "key": "oteryn:quest-reward/chosen/repenters/fire/accept",
+      "quest": "oteryn:quest.authored.the_repenters_quest",
+      "npc": "oteryn:npc.ashari",
+      "keywords": [
+        "fire"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/chosen/repenters/fire/stage",
+          "minimum": -1,
+          "maximum": -1,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i19107",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Our ancestors were sent into the fire for their sins. Yet, our small settlement needs the fire to survive. We also need fire to cleanse ourselves in a traditional ritual.",
+        "There are harmless flames emanating from the ashes of fire elementals in extremely hot areas. There is a cave not that far from here where we used to gather fire for the ritual using firecatcher urns.",
+        "However, recently the heat down there has risen tremendously. The only way to gather the fire from the ashes would be to quickly get in, eliminate enough elementals and gather the flames from their ashes with the firecatcher urn I gave you."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/index.php?curid=64475&oldid=1133999#Catching_Fire"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/chosen/repenters/fire/accepted-at",
+          "from": {
+            "kind": "any"
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/chosen/repenters/fire/report",
+      "quest": "oteryn:quest.authored.the_repenters_quest",
+      "npc": "oteryn:npc.ashari",
+      "keywords": [
+        "fire"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/chosen/repenters/fire/stage",
+          "minimum": 6,
+          "maximum": 6,
+          "set": 7
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i19149",
+          "count": 1
+        }
+      ],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "You gathered the flames with the firecatcher urn! Thank you very much on behalf of everyone here. Don't forget to talk to me if you think you're ready for your bonus."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/index.php?curid=64475&oldid=1133999#Catching_Fire"
+      ],
+      "experience": 2200,
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/chosen/repenters/fire/last-report",
+          "from": {
+            "kind": "any"
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/chosen/repenters/fire/restart",
+      "quest": "oteryn:quest.authored.the_repenters_quest",
+      "npc": "oteryn:npc.ashari",
+      "keywords": [
+        "fire"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/chosen/repenters/fire/stage",
+          "minimum": 7,
+          "maximum": 8,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i19107",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Our ancestors were sent into the fire for their sins. Yet, our small settlement needs the fire to survive. We also need fire to cleanse ourselves in a traditional ritual.",
+        "There are harmless flames emanating from the ashes of fire elementals in extremely hot areas. There is a cave not that far from here where we used to gather fire for the ritual using firecatcher urns.",
+        "However, recently the heat down there has risen tremendously. The only way to gather the fire from the ashes would be to quickly get in, eliminate enough elementals and gather the flames from their ashes with the firecatcher urn I gave you."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/index.php?curid=64475&oldid=1133999#Catching_Fire"
+      ],
+      "per_occurrence_mint": true,
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/chosen/repenters/fire/last-report",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 72000
+          },
+          "effect": {
+            "kind": "add",
+            "value": 0
+          }
+        },
+        {
+          "track": "oteryn:quest-progress/chosen/repenters/fire/accepted-at",
+          "from": {
+            "kind": "any"
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/chosen/repenters/fire/catch-0",
+      "quest": "oteryn:quest.authored.the_repenters_quest",
+      "npc": "oteryn:npc.ashari",
+      "keywords": [
+        "fire"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/chosen/repenters/fire/stage",
+          "minimum": 1,
+          "maximum": 5,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "The flickering flames flinch from your grasp."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/index.php?curid=64475&oldid=1133999#Catching_Fire"
+      ],
+      "carried_item": "oteryn:item.tibia.i19107",
+      "creature_target": "oteryn:creature.furious_fire_elemental",
+      "corpse_target": {
+        "appearance": 8136,
+        "maximum_age_ms": 10000,
+        "advance_decay": true,
+        "percentile": [
+          30,
+          100
+        ]
+      },
+      "present": [
+        {
+          "item": "oteryn:item.tibia.i19107",
+          "count": 1
+        }
+      ],
+      "counter": {
+        "track": "oteryn:quest-progress/chosen/repenters/fire/misses",
+        "maximum": 2147483647
+      }
+    },
+    {
+      "key": "oteryn:quest-reward/chosen/repenters/fire/catch-1",
+      "quest": "oteryn:quest.authored.the_repenters_quest",
+      "npc": "oteryn:npc.ashari",
+      "keywords": [
+        "fire"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/chosen/repenters/fire/stage",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "The flames of the elemental seem to be sucked into the urn."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/index.php?curid=64475&oldid=1133999#Catching_Fire"
+      ],
+      "carried_item": "oteryn:item.tibia.i19107",
+      "creature_target": "oteryn:creature.furious_fire_elemental",
+      "corpse_target": {
+        "appearance": 8136,
+        "maximum_age_ms": 10000,
+        "advance_decay": true,
+        "percentile": [
+          0,
+          30
+        ]
+      },
+      "present": [
+        {
+          "item": "oteryn:item.tibia.i19107",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/chosen/repenters/fire/catch-2",
+      "quest": "oteryn:quest.authored.the_repenters_quest",
+      "npc": "oteryn:npc.ashari",
+      "keywords": [
+        "fire"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/chosen/repenters/fire/stage",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 3
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "The flames of the elemental seem to be sucked into the urn."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/index.php?curid=64475&oldid=1133999#Catching_Fire"
+      ],
+      "carried_item": "oteryn:item.tibia.i19107",
+      "creature_target": "oteryn:creature.furious_fire_elemental",
+      "corpse_target": {
+        "appearance": 8136,
+        "maximum_age_ms": 10000,
+        "advance_decay": true,
+        "percentile": [
+          0,
+          30
+        ]
+      },
+      "present": [
+        {
+          "item": "oteryn:item.tibia.i19107",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/chosen/repenters/fire/catch-3",
+      "quest": "oteryn:quest.authored.the_repenters_quest",
+      "npc": "oteryn:npc.ashari",
+      "keywords": [
+        "fire"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/chosen/repenters/fire/stage",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 4
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "The flames of the elemental seem to be sucked into the urn."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/index.php?curid=64475&oldid=1133999#Catching_Fire"
+      ],
+      "carried_item": "oteryn:item.tibia.i19107",
+      "creature_target": "oteryn:creature.furious_fire_elemental",
+      "corpse_target": {
+        "appearance": 8136,
+        "maximum_age_ms": 10000,
+        "advance_decay": true,
+        "percentile": [
+          0,
+          30
+        ]
+      },
+      "present": [
+        {
+          "item": "oteryn:item.tibia.i19107",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/chosen/repenters/fire/catch-4",
+      "quest": "oteryn:quest.authored.the_repenters_quest",
+      "npc": "oteryn:npc.ashari",
+      "keywords": [
+        "fire"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/chosen/repenters/fire/stage",
+          "minimum": 4,
+          "maximum": 4,
+          "set": 5
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "The flames of the elemental seem to be sucked into the urn."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/index.php?curid=64475&oldid=1133999#Catching_Fire"
+      ],
+      "carried_item": "oteryn:item.tibia.i19107",
+      "creature_target": "oteryn:creature.furious_fire_elemental",
+      "corpse_target": {
+        "appearance": 8136,
+        "maximum_age_ms": 10000,
+        "advance_decay": true,
+        "percentile": [
+          0,
+          30
+        ]
+      },
+      "present": [
+        {
+          "item": "oteryn:item.tibia.i19107",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/chosen/repenters/fire/catch-5",
+      "quest": "oteryn:quest.authored.the_repenters_quest",
+      "npc": "oteryn:npc.ashari",
+      "keywords": [
+        "fire"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/chosen/repenters/fire/stage",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 6
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i19107",
+          "count": 1
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i19149",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Finally, the urn is filled with flames. The urn is a lot hotter now but still cool enough to carry."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/index.php?curid=64475&oldid=1133999#Catching_Fire"
+      ],
+      "carried_item": "oteryn:item.tibia.i19107",
+      "creature_target": "oteryn:creature.furious_fire_elemental",
+      "corpse_target": {
+        "appearance": 8136,
+        "maximum_age_ms": 10000,
+        "advance_decay": true,
+        "percentile": [
+          0,
+          30
+        ]
+      },
+      "per_occurrence_mint": true
+    },
+    {
+      "key": "oteryn:quest-reward/chosen/repenters/bonus",
+      "quest": "oteryn:quest.authored.the_repenters_quest",
+      "npc": "oteryn:npc.ashari",
+      "keywords": [
+        "bonus"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/chosen/repenters/magic/stage",
+          "minimum": 6,
+          "maximum": 6,
+          "set": 7
+        },
+        {
+          "track": "oteryn:quest-progress/chosen/repenters/watering/stage",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 4
+        },
+        {
+          "track": "oteryn:quest-progress/chosen/repenters/mushrooms/stage",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 3
+        },
+        {
+          "track": "oteryn:quest-progress/chosen/repenters/fire/stage",
+          "minimum": 7,
+          "maximum": 7,
+          "set": 8
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": "oteryn:achievement/repenter",
+      "experience": 2000,
+      "completes": true,
+      "reply": [
+        "So you want a bonus, let's see what you did there. You helped us watering the gardens, you drove back the disease at the mines, you collected flames for our ritual.",
+        "And - perhaps the most important task in the eyes of our shaman - you cultivated wild magic for him. And all this in a single day! Thank you on behalf of our humble enclave, here is your bonus."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/The_Repenters_Quest/Spoiler#Bonus",
+        "https://tibia.fandom.com/wiki/Repenter_(Achievement)"
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/chosen/repenters/magic/accepted-at",
+          "from": {
+            "kind": "elapsed_less_than",
+            "seconds": 86400
+          },
+          "effect": {
+            "kind": "add",
+            "value": 0
+          }
+        },
+        {
+          "track": "oteryn:quest-progress/chosen/repenters/watering/accepted-at",
+          "from": {
+            "kind": "elapsed_less_than",
+            "seconds": 86400
+          },
+          "effect": {
+            "kind": "add",
+            "value": 0
+          }
+        },
+        {
+          "track": "oteryn:quest-progress/chosen/repenters/mushrooms/accepted-at",
+          "from": {
+            "kind": "elapsed_less_than",
+            "seconds": 86400
+          },
+          "effect": {
+            "kind": "add",
+            "value": 0
+          }
+        },
+        {
+          "track": "oteryn:quest-progress/chosen/repenters/fire/accepted-at",
+          "from": {
+            "kind": "elapsed_less_than",
+            "seconds": 86400
+          },
+          "effect": {
+            "kind": "add",
+            "value": 0
+          }
+        }
+      ]
+    }
+  ]
+}
