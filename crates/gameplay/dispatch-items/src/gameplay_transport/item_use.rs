@@ -5,6 +5,7 @@
 
 pub mod arbaziloth_rod;
 pub mod condition_potions;
+pub mod cues;
 pub mod drome_cube;
 pub mod from_memory;
 pub mod gourmet;
@@ -66,6 +67,7 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::{
     AdmissionRetryBudget, command_write, use_admission,
 };
 use oteryn_gameplay_items::concoctions::Concoction;
+use oteryn_gameplay_items::food_words::food_words;
 use oteryn_gameplay_items::hotkey_search::HotkeyRefusal;
 use oteryn_protocol_oteryn::world_map::MapDefinition;
 use oteryn_protocol_oteryn::world_object::UseDisposition;
@@ -331,6 +333,14 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
                 self.owner_now().get(),
             );
         }
+        cues::publish(
+            &self.states.chat,
+            runtime,
+            states,
+            actor,
+            session,
+            cues::of_drink(effect.fluid),
+        );
     }
 
     #[allow(clippy::result_unit_err)]
@@ -1178,7 +1188,7 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
             {
                 let effect = Some(Effect::Food {
                     seconds: food.regeneration_seconds,
-                    speech: None,
+                    speech: food_words(&item.definition.production_key),
                 });
                 (ItemUseKind::Food, effect, ItemUseFlaskPlan::None)
             }
@@ -1484,16 +1494,14 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
                     (effect, vintage_bonus),
                     self.owner_ms(),
                 );
-            }
-            if let Some(Effect::Food {
-                speech: Some(speech),
-                ..
-            }) = effect
-                && !states.is_dead(actor)
-            {
-                self.states
-                    .chat
-                    .publish_quest_speech(&runtime, actor, session, speech);
+                cues::publish(
+                    &self.states.chat,
+                    &runtime,
+                    &mut states,
+                    actor,
+                    session,
+                    cues::of_use(effect),
+                );
             }
             if kind == ItemUseKind::PromotionScroll {
                 self.states
@@ -2283,6 +2291,7 @@ pub fn drink_restore(fluid: u8) -> Option<ReferencePotionRestore> {
 
 pub fn drink_effect(fluid: u8, dawnport: bool) -> DrinkEffect {
     DrinkEffect {
+        fluid,
         restore: drink_restore(fluid),
         condition: match fluid {
             id if FLUIDS.drunk.contains(&id) => Some(DrinkCondition::Drunk),

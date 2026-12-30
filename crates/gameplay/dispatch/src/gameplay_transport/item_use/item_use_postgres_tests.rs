@@ -1240,7 +1240,18 @@ async fn drink_from_a_vial(
         .bind(id(130).as_slice()).bind(id(42).as_slice()).bind(id(133).as_slice()).execute(&mut *tx).await?;
     tx.commit().await?;
     let drink = |command_id| owner.use_item(actor, command(command_id), ItemKey::Instance(id(130)));
+    let session = command(8).game_session_id;
+    let now = oteryn_simulation_determinism::SemanticTimeMicros::from_micros(1);
+    owner.states.chat.admit(session, "Drinker", now);
     assert_eq!(drink(8).await.disposition, UseDisposition::Committed);
+    let said = owner.states.chat.drain(session);
+    assert!(
+        matches!(
+            said.as_slice(),
+            [oteryn_protocol_oteryn::chat::ChatLine::Local { text, .. }] if text == "Gulp."
+        ),
+        "a vial of oil: {said:?}"
+    );
     assert_eq!(harness.count("game_item_fluid_states").await?, 0);
     assert_eq!(harness.count("game_item_fluid_transitions").await?, 1);
     let quantity: i64 = sqlx::query_scalar("SELECT quantity FROM game_item_instances WHERE item_instance_id = encode($1,'hex')::uuid AND lifecycle = 1")
@@ -1249,6 +1260,7 @@ async fn drink_from_a_vial(
     // A replay of the drink returns its result; the empty vial has nothing to drink.
     assert_eq!(drink(8).await.disposition, UseDisposition::Committed);
     assert_eq!(drink(9).await.disposition, UseDisposition::NothingToUse);
+    assert!(owner.states.chat.drain(session).is_empty());
     assert_eq!(harness.count("game_item_fluid_transitions").await?, 1);
     // A second vial of life fluid (`fluids.lua` sub-type 10) pours into the empty one in one
     // command; the emptied one then fills back from it (`fluids.lua:39-48`).
