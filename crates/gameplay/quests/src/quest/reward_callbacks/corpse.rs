@@ -6,6 +6,8 @@ use serde::{Deserialize, Serialize};
 #[serde(deny_unknown_fields)]
 pub struct CorpseTarget {
     pub appearance: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub minimum_age_ms: Option<u32>,
     pub maximum_age_ms: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub transform: Option<CorpseTransform>,
@@ -34,6 +36,9 @@ impl CorpseTarget {
             .is_none_or(|[low, high]| self.advance_decay && low < high && high <= 100)
             && self.appearance > 0
             && (1..=3_600_000).contains(&self.maximum_age_ms)
+            && self
+                .minimum_age_ms
+                .is_none_or(|min| min > 0 && min < self.maximum_age_ms)
             && callback.creature_target.is_some()
             && callback.carried_item.is_some()
             && !callback.capture_creature

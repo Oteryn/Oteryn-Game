@@ -21,6 +21,7 @@ pub mod projected_barrier;
 mod selected_tool;
 mod skinning;
 mod tool_reads;
+pub(crate) mod transport;
 mod vampire_coffin;
 mod written_input;
 pub(crate) use selected_tool::SelectedQuestTool;
@@ -189,6 +190,12 @@ impl super::DurabilityRoot {
                     return Ok(Err(error));
                 }
                 if !context_is_current(&mut tx, permit, fence, context).await? {
+                    return Ok(Ok(WorldCallbackGate::StateRefused));
+                }
+                if transport::blocked(
+                    &mut tx, fence.character_id.as_bytes(), fence.runtime_scope.world_id().as_bytes(),
+                    transport::Route::Portal(&callback.key),
+                ).await? {
                     return Ok(Ok(WorldCallbackGate::StateRefused));
                 }
                 let current: Option<String> = sqlx::query_scalar(
@@ -705,6 +712,12 @@ pub(super) async fn consume(
     else {
         return Ok(false);
     };
+    if transport::blocked(
+        tx, fence.character_id.as_bytes(), fence.runtime_scope.world_id().as_bytes(),
+        transport::Route::Portal(&callback.key),
+    ).await? {
+        return Ok(false);
+    }
     if callback.effects.offering_fluid_subtype.is_some()
         && !matches!(request.cause, super::quest_state::QuestCause::Step(_))
     {

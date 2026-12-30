@@ -7397,8 +7397,8 @@
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 30,
-          "maximum": 30,
+          "minimum": 26,
+          "maximum": 35,
           "set": 30,
           "preserve": true
         }
@@ -7409,7 +7409,8 @@
       "failure_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_explorer_society/actions_findings.lua:1-90",
-        "https://tibia.fandom.com/wiki/Wrinkled_Parchment"
+        "https://tibia.fandom.com/wiki/Wrinkled_Parchment",
+        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
       ],
       "item_reward": {
         "item": "oteryn:item.tibia.i4846",
@@ -7757,10 +7758,17 @@
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 36,
-          "maximum": 36,
+          "minimum": 35,
+          "maximum": 44,
           "set": 36,
           "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/field_course",
+          "minimum": 0,
+          "maximum": 17,
+          "preserve": true,
+          "set": 0
         }
       ],
       "offerings": [],
@@ -7768,7 +7776,8 @@
       "return_on_failure": false,
       "failure_message": null,
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_explorer_society/actions_findings.lua:1-90"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_explorer_society/actions_findings.lua:1-90",
+        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
       ],
       "item_reward": {
         "item": "oteryn:item.tibia.i4844",
@@ -7815,6 +7824,13 @@
           "minimum": 2,
           "maximum": 2,
           "set": 3
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/field_course",
+          "minimum": 0,
+          "maximum": 0,
+          "preserve": true,
+          "set": 0
         }
       ],
       "offerings": [],
@@ -7920,9 +7936,10 @@
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 24,
-          "maximum": 24,
-          "set": 25
+          "minimum": 5,
+          "maximum": 26,
+          "set": 25,
+          "at_least": true
         }
       ],
       "offerings": [],
@@ -7938,7 +7955,8 @@
       "return_on_failure": false,
       "failure_message": null,
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_explorer_society/actions_botanist.lua:3-15"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_explorer_society/actions_botanist.lua:3-15",
+        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
       ],
       "requires_world_admission": true
     },
@@ -7979,9 +7997,10 @@
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 6,
-          "maximum": 6,
-          "set": 7
+          "minimum": 5,
+          "maximum": 26,
+          "set": 7,
+          "at_least": true
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/field_course",
@@ -8009,7 +8028,8 @@
       "return_on_failure": false,
       "failure_message": null,
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_explorer_society/actions_icicle.lua:3-15"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_explorer_society/actions_icicle.lua:3-15",
+        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
       ],
       "requires_world_admission": true,
       "item_reward": {
@@ -8055,9 +8075,10 @@
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 6,
-          "maximum": 6,
-          "set": 7
+          "minimum": 5,
+          "maximum": 26,
+          "set": 7,
+          "at_least": true
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/field_course",
@@ -8085,7 +8106,8 @@
       "return_on_failure": false,
       "failure_message": null,
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_explorer_society/actions_icicle.lua:3-15"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_explorer_society/actions_icicle.lua:3-15",
+        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
       ],
       "requires_world_admission": true,
       "item_reward": {
@@ -8187,9 +8209,10 @@
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 18,
-          "maximum": 18,
-          "set": 19
+          "minimum": 5,
+          "maximum": 26,
+          "set": 19,
+          "at_least": true
         }
       ],
       "offerings": [],
@@ -8205,7 +8228,8 @@
       "return_on_failure": false,
       "failure_message": null,
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_explorer_society/actions_botanist.lua:3-15"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_explorer_society/actions_botanist.lua:3-15",
+        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
       ],
       "requires_world_admission": true
     },
@@ -8245,10 +8269,17 @@
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 27,
-          "maximum": 27,
+          "minimum": 26,
+          "maximum": 35,
           "set": 27,
           "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/field_course",
+          "minimum": 0,
+          "maximum": 14,
+          "preserve": true,
+          "set": 0
         }
       ],
       "offerings": [],
@@ -8256,7 +8287,8 @@
       "return_on_failure": false,
       "failure_message": null,
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_explorer_society/actions_findings.lua:1-90"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_explorer_society/actions_findings.lua:1-90",
+        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
       ],
       "item_reward": {
         "item": "oteryn:item.tibia.i4847",
@@ -8300,8 +8332,8 @@
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 39,
-          "maximum": 39,
+          "minimum": 35,
+          "maximum": 44,
           "set": 39,
           "preserve": true
         }
@@ -8311,7 +8343,8 @@
       "return_on_failure": false,
       "failure_message": null,
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_explorer_society/actions_findings.lua:1-90"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_explorer_society/actions_findings.lua:1-90",
+        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
       ],
       "item_reward": {
         "item": "oteryn:item.tibia.i4841",
@@ -8355,8 +8388,8 @@
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 33,
-          "maximum": 33,
+          "minimum": 26,
+          "maximum": 35,
           "set": 33,
           "preserve": true
         }
@@ -8367,7 +8400,8 @@
       "failure_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_explorer_society/actions_findings.lua:1-90",
-        "https://tibia.fandom.com/wiki/Strange_Powder"
+        "https://tibia.fandom.com/wiki/Strange_Powder",
+        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
       ],
       "item_reward": {
         "item": "oteryn:item.tibia.i4838",
@@ -8655,9 +8689,10 @@
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 42,
-          "maximum": 42,
-          "set": 43
+          "minimum": 35,
+          "maximum": 44,
+          "set": 43,
+          "at_least": true
         }
       ],
       "offerings": [],
@@ -8671,7 +8706,8 @@
       "return_on_failure": false,
       "failure_message": null,
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_explorer_society/actions_tracing_paper.lua:3-13"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_explorer_society/actions_tracing_paper.lua:3-13",
+        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
       ],
       "requires_world_admission": true
     },
@@ -8774,9 +8810,10 @@
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 21,
-          "maximum": 21,
-          "set": 22
+          "minimum": 5,
+          "maximum": 26,
+          "set": 22,
+          "at_least": true
         }
       ],
       "offerings": [],
@@ -8792,7 +8829,8 @@
       "return_on_failure": false,
       "failure_message": null,
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_explorer_society/actions_botanist.lua:3-15"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_explorer_society/actions_botanist.lua:3-15",
+        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
       ],
       "requires_world_admission": true
     },

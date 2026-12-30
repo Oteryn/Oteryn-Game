@@ -435,6 +435,7 @@ impl TrackRequirement {
 pub enum ActorConditionRequirement {
     LookType(u32),
     Fire,
+    Outfit(u32),
     Drunk,
     Poison,
 }
@@ -677,6 +678,9 @@ pub struct RewardCallback {
     /// Sample the exact original fresh Ground corpse instead of a live creature.
     #[serde(default, skip_serializing_if = "is_false")]
     pub fresh_corpse: bool,
+    /// Additional original species for the same fresh-corpse action and receipt.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fresh_corpse_alternates: Vec<String>,
     pub keywords: Vec<String>,
     /// Earlier donor branches consume these words before this reward can match.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -1826,7 +1830,11 @@ pub fn reads_corpse_of(creature: &str) -> bool {
     embedded_callbacks().is_ok_and(|callbacks| {
         callbacks.iter().any(|callback| {
             (callback.fresh_corpse || callback.corpse_target.is_some())
-                && callback.creature_target.as_deref() == Some(creature)
+                && (callback.creature_target.as_deref() == Some(creature)
+                    || callback
+                        .fresh_corpse_alternates
+                        .iter()
+                        .any(|race| race == creature))
         })
     })
 }
@@ -2470,11 +2478,9 @@ fn validate_document_with_capacity(
                     || c.world_claim.is_some()
                     || c.carried_item.is_some()
                     || c.dice_outcome.is_some()
-                    || c.topic != 0
                     || c.next_topic != 0
-                    || c.keywords
-                        .iter()
-                        .any(|word| !matches!(word.as_str(), "hi" | "hello" | "hail"))
+                    || !(c.topic == 0 && c.keywords.iter().all(|word| matches!(word.as_str(), "hi" | "hello" | "hail"))
+                        || c.topic != 0 && c.keywords == ["yes"] && !c.take.is_empty() && !c.repeatable)
                     || !c.storage.iter().any(|state| {
                         state.maximum == state.minimum
                             && !state.preserve
@@ -2500,6 +2506,15 @@ fn validate_document_with_capacity(
                 .as_ref()
                 .is_some_and(|target| !target.valid(c))
             || (c.fresh_corpse && c.creature_target.is_none())
+            || (!c.fresh_corpse_alternates.is_empty()
+                && (!c.fresh_corpse
+                    || c.npc_tool_target().is_some()
+                    || c.fresh_corpse_alternates.len() > 4
+                    || c.fresh_corpse_alternates.iter().enumerate().any(|(i, race)| {
+                        !slug(race, "oteryn:creature.", b"_", 160)
+                            || Some(race) == c.creature_target.as_ref()
+                            || c.fresh_corpse_alternates[..i].contains(race)
+                    })))
             || (c.direct_corpse_use()
                 && (c.world_claim.is_some()
                     || c.corpse_target.is_some()
@@ -2631,7 +2646,8 @@ fn validate_document_with_capacity(
                 .any(|key| !slug(key, "oteryn:outfit.", b"_", 128))
             || (c.storage.is_empty() && c.state_ops.is_empty() && !c.value_only_guarded())
             || c.magic_effects.len() > 8
-            || c.magic_effects.iter().any(|cue| cue.effect_id().is_none())
+            || c.magic_effects.iter().any(|cue| !cue.valid())
+            || c.magic_effects.iter().filter(|cue| cue.damage.is_some()).count() > 1
             || c.storage.len() > super::QUESTSTATE0_RL_02
             || c.progress_requirements
                 .as_ref()

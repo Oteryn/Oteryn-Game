@@ -54,6 +54,11 @@ pub fn active_conditions(
             .chain(
                 spell_conditions
                     .outfit_at(now)
+                    .map(ActorConditionRequirement::Outfit),
+            )
+            .chain(
+                spell_conditions
+                    .outfit_at(now)
                     .map(ActorConditionRequirement::LookType),
             )
             .collect(),

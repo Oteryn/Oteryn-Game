@@ -52,6 +52,7 @@ const START: MovementLocalPosition = MovementLocalPosition {
 #[derive(Clone, Copy)]
 enum Case {
     Teleport,
+    RestrictedCargo,
     LogoutBlock,
     Expired,
     Offline,
@@ -71,6 +72,11 @@ impl crate::durability::item_use::temple_scroll::TempleLanding for Occupied {
 #[test]
 fn temple_scroll_teleports_home_and_is_consumed() -> TestResult {
     on_big_stack("temple_scroll_teleport", Case::Teleport)
+}
+
+#[test]
+fn temple_scroll_refused_with_box_of_pies_without_burning_either_item() -> TestResult {
+    on_big_stack("temple_scroll_cargo", Case::RestrictedCargo)
 }
 
 #[test]
@@ -216,6 +222,22 @@ fn scenario(name: &'static str, case: Case) -> TestResult {
         };
 
         match case {
+            Case::RestrictedCargo => {
+                use oteryn_gameplay_quests::quest::world_callbacks::{Offering, Position};
+                let cargo = Offering {
+                    position: Position { x: 7, y: 0, floor: -7 },
+                    item: "oteryn:item.tibia.i119".into(),
+                    count: 1,
+                };
+                super::quest_world_callbacks_fixtures::input_item(&owner, fence, &cargo, 219, true).await?;
+                for command_id in [1, 1, 2] {
+                    assert_ne!(use_scroll(command_id, FRESH).await, UseDisposition::Committed);
+                    assert_eq!(uses().await?, (0, 0));
+                    assert_eq!(position().await?, START);
+                    assert_eq!(item(FRESH).await?, (1, 1));
+                    assert_eq!(super::m39_bone_journey_fixtures::carried(&harness, 119).await?, 1);
+                }
+            }
             Case::Teleport => {
                 // One use burns the scroll with its use row and moves the actor home.
                 assert_eq!(use_scroll(1, FRESH).await, UseDisposition::Committed);

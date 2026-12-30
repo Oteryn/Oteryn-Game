@@ -1,5 +1,6 @@
 //! Paid routes participate in the existing item fee, travel receipt and arrival transaction.
 use super::*;
+use crate::durability::quest_world_callback::transport;
 use crate::durability::character_progression::assert_gameplay_fence;
 use crate::durability::db::begin_type2_transaction;
 use crate::durability::item_fee_burn::{FeeBurnError, FeeBurnRequest, burn_fee_in_transaction};
@@ -165,6 +166,12 @@ async fn quote(
         && !crate::durability::npc_marriage::eligible_for_honeymoon(tx, fence).await?
     {
         return Ok(Err(TravelRefusal::HoneymoonIneligible));
+    }
+    if transport::blocked(
+        tx, fence.character_id.as_bytes(), fence.runtime_scope.world_id().as_bytes(),
+        transport::Route::Service(&route.service),
+    ).await? {
+        return Ok(Err(TravelRefusal::UnavailableRoute));
     }
     let sinbeard = route.service == TRAVEL_RULES.sinbeard;
     // The quote and settlement both run under the fenced Character root lock.
