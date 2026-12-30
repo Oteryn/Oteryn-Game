@@ -524,7 +524,7 @@ async fn play(h: &Harness) -> TestResult {
             Position { y: y + 1, ..p }
         };
         relocate(&owner, &admitted, approach).await?;
-        // Retain the original stack, including the fire at the axe corpse.
+        // The axe corpse follows the fire in the retained stack. Its ordinal alone cannot bypass it.
         let tile = world.base().tile(x, y, floor).ok_or("corpse tile")?;
         let ordinal = (0..u8::try_from(tile.depths().len())?)
             .find(|&n| tile.unique(n).is_some_and(|entry| entry.unique == c.unique))
