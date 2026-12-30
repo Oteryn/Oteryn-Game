@@ -3,16 +3,6 @@ use super::*;
 
 pub(super) fn summary(panel: &ImbuePanel, selected: Option<usize>) -> String {
     let mut text = String::new();
-    if !panel.affordability_selected {
-        text.push_str(localized(
-            "Balance: not supplied by this session; affordability is checked by the server.\n",
-            "Saldo jest niedostępne w tej sesji. Serwer sprawdzi, czy masz dość złota.\n",
-        ));
-    }
-    text.push_str(localized(
-        "Protection: unavailable in this session; no protection charge.\n",
-        "Ochrona jest niedostępna w tej sesji. Nie pobieramy za nią opłaty.\n",
-    ));
     let Some(offer) = selected
         .filter(|index| *index == panel.offer)
         .and_then(|index| panel.window.as_ref()?.offers.get(index))
@@ -21,6 +11,8 @@ pub(super) fn summary(panel: &ImbuePanel, selected: Option<usize>) -> String {
             "Select an imbuement to review its apply cost and success chance.",
             "Wybierz nasycenie, aby sprawdzić koszt i szansę powodzenia.",
         ));
+        text.push('\n');
+        text.push_str(&notes(panel));
         return text;
     };
     text.push_str(&shrine_format!(
@@ -74,5 +66,23 @@ pub(super) fn summary(panel: &ImbuePanel, selected: Option<usize>) -> String {
             "Lista wymaganych materiałów jest niedostępna w tej sesji.",
         )
     });
+    text.push('\n');
+    text.push_str(&notes(panel));
+    text
+}
+
+/// What this session does not tell or sell.
+fn notes(panel: &ImbuePanel) -> String {
+    let mut text = String::new();
+    if !panel.affordability_selected {
+        text.push_str(localized(
+            "Balance: not supplied by this session; affordability is checked by the server.\n",
+            "Saldo jest niedostępne w tej sesji. Serwer sprawdzi, czy masz dość złota.\n",
+        ));
+    }
+    text.push_str(localized(
+        "Protection: unavailable in this session; no protection charge.",
+        "Ochrona jest niedostępna w tej sesji. Nie pobieramy za nią opłaty.",
+    ));
     text
 }

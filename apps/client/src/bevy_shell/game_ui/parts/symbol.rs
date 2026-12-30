@@ -70,6 +70,79 @@ pub(super) fn resolve(
     }
 }
 
+/// The picture that turns a row of a list into a tile of this side. The words move to the hover
+/// text and the tiles of the list stand beside each other. Without it the row keeps its words.
+#[derive(Component, Clone, Debug)]
+pub(in crate::bevy_shell::game_ui) struct Pictured {
+    pub picture: LocalPicture,
+    pub side: f32,
+    /// Whether the line of tiles stands in the middle of its list.
+    pub middle: bool,
+    pub hover: String,
+}
+
+pub(super) fn tiles(
+    mut commands: Commands,
+    local: Option<ResMut<LocalArt>>,
+    images: Option<ResMut<Assets<Image>>>,
+    rows: Query<(Entity, &Pictured, &Children, &ChildOf), Added<Pictured>>,
+    texts: Query<(), With<Text>>,
+    mut nodes: Query<&mut Node>,
+) {
+    let (Some(mut local), Some(mut images)) = (local, images) else {
+        return;
+    };
+    for (entity, row, children, list) in &rows {
+        let art = row.picture.art;
+        let [x, y, width, height] = row.picture.cell.unwrap_or([0, 0, art.width, art.height]);
+        let Some(image) = local.get(&mut images, art) else {
+            continue;
+        };
+        if let Ok(mut node) = nodes.get_mut(entity) {
+            node.width = px(row.side);
+            node.height = px(row.side);
+            node.min_height = Val::Auto;
+            node.padding = UiRect::ZERO;
+            node.justify_content = JustifyContent::Center;
+            node.align_items = AlignItems::Center;
+        }
+        if let Ok(mut node) = nodes.get_mut(list.parent()) {
+            node.flex_direction = FlexDirection::Row;
+            node.flex_wrap = FlexWrap::Wrap;
+            node.align_content = AlignContent::Start;
+            if row.middle {
+                node.justify_content = JustifyContent::Center;
+            }
+        }
+        for child in children {
+            if texts.contains(*child)
+                && let Ok(mut node) = nodes.get_mut(*child)
+            {
+                node.display = Display::None;
+            }
+        }
+        commands
+            .entity(entity)
+            .try_insert(HoverText(row.hover.clone()));
+        let min = UVec2::new(x, y).as_vec2();
+        let drawn = UVec2::new(width, height).as_vec2();
+        commands.spawn((
+            ImageNode {
+                rect: Some(Rect::from_corners(min, min + drawn)),
+                ..ImageNode::new(image)
+            },
+            Node {
+                width: px(drawn.x),
+                height: px(drawn.y),
+                flex_shrink: 0.,
+                ..default()
+            },
+            Pickable::IGNORE,
+            ChildOf(entity),
+        ));
+    }
+}
+
 /// A button may lose or regain its use while it is shown.
 pub(super) fn states(
     disabled: Query<(), With<InteractionDisabled>>,

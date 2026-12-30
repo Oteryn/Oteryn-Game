@@ -41,7 +41,7 @@ pub(in crate::bevy_shell::game_ui) use local::{
     LocalPicture, caption_icon, exact, icon, local_over, local_size, over,
 };
 pub(in crate::bevy_shell::game_ui) use question::{Answer, ask};
-pub(in crate::bevy_shell::game_ui) use symbol::Symbol;
+pub(in crate::bevy_shell::game_ui) use symbol::{Pictured, Symbol};
 pub(in crate::bevy_shell::game_ui) use tabs::{TabsSpec, tabs};
 pub(in crate::bevy_shell::game_ui) use tile::{Picture, Tile, picture, tile};
 
@@ -89,7 +89,12 @@ pub(super) fn install(app: &mut App) {
 fn pictures(app: &mut App) {
     app.add_systems(
         PostUpdate,
-        (local::resolve, symbol::resolve, symbol::states)
+        (
+            local::resolve,
+            symbol::resolve,
+            symbol::tiles,
+            symbol::states,
+        )
             .chain()
             .before(bevy::ui::UiSystems::Layout),
     );

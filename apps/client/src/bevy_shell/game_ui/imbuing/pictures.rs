@@ -1,6 +1,6 @@
 //! Which picture of the player's own folder stands for a state of the shrine window.
 use super::{
-    super::parts::{self, LocalPicture, Symbol},
+    super::parts::{self, LocalPicture, Pictured, Symbol},
     *,
 };
 use crate::bevy_shell::local_art::Art;
@@ -54,21 +54,19 @@ fn level(tier: u8) -> Option<LocalPicture> {
     })
 }
 
-/// The picture before the words of a slot, a tier or an imbuement, and its size.
-fn before(panel: &ImbuePanel, kind: Kind) -> Option<(LocalPicture, f32)> {
+/// The picture that stands for a slot or an imbuement.
+fn tile(panel: &ImbuePanel, kind: Kind) -> Option<LocalPicture> {
     let window = panel.window.as_ref()?;
     match kind {
         Kind::Slot(slot) => {
             let applied = window.applied.iter().find(|applied| applied.slot == slot);
-            let picture = applied.map_or(Some(EMPTY), |applied| {
+            applied.map_or(Some(EMPTY), |applied| {
                 imbuement(applied.family, applied.tier)
-            });
-            Some((picture?, 32.))
+            })
         }
-        Kind::BaseType(tier) => Some((level(tier)?, 28.)),
         Kind::Offer(index) => {
             let offer = window.offers.get(index)?;
-            Some((imbuement(offer.family, offer.tier)?, 32.))
+            imbuement(offer.family, offer.tier)
         }
         _ => None,
     }
@@ -86,8 +84,26 @@ pub(super) fn dress(
     panel: &ImbuePanel,
     (kind, label): (Kind, &str),
 ) {
-    if let Some((picture, size)) = before(panel, kind) {
-        parts::icon(commands, skins, button, picture, size);
+    if let Some(picture) = tile(panel, kind) {
+        commands.entity(button).try_insert(Pictured {
+            picture,
+            side: 66.,
+            middle: matches!(kind, Kind::Offer(_)),
+            hover: label.trim_start_matches("> ").to_owned(),
+        });
+    }
+    if let Kind::BaseType(tier) = kind
+        && let Some(picture) = level(tier)
+    {
+        // The dots stand at the left end, the name stays in the middle.
+        let dots = parts::exact(commands, skins, button, picture);
+        commands
+            .entity(dots)
+            .entry::<Node>()
+            .and_modify(|mut node| {
+                node.position_type = PositionType::Absolute;
+                node.left = px(6.);
+            });
     }
     let pictures = match kind {
         Kind::Apply => action(
@@ -127,7 +143,21 @@ pub(super) fn crosshair(commands: &mut Commands, button: Entity, drawn: Entity) 
         });
 }
 
-/// The coin after the gold balance.
+/// The arrow from the materials to the button that uses them.
+pub(super) fn arrow(commands: &mut Commands, skins: &Skins, content: Entity) {
+    let arrow = LocalPicture::whole("images/icon-arrow-rightlarge.png", 14, 25);
+    let arrow = parts::exact(commands, skins, content, arrow);
+    commands
+        .entity(arrow)
+        .entry::<Node>()
+        .and_modify(|mut node| {
+            node.position_type = PositionType::Absolute;
+            node.left = px(318.);
+            node.top = px(33.);
+        });
+}
+
+/// The coin after a price.
 pub(super) fn coin(commands: &mut Commands, skins: &Skins, balance: Entity) {
     let coin = LocalPicture::whole("images/icon-goldcoin.png", 9, 9);
     let coin = parts::icon(commands, skins, balance, coin, 9.);

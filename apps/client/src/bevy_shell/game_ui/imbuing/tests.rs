@@ -500,6 +500,7 @@ fn render_shrine_widget(
     );
 }
 
+/// The texts of the window and the hints under the pointer.
 fn shrine_widget_text(fixture: ShrineWidgetFixture) -> Vec<String> {
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, bevy::asset::AssetPlugin::default()))
@@ -512,11 +513,14 @@ fn shrine_widget_text(fixture: ShrineWidgetFixture) -> Vec<String> {
         );
     app.update();
     let world = app.world_mut();
-    world
+    let mut shown: Vec<String> = world
         .query::<&Text>()
         .iter(world)
         .map(|text| text.0.clone())
-        .collect()
+        .collect();
+    let mut hints = world.query::<&super::super::parts::HoverText>();
+    shown.extend(hints.iter(world).map(|hint| hint.0.clone()));
+    shown
 }
 
 #[test]

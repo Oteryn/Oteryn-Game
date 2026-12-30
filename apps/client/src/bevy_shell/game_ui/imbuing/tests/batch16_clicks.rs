@@ -5,6 +5,7 @@ use crate::bevy_shell::{
     game_ui::{
         item_facts::pictures_in,
         live_client_tests::{Live, batch36_layout::SCREENS},
+        parts::HoverText,
     },
 };
 use bevy::prelude::*;
@@ -328,7 +329,13 @@ fn protection_is_asked_for_slot_two_and_its_refusal_shown() -> TestResult {
             &mut live,
             "Vampirism — tier 3 — 250000 gold — 100% success — Insufficient gold (premium required)",
         )?;
-        live.shows("25 × Vampire Teeth")?;
+        live.client.wait("the name of the teeth", |app| {
+            let world = app.world_mut();
+            world
+                .query::<&HoverText>()
+                .iter(world)
+                .any(|text| text.0 == "25 × Vampire Teeth")
+        })?;
         live.client.wait("the picture of the teeth", |app| {
             let world = app.world_mut();
             world
@@ -358,11 +365,13 @@ fn the_shrine_window_has_the_sizes_of_the_original() -> TestResult {
     scenario(|| {
         for size in SCREENS {
             let mut live = open(size, &[])?;
+            live.measures("imbuing.window", 740., 392.)?;
+            live.measures("itemOrScrollPanel", 708., 93.)?;
             pick_sword(&mut live)?;
-            let window = live.measures("imbuing.window", 740., 675.)?;
-            let item = live.measures("itemOrScrollPanel", 708., 105.)?;
-            let quality = live.measures("qualityAndImbuementPanel", 708., 322.)?;
-            let action = live.measures("imbuementReqPanel", 708., 141.)?;
+            let window = live.measures("imbuing.window", 740., 506.)?;
+            let item = live.measures("itemOrScrollPanel", 708., 95.)?;
+            let quality = live.measures("qualityAndImbuementPanel", 708., 161.)?;
+            let action = live.measures("imbuementReqPanel", 708., 143.)?;
             for (upper, lower) in [(item, quality), (quality, action)] {
                 assert!((lower.min.y - upper.max.y - 10.).abs() <= 1., "{size:?}");
             }
@@ -370,8 +379,8 @@ fn the_shrine_window_has_the_sizes_of_the_original() -> TestResult {
             let gold = live.measures("gold", 104., 20.)?;
             assert!((window.max.y - gold.max.y - 16.).abs() <= 1., "{size:?}");
             for (caption, wide, high) in [
-                ("Tier 1", 144., 37.),
-                ("Tier 3", 144., 37.),
+                ("Basic", 144., 37.),
+                ("Powerful", 144., 37.),
                 ("Imbue", 128., 66.),
                 ("Clear slot…", 128., 66.),
                 ("Close", 43., 20.),

@@ -89,6 +89,7 @@ built-in look, so never test for the folder yourself.
 - `parts::exact` draws a picture that is not square in its own size; `parts::over` lets one replace a
   node that the window has built itself.
 - A button whose words become a picture: add `parts::Symbol { pictures: [usable, unusable], size, hover }`.
+- A row of a list that becomes a square tile with a picture: add `parts::Pictured { picture, side, middle, hover }`.
   With both pictures the words move to the hover text and the button takes `size`.
 - Tests: `parts::probe::install(app, folder)`, then `probe::cells(app, art)` lists the shown cells.
 

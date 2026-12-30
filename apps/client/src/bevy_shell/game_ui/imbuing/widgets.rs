@@ -1,5 +1,8 @@
 mod layout;
-use super::{super::item_facts, *};
+use super::{
+    super::{item_facts, parts::HoverText},
+    *,
+};
 use bevy::{
     input_focus::tab_navigation::TabGroup, ui::InteractionDisabled, ui_widgets::ScrollArea,
 };
@@ -38,7 +41,11 @@ pub(super) fn build(
             crate::bevy_shell::game_ui::install::dialog_frame(skins.frame.clone()),
             Node {
                 width: px(super::super::otui::IMBUING[0]),
-                height: px(super::super::otui::IMBUING[1]),
+                height: px(if panel.window.is_some() && selection.picker.is_none() {
+                    super::super::otui::IMBUING[1]
+                } else {
+                    layout::EMPTY
+                }),
                 max_width: percent(95.),
                 max_height: percent(95.),
                 padding: UiRect {
@@ -84,7 +91,7 @@ pub(super) fn build(
         ))
         .id();
     commands.entity(window).add_child(body);
-    layout::footer(commands, skins, window, panel, control);
+    let status = layout::footer(commands, skins, window, panel, control);
     if !panel.selected {
         text(
             commands,
@@ -106,11 +113,12 @@ pub(super) fn build(
             "Pick Item or Imbue a Blank Scroll",
             "Wybierz przedmiot lub nasyć pusty zwój",
         ),
-        if panel.window.is_some() && !selected_blank_scroll {
-            105.
+        if panel.window.is_some() && selection.picker.is_none() {
+            95.
         } else {
-            103.
+            93.
         },
+        [6., 6.],
     );
     for mode in [Picker::Item, Picker::Scroll] {
         layout::picker(
@@ -124,15 +132,7 @@ pub(super) fn build(
         );
     }
     if let Some(item) = selected_item {
-        let info = column(commands, top, 3);
-        text(
-            commands,
-            skins,
-            info,
-            localized("Item Information", "Informacje o przedmiocie"),
-        );
-        let line = picture_line(commands, skins, info, &item_label(item, ""));
-        item_picture(commands, line, item);
+        layout::chosen_item(commands, skins, top, item);
     }
     if let Some(mode) = selection.picker {
         let picker = layout::group(
@@ -145,6 +145,7 @@ pub(super) fn build(
                 Picker::Scroll => localized("Blank Imbuement Scroll", "Pusty zwój nasycenia"),
             },
             198.,
+            [11., 10.],
         );
         let list = column(commands, picker, 4);
         let mut available = items
@@ -205,7 +206,7 @@ pub(super) fn build(
                         ""
                     }
                 );
-                button(
+                let entry = button(
                     commands,
                     skins,
                     left,
@@ -213,6 +214,11 @@ pub(super) fn build(
                     (panel, &label),
                     !panel.pending,
                 );
+                if selection.slot == Some(slot) {
+                    commands
+                        .entity(entry)
+                        .try_insert(BorderColor::all(Color::WHITE));
+                }
             }
         }
 
@@ -226,7 +232,8 @@ pub(super) fn build(
                 "qualityAndImbuementPanel"
             },
             localized("Select Quality and Imbuement", "Wybierz poziom i nasycenie"),
-            322.,
+            161.,
+            [11., 6.],
         );
         // The levels stand in a row over the imbuements of the chosen one.
         commands
@@ -234,7 +241,7 @@ pub(super) fn build(
             .entry::<Node>()
             .and_modify(|mut node| {
                 node.flex_direction = FlexDirection::Column;
-                node.row_gap = px(5.);
+                node.row_gap = px(4.);
             });
         let tiers_row = commands
             .spawn((
@@ -250,6 +257,12 @@ pub(super) fn build(
             ))
             .id();
         let right = column(commands, quality, 1);
+        commands
+            .entity(right)
+            .entry::<Node>()
+            .and_modify(|mut node| {
+                node.row_gap = px(2.);
+            });
         let tiers: std::collections::BTreeSet<_> =
             model.offers.iter().map(|offer| offer.tier).collect();
         for tier in tiers {
@@ -260,14 +273,14 @@ pub(super) fn build(
                 control(Kind::BaseType(tier)),
                 (
                     panel,
-                    &shrine_format!(
-                        "{}Tier {tier}",
-                        "{}Poziom {tier}",
+                    &format!(
+                        "{}{}",
                         if selection.base_type == Some(tier) {
                             "> "
                         } else {
                             ""
-                        }
+                        },
+                        layout::tier_name(tier)
                     ),
                 ),
                 !panel.pending,
@@ -282,7 +295,7 @@ pub(super) fn build(
                     ""
                 }
             );
-            button(
+            let entry = button(
                 commands,
                 skins,
                 right,
@@ -290,6 +303,18 @@ pub(super) fn build(
                 (panel, &label),
                 !panel.pending,
             );
+            if selection.offer == Some(index) {
+                commands
+                    .entity(entry)
+                    .try_insert(BorderColor::all(Color::WHITE));
+            }
+        }
+        // One line about the chosen imbuement; the rest of it scrolls and stands in the hint.
+        if selection.offer.is_some() {
+            let summary = costs::summary(panel, selection.offer);
+            let line = column(commands, quality, 9);
+            text(commands, skins, line, &summary);
+            commands.entity(line).try_insert(HoverText(summary));
         }
 
         let req = layout::group(
@@ -297,35 +322,34 @@ pub(super) fn build(
             skins,
             body,
             "imbuementReqPanel",
-            localized("Requirements and cost", "Wymagania i koszt"),
-            if selection.confirmation.is_some() {
-                184.
-            } else {
-                141.
-            },
+            &layout::purpose(panel, selection),
+            143.,
+            [11., 10.],
         );
-        let requirements = column(commands, req, 6);
-        text(
-            commands,
-            skins,
-            requirements,
-            &costs::summary(panel, selection.offer),
-        );
-        // Two or three large buttons beside each other.
-        let role = if panel.affordability_selected { 8 } else { 7 };
-        let buttons = column(commands, req, role);
-        text(
-            commands,
-            skins,
-            requirements,
-            &shrine_format!(
-                "Clear cost: {} gold",
-                "Koszt usunięcia: {} szt. złota",
-                model.clear_gold
-            ),
-        );
-        if selection.offer == Some(panel.offer)
-            && let Some(offer) = model.offers.get(panel.offer)
+        let requirements = commands
+            .spawn((
+                Node {
+                    flex_grow: 1.,
+                    flex_basis: px(0.),
+                    min_width: px(0.),
+                    column_gap: px(5.),
+                    align_items: AlignItems::Start,
+                    ..default()
+                },
+                ChildOf(req),
+            ))
+            .id();
+        // Two or three large buttons beside each other, or a question.
+        let wide = panel.affordability_selected || selection.confirmation.is_some();
+        if !wide {
+            pictures::arrow(commands, skins, req);
+        }
+        let buttons = column(commands, req, if wide { 8 } else { 7 });
+        let offer = selection
+            .offer
+            .filter(|offer| *offer == panel.offer)
+            .and_then(|offer| model.offers.get(offer));
+        if let Some(offer) = offer
             && let Some(quote) = panel
                 .details
                 .as_ref()
@@ -339,22 +363,7 @@ pub(super) fn build(
         {
             if quote.recipe_available {
                 for material in &quote.materials {
-                    let line = picture_line(
-                        commands,
-                        skins,
-                        requirements,
-                        &format!(
-                            "{} × {}",
-                            material.quantity,
-                            material_name(&material.definition_key)
-                        ),
-                    );
-                    if let Some(appearance) =
-                        crate::play::PlayLink::key_definition(&material.definition_key)
-                            .and_then(crate::play::PlayLink::definition_appearance)
-                    {
-                        item_facts::picture(commands, line, appearance, 1, false);
-                    }
+                    layout::material(commands, skins, requirements, material);
                 }
             } else {
                 text(
@@ -431,10 +440,11 @@ pub(super) fn build(
                     ChildOf(buttons),
                 ))
                 .id();
+            let apply = layout::action(commands, actions);
             button(
                 commands,
                 skins,
-                actions,
+                apply,
                 control(Kind::Apply),
                 (
                     panel,
@@ -446,35 +456,47 @@ pub(super) fn build(
                 ),
                 selection.can_apply(panel),
             );
+            if let Some(offer) = offer {
+                let hover = shrine_format!("Price: {} gold", "Cena: {} szt. złota", offer.gold);
+                layout::price(commands, skins, apply, u64::from(offer.gold), hover);
+            }
             if panel.affordability_selected {
+                let protection = layout::action(commands, actions);
                 button(
                     commands,
                     skins,
-                    actions,
+                    protection,
                     control(Kind::RequestProtection),
                     (panel, localized("Request protection", "Poproś o ochronę")),
                     selection.has_apply_selection(panel) && panel.can_request_protection(),
                 );
             }
+            let clear = layout::action(commands, actions);
             button(
                 commands,
                 skins,
-                actions,
+                clear,
                 control(Kind::Clear),
                 (panel, localized("Clear slot…", "Usuń nasycenie…")),
                 selection.slot == Some(panel.slot) && panel.can_clear(),
             );
+            let hover = shrine_format!(
+                "Clear cost: {} gold",
+                "Koszt usunięcia: {} szt. złota",
+                model.clear_gold
+            );
+            layout::price(commands, skins, clear, u64::from(model.clear_gold), hover);
         }
     } else {
-        layout::blocked(commands, body, 47.);
-        layout::blocked(commands, body, 141.);
+        layout::blocked(commands, body, 49.);
+        layout::blocked(commands, body, 143.);
     }
 
     if panel.pending {
         text(
             commands,
             skins,
-            body,
+            status,
             localized(
                 "Waiting for the server…",
                 "Oczekiwanie na odpowiedź serwera…",
@@ -485,7 +507,7 @@ pub(super) fn build(
         text(
             commands,
             skins,
-            body,
+            status,
             localized("Imbuement scroll created.", "Utworzono zwój nasycenia."),
         );
     }
@@ -495,13 +517,13 @@ pub(super) fn build(
             "Select an item to imbue" | "Wybierz przedmiot do nasycenia"
         )
     {
-        text(commands, skins, body, message(feedback));
+        text(commands, skins, status, message(feedback));
     }
     if let Some(notice) = notice {
-        text(commands, skins, body, message(notice));
+        text(commands, skins, status, message(notice));
     }
     if let Some(feedback) = panel.details_feedback {
-        text(commands, skins, body, message(feedback));
+        text(commands, skins, status, message(feedback));
     }
     root
 }
@@ -546,13 +568,12 @@ pub(super) fn scroll_created(panel: &ImbuePanel, items: &[ItemEntry]) -> bool {
             })
 }
 
-fn item_picture(commands: &mut Commands, parent: Entity, item: &ItemEntry) {
+fn item_picture(commands: &mut Commands, parent: Entity, item: &ItemEntry) -> Option<Entity> {
     let appearance = Some(item.appearance_id)
         .filter(|appearance| *appearance != 0)
         .or_else(|| crate::play::PlayLink::definition_appearance(item.item_definition_ref.get()));
-    if let Some(appearance) = appearance {
-        item_facts::picture(commands, parent, appearance, item.count.get(), true);
-    }
+    appearance
+        .map(|appearance| item_facts::picture(commands, parent, appearance, item.count.get(), true))
 }
 
 pub(super) fn matches_picker(item: &ItemEntry, mode: Picker) -> bool {
@@ -629,22 +650,33 @@ fn column(commands: &mut Commands, parent: Entity, role: u32) -> Entity {
             ScrollArea,
             crate::bevy_shell::game_ui::install::RememberScroll("imbuing", role),
             Node {
+                // One slot stands where the original has it; more of them grow to the left.
+                min_width: px(if role == 0 { 132. } else { 0. }),
+                margin: if role == 0 {
+                    UiRect::left(Val::Auto)
+                } else {
+                    UiRect::ZERO
+                },
+                height: if role == 9 { px(21.) } else { Val::Auto },
                 width: match role {
-                    0 => px(288.),
                     7 => px(261.),
                     8 => px(394.),
                     _ => Val::Auto,
                 },
-                flex_grow: if matches!(role, 0 | 7 | 8) { 0. } else { 1. },
+                flex_grow: if matches!(role, 0 | 7 | 8 | 9) {
+                    0.
+                } else {
+                    1.
+                },
                 flex_shrink: 0.,
-                flex_basis: if matches!(role, 0 | 7 | 8) {
+                flex_basis: if matches!(role, 0 | 7 | 8 | 9) {
                     Val::Auto
                 } else {
                     px(0.)
                 },
-                min_width: px(0.),
                 flex_direction: FlexDirection::Column,
                 row_gap: px(4.),
+                column_gap: px(5.),
                 overflow: Overflow::scroll_y(),
                 ..default()
             },
@@ -668,32 +700,6 @@ fn text(commands: &mut Commands, skins: &Skins, parent: Entity, label: &str) {
         .id();
     commands.entity(parent).add_child(entity);
 }
-/// A text beside the picture that is added to the line next.
-fn picture_line(commands: &mut Commands, skins: &Skins, parent: Entity, label: &str) -> Entity {
-    let line = commands
-        .spawn(Node {
-            flex_direction: FlexDirection::RowReverse,
-            justify_content: JustifyContent::End,
-            column_gap: px(6.),
-            align_items: AlignItems::Center,
-            flex_shrink: 0.,
-            ..default()
-        })
-        .id();
-    let caption = commands
-        .spawn(source::text(label, source::font(skins.font.clone(), false)))
-        .try_insert((
-            TextLayout::default(),
-            Node {
-                min_width: px(0.),
-                ..default()
-            },
-        ))
-        .id();
-    commands.entity(line).add_child(caption);
-    commands.entity(parent).add_child(line);
-    line
-}
 fn button(
     commands: &mut Commands,
     skins: &Skins,
@@ -705,6 +711,7 @@ fn button(
     // The levels and the actions have a size of their own; the rest are rows of a list.
     let (width, height) = match control.kind {
         Kind::BaseType(_) => (px(144.), 37.),
+        Kind::Slot(_) => (px(288.), 24.),
         Kind::Apply | Kind::Clear | Kind::RequestProtection => (px(128.), 66.),
         _ => (percent(100.), 24.),
     };

@@ -55,6 +55,20 @@ fn slots_and_actions_show_the_pictures_of_their_state() -> TestResult {
     assert_eq!(cells(&mut app, EMPTY).len(), 1);
     assert!(cells(&mut app, IMBUE[0]).is_empty());
     assert_eq!(cells(&mut app, IMBUE[1]).len(), 1);
+    // The slots are tiles beside each other.
+    let world = app.world_mut();
+    let slots: Vec<_> = world
+        .query::<(&Control, &Node, &ChildOf)>()
+        .iter(world)
+        .filter(|(control, ..)| matches!(control.kind, Kind::Slot(_)))
+        .map(|(_, node, list)| ((node.width, node.height), list.parent()))
+        .collect();
+    assert_eq!(slots.len(), 2);
+    for (size, list) in slots {
+        assert_eq!(size, (px(66.), px(66.)));
+        let list = world.get::<Node>(list).ok_or("the list")?;
+        assert_eq!(list.flex_direction, FlexDirection::Row);
+    }
     Ok(())
 }
 
