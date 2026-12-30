@@ -1,5 +1,28 @@
 use super::*;
+use crate::bevy_shell::local_art::{Art, controls::Sign};
 use bevy::{input_focus::tab_navigation::TabGroup, ui_widgets::ScrollArea};
+/// The arrow of a page button; the pictures point to the left.
+fn page_sign(kind: Kind) -> Option<Sign> {
+    let step = matches!(kind, Kind::Previous | Kind::Next);
+    let mirrored = match kind {
+        Kind::First | Kind::Previous => false,
+        Kind::Next | Kind::Last => true,
+        _ => return None,
+    };
+    Some(if step {
+        Sign {
+            disabled: Some(Art::new("images/icon-arrow-disabled.png", 6, 9)),
+            mirrored,
+            ..Sign::new("images/icon-arrow.png", 6, 9)
+        }
+    } else {
+        Sign {
+            disabled: Some(Art::new("images/icon-arrowskip-disabled.png", 13, 9)),
+            mirrored,
+            ..Sign::new("images/icon-arrowskip.png", 13, 9)
+        }
+    })
+}
 pub(super) fn frame(commands: &mut Commands, skin: &Skins, parent: Entity) -> Entity {
     let frame = commands
         .spawn((
@@ -719,6 +742,9 @@ pub(super) fn button(
         .id();
     commands.entity(entity).add_child(text);
     commands.entity(parent).add_child(entity);
+    if let Some(sign) = page_sign(kind) {
+        commands.entity(entity).try_insert(sign);
+    }
     entity
 }
 
@@ -846,5 +872,58 @@ pub(super) fn term(s: &str) -> &str {
             "Zbyt wiele wyników. Zawęź filtry i spróbuj ponownie."
         }
         _ => s,
+    }
+}
+
+#[cfg(test)]
+mod picture_tests {
+    use super::*;
+    use crate::bevy_shell::local_art::tests::{TestResult, cells, window_app, write};
+
+    #[test]
+    fn page_buttons_show_the_arrow_of_their_state() -> TestResult {
+        let skip = page_sign(Kind::Last).ok_or("no sign")?;
+        let step = page_sign(Kind::Previous).ok_or("no sign")?;
+        assert!(skip.mirrored && !step.mirrored);
+        assert_eq!(page_sign(Kind::Own), None);
+        let off = step.disabled.ok_or("no disabled picture")?;
+        for present in [true, false] {
+            let folder = tempfile::tempdir()?;
+            if present {
+                for art in [skip.picture, step.picture, off] {
+                    write(folder.path(), art)?;
+                }
+            }
+            let (mut app, skins) = window_app(folder.path());
+            let parent = app.world_mut().spawn(Node::default()).id();
+            let action = Action {
+                generation: 1,
+                revision: 1,
+                kind: Kind::Close,
+            };
+            let mut commands = app.world_mut().commands();
+            let mut show = |kind, enabled| {
+                button(
+                    &mut commands,
+                    &skins,
+                    parent,
+                    action,
+                    kind,
+                    "<",
+                    18.,
+                    enabled,
+                )
+            };
+            let last = show(Kind::Last, true);
+            let previous = show(Kind::Previous, false);
+            app.world_mut().flush();
+            app.update();
+            app.update();
+            let count = usize::from(present);
+            assert_eq!(cells(&app, last, skip.picture).len(), count);
+            assert_eq!(cells(&app, previous, off).len(), count);
+            assert!(cells(&app, previous, step.picture).is_empty());
+        }
+        Ok(())
     }
 }
