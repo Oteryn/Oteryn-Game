@@ -1268,10 +1268,10 @@
       "next_topic": 1,
       "storage": [
         {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_astral_portals",
-          "minimum": 56,
-          "maximum": 56,
-          "set": 56,
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_spectral_stone",
+          "minimum": 55,
+          "maximum": 55,
+          "set": 55,
           "preserve": true
         },
         {
@@ -1282,7 +1282,7 @@
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 56,
+          "minimum": 55,
           "maximum": 56,
           "set": 57
         }
@@ -1453,6 +1453,56 @@
           "minimum": 3,
           "maximum": 3
         }
+      ]
+    },
+    {
+      "npc": "oteryn:npc.lurik",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 1,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_islandof_dragons",
+          "minimum": 59,
+          "maximum": 59,
+          "set": 59,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_ice_music",
+          "minimum": 62,
+          "maximum": 62,
+          "set": 62,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/calassa_quest",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_frozen_trench",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_0/the_ice_islands/questline",
+          "minimum": 44,
+          "maximum": 44
+        }
+      ],
+      "reply": [
+        "Ah, you've just come in time. An experienced explorer is just what we need here! ...",
+        "And as I heard from Berenice, you have also experience in undersea exploration. ...",
+        "Would you be willing to go on a special mission in an underwater ice cave? It's pretty risky, I know. ...",
+        "However, I think you have just what it takes! Do you agree?"
       ]
     }
   ]

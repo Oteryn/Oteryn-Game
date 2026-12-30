@@ -87,6 +87,18 @@
           "initial": 0,
           "minimum": 0,
           "maximum": 2147483647
+        },
+        {
+          "key": "oteryn:quest-progress/quest/u7_6/explorer_society/crown_backpack_due",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/quest/u7_6/explorer_society/calassa_door",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
         }
       ],
       "stages": [
@@ -2071,7 +2083,7 @@
         },
         {
           "key": "return-poetry",
-          "completes": true,
+          "completes": false,
           "trigger": {
             "kind": "npc_dialogue",
             "callback": {
@@ -2101,6 +2113,18 @@
                   "minimum": 0,
                   "maximum": 0,
                   "set": 1
+                },
+                {
+                  "track": "oteryn:quest-progress/quest/u7_6/explorer_society/calassa_door",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 1
+                },
+                {
+                  "track": "oteryn:quest-progress/quest/u7_6/explorer_society/crown_backpack_due",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 1
                 }
               ],
               "take": [
@@ -2109,20 +2133,18 @@
                   "count": 1
                 }
               ],
-              "give": {
-                "item": "oteryn:item.tibia.i9605",
-                "count": 1
-              },
+              "give": null,
               "outfit": null,
               "achievement": null,
               "reply": [
-                "You have completed the field course. Take this Crown Backpack. Captain Max can now take you to Calassa."
+                "Captain Max can now take you to Calassa. Ask me about the memory stone."
               ],
               "failure_reply": [
                 "Sorry, not possible."
               ],
               "sources": [
-                "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/angus.lua"
+                "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/angus.lua",
+                "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
               ]
             },
             "alternatives": [
@@ -2153,6 +2175,18 @@
                     "minimum": 0,
                     "maximum": 0,
                     "set": 1
+                  },
+                  {
+                    "track": "oteryn:quest-progress/quest/u7_6/explorer_society/calassa_door",
+                    "minimum": 0,
+                    "maximum": 0,
+                    "set": 1
+                  },
+                  {
+                    "track": "oteryn:quest-progress/quest/u7_6/explorer_society/crown_backpack_due",
+                    "minimum": 0,
+                    "maximum": 0,
+                    "set": 1
                   }
                 ],
                 "take": [
@@ -2161,20 +2195,18 @@
                     "count": 1
                   }
                 ],
-                "give": {
-                  "item": "oteryn:item.tibia.i9605",
-                  "count": 1
-                },
+                "give": null,
                 "outfit": null,
                 "achievement": null,
                 "reply": [
-                  "You have completed the field course. Take this Crown Backpack. Captain Max can now take you to Calassa."
+                  "Captain Max can now take you to Calassa. Ask me about the memory stone."
                 ],
                 "failure_reply": [
                   "Sorry, not possible."
                 ],
                 "sources": [
-                  "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/mortimer.lua"
+                  "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/mortimer.lua",
+                  "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
                 ]
               }
             ]

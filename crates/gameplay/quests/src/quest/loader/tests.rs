@@ -488,16 +488,18 @@ fn quest_parity_explorer_society_loads_ordered_enrollment_and_powder_report() ->
         );
         assert!(catalogue.transition(&key).is_some(), "{name}");
     }
-    let final_report = "oteryn:quest-reward/explorer-society/lurik/ice-music-report";
+    let music_report = "oteryn:quest-reward/explorer-society/lurik/ice-music-report";
     let row = callbacks
         .iter()
-        .find(|row| row.key == final_report)
+        .find(|row| row.key == music_report)
         .ok_or("missing final Explorer Society report")?;
     assert_eq!(row.take.len(), 1);
     assert_eq!(
         (row.take[0].item.as_str(), row.take[0].count),
         ("oteryn:item.tibia.i7315", 1)
     );
+    assert!(!row.completes);
+    let final_report = "oteryn:quest-reward/explorer-society/angus/astral-report";
     assert!(
         catalogue
             .transition(final_report)

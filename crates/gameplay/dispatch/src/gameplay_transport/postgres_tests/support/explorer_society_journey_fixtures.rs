@@ -44,6 +44,17 @@ const URN: Position = position(32957, 32834, -8);
 const POETRY: Position = position(32704, 31605, -14);
 const MEMORY: Position = position(33152, 31640, -11);
 const RUNES: Position = position(32754, 32559, -9);
+const QUEEN: Position = position(32260, 31866, -14);
+const MORTIMER: Position = position(32500, 31627, -7);
+const LURIK: Position = position(32318, 31134, -7);
+const BERENICE: Position = position(32359, 32812, -7);
+const DRESS: Position = position(32259, 31949, -14);
+const SOUTH: Position = position(32665, 32736, -6);
+const NORTH: Position = position(32497, 31622, -6);
+const LOGBOOK: Position = position(31937, 32771, -13);
+const DRAGON: Position = position(32321, 31455, -9);
+const MUSIC: Position = position(32078, 31217, -7);
+const TRENCH: Position = position(32358, 31393, -12);
 const RACE: &str = "oteryn:creature.purple_butterfly";
 const ITEMS: [u16; 10] = [4834, 4837, 4844, 4845, 4847, 4863, 4864, 4867, 4868, 4872];
 
@@ -58,7 +69,8 @@ pub(super) fn world(
     let east = CALASSA_APPROACHES[1];
     let mut patches = [
         ANGUS, UZGOD, MAX, dive, BROOCH, ICE, SECOND_ICE, BUTTERFLY, BELLS, URN, POETRY, MEMORY,
-        RUNES,
+        RUNES, QUEEN, MORTIMER, LURIK, BERENICE, DRESS, SOUTH, NORTH, LOGBOOK, DRAGON, MUSIC,
+        TRENCH,
     ]
     .map(|p| (p.x - 3, p.y - 3, p.x + 3, p.y + 3, p.floor))
     .to_vec();
@@ -89,6 +101,10 @@ fn placements(content: &Path) -> TestResult<NpcPlacementTable> {
     )?)?;
     let expected = [
         ("oteryn:npc.angus", ANGUS),
+        ("oteryn:npc.the_queen_of_the_banshees", QUEEN),
+        ("oteryn:npc.lurik", LURIK),
+        ("oteryn:npc.berenice", BERENICE),
+        ("oteryn:npc.mortimer", MORTIMER),
         ("oteryn:npc.uzgod", UZGOD),
         ("oteryn:npc.captain_max", MAX),
     ];
@@ -287,7 +303,15 @@ fn map_object(
             y: at.y,
             floor: at.floor,
         },
-        if at == SECOND_ICE { 3 } else { 1 },
+        if at == MUSIC {
+            2
+        } else if at == SOUTH || at == NORTH {
+            0
+        } else if at == SECOND_ICE {
+            3
+        } else {
+            1
+        },
     )
     .ok_or("source object ordinal")?;
     let mut placement = map.overlay.base().digest().to_vec();
@@ -1005,7 +1029,7 @@ pub(super) async fn exercise(
         talk(owner, session, angus, "elven book").await?,
         NpcIntentDisposition::Ok
     );
-    state(h, 20, Some((poetry, 38)), &[4872, 9605]).await?;
+    state(h, 20, Some((poetry, 38)), &[4872]).await?;
     // Each wire helper closes its socket after reading the result. A newly
     // served connection replays the exact command before a new submission.
     let replay = wire(
@@ -1024,17 +1048,16 @@ pub(super) async fn exercise(
         talk(owner, session, angus, "elven book").await?,
         NpcIntentDisposition::Rejected
     );
-    state(h, 20, Some((poetry, 38)), &[4872, 9605]).await?;
+    state(h, 20, Some((poetry, 38)), &[4872]).await?;
     let completions: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM game_character_quest_receipts WHERE quest_key=$1 AND completes",
     )
     .bind(QUEST)
     .fetch_one(&h.pool)
     .await?;
-    assert_eq!(completions, 1);
-    assert_journal(owner, session).await?;
+    assert_eq!(completions, 0);
 
-    // Fund the fare independently of the quest. Only the terminal course
+    // Fund the fare independently of the quest. The field course
     // receipt supplies the route's admission fact.
     let mut funding = 90002;
     super::qengine_voucher_stories_fixtures::mint(owner, session, 3035, 2, &mut funding).await?;
@@ -1053,14 +1076,14 @@ pub(super) async fn exercise(
         .position();
     assert_eq!(arrived, local(CALASSA));
     dive_at_calassa(owner, session, h).await?;
-    state(h, 20, Some((poetry, 38)), &[4872, 9605]).await?;
+    state(h, 20, Some((poetry, 38)), &[4872]).await?;
 
     relocate(owner, session, angus_side).await?;
     assert_eq!(
         conversation(owner, session, angus, &["hi", "memory stone", "yes"]).await?,
         NpcIntentDisposition::Ok
     );
-    state(h, 20, Some(("the_memory_stone", 39)), &[4872, 9605]).await?;
+    state(h, 20, Some(("the_memory_stone", 39)), &[4872]).await?;
     relocate(owner, session, position(33150, 31640, -11)).await?;
     door(owner, session, position(33151, 31640, -11)).await?;
     assert_eq!(
@@ -1155,5 +1178,116 @@ pub(super) async fn exercise(
         conversation(owner, session, angus, &["hi", "mission", "yes"]).await?,
         NpcIntentDisposition::Ok
     );
-    state(h, 20, Some(("the_ectoplasm", 47)), &[4872, 9605]).await
+    state(h, 20, Some(("the_ectoplasm", 47)), &[4872]).await?;
+    let queen = npc(owner, "oteryn:npc.the_queen_of_the_banshees").await?;
+    let mortimer = npc(owner, "oteryn:npc.mortimer").await?;
+    let lurik = npc(owner, "oteryn:npc.lurik").await?;
+    let berenice = npc(owner, "oteryn:npc.berenice").await?;
+    macro_rules! speak {
+        ($target:expr,$at:expr,$($word:literal),+) => {{
+            relocate(owner,session,$at).await?;
+            assert_eq!(conversation(owner,session,$target,&["hi",$($word),+]).await?,NpcIntentDisposition::Ok);
+        }}
+    }
+    speak!(angus, angus_side, "mission", "yes");
+    speak!(queen, position(32260, 31865, -14), "spectral dress");
+    relocate(owner, session, position(32258, 31950, -14)).await?;
+    assert_eq!(
+        map_use(owner, session, DRESS).await?,
+        UseDisposition::Committed
+    );
+    speak!(angus, angus_side, "mission", "yes");
+    speak!(angus, angus_side, "mission");
+    speak!(
+        mortimer,
+        position(32500, 31626, -7),
+        "latest research reports"
+    );
+    speak!(angus, angus_side, "mission", "yes");
+    for (carving, approach) in [
+        (SOUTH, position(32665, 32735, -6)),
+        (NORTH, position(32497, 31623, -6)),
+    ] {
+        relocate(owner, session, approach).await?;
+        tool_use(owner, session, 4840, Some(carving)).await?;
+    }
+    relocate(owner, session, angus_side).await?;
+    assert_ne!(
+        talk(owner, session, angus, "mission").await?,
+        NpcIntentDisposition::Ok
+    );
+    assert_eq!(super::m39_bone_journey_fixtures::carried(h, 9605).await?, 0);
+    relocate(owner, session, position(31938, 32770, -13)).await?;
+    assert_eq!(
+        map_use(owner, session, LOGBOOK).await?,
+        UseDisposition::Committed
+    );
+    speak!(berenice, position(32359, 32811, -7), "calassa", "yes");
+    // Ice Islands is an external prerequisite. Nothing in the Society line is seeded.
+    super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
+        h,
+        owner,
+        session,
+        &[(
+            "oteryn:quest-progress/quest/u8_0/the_ice_islands/questline".into(),
+            44,
+        )],
+        224,
+    )
+    .await?;
+    owner
+        .refresh_quest_session(session.game_session_id, false)
+        .await;
+    let north_base = position(32318, 31133, -7);
+    speak!(lurik, north_base, "mission", "yes");
+    relocate(owner, session, position(32321, 31454, -9)).await?;
+    assert_eq!(
+        map_use(owner, session, DRAGON).await?,
+        UseDisposition::Committed
+    );
+    speak!(lurik, north_base, "mission");
+    speak!(lurik, north_base, "mission");
+    relocate(owner, session, position(32079, 31217, -7)).await?;
+    tool_use(owner, session, 7242, Some(MUSIC)).await?;
+    speak!(lurik, north_base, "mission");
+    speak!(lurik, north_base, "mission", "yes");
+    let trench = format!("{TRACK}the_frozen_trench");
+    assert_eq!(
+        super::m39_bone_journey_fixtures::stage(h, &trench).await?,
+        Some(1)
+    );
+    relocate(owner, session, position(32358, 31394, -12)).await?;
+    step(owner, session, StepDirection::North, TRENCH).await?;
+    assert_eq!(
+        super::m39_bone_journey_fixtures::stage(h, &trench).await?,
+        Some(2)
+    );
+    let report = session.continuity.next_command_id + 1;
+    speak!(lurik, north_base, "mission");
+    let replay = wire(owner, session, report, 7, talk_payload(lurik, "mission")?).await?;
+    assert_eq!(
+        decode_npc_intent_result(&replay).map_err(debug)?,
+        NpcIntentDisposition::Ok
+    );
+    let badges:i64=sqlx::query_scalar("SELECT count(*) FROM game_account_achievements WHERE achievement_key='oteryn:achievement/sea_scout'").fetch_one(&h.pool).await?;
+    assert_eq!(badges, 1);
+    let finish = session.continuity.next_command_id + 1;
+    speak!(angus, angus_side, "mission");
+    let replay = wire(owner, session, finish, 7, talk_payload(angus, "mission")?).await?;
+    assert_eq!(
+        decode_npc_intent_result(&replay).map_err(debug)?,
+        NpcIntentDisposition::Ok
+    );
+    state(h, 20, Some(("the_astral_portals", 56)), &[4872, 9605]).await?;
+    assert_eq!(super::m39_bone_journey_fixtures::carried(h, 5021).await?, 6);
+    let completions: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM game_character_quest_receipts WHERE quest_key=$1 AND completes",
+    )
+    .bind(QUEST)
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!(completions, 1);
+    assert_journal(owner, session).await?;
+
+    Ok(())
 }
