@@ -158,6 +158,9 @@ fn scenario_case(
         classic_native,
         Some(
             "q6-stealth-ring"
+                | "double-hero-journey"
+                | "q3-lone-medusa"
+                | "elephant-tusk-journey"
                 | "q6-studded-legs"
                 | "q6-studded-shield"
                 | "q7-troll-cave"
@@ -2947,6 +2950,8 @@ fn scenario_case(
             )
             || name.contains("l6-beggar-")
             || name.contains("l1-yalaharian")
+            // The outfit program reads the latched activation inside its transaction.
+            || name.starts_with("engoutfit-source")
             || name == "npcfix-m38-mistrock"
             || name == "qengine-rewards-m01a-sven"
             || name == super::super::qd_world_fixtures::AHMET
