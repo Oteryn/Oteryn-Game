@@ -1,6 +1,7 @@
 //! Core part of `gameplay_transport::kill_reward::boss_reward_contribution`, moved unchanged from `oteryn-gameplay-dispatch`.
 
 use super::*;
+pub mod phase_hits;
 use crate::durability::boss_encounter::reward_chest::BOSS_REWARD_CONTRIBUTORS_MAX;
 use oteryn_gameplay_encounter_rules::boss::normalized_contribution_scores;
 use oteryn_gameplay_encounters::bosses::reward_chest::RewardParticipation;
@@ -42,6 +43,7 @@ pub struct Fight {
 #[derive(Debug, Default)]
 pub struct BossContributions {
     fights: Vec<Fight>,
+    phase_hits: Vec<phase_hits::PhaseHit>,
 }
 
 pub fn reward_boss(runtime: &ChannelRuntimeV1, boss: ExactActorRef) -> bool {
@@ -298,6 +300,7 @@ impl KillSettlementQueue {
         actor: ExactActorRef,
         session: GameSessionId,
     ) {
+        self.capture_phase_hit(runtime, boss, actor, session);
         if let Some(participant) = self
             .state()
             .boss_contributions

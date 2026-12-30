@@ -210,7 +210,7 @@ impl HotCuisineProgram {
         let mut last = [None; FACTS.recipe_count];
         for (index, recipe) in self.recipes.iter().enumerate() {
             let timestamp = input.tracks.get(&recipe.last_track).copied().unwrap_or(-1);
-            if timestamp != -1 {
+            if !matches!(timestamp, -1 | 0) {
                 last[index] = Some(
                     decode(timestamp)
                         .filter(|date| date.is_valid())
@@ -257,10 +257,16 @@ impl HotCuisineProgram {
         {
             return Err(NpcRuleError::Invalid("Hot Cuisine snapshot".into()));
         }
+        // Native bounds can exclude the source's absent sentinel. The temporary
+        // confirmation document must accept that initial value when revalidated.
+        // Preserve the original observation for the equality guards and receipt.
+        let mut document = generic.document.clone();
+        for track in &mut document.tracks {
+            track.min = track.min.min(track.initial);
+        }
         let mut observed = BTreeMap::new();
         let mut read = |key: &str| -> Result<i64, NpcRuleError> {
-            let definition = generic
-                .document
+            let definition = document
                 .tracks
                 .iter()
                 .find(|track| track.key == key)
@@ -276,7 +282,7 @@ impl HotCuisineProgram {
         let bonus_year = read(&self.bonus_year_track)?;
         let bonus_used = read(&recipe.bonus_used_track)? > 0;
         let last_date = calendar.last[usize::from(recipe.index - 1)];
-        if (last_timestamp == -1) != last_date.is_none() {
+        if matches!(last_timestamp, -1 | 0) != last_date.is_none() {
             return Err(NpcRuleError::Invalid(
                 "Hot Cuisine timestamp/date mismatch".into(),
             ));
@@ -369,7 +375,6 @@ impl HotCuisineProgram {
                 maximum: None,
             })
             .collect();
-        let mut document = generic.document.clone();
         let mut selected = native_rule(recipe, guards.clone());
         if permitted {
             selected.guards.extend(inventory_guards);

@@ -1,5 +1,8 @@
 //! Credited World progress. Persistence, current authority and native source eligibility
 //! stay with the existing World-event owner and its consumers.
+pub mod feedback;
+mod opening;
+
 type Key = &'static str;
 crate::content_constants! {
     "../../../../content/encounters/world-changes/counter-goals.json",
@@ -249,7 +252,8 @@ impl CounterState {
             || self.occurrence_generation == 0
             || self.revision == 0
             || (self.deadline_ms.is_some()
-                != ((kind == CounterKind::MagesTower && self.stage == 3)
+                != ((kind == CounterKind::MagesTower
+                    && (self.stage == 3 || (self.stage == 4 && self.deadline_ms.is_some())))
                     || (kind == CounterKind::TheirMastersVoice && self.counts[0] > 0)))
         {
             return Err(CounterError::InvalidState);
@@ -318,6 +322,9 @@ impl CounterState {
         now_ms: u64,
     ) -> Result<Self, CounterError> {
         self.validate(kind)?;
+        if kind == CounterKind::MagesTower && self.stage == 4 {
+            return Err(CounterError::InvalidCredit);
+        }
         if kind == CounterKind::TheirMastersVoice
             && self.deadline_ms.is_some_and(|deadline| now_ms >= deadline)
         {
@@ -511,7 +518,7 @@ impl CounterState {
         if kind == CounterKind::MagesTower
             && next.deadline_ms.is_some_and(|deadline| now_ms >= deadline)
         {
-            next.stage = 4;
+            next.stage = if self.stage == 4 { 1 } else { 4 };
             next.deadline_ms = None;
         }
         self.finish(next, kind)
@@ -623,6 +630,7 @@ impl CounterState {
                 }
             }
             CounterKind::MagesTower if next.stage == 4 => {
+                next.deadline_ms = None;
                 next.stage = 1;
             }
             CounterKind::FireEarth => {

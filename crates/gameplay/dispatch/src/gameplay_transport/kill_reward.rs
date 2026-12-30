@@ -71,6 +71,7 @@ mod list_experience;
 mod list_kill;
 pub(super) mod loot_notice;
 mod orc_sam_backpack;
+mod phase_speech;
 #[cfg(test)]
 pub(super) use boss_reward_settlement::personal_death_id;
 
@@ -950,8 +951,10 @@ impl DurableKillSettle<'_, '_, '_, '_> {
             }
             if let Some((epoch, event)) = &entry.world_change {
                 match admission.root.credit_world_change_event(admission.character, admission.holder, scope, generation, *epoch, event.clone()).await {
-                Ok(crate::durability::world_event::changes::counters::CreditOutcome::Applied { .. } |
-                   crate::durability::world_event::changes::counters::CreditOutcome::AlreadyApplied) => {},
+                Ok(crate::durability::world_event::changes::counters::CreditOutcome::Applied { phase_changed }) => {
+                    admission.announce_phase_credit(&event.credits, phase_changed).await;
+                },
+                Ok(crate::durability::world_event::changes::counters::CreditOutcome::AlreadyApplied) => {},
                 Ok(crate::durability::world_event::changes::counters::CreditOutcome::Refused) => {
                     operator_event("world_change_credit_refused reason=stale_source_or_cycle");
                 },

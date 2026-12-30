@@ -93,16 +93,16 @@ async fn play(h: &Harness, name: &str, first: &str, last: &str) -> TestResult {
     };
     let (world, start) = if name == mummy::KEY {
         tomb(native)?
+    } else if name == "mages_tower" {
+        let entry = find(first)?;
+        (
+            super::tower_access::world(native, entry, find(last)?)?,
+            landing(find(last)?)?,
+        )
     } else {
         let (a, b) = (find(first)?, find(last)?);
         let start = east(at(a)?);
-        // callback-routes.json:58-59 and quest_callbacks.rs:1047-1052 bind
-        // the exit to ordinal 2. world_cells gives secondary markers ordinal 1.
-        let (a, b, ordinal) = if name == "mages_tower" {
-            (b, a, 2)
-        } else {
-            (a, b, 1)
-        };
+        let ordinal = 1;
         let (p, q) = (at(a)?, at(b)?);
         let mut extra = vec![east(q), east(east(q))];
         extra.extend(b.teleport);
@@ -379,6 +379,17 @@ async fn visit(
     p: &mut AdmittedSession,
     c: &Callback,
 ) -> TestResult {
+    if c.quest == "oteryn:quest.the_mages_tower_world_change" {
+        let at = at(c)?;
+        seat(o, p, Position { y: at.y + 1, ..at }).await?;
+        return step(
+            o,
+            p,
+            p.continuity.next_command_id,
+            oteryn_protocol_oteryn::world_spatial::StepDirection::North,
+        )
+        .await;
+    }
     seat(o, p, east(at(c)?)).await?;
     step(o, p, p.continuity.next_command_id, West).await
 }
@@ -790,6 +801,9 @@ async fn tower(
     let kind = CounterKind::MagesTower;
     let energized = "oteryn:creature.energized_raging_mage";
     let raging = "oteryn:creature.raging_mage";
+    visit(o, p, a).await?;
+    position(o, p, landing(b)?).await?;
+    super::tower_access::earn(h, o, p).await?;
     // Both directions are available before conversion. The exit remains
     // ungated afterwards (world_callbacks_tests.rs:1974-2031).
     visit(o, p, a).await?;
@@ -857,9 +871,26 @@ async fn tower(
     assert_eq!(u64::try_from(personal)?, MAGES_TOWER_WORLD_KILLS);
     visit(o, p, b).await?;
     position(o, p, landing(b)?).await?;
+    let balance = || async {
+        sqlx::query_scalar::<_, i64>(
+            "SELECT counter::bigint FROM game_world_change_personal_counters WHERE change_key=$1",
+        )
+        .bind(kind.key())
+        .fetch_one(&h.pool)
+        .await
+    };
+    super::tower_access::strike(o, p, raging, 4001).await?;
+    assert_eq!(balance().await?, personal);
+    let session = p.game_session_id;
+    o.states.chat.admit(session, "Climber", o.owner_now());
     death(o, p, energized, 3001).await?;
     let converted = counter(h, kind).await?;
     assert_eq!((converted.stage, converted.counts[0]), (2, 0));
+    assert_eq!(balance().await?, personal);
+    for command in [4002, 4003] {
+        super::tower_access::strike(o, p, raging, command).await?;
+        assert_eq!(balance().await?, 0);
+    }
     death(o, p, raging, 3002).await?;
     let final_state = counter(h, kind).await?;
     assert_eq!(final_state.stage, 3);
@@ -868,7 +899,40 @@ async fn tower(
     assert_eq!(counter(h, kind).await?.deadline_ms, final_state.deadline_ms);
     assert_eq!(earned(h, MAGESLAYER).await?, 1);
     visit(o, p, b).await?;
-    position(o, p, landing(b)?).await
+    position(o, p, landing(b)?).await?;
+    let messages = o.states.chat.drain(session);
+    for expected in [
+        "GNAAAAAHRRRG!! WHAT? WHAT DID YOU DO TO ME!! I... I feel the energies crawling away... from me... DIE!!!!",
+        "I WILL RETURN!! My death will just be a door to await my homecoming, my physical hull will be... my... argh...",
+    ] {
+        assert_eq!(messages.iter().filter(|line| matches!(line, oteryn_protocol_oteryn::chat::ChatLine::Private { speaker_name, text } if speaker_name == "Game" && text == expected)).count(), 1, "{messages:?}");
+    }
+    // Publish a future save so this test never races a short random delay.
+    sqlx::raw_sql(
+        "CREATE FUNCTION next_save_clock() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN
+          NEW.activated_at = game_server_save_at(game_server_save_day(clock_timestamp(),false)+1);
+          NEW.reset_month = to_char(NEW.activated_at AT TIME ZONE 'Europe/Berlin','YYYY-MM');
+          RETURN NEW;
+        END $$;
+        CREATE TRIGGER next_save_clock BEFORE INSERT ON game_world_reset_epochs
+        FOR EACH ROW EXECUTE FUNCTION next_save_clock()",
+    )
+    .execute(&h.pool)
+    .await?;
+    o.reset_epoch += 1;
+    super::world_journey_day::publish(h, p.world_id, o.reset_epoch).await?;
+    let pending = counter(h, kind).await?;
+    assert_eq!(pending.stage, 4);
+    let opens = pending.deadline_ms.ok_or("missing daily opening")?;
+    assert_eq!(pending.tick(kind, opens - 1).map_err(debug)?.stage, 4);
+    assert_eq!(pending.tick(kind, opens).map_err(debug)?.stage, 1);
+    for _ in 0..2 {
+        visit(o, p, a).await?;
+        position(o, p, landing(b)?).await?;
+        assert_eq!(counter(h, kind).await?, pending);
+    }
+    Ok(())
 }
 
 // Build the immutable stacks using the same ordinals as map/facts/world_change_phases.rs:72-154.
