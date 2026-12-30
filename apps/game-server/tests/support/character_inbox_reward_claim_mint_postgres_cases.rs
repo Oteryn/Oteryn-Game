@@ -779,6 +779,7 @@ pub(super) async fn incomplete_proof(
             server_build_id: crate::durability::character_authority::SERVER_BUILD_ID,
         },
         OneItemRewardClaimMintV1 {
+            belt: false,
             after: None,
             destination: None,
             before_semantically_absent: true,

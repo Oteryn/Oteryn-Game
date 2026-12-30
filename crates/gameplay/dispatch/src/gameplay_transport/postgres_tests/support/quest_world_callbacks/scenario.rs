@@ -124,6 +124,7 @@ pub(crate) fn premium_crop_scenario(
 )]
 pub(crate) fn museum_lever_scenario(trigger: Position, play: CustomCase) -> TestResult {
     let case = NpcCase {
+        crop: None,
         play,
         level: Some(100),
         premium: true,
