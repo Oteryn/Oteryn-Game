@@ -216,6 +216,7 @@ fn white_raven_ghostlands_slice() -> TestResult {
             assert_eq!(j.talk(costello, &["hi", "diary", "yes"]).await?, Rejected);
             assert_eq!(j.inventory().await?, reward);
             assert_eq!(j.claim_keys().await?, claims);
+            j.check_monks_pack(true).await?;
             j.assert_completed_log_on_wire().await
         },
     )

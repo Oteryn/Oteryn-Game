@@ -223,6 +223,7 @@ async fn assert_journal(
 }
 
 async fn assert_completed(j: &Journey<'_, '_, '_>) -> TestResult {
+    j.check_monks_pack(true).await?;
     assert_journal(
         j,
         true,
