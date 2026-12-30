@@ -1,5 +1,5 @@
 {
-  "source": "creature_reward.rs:231-237,791-851,880-943,986-1040,1058-1071,1119-1124,1144-1156; Canary 47dfd51f monster.lua equipmentBags, constants.lua:8-10; Crystal items.xml",
+  "source": "creature_reward.rs:231-237,791-851,880-943,986-1040,1058-1071,1119-1124,1144-1156; Canary 47dfd51f monster.lua equipmentBags, constants.lua:8-10; Crystal items.xml, Crystal 201189f8 data-global/monster/bosses/pythius_the_rotten.lua:23,45,80",
   "source_plain_corpses": [
     [
       "oteryn:creature.aspect_of_power",
@@ -116,6 +116,10 @@
     [
       "oteryn:creature.heoni",
       "oteryn:item.tibia.i11590"
+    ],
+    [
+      "oteryn:creature.pythius_the_rotten",
+      "oteryn:item.tibia.i7349"
     ],
     [
       "oteryn:creature.the_collector",

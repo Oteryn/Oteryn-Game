@@ -802,7 +802,7 @@ struct Catalogue<'a> {
     #[serde(borrow)]
     isle_plain_corpses: [(&'a str, &'a str); 6],
     #[serde(borrow)]
-    private_reward_plain_corpses: [(&'a str, &'a str); 3],
+    private_reward_plain_corpses: [(&'a str, &'a str); 4],
     #[serde(borrow)]
     equipment_bags: [&'a str; 3],
     #[serde(borrow)]
@@ -968,7 +968,7 @@ fn crystal_plain_body_id(key: &str) -> Option<u32> {
 }
 
 // These reward bosses mint a verified plain Ground body. Their loot is separate.
-static PRIVATE_REWARD_PLAIN_CORPSES: std::sync::LazyLock<[(&'static str, &'static str); 3]> =
+static PRIVATE_REWARD_PLAIN_CORPSES: std::sync::LazyLock<[(&'static str, &'static str); 4]> =
     std::sync::LazyLock::new(|| DATA.private_reward_plain_corpses);
 
 fn source_plain_corpse_pair(creature: &str, corpse: &SectionRef, private_reward: bool) -> bool {
