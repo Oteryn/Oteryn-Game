@@ -112,8 +112,7 @@ async fn exercise(h: &Harness) -> TestResult {
 fn dreamer_physical_board_replay() -> TestResult {
     use super::kill_reward_e2e_fixtures::scenario_thread;
     scenario_thread::run_async_with_stack(scenario_thread::LARGE_STACK_BYTES, async |admin| {
-        let harness =
-            Harness::create_quest_reward(admin, "dreamer_board", false).await?;
+        let harness = Harness::create_appearance(admin, "dreamer_board").await?;
         scenario_thread::with_fixture(harness, async |h| exercise_journey(h, false, true).await)
             .await
     })
@@ -279,6 +278,12 @@ async fn exercise_journey(h: &Harness, fail_exit_fence: bool, board_replay: bool
     )
     .ok_or("journey capabilities")?;
     deps.initialize(&owner).await;
+    super::qengine_outfit_stories_fixtures::seed_production_progression_context(
+        h,
+        &owner,
+        admitted.game_session_id,
+    )
+    .await?;
     owner.admit_progression_session(&mut admitted).await;
     owner.admit_quest_session(&admitted).await;
     // As a real first login does: without its track the logout saves no final position, and the
@@ -928,6 +933,14 @@ impl Journey<'_, '_, '_> {
                     z: i32::from(current.floor),
                 };
                 // Travel between the colour controls without pressing another switch.
+                // Approach offerings from a free neighbour, keeping the board intact.
+                if current.floor == 14
+                    && TOKENS
+                        .iter()
+                        .any(|&(x, y, _)| (i32::from(x), i32::from(y)) == next)
+                {
+                    continue;
+                }
                 let colour_switch = current.floor == 9
                     && ((next.0 == 32816 && (32334..=32339).contains(&next.1))
                         || (next.1 == 32332 && (32818..=32823).contains(&next.0)));

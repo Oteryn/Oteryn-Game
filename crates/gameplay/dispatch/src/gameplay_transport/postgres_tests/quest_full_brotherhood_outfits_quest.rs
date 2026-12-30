@@ -743,6 +743,14 @@ impl Parent<'_, '_, '_> {
                     z: i32::from(current.floor),
                 };
                 // Travel between the colour controls without pressing another switch.
+                // Approach offerings from a free neighbour, keeping the board intact.
+                if current.floor == 14
+                    && TOKENS
+                        .iter()
+                        .any(|&(x, y, _)| (i32::from(x), i32::from(y)) == next)
+                {
+                    continue;
+                }
                 let colour_switch = current.floor == 9
                     && ((next.0 == 32816 && (32334..=32339).contains(&next.1))
                         || (next.1 == 32332 && (32818..=32823).contains(&next.0)));
