@@ -2432,7 +2432,8 @@ pub(super) async fn exercise(
         }
     }
     let mut checked_stale = false;
-    let mut earned_base = false;
+    // A Premium base is already wearable. Its addon claims must not mint it again.
+    let mut earned_base = family == "druid";
     let mut qualified_keys = std::collections::BTreeSet::new();
     let mut qualified_masks = BTreeMap::<String, u8>::new();
     let mut bags = Vec::new();
@@ -3048,10 +3049,14 @@ pub(super) async fn exercise(
             .bind(key)
             .fetch_one(&h.pool)
             .await?;
-            assert_eq!(
-                earned, 1,
-                "source achievement rides the same committed reward"
-            );
+            if family == "druid" && steps[step_index].0 == "body" {
+                assert_eq!(earned, 0, "the hat is still missing");
+            } else {
+                assert_eq!(
+                    earned, 1,
+                    "source achievement rides the same committed reward"
+                );
+            }
         }
         let full_outfit_award = match family {
             "festive" => Some("oteryn:achievement/reason_to_celebrate"),
@@ -3314,7 +3319,10 @@ pub(super) async fn exercise(
         tx.rollback().await?;
     }
     let root: (i64,i64) = sqlx::query_as("SELECT (SELECT count(*) FROM game_account_appearance_unlocks WHERE unlock_key LIKE $1),(SELECT count(*) FROM game_account_appearance_unlock_receipts WHERE unlock_key LIKE $1)").bind(format!("oteryn:outfit.{outfit_family}/quest-grant/%")).fetch_one(&h.pool).await?;
-    let facts = if family == "hunter" {
+    let facts = if family == "druid" {
+        assert_eq!(expected_addons, 3);
+        2
+    } else if family == "hunter" {
         6
     } else if family == "mage" {
         3
@@ -3333,7 +3341,7 @@ pub(super) async fn exercise(
     assert_eq!(
         root,
         (facts, facts),
-        "one base plus exactly the source-earned immutable addon facts"
+        "exactly the source-earned base and addon facts"
     );
     if family == "citizen-rook" {
         let value:i64=sqlx::query_scalar("SELECT value FROM game_character_quest_tracks WHERE track_key='oteryn:quest-progress/outfit_quest/ref' AND quest_key='oteryn:quest.outfit_and_addon_quests'").fetch_one(&h.pool).await?;

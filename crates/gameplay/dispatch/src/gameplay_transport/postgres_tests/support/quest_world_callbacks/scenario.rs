@@ -1626,7 +1626,7 @@ fn scenario_case(
             Harness::create_quest_reward(
                 admin,
                 "quest_rewards",
-                !name.ends_with("pirate") && !name.contains("-male-"),
+                name != "qengine-rewards-l7-druid-story" && !name.ends_with("pirate") && !name.contains("-male-"),
             )
             .await
         } else {
