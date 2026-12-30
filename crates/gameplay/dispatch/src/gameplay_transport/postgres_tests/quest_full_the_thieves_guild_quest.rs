@@ -561,7 +561,11 @@ async fn route(h: &Harness, uniform: Option<i16>) -> TestResult {
         } else {
             (BERTRAM, CHANTALLE)
         };
-        talk(owner, admitted, right, &["key"]).await?;
+        if right == BERTRAM {
+            refused_key(owner, admitted, right).await?;
+        } else {
+            talk(owner, admitted, right, &["key"]).await?;
+        }
         expect(h, 6, &[(3576, 1), (7934, 0)]).await?;
         let item:Vec<u8>=sqlx::query_scalar("SELECT uuid_send(item_instance_id) FROM game_item_instances WHERE lifecycle=1 AND definition_production_key='oteryn:item.tibia.i3576'").fetch_one(&h.pool).await?;
         let result = crate::gameplay_transport::equipment_move::move_equipment(
@@ -582,9 +586,15 @@ async fn route(h: &Harness, uniform: Option<i16>) -> TestResult {
             matches!(result, EquipmentMoveResult::Committed),
             "{result:?}"
         );
-        talk(owner, admitted, wrong, &["key"]).await?;
+        if wrong == BERTRAM {
+            refused_key(owner, admitted, wrong).await?;
+        } else {
+            talk(owner, admitted, wrong, &["key"]).await?;
+        }
         expect(h, 6, &[(7934, 0)]).await?;
-        talk(owner, admitted, right, &["key", "key"]).await?;
+        talk(owner, admitted, right, &["key"]).await?;
+        expect(h, 6, &[(7934, 1)]).await?;
+        refused_key(owner, admitted, right).await?;
         expect(h, 6, &[(7934, 1), (7939, 0)]).await?;
     } else {
         talk(owner, admitted, HERBERT, &["letter", "gold", "yes"]).await?;
@@ -870,4 +880,20 @@ async fn journal(
         .ok_or("Thieves Guild journal entry")?;
     assert_eq!(quest.completed, completed);
     Ok(())
+}
+
+async fn refused_key(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    npc: &str,
+) -> TestResult {
+    let entity = visit(owner, admitted, npc).await?;
+    let n = admitted.continuity.next_command_id;
+    super::grizzly_npc_fixtures::wire::talk_refused(
+        owner,
+        admitted,
+        entity,
+        &[(n, "hi"), (n + 1, "key")],
+    )
+    .await
 }
