@@ -1418,6 +1418,86 @@
       ]
     },
     {
+      "kind": "fire_feathered",
+      "creature": "oteryn:creature.quara_constrictor_scout",
+      "area": [
+        33508,
+        33601,
+        31859,
+        31995,
+        7,
+        7
+      ],
+      "stages": [
+        null,
+        "oteryn:creature.quara_constrictor_scout",
+        null,
+        null,
+        null,
+        null
+      ]
+    },
+    {
+      "kind": "fire_feathered",
+      "creature": "oteryn:creature.quara_hydromancer_scout",
+      "area": [
+        33508,
+        33601,
+        31859,
+        31995,
+        7,
+        7
+      ],
+      "stages": [
+        null,
+        "oteryn:creature.quara_hydromancer_scout",
+        null,
+        null,
+        null,
+        null
+      ]
+    },
+    {
+      "kind": "fire_feathered",
+      "creature": "oteryn:creature.quara_pincher_scout",
+      "area": [
+        33508,
+        33601,
+        31859,
+        31995,
+        7,
+        7
+      ],
+      "stages": [
+        null,
+        "oteryn:creature.quara_pincher_scout",
+        null,
+        null,
+        null,
+        null
+      ]
+    },
+    {
+      "kind": "fire_feathered",
+      "creature": "oteryn:creature.quara_predator_scout",
+      "area": [
+        33508,
+        33601,
+        31859,
+        31995,
+        7,
+        7
+      ],
+      "stages": [
+        null,
+        "oteryn:creature.quara_predator_scout",
+        null,
+        null,
+        null,
+        null
+      ]
+    },
+    {
       "kind": "mages_tower",
       "creature": "oteryn:creature.energized_raging_mage",
       "area": [

@@ -1,0 +1,22 @@
+{
+  "topic": "Sea Serpent",
+  "guides": [
+    "oteryn:npc.guide_alexena",
+    "oteryn:npc.guide_behil",
+    "oteryn:npc.guide_davina",
+    "oteryn:npc.guide_edna",
+    "oteryn:npc.guide_elena",
+    "oteryn:npc.guide_jonathan",
+    "oteryn:npc.guide_kunibert",
+    "oteryn:npc.guide_luke",
+    "oteryn:npc.guide_meruka",
+    "oteryn:npc.guide_rahlkora",
+    "oteryn:npc.guide_thelandil",
+    "oteryn:npc.guide_tiko"
+  ],
+  "replies": [
+    "The Fire-Feathered Serpent is fast asleep.",
+    "The Fire-Feathered Serpent dreams and the earth is bleeding lava.",
+    "The Fire-Feathered Serpent is awake. Renegade Quara control the sunken regions of Oramond."
+  ]
+}

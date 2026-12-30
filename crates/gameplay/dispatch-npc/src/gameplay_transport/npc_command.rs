@@ -443,6 +443,7 @@ pub async fn npc_bank_talk<H: NpcHost>(
     let source_inventory = catalogue::inventory(admission, actor, command, &intent).await;
     let blank_scroll_available =
         quest_shop::blank_scroll_available(admission, actor, command, &intent).await;
+    let guide_reply = fire_feathered::guide::reply(admission, &intent).await;
     let hive_scent_open = hive_shared::scent_offer_open(admission, actor, command, &intent).await;
     let mut runtime = admission.runtime.lock().await;
     let points = admission
@@ -889,7 +890,9 @@ pub async fn npc_bank_talk<H: NpcHost>(
         drop(_trade_permit);
         return grizzly::talk(admission, actor, command, intent, context).await;
     }
-    if let Some(step) = fire_feathered::prepare(admission, actor, command, &intent, &runtime) {
+    if let Some(step) =
+        fire_feathered::prepare(admission, actor, command, &intent, &runtime, guide_reply)
+    {
         drop(runtime);
         drop(_trade_permit);
         return quest_dialogue::apply(admission, actor, command, intent, step).await;

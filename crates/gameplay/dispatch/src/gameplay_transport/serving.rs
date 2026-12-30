@@ -537,6 +537,7 @@ pub async fn serve_gameplay(
             authority.run_lost_items(shutdown),
             authority.run_online_record(shutdown),
             authority.run_cake_news(shutdown),
+            authority.run_counter_news(shutdown),
         )
     }));
     let mut owner_failed = false;

@@ -1,5 +1,6 @@
 {
   "QUEST": "oteryn:quest.fire_feathered_native",
+  "CLAIM": "oteryn:quest-reward/fire-feathered-guardian",
   "COMPLETE": "oteryn:quest-transition/fire-feathered/native-complete",
   "INTERRUPTED_REWARD": "oteryn:quest-reward/qc-twenty-miles-guardian-skulls-laid",
   "AWAKE_STAGE": 3,
