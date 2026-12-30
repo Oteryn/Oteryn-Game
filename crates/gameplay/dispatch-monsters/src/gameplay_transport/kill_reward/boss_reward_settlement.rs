@@ -307,7 +307,12 @@ pub fn plan_personal_death_with_slots(
             contribution: participant.contribution,
         })
         .collect::<Vec<_>>();
-    let factors = contribution_loot_factors(&census);
+    // Lever proof is guaranteed even when a different player dealt every hit.
+    let factors = if oteryn_gameplay_encounter_rules::boss::lever_census(boss_key) {
+        vec![1.0; census.len()]
+    } else {
+        contribution_loot_factors(&census)
+    };
     let top = top_contributor(&census);
     let mut contributors = Vec::with_capacity(participants.len());
     for participant in participants {

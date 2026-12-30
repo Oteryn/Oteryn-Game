@@ -15,7 +15,8 @@ pub struct SourceDeathContext {
     pub position: [i32; 3],
     pub dealt_damage: bool,
     pub protected_victory: Option<(i64, bool)>,
-    /// Present most-damage identity frozen by the lethal owner for this recipient.
+    /// Winning contributor frozen for this rule (highest XP for XP-ranked deaths,
+    /// most damage otherwise). Only settlement may attach the XP winner.
     /// On a party rule, set only after matching the recipient to that player's roster.
     pub top_damage_character: Option<[u8; 16]>,
 }
@@ -78,7 +79,8 @@ impl SourceDeathContext {
                 self.dealt_damage,
                 self.top_damage_character.is_some(),
             )
-            || (rule.top_damage_only && self.top_damage_character != Some(self.character))
+            || ((rule.top_damage_only || rule.highest_experience_only)
+                && self.top_damage_character != Some(self.character))
         {
             return Ok(false);
         }

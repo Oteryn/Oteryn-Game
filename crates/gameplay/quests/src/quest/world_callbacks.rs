@@ -195,6 +195,7 @@ pub mod ground_add;
 mod ground_stack;
 mod guarded_routes;
 mod harm;
+pub(super) use harm::separate_bands;
 pub use harm::{ChanceBand, Harm, HarmElement, LifeShare, PlayerVitals};
 #[cfg(test)]
 mod harm_tests;
@@ -226,6 +227,7 @@ mod puzzle_tests;
 mod quarry_survey_tests;
 mod questpc7_compat;
 mod random_outcome;
+
 pub use random_outcome::RandomOutcome;
 mod remove_item;
 pub use remove_item::remove_item_transform;
@@ -249,6 +251,7 @@ mod target_range;
 pub mod timira_chest;
 pub mod timira_group;
 pub mod timira_water;
+pub mod tool_outcomes;
 pub use target_range::{TARGETS, TargetHit, TargetRange};
 #[cfg(test)]
 mod target_range_tests;
@@ -1710,6 +1713,7 @@ fn load_callback_documents(
     native_callbacks.push(super::dreamer_carrot::callback());
     native_callbacks.push(super::dreamer_death_ring::reset_callback());
     native_callbacks.extend(super::dreamer_fire_bug::callbacks());
+    native_callbacks.extend_from_slice(tool_outcomes::shared()?);
     native_callbacks.push(super::koshei_amulet::callback()?);
     native_callbacks.extend(super::koshei_amulet::catacomb_access()?);
     native_callbacks.push(super::targuna_ram::callback()?);

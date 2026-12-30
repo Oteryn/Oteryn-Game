@@ -401,6 +401,7 @@ impl Bindings {
     pub fn attach(&self, base: &QuestStateCatalogue) -> Result<QuestStateCatalogue, String> {
         let mut normalized = self.clone();
         for quest in &mut normalized.quests {
+            super::world_callbacks::tool_outcomes::expand(quest)?;
             for stage in &mut quest.stages {
                 match &mut stage.trigger {
                     Trigger::NpcDialogue {

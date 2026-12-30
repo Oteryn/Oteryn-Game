@@ -295,11 +295,12 @@ impl DurabilityRoot {
                 .filter(|item| eligible_item(item))
                 .count() as i32
         };
-        sqlx::query("INSERT INTO game_boss_reward_deaths(world_id,death_id,scope_kind,channel_id,instance_id,scope_generation,boss_key,minted_at,expires_at,participant_count,eligible_count,intent,settlement_outcome) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3,encode($4,'hex')::uuid,encode($5,'hex')::uuid,$6::text::numeric,$7,$8,$9,$10,$11,$12,$13) ON CONFLICT(world_id,death_id) DO NOTHING")
+        sqlx::query("INSERT INTO game_boss_reward_deaths(world_id,death_id,scope_kind,channel_id,instance_id,scope_generation,boss_key,minted_at,expires_at,participant_count,eligible_count,intent,settlement_outcome,lever_census) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3,encode($4,'hex')::uuid,encode($5,'hex')::uuid,$6::text::numeric,$7,$8,$9,$10,$11,$12,$13,$14) ON CONFLICT(world_id,death_id) DO NOTHING")
                 .bind(world.as_bytes().as_slice()).bind(death.death.as_slice()).bind(kind)
                 .bind(channel.as_ref().map(|id| id.as_slice())).bind(instance.as_ref().map(|id| id.as_slice()))
                 .bind(generation.get().to_string()).bind(&death.boss_key).bind(minted).bind(expires)
-                .bind(death.contributors.len() as i32).bind(death.chests.len() as i32).bind(&intent).bind(outcome).execute(&mut **tx).await?;
+                .bind(death.contributors.len() as i32).bind(death.chests.len() as i32).bind(&intent).bind(outcome)
+                .bind(oteryn_gameplay_encounter_rules::boss::lever_census(&death.boss_key)).execute(&mut **tx).await?;
         for participant in &death.contributors {
             let chest = death
                 .chests

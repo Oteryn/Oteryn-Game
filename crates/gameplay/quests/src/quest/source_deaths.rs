@@ -2,7 +2,7 @@
 //! HeartBossDeath: creaturescripts_heart_boss_death.lua:26-138 (room players);
 //! Court Warlock: court_warlock_fight.lua:323-329 (room players);
 //! MagmaBubbleDeath: creaturescripts_magma_bubble_death.lua:12-23 (damage map);
-//! GoblinLeaderDeath: creaturescripts_goblin_leader_kill.lua:3-8 (damaging players).
+//! GoblinLeaderDeath: creaturescripts_goblin_leader_kill.lua:3-8 (candidates before the XP split).
 //! Herald: Crystal 9f5a72c creaturescripts_herald_of_fire.lua:43-45, present top-damage player and shared-XP party.
 use super::reward_callbacks::OutfitReward;
 use super::{
@@ -93,6 +93,9 @@ pub struct Rule {
     /// A qualified room death credits only a room player who dealt damage.
     #[serde(default)]
     pub requires_damage: bool,
+    /// Damage captures candidates only. The XP split selects one before the write.
+    #[serde(default)]
+    pub highest_experience_only: bool,
     /// A qualified local source rule may require the present most-damage player.
     #[serde(default)]
     pub top_damage_only: bool,

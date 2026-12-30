@@ -153,7 +153,7 @@ async fn exercise(h: &Harness) -> TestResult {
             })
             .ok_or("Bunny after delivery")?
     };
-    for (id, words) in [(613, "hail general"), (614, "mission"), (615, "password")] {
+    for (id, words) in [(615, "hail general"), (616, "mission"), (617, "password")] {
         let reply = talk_outcome(&mut owner, &mut admitted, bunny, id, words).await?;
         assert!(!reply.conversation.is_some_and(|c| {
             c.lines

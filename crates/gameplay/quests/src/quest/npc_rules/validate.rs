@@ -17,6 +17,17 @@ fn sources(sources: &[String], quest: &str) -> bool {
                 .strip_prefix(SOURCE_PIN)
                 .or_else(|| {
                     source
+                        .strip_prefix("https://tibia.fandom.com/wiki/")
+                        .filter(|s| {
+                            s.split_once("/Spoiler:").is_some_and(|(page, _)| {
+                                quest
+                                    .strip_prefix("oteryn:quest.")
+                                    .is_some_and(|key| page.eq_ignore_ascii_case(key))
+                            })
+                        })
+                })
+                .or_else(|| {
+                    source
                         .strip_prefix("crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:")
                         .filter(|reference| {
                             quest == NPC_RULES.marlin
@@ -173,6 +184,10 @@ pub(super) fn catalogue(catalogue: &NpcRuleCatalog) -> Result<(), NpcRuleError> 
         for rule in &document.rules {
             if !valid_quest_key(&rule.key)
                 || !keys.insert(&rule.key)
+                || rule
+                    .answer
+                    .as_ref()
+                    .is_some_and(|a| !a.valid(rule, document))
                 || rule.quest != document.quest
                 || !valid_quest_key(&rule.npc)
                 || !rule.npc.starts_with("oteryn:npc.")

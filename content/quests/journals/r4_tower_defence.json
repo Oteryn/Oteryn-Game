@@ -1,0 +1,42 @@
+{
+  "schema": 1,
+  "journals": [
+    {
+      "key": "oteryn:quest.tower_defence_quest",
+      "title": "Tibia Tales",
+      "kind": "storyline",
+      "replaces_source": true,
+      "start": {
+        "track": "oteryn:quest-progress/quest/u8_1/tower_defence_quest/password",
+        "at_least": 1
+      },
+      "missions": [
+        {
+          "name": "Password from Thanita",
+          "track": "oteryn:quest-progress/quest/u8_1/tower_defence_quest/password",
+          "start_value": 1,
+          "end_value": 4,
+          "done_from": 1,
+          "stages": [
+            {
+              "value": 1,
+              "text": "massacre"
+            },
+            {
+              "value": 2,
+              "text": "doom"
+            },
+            {
+              "value": 3,
+              "text": "slaughter"
+            },
+            {
+              "value": 4,
+              "text": "bunny slippers"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

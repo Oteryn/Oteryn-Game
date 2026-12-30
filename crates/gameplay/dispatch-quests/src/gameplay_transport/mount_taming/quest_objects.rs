@@ -73,6 +73,7 @@ pub fn accepts(callback: &Callback) -> bool {
             || !callback.effects.ambush.is_empty()
             || callback.effects.reward_draw.is_some()
             || callback.effects.random_outcome.is_some()
+            || oteryn_gameplay_quests::quest::world_callbacks::tool_outcomes::registered_callback(callback)
             || callback.key == targuna_ram::KEY
             || oteryn_gameplay_quests::quest::world_callbacks::spike_mound::chances(callback)
                 .is_some()

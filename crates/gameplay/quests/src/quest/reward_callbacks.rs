@@ -434,6 +434,7 @@ impl TrackRequirement {
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq, PartialOrd, Ord)]
 #[serde(rename_all = "snake_case")]
 pub enum ActorConditionRequirement {
+    LookType(u32),
     Fire,
     Drunk,
     Poison,
@@ -1188,6 +1189,7 @@ impl RewardCallback {
             "key": self.key, "quest": self.quest, "npc": self.npc, "keywords": self.keywords,
             "msg_contains": self.msg_contains, "topic": self.topic, "next_topic": self.next_topic, "storage": self.storage,
             "requires": self.requires, "requires_premium": self.requires_premium,
+            "inventory": self.inventory,
             "minimum_level": self.minimum_level, "npc_area": self.npc_area,
             "take": [], "give": null, "outfit": null, "achievement": null,
             "reply": self.reply, "failure_reply": self.failure_reply, "sources": self.sources
@@ -2017,6 +2019,7 @@ fn append_storkus_dust_deposits(callbacks: &mut Vec<RewardCallback>) -> Result<(
             deposit.take[0].count = count;
             let finished = count == remaining;
             deposit.inventory = vec![InventoryRequirement {
+                equipped_head: false,
                 item: payment.item.clone(),
                 minimum: u32::from(count),
                 maximum: if finished { u32::MAX } else { u32::from(count) },

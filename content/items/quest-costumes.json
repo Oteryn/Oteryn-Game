@@ -1,0 +1,18 @@
+[
+  {
+    "item_ids": [7865],
+    "donor": "data-global/scripts/quests/the_thieves_guild_quest/actions_dwarf_disguise_kit.lua:1-13",
+    "kind": "costume",
+    "costumes": [
+      {
+        "monster": "dwarf_geomancer",
+        "look_type": 66,
+        "colours": [0, 0, 0, 0],
+        "donor": "data-global/scripts/quests/the_thieves_guild_quest/actions_dwarf_disguise_kit.lua:3"
+      }
+    ],
+    "duration_ms": 300000,
+    "cues": [],
+    "effect_ids": []
+  }
+]

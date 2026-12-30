@@ -36,9 +36,10 @@
       "return_on_failure": false,
       "failure_message": "It doesn't move.",
       "effects": {
-        "reset_after_ms": 600000
+        "reset_after_ms": 60000
       },
       "sources": [
+        "https://tibia.fandom.com/wiki/The_Thieves_Guild_Quest/Spoiler:68",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/movements/teleport/dark_cathedral_teleports.lua:1-31",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:215-225"
       ]
@@ -78,9 +79,10 @@
       "return_on_failure": false,
       "failure_message": "It doesn't move.",
       "effects": {
-        "reset_after_ms": 600000
+        "reset_after_ms": 60000
       },
       "sources": [
+        "https://tibia.fandom.com/wiki/The_Thieves_Guild_Quest/Spoiler:68",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/movements/teleport/dark_cathedral_teleports.lua:1-31",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:215-225"
       ]
@@ -120,9 +122,10 @@
       "return_on_failure": false,
       "failure_message": "It doesn't move.",
       "effects": {
-        "reset_after_ms": 600000
+        "reset_after_ms": 60000
       },
       "sources": [
+        "https://tibia.fandom.com/wiki/The_Thieves_Guild_Quest/Spoiler:68",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/movements/teleport/dark_cathedral_teleports.lua:1-31",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:215-225"
       ]
@@ -162,9 +165,10 @@
       "return_on_failure": false,
       "failure_message": "It doesn't move.",
       "effects": {
-        "reset_after_ms": 600000
+        "reset_after_ms": 60000
       },
       "sources": [
+        "https://tibia.fandom.com/wiki/The_Thieves_Guild_Quest/Spoiler:68",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/movements/teleport/dark_cathedral_teleports.lua:1-31",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:215-225"
       ]
@@ -204,9 +208,10 @@
       "return_on_failure": false,
       "failure_message": "It doesn't move.",
       "effects": {
-        "reset_after_ms": 600000
+        "reset_after_ms": 60000
       },
       "sources": [
+        "https://tibia.fandom.com/wiki/The_Thieves_Guild_Quest/Spoiler:68",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/movements/teleport/dark_cathedral_teleports.lua:1-31",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:215-225"
       ]
@@ -246,9 +251,10 @@
       "return_on_failure": false,
       "failure_message": "It doesn't move.",
       "effects": {
-        "reset_after_ms": 600000
+        "reset_after_ms": 60000
       },
       "sources": [
+        "https://tibia.fandom.com/wiki/The_Thieves_Guild_Quest/Spoiler:68",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/movements/teleport/dark_cathedral_teleports.lua:1-31",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:215-225"
       ]

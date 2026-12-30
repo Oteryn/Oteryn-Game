@@ -204,6 +204,55 @@
       "requires": []
     },
     {
+      "key": "oteryn:quest-reward/thieves-guild-bertram-uniform",
+      "quest": "oteryn:quest.the_thieves_guild_quest",
+      "npc": "oteryn:npc.bertram",
+      "keywords": [
+        "key"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_2/the_thieves_guild_quest/mission06",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i7934",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Oh my! You look so great in your uniform! You archpostwomen are not only daring but also beautiful. Here take it, that's the key you wanted. Just promise to visit me now and then!"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bertram.lua:61-68",
+        "https://tibia.fandom.com/wiki/The_Thieves_Guild_Quest/Spoiler#Mission_6:_Fishnapping"
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_24/the_postman_missions/rank",
+          "minimum": 5,
+          "maximum": 5
+        }
+      ],
+      "inventory": [
+        {
+          "item": "oteryn:item.tibia.i3576",
+          "minimum": 1,
+          "maximum": 1,
+          "equipped_head": true
+        }
+      ],
+      "creation_sex": "female"
+    },
+    {
       "key": "oteryn:quest-reward/thieves-guild-carina-necklace",
       "quest": "oteryn:quest.the_thieves_guild_quest",
       "npc": "oteryn:npc.carina",
@@ -289,6 +338,60 @@
           "maximum": 4294967295
         }
       ]
+    },
+    {
+      "key": "oteryn:quest-reward/thieves-guild-chantalle-uniform",
+      "quest": "oteryn:quest.the_thieves_guild_quest",
+      "npc": "oteryn:npc.chantalle",
+      "keywords": [
+        "key"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_2/the_thieves_guild_quest/mission06",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i7934",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Oh my! You look so great in your uniform! You archpostmen are not only daring but also handsome. Here take it, that's the key you wanted. Just promise to visit me now and then!"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/chantalle.lua:82-89",
+        "https://tibia.fandom.com/wiki/The_Thieves_Guild_Quest/Spoiler#Mission_6:_Fishnapping"
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_24/the_postman_missions/rank",
+          "minimum": 5,
+          "maximum": 5
+        }
+      ],
+      "inventory": [
+        {
+          "item": "oteryn:item.tibia.i3576",
+          "minimum": 1,
+          "maximum": 1,
+          "equipped_head": true
+        },
+        {
+          "item": "oteryn:item.tibia.i7939",
+          "minimum": 0,
+          "maximum": 0
+        }
+      ],
+      "creation_sex": "male"
     },
     {
       "key": "oteryn:quest-reward/thieves-guild-enroll",
@@ -1046,9 +1149,9 @@
       "quest": "oteryn:quest.the_thieves_guild_quest",
       "npc": "oteryn:npc.percybald",
       "keywords": [
-        "backstage"
+        "yes"
       ],
-      "topic": 42,
+      "topic": 53,
       "next_topic": 0,
       "storage": [
         {
@@ -1144,12 +1247,7 @@
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/nurik.lua:56-101:sha256:b030adfffbfb99b9ce407d858e4b2cf143f5f86b5a6b3b341a814bce9d1f0328"
       ],
-      "present": [
-        {
-          "item": "oteryn:item.tibia.i7865",
-          "count": 1
-        }
-      ]
+      "requires_actor_conditions": [{"look_type": 66}]
     },
     {
       "key": "oteryn:quest-reward/inquisition-eclipse-start",

@@ -285,6 +285,7 @@ pub fn freeze_at(
         sequence_terminal: false,
         source_party_at_death: None,
         spike_feedback: OnceLock::new(),
+        highest_experience: OnceLock::new(),
         source_party: OnceLock::new(),
         native_goals: None,
     }

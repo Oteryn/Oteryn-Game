@@ -296,7 +296,7 @@ fn evaluate_source(
         sex: facts.appearance.1,
         outfits: facts.appearance.0,
     };
-    if hot_cuisine_m42::owns(request) {
+    let mut result = if hot_cuisine_m42::owns(request) {
         hot_cuisine_m42::plan(source, &input)
     } else if inventory.is_some() && inventory::uses_winterberry_gate(request) {
         source.plan_winterberry_refusal(&input)
@@ -336,7 +336,19 @@ fn evaluate_source(
             )
             .and_then(|draw| u8::try_from(draw).ok())
         })
+    }?;
+    if let Some(plan) = &mut result {
+        source.resolve_answer(plan, |upper| {
+            oteryn_gameplay_items::reward_bag::reward_bag_bounded_draw(
+                *request.command.game_session_id().as_bytes(),
+                request.command.command_id().get(),
+                *b"NpcDialogueReply",
+                1,
+                upper,
+            )
+        })?;
     }
+    Ok(result)
 }
 
 impl DurabilityRoot {

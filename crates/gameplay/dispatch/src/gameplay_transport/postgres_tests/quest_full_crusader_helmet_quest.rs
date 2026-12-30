@@ -87,6 +87,40 @@ fn expertise_gate_through_web_to_helmet() -> TestResult {
             journey::claims(h, &player, &[], 0).await?;
             assert!(journey::rewards(h, &player).await?.is_empty());
 
+            input_item(
+                owner,
+                player.item_fence.ok_or("item fence")?,
+                &Offering {
+                    position: beside,
+                    item: "oteryn:item.tibia.i5467".into(),
+                    count: 1,
+                },
+                899,
+                true,
+            )
+            .await?;
+            for roll in [3, 10] {
+                owner
+                    .states
+                    .quest_callbacks
+                    .fixture_outcome_roll
+                    .store(roll, std::sync::atomic::Ordering::Relaxed);
+                owner.clock_origin -= crate::gameplay_transport::map_door::WORLD_USE_WITH_COOLDOWN;
+                assert_eq!(
+                    use_tool(owner, &mut player, 5467, web, 1, 0).await?,
+                    UseDisposition::Committed
+                );
+                assert_eq!(walkable(owner, web), roll == 10);
+            }
+            let map = owner.bundle_map().ok_or("mine map")?;
+            let due = map
+                .facts
+                .next_movement_decay_time()
+                .ok_or("burned web decay")?;
+            assert_eq!(map.facts.expire_movement_items(due - 1), 0);
+            assert_eq!(map.facts.expire_movement_items(due), 1);
+            assert!(!walkable(owner, web));
+
             // Crystal register_actions.lua:236-237,276-277. A missed swing
             // also commits, so wait for the real passage to open.
             input_item(

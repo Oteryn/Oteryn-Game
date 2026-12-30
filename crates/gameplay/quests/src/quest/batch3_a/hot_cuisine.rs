@@ -420,6 +420,7 @@ fn native_rule(recipe: &Recipe, guards: Vec<NpcRuleGuard>) -> NpcRule {
         trigger: NpcRuleTrigger::Say,
         keywords: vec![FACTS.confirmation.into()],
         match_player_name: false,
+        answer: None,
         exclude_keywords: FACTS.excluded.map(String::from).to_vec(),
         keyword_mode: NpcKeywordMode::MsgContains,
         any_message: false,
