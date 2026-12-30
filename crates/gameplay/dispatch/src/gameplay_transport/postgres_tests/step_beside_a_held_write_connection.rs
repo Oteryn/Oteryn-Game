@@ -148,7 +148,10 @@ async fn exercise(
         .into_iter()
         .collect(),
     });
+    { let runtime = owner.runtime.lock().await; eprintln!("DIAG step {} epoch={:?} list={} at={:?} free={FREE:?}", "before", ground.hazard_epoch(), owner.movement().step_ground_now(&runtime).is_some(), runtime.read_actor_position(actor)); }
     let (listed, passes) = step(StepDirection::East).await;
+    { let runtime = owner.runtime.lock().await; eprintln!("DIAG step {} epoch={:?} list={} at={:?} free={FREE:?}", "after", ground.hazard_epoch(), owner.movement().step_ground_now(&runtime).is_some(), runtime.read_actor_position(actor)); }
+    eprintln!("DIAG step passes={passes} {listed:?}");
     assert_eq!(listed?, StepDisposition::Moved);
     assert!(passes > 0, "a listed tile is read from the store");
     Ok(())
