@@ -50,3 +50,31 @@ pub(super) fn sync(runtime: &ChannelRuntimeV1, states: &mut ChannelSpellStates) 
         }
     }
 }
+
+pub(crate) fn cleanse(
+    runtime: &mut ChannelRuntimeV1,
+    states: &mut ChannelSpellStates,
+    actor: super::ExactActorRef,
+    session: super::GameSessionId,
+    now_ms: u64,
+) {
+    if states.has_pending_spell_commit(actor, session)
+        || runtime.assert_actor_spell_unreserved(actor).is_err()
+    {
+        return;
+    }
+    let Ok(mut active) = states.encounter_phases.active.lock() else {
+        return;
+    };
+    for phase in active.iter_mut() {
+        if let Fight::KingZelos(fight) = &mut phase.fight
+            && fight.cleanse(runtime, actor, session, now_ms, |r, p| {
+                super::placement(&phase.cells, r, p)
+            })
+        {
+            drop(active);
+            sync(runtime, states);
+            return;
+        }
+    }
+}

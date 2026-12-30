@@ -35,6 +35,43 @@ impl KingZelosEncounter {
             .map(|&(actor, session, _)| (actor, session, FACTS.hex_percent))
     }
 
+    /// Consume the condition on the committed step before the next movement.
+    pub fn cleanse(
+        &mut self,
+        runtime: &mut ChannelRuntimeV1,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        now_ms: u64,
+        admits: impl Fn(&ChannelRuntimeV1, Cell) -> bool,
+    ) -> bool {
+        if !self.is_current(runtime)
+            || self.finished_ms.is_some()
+            || runtime.player_control_facts(actor, session).is_err()
+            || !runtime
+                .read_actor_position(actor)
+                .is_ok_and(|p| p.position() == KING_POST)
+        {
+            return false;
+        }
+        let Some(index) = self
+            .hex
+            .affected
+            .iter()
+            .position(|&(a, s, end)| (a, s) == (actor, session) && now_ms < end)
+        else {
+            return false;
+        };
+        let spot = nearby_cells(runtime, KING_POST, FACTS.hex_spawn_radius, &admits).next();
+        if let Some(at) = spot {
+            let Ok(summon) = spawn(runtime, FACTS.unleashed_hex, at, &admits) else {
+                return false;
+            };
+            self.hex.summons.push(summon);
+        }
+        self.hex.affected.swap_remove(index);
+        true
+    }
+
     pub fn advance_hex(
         &mut self,
         runtime: &mut ChannelRuntimeV1,
@@ -52,31 +89,6 @@ impl KingZelosEncounter {
         self.hex.affected.retain(|&(actor, session, end)| {
             end > now_ms && runtime.player_control_facts(actor, session).is_ok()
         });
-        // Only a live, individually affected participant can consume the vortex.
-        for &(actor, session) in &self.owner.participants {
-            if !runtime
-                .read_actor_position(actor)
-                .is_ok_and(|p| p.position() == KING_POST)
-            {
-                continue;
-            }
-            let Some(index) = self
-                .hex
-                .affected
-                .iter()
-                .position(|&(a, s, _)| (a, s) == (actor, session))
-            else {
-                continue;
-            };
-            let spot = nearby_cells(runtime, KING_POST, FACTS.hex_spawn_radius, &admits).next();
-            if let Some(at) = spot {
-                let Ok(summon) = spawn(runtime, FACTS.unleashed_hex, at, &admits) else {
-                    continue;
-                };
-                self.hex.summons.push(summon);
-            }
-            self.hex.affected.swap_remove(index);
-        }
         if now_ms < self.hex.next {
             return;
         }

@@ -97,7 +97,7 @@ const REWAR_POST: MovementLocalPosition = {
     let (x, y, floor) = FACTS.rewar_post;
     MovementLocalPosition { x, y, floor }
 };
-const KING_POST: MovementLocalPosition = {
+pub const KING_POST: MovementLocalPosition = {
     let (x, y, floor) = FACTS.king_post;
     MovementLocalPosition { x, y, floor }
 };

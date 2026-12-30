@@ -73,10 +73,21 @@ pub(super) async fn exercise(
         .map_err(debug)?;
     drop(states);
     drop(runtime);
-    step(owner, a, step_in).await?;
-    let mut runtime = owner.runtime.lock().await;
-    let mut states = owner.states.spell_states.lock().await;
-    for _ in 0..2 {
+    for replay in [false, true] {
+        if replay {
+            move_ritual_player(owner, a, at).await?;
+        }
+        step(owner, a, step_in).await?;
+        let mut runtime = owner.runtime.lock().await;
+        let mut states = owner.states.spell_states.lock().await;
+        assert_eq!(
+            states
+                .get(&runtime, actor, a.game_session_id)
+                .ok_or("cleansed")?
+                .vitals()
+                .max_health,
+            full
+        );
         crate::gameplay_transport::encounter_phases::tick(&mut runtime, &states, now + 2_001_000);
         apply_wave_curses(&runtime, &mut states, now + 2_001_000);
         assert_eq!(

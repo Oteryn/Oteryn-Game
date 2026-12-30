@@ -1,7 +1,7 @@
 //! One phase registry on the existing encounter, native death queue and quest writer.
 
 pub mod grave_danger;
-mod health_limits;
+pub(crate) mod health_limits;
 pub mod open_rooms;
 pub mod sequence;
 pub mod stage;
