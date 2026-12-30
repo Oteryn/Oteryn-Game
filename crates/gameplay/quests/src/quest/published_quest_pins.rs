@@ -259,7 +259,8 @@ fn group(row: GroupRow) -> Result<Group, String> {
 }
 
 fn quest_key(key: String) -> Result<String, String> {
-    if key.starts_with("oteryn:quest.") && valid_quest_key(&key) {
+    let quest = key.starts_with("oteryn:quest.") || key.starts_with("oteryn:quest/");
+    if quest && valid_quest_key(&key) {
         Ok(key)
     } else {
         Err(format!("invalid Quest {key}"))
