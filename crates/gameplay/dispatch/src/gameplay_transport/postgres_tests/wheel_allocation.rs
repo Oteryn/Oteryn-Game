@@ -697,17 +697,6 @@ fn scenario(transition: Option<WheelExtensionCase>, combat: Option<WheelCombatCa
                 assert_eq!(next.wheel_gift_save(now, true), Some((generation, reloaded)),
                     "a cooldown refusal preserves the loaded generation and remaining time");
             }
-            if gift_remaining.is_some() {
-                const STORED: &str = "SELECT revision FROM game_character_wheel_gift_state WHERE character_id=encode($1,'hex')::uuid";
-                let stored: i64 = sqlx::query_scalar(STORED)
-                    .bind(fence.character_id.as_bytes().as_slice()).fetch_one(&h.pool).await?;
-                restarted.open_list(true).await.ok_or("the list")?;
-                restarted.states.journal.get().ok_or("the open list")?.drop_play_for_test(session);
-                assert!(restarted.save_wheel_gift(deps.actor, session, true).await);
-                let after: i64 = sqlx::query_scalar(STORED)
-                    .bind(fence.character_id.as_bytes().as_slice()).fetch_one(&h.pool).await?;
-                assert_eq!(after, stored, "the cooldown of dropped play is not stored");
-            }
             let (final_vessels, final_revision) = match transition {
                 WheelExtensionCase::Socket | WheelExtensionCase::Gift => {
                     (vessels, 1)
@@ -1202,6 +1191,19 @@ async fn gift_battle_relogin(
             .wheel_gift_save(owner.owner_now().get(), true),
         Some((0, expected)),
     );
+    drop(states);
+    drop(runtime);
+
+    // Dropped play takes its cooldown with it: nothing newer reaches the row.
+    const STORED: &str = "SELECT revision FROM game_character_wheel_gift_state WHERE character_id=encode($1,'hex')::uuid";
+    let stored: i64 = sqlx::query_scalar(STORED)
+        .bind(character.as_bytes().as_slice()).fetch_one(&h.pool).await?;
+    owner.open_list(true).await.ok_or("the list")?;
+    owner.states.journal.get().ok_or("the open list")?.drop_play_for_test(session);
+    assert!(owner.save_wheel_gift(next_actor, session, true).await);
+    let after: i64 = sqlx::query_scalar(STORED)
+        .bind(character.as_bytes().as_slice()).fetch_one(&h.pool).await?;
+    assert_eq!(after, stored, "the cooldown of dropped play is not stored");
     Ok(())
 }
 
