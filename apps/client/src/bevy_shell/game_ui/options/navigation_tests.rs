@@ -479,7 +479,7 @@ fn every_option_is_reachable_through_the_navigation() -> Result<(), Box<dyn std:
                 .world_mut()
                 .query::<&Text>()
                 .iter(app.world())
-                .any(|text| text.0 == "Hotkeys — key | action | text");
+                .any(|text| text.0 == "Current hotkeys:");
         }
     }
     // Every row table, whether or not the navigation still lists its page.

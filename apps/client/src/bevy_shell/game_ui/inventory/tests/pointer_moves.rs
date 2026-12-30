@@ -259,10 +259,14 @@ fn a_refused_action_speaks_in_the_status_line_and_leaves_the_slots_in_place() ->
             client.wait("the refusal in the game window", |app| {
                 let world = app.world_mut();
                 let map = world.resource::<super::super::super::GameRegions>().world;
-                world
+                // The status line hangs in the frame of the screen messages over the map.
+                let frame = world
                     .query::<(&Text, &ChildOf)>()
                     .iter(world)
-                    .any(|(text, parent)| text.0 == REFUSED && parent.parent() == map)
+                    .find_map(|(text, parent)| (text.0 == REFUSED).then(|| parent.parent()));
+                frame
+                    .and_then(|frame| world.get::<ChildOf>(frame))
+                    .is_some_and(|parent| parent.parent() == map)
             })?;
             let world = client.app.world_mut();
             assert_eq!(

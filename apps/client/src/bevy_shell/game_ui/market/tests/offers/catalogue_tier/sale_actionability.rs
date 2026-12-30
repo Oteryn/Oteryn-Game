@@ -264,7 +264,8 @@ fn market_depot_count_r58e_r58g_search_close_deposit_task_board_requires_stock()
     app.update();
     let panel = live_market(&app)?.1;
     assert!(panel.open);
-    assert_eq!(panel.details.items[0].definition, 43);
+    // The opened window starts with the whole catalogue: the searched page went.
+    assert!(panel.details.items.is_empty());
     assert_depot_count(&app, DepotCount::Unknown)?;
     let query = feature(&mut commands)?;
     assert!(matches!(

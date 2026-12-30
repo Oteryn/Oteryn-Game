@@ -34,6 +34,7 @@ enum Click {
 enum Did {
     Loot([u8; 16]),
     Look,
+    Open,
     Walk,
     Menu,
 }
@@ -113,6 +114,11 @@ fn does(client: &mut Client, click: Click) -> TestResult<Did> {
                 PlayCommand::WorldContext(command) if command.action == Action::Look => {
                     Some(Did::Look)
                 }
+                PlayCommand::WorldContext(command)
+                    if matches!(command.action, Action::Open | Action::Use) =>
+                {
+                    Some(Did::Open)
+                }
                 PlayCommand::TargetWalk(_) => Some(Did::Walk),
                 _ => None,
             };
@@ -144,6 +150,9 @@ fn each_quick_loot_choice_loots_with_its_own_click_only() -> TestResult {
             ] {
                 let expected = if click == looting {
                     Did::Loot(CORPSE)
+                } else if choice == 1 && click == Click::ShiftRight {
+                    // Classic opens with Shift what the plain right click loots.
+                    Did::Open
                 } else {
                     usual
                 };

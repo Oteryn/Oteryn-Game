@@ -29,7 +29,6 @@ pub(super) struct Shown {
     /// What was tried and whether it worked.
     outcome: Option<(&'static str, bool)>,
     bonus: Option<(Slot, String)>,
-    button: Option<&'static str>,
 }
 
 /// Follows the panel: a new result starts its pictures, and a dismissed one ends them.
@@ -92,6 +91,19 @@ impl Show {
             .and_then(item)
             .map_or_else(|| Slot::unknown(tier), |item| Slot::of(item, tier))
     }
+    /// The button below the pictures. It is drawn apart from them, so that a picture that
+    /// changes between the press and the release does not take the button away.
+    pub fn button(&self) -> Option<&'static str> {
+        if self.bonus {
+            Some("Close")
+        } else {
+            (self.step >= DONE).then_some(if self.receipt.bonus > 0 {
+                "Next"
+            } else {
+                "Close"
+            })
+        }
+    }
     pub fn shown(&self) -> Shown {
         let title = format!("{} Result", action(self.receipt.operation));
         let done = self.step >= DONE;
@@ -125,7 +137,6 @@ impl Show {
                 arrows: [false; 3],
                 outcome: None,
                 bonus: Some((slot, bonus(self.receipt.bonus, cost))),
-                button: Some("Close"),
             };
         }
         // The tiers are told with the outcome.
@@ -157,32 +168,12 @@ impl Show {
                 (what, good)
             }),
             bonus: None,
-            button: done.then_some(if self.receipt.bonus > 0 {
-                "Next"
-            } else {
-                "Close"
-            }),
         }
     }
 }
 
 pub(super) fn draw(commands: &mut Commands, skins: &Skins, body: Entity, shown: &Shown) {
-    let row = |commands: &mut Commands, height: f32| {
-        group(
-            commands,
-            body,
-            Node {
-                width: percent(100.),
-                height: px(height),
-                flex_shrink: 0.,
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                column_gap: px(8.),
-                ..default()
-            },
-        )
-    };
-    let items = row(commands, 100.);
+    let items = row(commands, body, 100.);
     if let Some((slot, _)) = &shown.bonus {
         place(commands, skins, items, Some(slot), 64., None);
     } else {
@@ -207,7 +198,7 @@ pub(super) fn draw(commands: &mut Commands, skins: &Skins, body: Entity, shown: 
         }
         side(commands, shown.right.as_ref());
     }
-    let text = row(commands, 50.);
+    let text = row(commands, body, 50.);
     if let Some((_, sentence)) = &shown.bonus {
         label(commands, skins, text, sentence.clone(), None);
     } else if let Some((what, good)) = shown.outcome {
@@ -225,8 +216,15 @@ pub(super) fn draw(commands: &mut Commands, skins: &Skins, body: Entity, shown: 
         };
         label(commands, skins, text, word, Some(color));
     }
-    let footer = row(commands, 30.);
-    if let Some(caption) = shown.button {
+}
+
+pub(super) fn draw_button(
+    commands: &mut Commands,
+    skins: &Skins,
+    footer: Entity,
+    caption: Option<&'static str>,
+) {
+    if let Some(caption) = caption {
         button(
             commands,
             skins,
@@ -237,4 +235,20 @@ pub(super) fn draw(commands: &mut Commands, skins: &Skins, body: Entity, shown: 
             true,
         );
     }
+}
+
+pub(super) fn row(commands: &mut Commands, body: Entity, height: f32) -> Entity {
+    group(
+        commands,
+        body,
+        Node {
+            width: percent(100.),
+            height: px(height),
+            flex_shrink: 0.,
+            justify_content: JustifyContent::Center,
+            align_items: AlignItems::Center,
+            column_gap: px(8.),
+            ..default()
+        },
+    )
 }

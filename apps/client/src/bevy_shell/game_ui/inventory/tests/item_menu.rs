@@ -10,6 +10,7 @@ use crate::{
 use bevy::input::{ButtonState, keyboard::Key};
 use oteryn_client_runtime::{
     container_tree::{ContainerView, ContainerViews},
+    raw_feature::{CommandStatus, GatedCommandResult},
     stash::stash::StashAction,
 };
 
@@ -74,6 +75,24 @@ fn client(size: [u32; 2], appearance_id: u16, count: u32) -> TestResult<Client> 
         play.link.bevy_item_details_selected(true);
         prime(owner)
     })?;
+    // The client asks for the bag's name by itself; its answer frees the inspection again.
+    client.wait("the question for the name of the bag", |app| {
+        let owner = app.world().non_send::<HostOwner>();
+        owner
+            .play
+            .as_ref()
+            .is_some_and(|play| play.link.inspection_panel().pending)
+    })?;
+    client
+        .link()?
+        .bevy_item_details_response(&GatedCommandResult {
+            command_id: 1,
+            server_sequence: 1,
+            status: CommandStatus::Rejected,
+            payload: Vec::new(),
+        });
+    client.app.update();
+    assert!(!client.link()?.inspection_panel().pending);
     client.drain();
     Ok(client)
 }
@@ -136,7 +155,9 @@ fn the_menu_lists_each_item_s_own_entries_in_the_reference_order() -> TestResult
 fn the_worn_backpack_opens_and_is_inspected_like_any_container() -> TestResult {
     scenario(|| {
         let mut client = client(SIZES[1], COIN, 1)?;
-        let rows = menu(&mut client, WORN)?;
+        // The worn items stand over the scrolled column.
+        client.player_right_click("the worn backpack", |app| cell(app, WORN))?;
+        let rows = client.menu_rows();
         assert_eq!(
             rows,
             [

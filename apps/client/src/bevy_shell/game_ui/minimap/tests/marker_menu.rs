@@ -26,6 +26,9 @@ fn a_right_click_creates_a_mark_and_a_second_one_deletes_it() -> ClientResult {
             let mut client = Client::new(size, |owner, _| {
                 let play = owner.play.as_mut().ok_or("play")?;
                 play.view.bind_test_minimap(root.path().to_owned());
+                // The map stands on the player before the first click, as after a login.
+                play.view
+                    .navigate_minimap(crate::play::MinimapNavigation::Centre)?;
                 Ok(())
             })?;
             client.player_right_click("the minimap", image)?;

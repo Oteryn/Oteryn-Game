@@ -302,8 +302,10 @@ fn sidebar_navigation_changes_shared_camera_and_centre_restores_following() -> T
     activate(&mut app, "Centre")?;
     assert_eq!(camera(&app)?, (100, 200, 7, 2, true));
     activate(&mut app, "Zoom in")?;
-    activate(&mut app, "Zoom in")?;
     assert_eq!(camera(&app)?.3, 1);
+    // The next step shows each tile two pixels wide.
+    activate(&mut app, "Zoom in")?;
+    assert_eq!(camera(&app)?.3, -2);
     for _ in 0..20 {
         activate(&mut app, "Zoom out")?;
         activate(&mut app, "Floor up")?;

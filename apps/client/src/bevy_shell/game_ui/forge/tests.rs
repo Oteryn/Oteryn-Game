@@ -428,10 +428,18 @@ fn forge_result_timeout_refresh() -> Result<(), Error> {
     Ok(())
 }
 fn converge(app: &mut App) -> Result<(), Error> {
-    let (source, checked) = app
-        .world_mut()
-        .query_filtered::<(Entity, Has<bevy::ui::Checked>), With<bevy::ui_widgets::Checkbox>>()
-        .single(app.world())?;
+    let world = app.world_mut();
+    let captions: Vec<Entity> = world
+        .query::<(&Text, &ChildOf)>()
+        .iter(world)
+        .filter(|(text, _)| text.0 == "Convergence")
+        .map(|(_, parent)| parent.parent())
+        .collect();
+    let (source, checked) = captions
+        .into_iter()
+        .find(|entity| world.get::<bevy::ui_widgets::Checkbox>(*entity).is_some())
+        .map(|entity| (entity, world.get::<bevy::ui::Checked>(entity).is_some()))
+        .ok_or("the Convergence box")?;
     app.world_mut().trigger(ValueChange {
         source,
         value: !checked,
@@ -885,7 +893,8 @@ fn forge_retries_unresolved_occurrence_then_allows_new_submit() -> Result<(), Er
     assert_eq!(retry.capability, first.capability);
     assert_eq!(retry.command_type, first.command_type);
     assert_eq!(retry.payload, first.payload);
-    click_label(&mut app, "Retry")?;
+    // While the attempt is on its way nothing offers it again.
+    assert!(!has_text(&mut app, "Retry"));
     assert!(commands.try_recv().is_err());
 
     outbox.bevy_forge_test_result(&ServerMechanicResponse {

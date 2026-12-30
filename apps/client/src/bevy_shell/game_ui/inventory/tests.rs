@@ -341,12 +341,13 @@ fn inventory_panel_shows_server_capacity_as_tibia_cap() -> TestResult {
     };
     outbox.push(capacity(58_750));
     app.update();
-    assert!(texts(&mut app).contains(&"Cap: 587".to_owned()));
+    // Tenths of an ounce from 100 to 1000, as `onFreeCapacityChange` writes them.
+    assert!(texts(&mut app).contains(&"Cap: 587.5".to_owned()));
     outbox.push(capacity(41_299));
     app.update();
     let shown = texts(&mut app);
-    assert!(shown.contains(&"Cap: 412".to_owned()));
-    assert!(!shown.contains(&"Cap: 587".to_owned()));
+    assert!(shown.contains(&"Cap: 412.9".to_owned()));
+    assert!(!shown.contains(&"Cap: 587.5".to_owned()));
     Ok(())
 }
 #[test]

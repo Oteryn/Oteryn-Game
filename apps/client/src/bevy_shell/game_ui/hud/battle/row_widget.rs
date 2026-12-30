@@ -96,6 +96,12 @@ pub(super) fn spawn(
         .entity(caption_row)
         .add_children(&[shield, skull, caption]);
     commands.entity(entry).add_children(&[icon, caption_row]);
+    if row.kind == oteryn_session::EntityKind::Creature {
+        for slot in 0..glyphs::ICON_SLOTS {
+            let icon = glyphs::icon_slot(commands, row.entity, slot);
+            commands.entity(entry).add_child(icon);
+        }
+    }
     if !oteryn_client_ui::creature_health_hidden::hidden(row) {
         let track = health_track(commands, row);
         commands.entity(entry).add_child(track);

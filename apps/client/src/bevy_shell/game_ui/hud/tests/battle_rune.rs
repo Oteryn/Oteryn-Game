@@ -12,7 +12,7 @@ fn battle_rune_crosshair_uses_focused_player_on_enter_and_disarms() -> TestResul
 }
 
 #[test]
-fn battle_rune_crosshair_consumes_second_click_before_reply() -> TestResult {
+fn battle_rune_crosshair_ends_with_its_click_and_the_next_click_attacks() -> TestResult {
     battle_rune_crosshair(false, RuneActivation::RepeatBeforeReply)
 }
 
@@ -163,11 +163,12 @@ fn battle_rune_crosshair(keyboard: bool, scenario: RuneActivation) -> TestResult
         primary_battle_click(&mut app, entity);
         assert!(
             matches!(
-                commands.try_recv(),
-                Err(tokio::sync::mpsc::error::TryRecvError::Empty)
+                commands.try_recv()?,
+                PlayCommand::Battle(CombatCommand::Attack(entity)) if entity == target.entity
             ),
-            "a second row click while the rune use awaits its reply must send no command"
+            "a second row click is a plain attack, sent behind the rune use"
         );
+        assert!(commands.try_recv().is_err(), "nothing else");
     }
     Ok(())
 }

@@ -259,7 +259,7 @@ fn town(live: &mut Live, rows: &[HouseSummary]) -> TestResult {
     page(live, id, rows)
 }
 fn page(live: &mut Live, id: u64, rows: &[HouseSummary]) -> TestResult {
-    let page = encode_house_page(rows, None, false).map_err(|error| format!("{error:?}"))?;
+    let page = encode_house_page(rows, None, true).map_err(|error| format!("{error:?}"))?;
     live.reply(id, CommandStatus::Accepted, &page)?;
     live.client.wait("the houses of the town", |app| {
         Live::play(app).is_some_and(|play| {

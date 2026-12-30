@@ -330,6 +330,8 @@ mod actor_motion;
 
 #[path = "features/0006-world-spatial-entities/creature_icons.rs"]
 mod creature_icons;
+#[cfg(bevy_shell)]
+pub(crate) use creature_icons::icon_pixels as creature_icon_pixels;
 pub(crate) use creature_icons::summon as summon_icon;
 mod composition;
 #[cfg(bevy_shell)]

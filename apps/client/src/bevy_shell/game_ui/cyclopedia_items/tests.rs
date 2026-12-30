@@ -256,6 +256,12 @@ fn statistics(client: &mut Client, average: Option<u64>) -> TestResult {
         None => MarketReply::Refused {
             code: market_details::STATISTICS_RATE_LIMITED,
         },
+        // Nobody traded the item: there is no price.
+        Some(0) => MarketReply::Statistics(Statistics {
+            definition: SWORD,
+            as_of_us: 2_592_000_000_000,
+            ..default()
+        }),
         Some(price) => MarketReply::Statistics(Statistics {
             definition: SWORD,
             as_of_us: 2_592_000_000_000,

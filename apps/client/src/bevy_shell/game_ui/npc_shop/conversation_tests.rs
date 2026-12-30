@@ -173,7 +173,6 @@ fn a_conversation_joins_the_npc_window_that_the_shop_opens() -> Result {
             .mode,
         before.next()
     );
-    app.world_mut().trigger(Activate { entity: mode });
     app.update();
     assert!(
         app.world()

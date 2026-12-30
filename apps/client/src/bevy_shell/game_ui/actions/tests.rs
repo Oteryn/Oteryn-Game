@@ -435,8 +435,38 @@ fn nonprimary_clicks_leave_lock_and_scroll_arrows_alone() -> TestResult {
 
 #[test]
 fn unlocking_and_selecting_slot_opens_shared_editor_without_casting() -> TestResult {
-    let (mut app, mut commands) = fixture()?;
+    let (mut app, _) = fixture()?;
     app.add_plugins(bevy::ui_widgets::ButtonPlugin);
+    // A slot is only filled with a spell the catalogue knows.
+    let (link, mut commands, outbox) = play_channel();
+    assert!(link.spell_bar_bind(&["71".into(), "".into(), "".into(), "".into()]));
+    crate::play::feature_0287_actor_spell_catalog::protocol::bevy_catalog_fixture(
+        &outbox,
+        oteryn_session::spell_catalog::encode_catalog(&[
+            oteryn_session::spell_catalog::SpellCatalogEntry {
+                cast_index: 71,
+                name: "Light Healing".into(),
+                words: "exura".into(),
+                level: 1,
+                mana: 0,
+                mana_percent: false,
+                soul: 0,
+                learned: true,
+                available: true,
+                cooldown_groups: vec![],
+                rune_item: None,
+                needs_direction: None,
+                target_or_direction: None,
+            },
+        ])
+        .map_err(|error| format!("{error:?}"))?,
+    )?;
+    app.world_mut()
+        .non_send_mut::<HostOwner>()
+        .play
+        .as_mut()
+        .ok_or("play")?
+        .link = link;
     let lock = app
         .world_mut()
         .query::<(Entity, &ActionControl)>()

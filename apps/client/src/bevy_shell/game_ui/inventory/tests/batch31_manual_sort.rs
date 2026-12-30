@@ -6,7 +6,7 @@ use oteryn_session::item_movement::MoveRequest;
 
 const BAG: u64 = 50;
 
-/// A client with the capability and an open bag: three items in eight cells.
+/// A client with the capability and an open bag: five items in eight cells, so that both rows show.
 fn client(size: [u32; 2]) -> TestResult<Client> {
     Client::new(size, |owner, outbox| {
         // The battle list would share the sidebar's height with the bag.
@@ -28,7 +28,13 @@ fn client(size: [u32; 2]) -> TestResult<Client> {
                     container_handle: BAG.try_into()?,
                     parent_handle: None,
                     capacity: 8,
-                    entries: vec![entry(11, 7)?, entry(12, 3)?, entry(13, 2)?],
+                    entries: vec![
+                        entry(11, 7)?,
+                        entry(12, 3)?,
+                        entry(13, 2)?,
+                        entry(14, 1)?,
+                        entry(15, 1)?,
+                    ],
                     browse: None,
                 }],
             }),

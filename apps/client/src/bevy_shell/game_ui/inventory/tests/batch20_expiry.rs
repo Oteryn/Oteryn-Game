@@ -67,7 +67,10 @@ fn join(size: [u32; 2], expiry_containers: bool) -> TestResult<Live> {
     let (play, server) = Server::admit(&[4, 6, 12, 14, 39], &domains)?;
     let client = Client::new(size, |owner, _| {
         owner.play = Some(play);
-        owner.settings.preferences.expiry_containers = expiry_containers;
+        let preferences = &mut owner.settings.preferences;
+        preferences.expiry_containers = expiry_containers;
+        // The option for worn items would ask about the worn backpack first.
+        preferences.expiry_inventory = false;
         Ok(())
     })?;
     let mut live = Live { client, server };

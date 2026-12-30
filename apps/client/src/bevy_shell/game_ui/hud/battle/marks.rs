@@ -52,6 +52,7 @@ pub(in crate::bevy_shell::game_ui::hud) fn captions(
     entries: Query<&Hovered, With<Chord>>,
     mut frames: Query<(&TargetFrame, &mut BorderColor, &ChildOf)>,
     mut marks: Query<(&glyphs::Mark, &mut ImageNode, &mut Node)>,
+    mut icons: Query<(&glyphs::IconSlot, &mut ImageNode, &mut Node), Without<glyphs::Mark>>,
     mut glyphs: Local<glyphs::Glyphs>,
     mut images: ResMut<Assets<Image>>,
     time: Res<Time<Real>>,
@@ -61,6 +62,7 @@ pub(in crate::bevy_shell::game_ui::hud) fn captions(
     let party = play.link.party_skull_panel();
     let (graphics, _) = play.view.scene().hud_graphics();
     glyphs.project(graphics, &party.icons, &mut images, &time, &mut marks);
+    glyphs.creature_icons(&panel.visible_actors, &mut images, &mut icons);
     let target = panel.combat.and_then(|combat| combat.target);
     let follow = play.link.actor_live_state().follow_target();
     let modal = owner.modal_active();

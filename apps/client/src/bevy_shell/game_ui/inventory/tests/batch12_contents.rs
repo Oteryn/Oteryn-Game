@@ -185,14 +185,20 @@ fn actions_made_before_an_answer_are_kept_and_sent_in_order() -> TestResult {
         )?;
         live.client
             .wait("the items", |app| shown(app, 4) == [11, 12])?;
+        // The first cell in reading order; the order of the query changes under the pointer.
         let target = |app: &mut App| {
             let world = app.world_mut();
             world
-                .query::<(Entity, &Slot)>()
+                .query::<(Entity, &Slot, &bevy::ui::UiGlobalTransform)>()
                 .iter(world)
-                .find_map(|(entity, slot)| {
-                    matches!(slot.location, Location::Container { view: 5, .. }).then_some(entity)
+                .filter(|(_, slot, _)| matches!(slot.location, Location::Container { view: 5, .. }))
+                .min_by(|(_, _, a), (_, _, b)| {
+                    a.translation
+                        .y
+                        .total_cmp(&b.translation.y)
+                        .then(a.translation.x.total_cmp(&b.translation.x))
                 })
+                .map(|(entity, ..)| entity)
         };
         for item in [11, 12] {
             live.client

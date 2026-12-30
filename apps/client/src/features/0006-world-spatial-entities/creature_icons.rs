@@ -194,6 +194,20 @@ fn paint(
     Ok(())
 }
 
+/// The picture of one icon as RGBA pixels, eleven on each side, for the battle list.
+#[cfg(bevy_shell)]
+pub(crate) fn icon_pixels(category: u8, id: u8) -> Vec<u8> {
+    let picture = picture(category, id);
+    (0..ICON_PX)
+        .flat_map(|y| (0..ICON_PX).map(move |x| (x, y)))
+        .flat_map(|(x, y)| {
+            picture
+                .texel(x, y)
+                .map_or([0; 4], |[r, g, b]| [r * 51, g * 51, b * 51, 255])
+        })
+        .collect()
+}
+
 /// The mark of a summon in palette levels.
 pub(crate) fn summon(
     batch: &mut SpriteBatch,

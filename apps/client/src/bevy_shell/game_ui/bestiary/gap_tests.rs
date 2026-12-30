@@ -449,7 +449,8 @@ fn bestiary_animus_legacy_request_bytes() -> Result<(), Error> {
         assert!(!labels(app).contains("+2.30% XP"));
         close_animus(app)?;
         open_bestiary(app)?;
-        ready(app, |app| labels(app).contains("Health:"))?;
+        // The page has its captions before the answer; the answer brings the value.
+        ready(app, |app| labels(app).lines().any(|line| line == "20"))?;
         assert!(!labels(app).contains("Animus Mastery:"));
         Ok(())
     })

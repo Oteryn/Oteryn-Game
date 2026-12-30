@@ -17,11 +17,39 @@ pub(super) enum Kind {
 #[derive(Component)]
 pub(in crate::bevy_shell::game_ui::hud) struct Mark(EntityRef, Kind);
 
+/// A place of a row for one of the creature's own icons, counted from the right.
+#[derive(Component)]
+pub(in crate::bevy_shell::game_ui::hud) struct IconSlot(pub(super) EntityRef, pub(super) usize);
+
+/// `iconsMonsterSlot1` to `3` of OTClient's `creaturebutton.otui`.
+pub(super) const ICON_SLOTS: usize = 3;
+
+pub(super) fn icon_slot(commands: &mut Commands, actor: EntityRef, slot: usize) -> Entity {
+    commands
+        .spawn((
+            Name::new("Battle creature icon"),
+            IconSlot(actor, slot),
+            ImageNode::default(),
+            Node {
+                position_type: PositionType::Absolute,
+                display: Display::None,
+                width: px(ICON_PX as f32),
+                height: px(ICON_PX as f32),
+                top: px(2.),
+                right: px(4. + 15. * slot as f32),
+                ..default()
+            },
+            Pickable::IGNORE,
+        ))
+        .id()
+}
+
 #[derive(Default)]
 pub(in crate::bevy_shell::game_ui) struct Glyphs {
     graphics: Option<Arc<TibiaGraphics>>,
     shields: [Option<Handle<Image>>; SHIELD_ICONS],
     skulls: [Option<Handle<Image>>; SKULL_ICONS],
+    icons: Vec<((u8, u8), Handle<Image>)>,
 }
 
 pub(super) fn spawn(commands: &mut Commands, actor: EntityRef, kind: Kind) -> Entity {
@@ -82,6 +110,49 @@ impl Glyphs {
         )
     }
 
+    /// Shows the icons of the creatures, as `UICreatureButton:updateIcons` does for monsters.
+    pub(super) fn creature_icons(
+        &mut self,
+        actors: &[WorldSpatialEntity],
+        images: &mut Assets<Image>,
+        slots: &mut Query<(&IconSlot, &mut ImageNode, &mut Node), Without<Mark>>,
+    ) {
+        for (slot, mut image, mut node) in slots {
+            let icon = actors
+                .iter()
+                .find(|actor| actor.entity == slot.0)
+                .and_then(|actor| match actor.detail {
+                    oteryn_session::EntityDetail::ActorWithIcons { icons, .. } => icons
+                        .iter()
+                        .nth(slot.1)
+                        .map(|icon| (icon.category, icon.id)),
+                    _ => None,
+                });
+            let display = if let Some(key) = icon {
+                let known = self.icons.iter().find(|(known, _)| *known == key);
+                let handle = known.map_or_else(
+                    || {
+                        let pixels = crate::scene::creature_icon_pixels(key.0, key.1);
+                        images.add(picture(pixels))
+                    },
+                    |(_, handle)| handle.clone(),
+                );
+                if known.is_none() {
+                    self.icons.push((key, handle.clone()));
+                }
+                if image.image != handle {
+                    image.image = handle;
+                }
+                Display::Flex
+            } else {
+                Display::None
+            };
+            if node.display != display {
+                node.display = display;
+            }
+        }
+    }
+
     pub(super) fn project(
         &mut self,
         graphics: Option<Arc<TibiaGraphics>>,
@@ -137,6 +208,10 @@ impl Glyphs {
 }
 
 fn glyph_image(pixels: Option<&[u8]>, kind: Kind, value: u8) -> Image {
+    picture(pixels.map_or_else(|| fallback(kind, value), <[u8]>::to_vec))
+}
+
+fn picture(pixels: Vec<u8>) -> Image {
     let mut image = Image::new(
         Extent3d {
             width: ICON_PX as u32,
@@ -144,7 +219,7 @@ fn glyph_image(pixels: Option<&[u8]>, kind: Kind, value: u8) -> Image {
             depth_or_array_layers: 1,
         },
         TextureDimension::D2,
-        pixels.map_or_else(|| fallback(kind, value), <[u8]>::to_vec),
+        pixels,
         TextureFormat::Rgba8UnormSrgb,
         RenderAssetUsages::default(),
     );

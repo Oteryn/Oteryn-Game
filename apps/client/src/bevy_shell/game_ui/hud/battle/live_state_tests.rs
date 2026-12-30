@@ -593,7 +593,8 @@ fn hidden_creature_shows_no_name_or_health_until_the_server_reveals_it() -> Test
                 let target = hidden.entity;
                 monster_delta(&mut peer, 1, vec![hidden], Vec::new()).await?;
                 until(&mut app, "hidden creature row", |world| {
-                    caption(world, target).as_deref() == Some("[PurpleShield 3]")
+                    caption(world, target).as_deref() == Some("")
+                        && super::marks_tests::shown_icons(world, target) == 1
                 })
                 .await?;
                 let world = app.world_mut();

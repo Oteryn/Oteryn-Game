@@ -79,7 +79,7 @@ fn the_opened_prey_tracker_shows_the_time_left_of_each_reply() -> TestResult {
 
             // A click on the slot opens the Prey window.
             live.client
-                .click_scrolled("the prey slot", |app| value(app).map(|(entity, _)| entity))?;
+                .click_scrolled("the prey slot", |app| named(app, "prey.tracker.slot.1"))?;
             live.until("the Prey window", |app| named(app, "prey.frame").is_some())?;
             live.client.player_key(PlayerKey::ESCAPE)?;
             live.until("the closed Prey window", |app| {

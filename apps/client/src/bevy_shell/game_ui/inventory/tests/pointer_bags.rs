@@ -197,6 +197,20 @@ fn an_item_dropped_on_an_empty_backpack_well_goes_into_the_backpack() -> TestRes
     scenario(|| {
         let item = entry(7, 1)?;
         let mut client = client([1920, 1080], vec![bag(0, BAG_A, None, vec![item])?], false)?;
+        // The closed backpack shows its places once it holds something.
+        PlayLink::bevy_items_fixture(
+            &client.outbox,
+            Some(CharacterInventory {
+                main_backpack: Some(entry(BACKPACK, 1)?),
+                entries: vec![entry(70, 1)?],
+                equipment: Vec::new(),
+            }),
+            Some(ContainerViews {
+                views: vec![bag(0, BAG_A, None, vec![item])?],
+            }),
+            false,
+            true,
+        );
         client.drag(
             ("the item of the bag", |app| cell(app, 0, 0)),
             ("an empty backpack well", |app| {

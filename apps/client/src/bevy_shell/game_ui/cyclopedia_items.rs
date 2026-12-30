@@ -92,6 +92,8 @@ struct State {
     choose_first: bool,
     /// The end of the loaded rows is in view.
     at_end: bool,
+    /// The page after the listed rows, once they are shown.
+    next: Option<u32>,
     /// The drop tracker's orange names changed.
     repaint: bool,
     filters: Filters,

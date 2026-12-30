@@ -554,10 +554,9 @@ fn the_list_settings_are_kept_for_the_next_start() -> TestResult {
     app.world_mut().non_send_mut::<HostOwner>().settings = SettingsState::new(Some(path.clone()));
     publish(&outbox, CONTACTS, 4, VipPresenceStatus::Offline);
     app.update();
-    for action in [Action::Sort(VipSort::Icon), Action::HideOffline, Action::Grouped] {
-        let wanted = std::mem::discriminant(&action);
-        click(&mut app, |action| std::mem::discriminant(&action) == wanted)?;
-    }
+    click(&mut app, |action| matches!(action, Action::Sort(VipSort::Icon)))?;
+    click(&mut app, |action| matches!(action, Action::HideOffline))?;
+    click(&mut app, |action| matches!(action, Action::Grouped))?;
 
     let (mut app, _commands, outbox) = super::super::tests::app()?;
     let settings = SettingsState::new(Some(path));

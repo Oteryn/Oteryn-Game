@@ -52,8 +52,12 @@ pub(super) fn drive(
                 return;
             }
         }
-        // Rows come in pages; the next one is due when the last row is in view.
-        if (state.at_end || state.rows.len() < 4) && panel.catalogue_next.is_some() {
+        // Rows come in pages; the next one is due when the last row is in view. A page that just
+        // came is not shown yet, so what was in view before does not count for it.
+        if (state.at_end || state.rows.len() < 4)
+            && panel.catalogue_next.is_some()
+            && panel.catalogue_next == state.next
+        {
             state.at_end = false;
             link.item_catalogue_request(1);
             return;

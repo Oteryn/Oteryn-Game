@@ -19,6 +19,8 @@ const STORE_SUMMARY: [u8; 4] = [6, 0, 0, 20];
 /// The HUD's own read of the stamina (`stamina_command` in play/resource_hud.rs): tab 1, first
 /// page of one row, on entering the game and every thirty seconds after that.
 const HUD_STAMINA: [u8; 4] = [1, 0, 0, 1];
+/// The HUD's own read of the offence values: tab 8, first page of one row.
+const HUD_OFFENCE: [u8; 4] = [8, 0, 0, 1];
 /// In the server's order, one from the middle of the catalogue and the last one.
 const HELD: [(&str, &str); 2] = [
     (
@@ -45,10 +47,10 @@ fn blessing_server(kind: u32, payload: &[u8], refused: &mut bool) -> Result<Answ
     .map_err(fault)
 }
 
-/// The next Character tab request, apart from the HUD's stamina read, is for the blessings.
+/// The next Character tab request, apart from the HUD's own reads, is for the blessings.
 fn blessings_asked(played: &mut Played) -> TestResult {
     let mut asked = played.sent(CHARACTER_TAB)?;
-    while asked == HUD_STAMINA {
+    while [HUD_STAMINA, HUD_OFFENCE].iter().any(|own| asked == own) {
         asked = played.sent(CHARACTER_TAB)?;
     }
     assert_eq!(asked, STORE_SUMMARY);

@@ -163,7 +163,7 @@ fn project(
                         ..default()
                     },
                 ))
-                .observe(window_menu)
+                .observe(window_menu(generation))
                 .id();
             #[cfg(feature = "live-ui")]
             let offline = preview.is_some();
@@ -298,6 +298,9 @@ fn project(
                 commands
                     .entity(entity)
                     .observe(mission_menu(generation, quest, mission));
+            } else {
+                // A button keeps its clicks, so the menu of the window hangs on it too.
+                commands.entity(entity).observe(window_menu(generation));
             }
             commands
                 .entity(if mission { body } else { actions })
@@ -446,27 +449,27 @@ fn mission_menu(
     }
 }
 /// The right button elsewhere on the tracker: all of it, or what is completed.
-fn window_menu(event: On<PointerClick>, windows: Query<&Window>, mut menu: Menu) {
-    let Ok(generation) = windows.get(event.entity).map(|window| window.generation) else {
-        return;
-    };
-    let entries = menu.open(
-        &event,
-        &[
-            labels::caption("Remove all quests"),
-            labels::caption("Remove completed quests"),
-        ],
-    );
-    for (entry, completed) in entries.into_iter().zip([false, true]) {
-        menu.commands
-            .entity(entry)
-            .observe(move |_: On<Activate>, owner: NonSend<HostOwner>| {
-                if owner.generation() == generation
-                    && let Some(play) = &owner.play
-                {
-                    play.link.quest_clean_tracker(completed);
-                }
-            });
+fn window_menu(generation: u64) -> impl Fn(On<PointerClick>, Menu) + Send + Sync + 'static {
+    move |mut event, mut menu| {
+        let entries = menu.open(
+            &event,
+            &[
+                labels::caption("Remove all quests"),
+                labels::caption("Remove completed quests"),
+            ],
+        );
+        for (entry, completed) in entries.into_iter().zip([false, true]) {
+            event.propagate(false);
+            menu.commands.entity(entry).observe(
+                move |_: On<Activate>, owner: NonSend<HostOwner>| {
+                    if owner.generation() == generation
+                        && let Some(play) = &owner.play
+                    {
+                        play.link.quest_clean_tracker(completed);
+                    }
+                },
+            );
+        }
     }
 }
 fn activate(

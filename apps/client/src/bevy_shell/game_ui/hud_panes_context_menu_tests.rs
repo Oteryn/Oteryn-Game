@@ -137,7 +137,7 @@ fn check_scaled_context_menus(font_bytes: &[u8], fixture_size: Option<f32>) -> T
             }
         }
         if forced {
-            app.world_mut().get_mut::<Node>(frame).ok_or("frame")?.width = px(150.);
+            app.world_mut().get_mut::<Node>(frame).ok_or("frame")?.width = px(200.);
         }
         app.update();
         let caption_font = &app
@@ -173,7 +173,10 @@ fn check_scaled_context_menus(font_bytes: &[u8], fixture_size: Option<f32>) -> T
                     intrinsic > 0. && bounds.width() + 1. >= intrinsic,
                     "{intrinsic} in {bounds:?}"
                 );
-                assert!(menu.contains(bounds.min) && menu.contains(bounds.max));
+                assert!(
+                    menu.contains(bounds.min) && menu.contains(bounds.max),
+                    "forced {forced}, speech {speech}: {bounds:?} in {menu:?}"
+                );
             }
         }
         assert!(rect(&app, caption)?.width() > 40.);
@@ -181,7 +184,7 @@ fn check_scaled_context_menus(font_bytes: &[u8], fixture_size: Option<f32>) -> T
         assert_eq!(rect(&app, scrim)?, Rect::new(0., 0., 1200., 720.));
         assert_eq!(menu.min, pointer.min(Vec2::new(1200., 720.) - menu.size()));
         if forced {
-            assert!(menu.width() >= 225.);
+            assert!(menu.width() >= 300.);
         }
     }
     Ok(())

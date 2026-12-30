@@ -104,7 +104,10 @@ mod tests {
     fn control_with_plus_and_minus_zooms_the_map() -> TestResult {
         scenario(|| {
             let mut client = Client::new(SIZES[1], |owner, _| {
-                owner.settings.preferences.graphics.integer_scaling = true;
+                let graphics = &mut owner.settings.preferences.graphics;
+                graphics.integer_scaling = true;
+                // A map that fills its place has no percentage to begin with.
+                graphics.fit_viewport = false;
                 Ok(())
             })?;
             assert_eq!(scale(&client), 100);

@@ -53,6 +53,16 @@ fn press_group(app: &mut App, group: usize) -> TestResult {
     Ok(())
 }
 
+/// Waits until the background save has written the settings of this login.
+fn saved(app: &mut App) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let mut owner = app.world_mut().non_send_mut::<HostOwner>();
+    while owner.settings.preference_save_pending() {
+        assert!(std::time::Instant::now() < deadline, "the save did not end");
+        owner.poll([800, 600]);
+    }
+}
+
 #[test]
 fn hidden_imbuement_groups_come_back_at_the_next_login_of_the_character() -> TestResult {
     let folder = tempfile::tempdir()?;
@@ -61,11 +71,13 @@ fn hidden_imbuement_groups_come_back_at_the_next_login_of_the_character() -> Tes
     press_group(&mut first, 0)?;
     press_group(&mut first, 3)?;
     assert_eq!(hidden(&first)?, [true, false, false, true]);
+    saved(&mut first);
     drop(first);
 
     let mut again = login(&profile, 1)?;
     assert_eq!(hidden(&again)?, [true, false, false, true]);
     press_group(&mut again, 3)?;
+    saved(&mut again);
     drop(again);
     assert_eq!(hidden(&login(&profile, 2)?)?, [false; 4]);
     assert_eq!(hidden(&login(&profile, 1)?)?, [true, false, false, false]);

@@ -62,9 +62,10 @@ fn a_dragged_window_follows_the_pointer_and_floats_where_it_is_dropped() -> Test
                             .entry(HELD)
                             .is_some_and(|entry| entry.floating)
                     })?;
-                    for _ in 0..3 {
-                        client.app.update();
-                    }
+                }
+                // The pointer moves in one frame and the window is laid out in the next.
+                for _ in 0..3 {
+                    client.app.update();
                 }
                 let (_, now) = client.shown("the dragged battle list", frame)?;
                 let off = (now.min + grab - to).abs();

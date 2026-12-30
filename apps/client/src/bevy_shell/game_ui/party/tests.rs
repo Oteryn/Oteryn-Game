@@ -426,7 +426,8 @@ fn rune_crosshair_uses_party_member_entity(keyboard: bool, refreshing: bool) -> 
     let owner = app.world().non_send::<HostOwner>();
     let link = &owner.play.as_ref().ok_or("play")?.link;
     assert!(!link.use_with_armed());
-    assert_eq!(link.party_panel().selected_member, None);
+    // The rune took one click; the next one selects the member as usual.
+    assert_eq!(link.party_panel().selected_member, Some(2));
 
     Ok(())
 }

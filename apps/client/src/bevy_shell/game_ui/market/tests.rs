@@ -509,7 +509,7 @@ fn with_side(app: &App, name: &str) -> String {
 /// Sets an amount through the event of its control, or types into a text field.
 fn edit_control(app: &mut App, name: &str, value: &str) -> TestResult {
     let entity = find_named(app, &with_side(app, name))?;
-    if name == "market.offer.quantity" || name == "market.create.amount" {
+    if name.starts_with("market.offer.quantity") || name == "market.create.amount" {
         // The control lets digits through only.
         if let Ok(value) = value.parse() {
             set_amount(app, entity, value);

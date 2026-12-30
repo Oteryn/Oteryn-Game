@@ -96,7 +96,17 @@ fn the_accept_buttons_lie_inside_a_narrow_window() -> TestResult {
             .ok_or("accept layout")?
             .size();
         assert!(size.min_element() > 0.);
-        assert!(center.x >= size.x / 2. && center.x + size.x / 2. <= 800.);
+        let window = find(&mut app, "market.window")?;
+        let frame = (
+            pointer_layout::center(&app, window)?,
+            app.world()
+                .get::<ComputedNode>(window)
+                .map(ComputedNode::size),
+        );
+        assert!(
+            center.x >= size.x / 2. && center.x + size.x / 2. <= 800.,
+            "{name}: {size} at {center}, window {frame:?}"
+        );
         pointer_layout::hit(&mut app, center, accept)?;
     }
     Ok(())
@@ -340,7 +350,11 @@ fn a_funds_reply_keeps_the_set_amount() -> TestResult {
         command_id: 1,
         server_sequence: 1,
         status: CommandStatus::Accepted,
-        payload: resources::encode_reply(&resources::ResourceBalances::default()),
+        // Enough gold for the two pieces that were set.
+        payload: resources::encode_reply(&resources::ResourceBalances {
+            bank_gold: 200,
+            ..Default::default()
+        }),
     });
     app.update();
     app.update();

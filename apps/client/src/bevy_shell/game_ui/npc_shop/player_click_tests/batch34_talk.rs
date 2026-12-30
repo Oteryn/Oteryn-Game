@@ -51,6 +51,8 @@ fn the_conversation_names_both_sides_and_its_keywords_are_said_by_a_click() -> T
                 )
             })?;
             conversation(&client.outbox, 1, "Hello! Ask me about my {job}.")?;
+            // Plain talk has no window; the trade opens it with the conversation in it.
+            shop(&client.outbox, &[("Mace", MACE, NpcTradeSide::Buy, 20)])?;
             let mut previous = None;
             client.wait("the greeting laid out", |app| {
                 let place = word(app, "job");

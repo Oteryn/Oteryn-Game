@@ -6,6 +6,17 @@ use oteryn_session::{ActorPosition, EntityDetail, EntityKind, StepDirection};
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
+/// How many of the creature's own icons its row shows.
+pub(super) fn shown_icons(world: &mut World, target: EntityRef) -> usize {
+    world
+        .query::<(&glyphs::IconSlot, &ImageNode, &Node)>()
+        .iter(world)
+        .filter(|(slot, image, node)| {
+            slot.0 == target && node.display == Display::Flex && image.image != Handle::default()
+        })
+        .count()
+}
+
 #[test]
 fn battle_caption_is_the_name_alone_with_and_without_native_icons() -> TestResult {
     let (mut app, _, outbox) = super::super::tests::app()?;
@@ -58,6 +69,10 @@ fn battle_caption_is_the_name_alone_with_and_without_native_icons() -> TestResul
             .find_map(|(row, caption)| (row.0 == actor.entity).then_some(&caption.0))
             .ok_or("Battle caption")?;
         assert_eq!(caption, expected);
+        assert_eq!(
+            shown_icons(world, actor.entity),
+            usize::from(icon.is_some())
+        );
     }
     Ok(())
 }

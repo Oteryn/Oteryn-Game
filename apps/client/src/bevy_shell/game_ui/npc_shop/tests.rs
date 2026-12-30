@@ -490,6 +490,8 @@ fn floating_shop_remains_nonmodal_and_actual_controls_respect_higher_modal() -> 
             .options
             .ignore_capacity
     );
+    // The chosen menu still takes the input until the frame ends.
+    app.update();
     let option = option_entry(&mut app, |kind| matches!(kind, Kind::IgnoreCapacity))?;
     // The options menu is a layer of its own; a dialog above it still takes the input.
     app.world_mut()

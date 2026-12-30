@@ -492,7 +492,11 @@ fn taskboard_secondary_click_opens_a_confirmed_delivery_market_book()
     value.daily_bounty_selected = false;
     outbox.bevy_task_board_fixture(value);
     app.update();
-    click(&mut app, "Item 42:", PointerButton::Secondary)?;
+    assert!(
+        click(&mut app, "Item 42:", PointerButton::Secondary)
+            .is_err_and(|error| error.to_string() == "menu line"),
+        "legacy donor IDs offer no menu"
+    );
     assert!(
         commands.try_recv().is_err(),
         "legacy donor IDs cannot open Market books"

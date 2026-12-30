@@ -401,6 +401,10 @@ fn headless_game_ui_handles_interleaved_snapshots_and_events() -> TestResult {
         let result = (|| -> TestResult {
             let (link, mut commands, outbox) = crate::play::play_channel();
             let mut owner = HostOwner::new(None)?;
+            let panels = &mut owner.settings.preferences.visible_panels;
+            if !panels.iter().any(|panel| panel == "vip") {
+                panels.push("vip".into());
+            }
             owner.phase = Phase::Playing;
             owner.play = Some(ActivePlay {
                 link,

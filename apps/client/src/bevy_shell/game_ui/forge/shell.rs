@@ -33,6 +33,13 @@ struct Funds {
     price: Option<wire::Cost>,
 }
 
+/// The window of a result; its button stays while the pictures change.
+struct ResultWindow {
+    dialog: Entity,
+    pictures: Region<result::Shown>,
+    button: Region<Option<&'static str>>,
+}
+
 pub(super) struct Window {
     pub root: Entity,
     panel: Entity,
@@ -41,7 +48,7 @@ pub(super) struct Window {
     body: Option<((Tab, bool), Body)>,
     status: Region<Status>,
     funds: Region<Funds>,
-    result: Option<(Entity, Region<result::Shown>)>,
+    result: Option<ResultWindow>,
 }
 
 pub(super) fn group(commands: &mut Commands, parent: Entity, node: Node) -> Entity {
@@ -223,15 +230,16 @@ impl Window {
 
     /// The result stands in the place of the window, as in OTClient.
     fn show_result(&mut self, commands: &mut Commands, draw: &Draw) {
-        let shown = draw.state.result.as_ref().map(result::Show::shown);
+        let show = draw.state.result.as_ref();
+        let shown = show.map(result::Show::shown);
         let title = shown.as_ref().map(|shown| shown.title.clone());
         let old = self
             .result
             .as_ref()
-            .and_then(|(_, region)| region.shown.as_ref())
+            .and_then(|window| window.pictures.shown.as_ref())
             .map(|shown| shown.title.clone());
-        if let Some((dialog, _)) = self.result.take_if(|_| old != title) {
-            commands.entity(dialog).try_despawn();
+        if let Some(window) = self.result.take_if(|_| old != title) {
+            commands.entity(window.dialog).try_despawn();
         }
         let hidden = shown.is_some();
         commands
@@ -243,11 +251,11 @@ impl Window {
                     node.display = display;
                 }
             });
-        let Some(shown) = shown else {
+        let (Some(show), Some(shown)) = (show, shown) else {
             return;
         };
         let (root, skins) = (self.root, draw.skins);
-        let (_, region) = self.result.get_or_insert_with(|| {
+        let window = self.result.get_or_insert_with(|| {
             let panel = dialog(commands, skins, root, &shown.title, 400.);
             let body = group(
                 commands,
@@ -260,12 +268,32 @@ impl Window {
                     ..default()
                 },
             );
-            (panel, Region::new(body))
+            let pictures = group(
+                commands,
+                body,
+                Node {
+                    width: percent(100.),
+                    flex_shrink: 0.,
+                    flex_direction: FlexDirection::Column,
+                    ..default()
+                },
+            );
+            ResultWindow {
+                dialog: panel,
+                pictures: Region::new(pictures),
+                button: Region::new(result::row(commands, body, 30.)),
+            }
         });
-        let body = region.entity;
-        region.show(commands, shown, |commands, shown| {
+        let body = window.pictures.entity;
+        window.pictures.show(commands, shown, |commands, shown| {
             result::draw(commands, skins, body, shown);
         });
+        let footer = window.button.entity;
+        window
+            .button
+            .show(commands, show.button(), |commands, caption| {
+                result::draw_button(commands, skins, footer, *caption);
+            });
     }
 
     fn show_status(&mut self, commands: &mut Commands, draw: &Draw) {

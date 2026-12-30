@@ -281,9 +281,10 @@ impl ReceiptPage {
                 "Spell {:03}",
                 usize::from(page) * oteryn_client_runtime::cyclopedia_character::offence::PAGE_SIZE
             ),
+            // The window shows the last four bytes of a number.
             Self::KillCredits => format!(
                 "Victim {}",
-                credit_victim(page, 0)
+                credit_victim(page, 0)[12..]
                     .iter()
                     .map(|byte| format!("{byte:02x}"))
                     .collect::<String>(),

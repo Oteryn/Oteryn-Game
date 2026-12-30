@@ -112,7 +112,7 @@ fn bulk_sale(exclude_first: bool, reject_first: bool) -> Result {
         .ok_or("sell all")?;
     app.world_mut().trigger(Activate { entity: button });
     if reject_first {
-        let PlayCommand::NpcShop(request) = commands.try_recv()? else {
+        let PlayCommand::NpcShop(request) = next(&mut commands).ok_or("sell all")? else {
             return Err("sell all".into());
         };
         assert_eq!(request.0.offer_index, 0);
@@ -121,16 +121,16 @@ fn bulk_sale(exclude_first: bool, reject_first: bool) -> Result {
     }
     let first = u32::from(exclude_first || reject_first);
     for expected in [first, 2] {
-        let PlayCommand::NpcShop(request) = commands.try_recv()? else {
+        let PlayCommand::NpcShop(request) = next(&mut commands).ok_or("sell all")? else {
             return Err("sell all".into());
         };
         assert_eq!(request.0.offer_index, expected);
-        assert!(commands.try_recv().is_err());
+        assert!(next(&mut commands).is_none());
         outbox.bevy_npc_sale_accepted();
         app.update();
         if expected == first {
             assert!(
-                commands.try_recv().is_err(),
+                next(&mut commands).is_none(),
                 "inventory still belongs to the previous sale"
             );
             outbox.push(vec![SessionEvent::Inventory(AppliedDelta {
@@ -146,6 +146,14 @@ fn bulk_sale(exclude_first: bool, reject_first: bool) -> Result {
         }
         app.update();
     }
-    assert!(commands.try_recv().is_err());
+    assert!(next(&mut commands).is_none());
     Ok(())
+}
+
+/// The next command, past the weight lookups that the shop itself makes.
+fn next(
+    commands: &mut tokio::sync::mpsc::UnboundedReceiver<PlayCommand>,
+) -> Option<PlayCommand> {
+    std::iter::from_fn(|| commands.try_recv().ok())
+        .find(|command| !matches!(command, PlayCommand::Feature(query) if query.kind == 153))
 }

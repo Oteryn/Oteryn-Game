@@ -372,7 +372,8 @@ fn build_window(commands: &mut Commands, skin: &Skins, title: &str) -> (Entity, 
         .spawn((
             GameModal,
             crate::bevy_shell::ui::window_layout::WindowLayer("feature_form"),
-            GlobalZIndex(165),
+            // Above the Cyclopedia (165), which opens forms such as the boss difficulty.
+            GlobalZIndex(166),
             TabGroup {
                 order: 3,
                 modal: true,

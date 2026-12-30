@@ -4,6 +4,27 @@ use crate::bevy_shell::click_harness::{Client, SIZES, TestResult, scenario};
 use bevy::input::{ButtonState, keyboard::Key};
 use oteryn_session::{VipPresenceBatch, VipPresenceEntry, VipPresenceStatus};
 
+fn publish(outbox: &crate::play::Outbox) {
+    let online = |entry, name: &str, status| VipPresenceEntry {
+        channel: None,
+        entry,
+        name: name.into(),
+        status,
+        announce: false,
+        confirmed_for_ms: 60_000,
+    };
+    outbox.bevy_vip_fixture(
+        CONTACTS,
+        4,
+        VipPresenceBatch {
+            entries: vec![
+                online(73, "Alice", VipPresenceStatus::Online),
+                online(91, "Bob", VipPresenceStatus::Offline),
+            ],
+        },
+    );
+}
+
 /// The list of Alice, who is online, and Bob, who is not, next to an own private channel or not.
 fn client(size: [u32; 2], channel: bool) -> TestResult<Client> {
     let mut client = Client::new(size, |owner, outbox| {
@@ -13,30 +34,17 @@ fn client(size: [u32; 2], channel: bool) -> TestResult<Client> {
             .retain(|panel| panel != "battle" && panel != "skills");
         preferences.visible_panels.push("vip".into());
         owner.settings.apply(preferences);
-        let online = |entry, name: &str, status| VipPresenceEntry {
-            channel: None,
-            entry,
-            name: name.into(),
-            status,
-            announce: false,
-            confirmed_for_ms: 60_000,
-        };
-        outbox.bevy_vip_fixture(
-            CONTACTS,
-            4,
-            VipPresenceBatch {
-                entries: vec![
-                    online(73, "Alice", VipPresenceStatus::Online),
-                    online(91, "Bob", VipPresenceStatus::Offline),
-                ],
-            },
-        );
+        publish(outbox);
         if channel {
             outbox.bevy_vip_owned_channel();
         }
         Ok(())
     })?;
     client.wait("the contacts", |app| row(app, 73).is_some())?;
+    // The answer to the list's own first query; until then its entries wait.
+    publish(&client.outbox);
+    client.app.update();
+    client.app.update();
     Ok(client)
 }
 

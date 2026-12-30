@@ -55,7 +55,8 @@ fn follow_in_the_menu_of_a_player_row_follows_that_player() -> TestResult {
     })
 }
 
-/// Whether the row of `target` draws the red frame of the attacked creature.
+/// Whether the row of `target` draws the red frame of the attacked creature, which is lighter
+/// under the pointer (`CreatureButtonColors.onTargeted`).
 fn framed(app: &mut App, target: EntityRef) -> bool {
     let row = attack_control(app, target);
     let world = app.world_mut();
@@ -63,7 +64,10 @@ fn framed(app: &mut App, target: EntityRef) -> bool {
         .query_filtered::<(&ChildOf, &BorderColor), With<battle::TargetFrame>>()
         .iter(world)
         .any(|(parent, border)| {
-            Some(parent.parent()) == row && *border == BorderColor::all(Color::srgb_u8(255, 0, 0))
+            Some(parent.parent()) == row
+                && [(255, 0, 0), (255, 136, 136)]
+                    .iter()
+                    .any(|(r, g, b)| *border == BorderColor::all(Color::srgb_u8(*r, *g, *b)))
         })
 }
 

@@ -216,11 +216,7 @@ fn next_floor_requests_selected_footprint() -> TestResult {
         press(&mut client, Control::Floor(-1))?;
         let above = atlas(&mut client, HARBOUR, 6, 0)?;
         // The area has nothing there.
-        answer(
-            &client,
-            &above,
-            tiles(HARBOUR, 6, [100, 100, 101, 100], &[])?,
-        );
+        answer(&client, &above, tiles(HARBOUR, 6, [0; 4], &[])?);
         client.wait("the message", |app| {
             reads(app, NOTICE).contains("No mapped footprint on this floor")
                 && tints(app).is_empty()

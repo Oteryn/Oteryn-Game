@@ -4,7 +4,7 @@ use bevy::input::{ButtonState, keyboard::Key};
 use oteryn_protocol_oteryn::house::{
     COMMAND_TYPE_HOUSE_GUILD_ACL, COMMAND_TYPE_HOUSE_INTENT, HouseAclRead, HouseAclSelector,
     HouseAclSnapshot, HouseAction, HouseDisposition, HouseIntent, decode_house_guild_acl,
-    decode_house_intent, encode_house_acl_read_query, encode_house_acl_snapshot,
+    decode_house_intent_selected, encode_house_acl_read_query, encode_house_acl_snapshot,
     encode_house_result,
 };
 
@@ -107,7 +107,9 @@ fn removed(live: &mut Live) -> TestResult<(String, HouseAction)> {
     press(live, Act::RemovePlayers)?;
     answer(live, "remove all players from this list?", true)?;
     let (_, payload) = live.request(COMMAND_TYPE_HOUSE_INTENT)?;
-    let intent = decode_house_intent(&payload).map_err(|error| format!("{error:?}"))?;
+    // A door carries its guild selectors, which the session has selected.
+    let intent =
+        decode_house_intent_selected(&payload, true).map_err(|error| format!("{error:?}"))?;
     Ok((intent.house, intent.action))
 }
 
@@ -293,16 +295,14 @@ fn house_acl_refused_door_read_routes_before_map_projection() -> TestResult {
 #[test]
 fn house_acl_reply_preserves_unrelated_draft_and_pending_paste() -> TestResult {
     scenario(|| {
-        let mut live = admitted(SIZES[0])?;
-        open(&mut live);
-        let own_list = sale(&mut live, &HouseSaleRequest::catalogue(String::new()))?;
-        pick(&mut live, TOWNS, "Thais")?;
-        town(&mut live, &[rented(VILLAGE_1, true)])?;
+        let mut live = thais(SIZES[0], &[rented(VILLAGE_1, true)])?;
         press(&mut live, Act::Lists)?;
         let id = asked(&mut live, VILLAGE_1, HouseAclSelector::Guest)?;
         loaded(&mut live, id, 4, "@Explorers")?;
         let ranks = ["@Explorers", "Officer@Explorers"];
         lines(&mut live, ranks)?;
+        live.client.link()?.house_ownership_open();
+        let own_list = sale(&mut live, &HouseSaleRequest::catalogue(String::new()))?;
         own_houses(&mut live, own_list, vec![own(7)], false)?;
         settle(&mut live);
         holds(&mut live, &ranks.join("\n"))?;

@@ -377,14 +377,14 @@ fn buy_order_reply(outbox: &Outbox, book: &FeatureCommand) -> TestResult {
     Ok(())
 }
 
+/// The button of the buy orders; the refreshed book has sell offers beside them.
 fn accept_button(app: &mut App) -> Result<Entity, Box<dyn std::error::Error>> {
-    let name = with_side(app, "market.offer.accept");
-    find(app, &name)
+    find(app, "market.offer.accept.buy")
 }
 
 fn assert_zero_stock_blocks_sale(app: &mut App, commands: &mut CommandsReceiver) -> TestResult {
     click(app, "market.offer.select.0")?;
-    click(app, "market.offer.accept")?;
+    click(app, "market.offer.accept.buy")?;
     match commands.try_recv() {
         Err(tokio::sync::mpsc::error::TryRecvError::Empty) => {}
         Ok(PlayCommand::Market(sale)) => {
@@ -534,14 +534,14 @@ fn assert_buy_order_sale(
     let order = panel.rows.first().ok_or("buy order")?;
     assert_eq!(order.side, 1);
     click(app, "market.offer.select.0")?;
-    edit(app, "market.offer.quantity", &quantity.to_string())?;
+    edit(app, "market.offer.quantity.buy", &quantity.to_string())?;
     let accept = accept_button(app)?;
     assert!(
         app.world()
             .get::<bevy::ui::InteractionDisabled>(accept)
             .is_none()
     );
-    click(app, "market.offer.accept")?;
+    click(app, "market.offer.accept.buy")?;
     let sale = command(commands)?;
     assert_eq!(
         (sale.action, sale.offer, sale.amount),

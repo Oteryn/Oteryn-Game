@@ -130,7 +130,8 @@ fn swapped_contact_and_list_context_clicks() -> TestResult {
         .non_send_mut::<HostOwner>()
         .settings
         .preferences
-        .swap_mouse_buttons = true;
+        .controls
+        .mouse = crate::play::MousePreset::LeftHanded;
     app.update();
     app.update();
     let row = control(&mut app, |action| matches!(action, Action::Edit(73)))?;

@@ -250,17 +250,10 @@ fn game_shell_exposes_only_the_console_handle_and_the_widget_resize_edges()
         .map(|name| name.as_str().to_owned())
         .collect();
     names.sort();
-    assert_eq!(
-        names,
-        [
-            "Resize console",
-            "Resize widget",
-            "Resize widget",
-            "Resize widget",
-            "Resize widget",
-            "Resize widget"
-        ]
-    );
+    // Every window of the sidebar, a carried container included, has one edge.
+    let mut expected = vec!["Resize console"];
+    expected.extend(["Resize widget"; crate::bevy_shell::game_ui::hud_panes::Widget::ALL.len()]);
+    assert_eq!(names, expected);
     Ok(())
 }
 

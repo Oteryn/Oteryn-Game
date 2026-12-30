@@ -50,10 +50,12 @@ fn dragging_moves_the_map_and_a_click_walks_there() -> TestResult {
             at(&mut client, (110, 94), 7)?;
             no_walk(&mut client)?;
 
-            client.player_click_at(centre + Vec2::new(8., 4.) * scale)?;
+            // Within the 12 tiles the server walks at once; farther away only explored ground
+            // leads.
+            client.player_click_at(centre + Vec2::new(-4., 4.) * scale)?;
             let target = walk(&mut client)?;
             assert!(
-                (target.x - 114).abs() <= 1 && (target.y - 96).abs() <= 1 && target.floor == 7,
+                (target.x - 108).abs() <= 1 && (target.y - 96).abs() <= 1 && target.floor == 7,
                 "{target:?}"
             );
             // Another floor is out of reach.
@@ -160,7 +162,7 @@ fn a_mark_can_be_walked_to_and_edited() -> TestResult {
     scenario(|| {
         for size in SIZES {
             let mut client = walking(size)?;
-            mark(&mut client, (120, 110, 7), "Depot", 5)?;
+            mark(&mut client, (110, 108, 7), "Depot", 5)?;
             press(&mut client, Control::Mark(5))?;
             let find = |app: &mut App| flag(app);
             client.wait("the mark", |app| flag(app).is_some())?;
@@ -168,10 +170,10 @@ fn a_mark_can_be_walked_to_and_edited() -> TestResult {
             // Away from the middle of the mark another tile lies under the pointer.
             client.player_click_at(place.center() + place.size() * 0.3)?;
             let target = walk(&mut client)?;
-            assert_eq!((target.x, target.y, target.floor), (120, 110, 7));
+            assert_eq!((target.x, target.y, target.floor), (110, 108, 7));
             client.player_right_click_low("the mark", find)?;
             client.wait("the mark editor", |app| {
-                has_text(app, "Map mark: 120, 110, floor 7")
+                has_text(app, "Map mark: 110, 108, floor 7")
             })?;
         }
         Ok(())

@@ -92,7 +92,12 @@ fn every_tab_opens_in_the_same_window() -> TestResult {
             let (_, place) = client.shown(WINDOW, |app| named(app, WINDOW))?;
             // A small window draws the whole interface smaller.
             let scale = client.app.world().resource::<UiScale>().0;
-            assert_eq!(place.size(), Vec2::new(700., 560.) * scale, "{size:?}");
+            assert!(
+                place
+                    .size()
+                    .abs_diff_eq(Vec2::new(700., 560.) * scale, 0.01),
+                "{size:?}: {place:?}"
+            );
             let button = |app: &mut App| button_captioned(app, "Back");
             let (entity, _) = client.shown("Back", button)?;
             assert!(!back(&client, entity), "Back without a tab to go back to");

@@ -63,14 +63,18 @@ pub(super) fn keyboard(
     mut keys: MessageReader<KeyboardInput>,
     guard: ModalGuard,
     focus: Res<InputFocus>,
-    mut fields: Query<(&Field, &mut EditableText)>,
+    mut fields: Query<(Entity, &Field, &mut EditableText)>,
+    buttons: Query<(), With<Control>>,
     owner: NonSend<HostOwner>,
     mut ui: ResMut<InventoryUi>,
 ) {
-    let field = focus
-        .get()
-        .and_then(|entity| guard.allows(entity).then_some(entity))
-        .and_then(|entity| fields.get_mut(entity).ok());
+    // The keys belong to the window, whatever had the keyboard when it opened; a focused button
+    // of the window keeps its own keys but Escape.
+    let on_button = focus.get().is_some_and(|entity| buttons.contains(entity));
+    let field = fields
+        .iter_mut()
+        .find(|(entity, ..)| guard.allows(*entity))
+        .map(|(_, field, editor)| (field, editor));
     let Some((field, mut editor)) = field else {
         keys.clear();
         return;
@@ -85,7 +89,9 @@ pub(super) fn keyboard(
         return;
     }
     for key in keys.read() {
-        if key.state != bevy::input::ButtonState::Pressed {
+        if key.state != bevy::input::ButtonState::Pressed
+            || on_button && key.key_code != KeyCode::Escape
+        {
             continue;
         }
         // `handleItemInteraction` in OTClient's `gameinterface.lua`; a held key repeats.

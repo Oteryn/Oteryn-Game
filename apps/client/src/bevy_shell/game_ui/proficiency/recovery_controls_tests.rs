@@ -328,6 +328,8 @@ impl crate::play::PlayLink {
                 click(&mut app, |kind| matches!(kind, Kind::Close))?;
                 app.update();
                 click(&mut app, |kind| matches!(kind, Kind::SaveClose))?;
+                // The answered question takes the input until the frame ends.
+                app.update();
             } else {
                 click(&mut app, |kind| matches!(kind, Kind::Apply))?;
                 app.update();

@@ -136,6 +136,7 @@ pub(super) fn show(owner: NonSend<HostOwner>, mut state: ResMut<State>, mut widg
     };
     let changed = rows != state.rows || std::mem::take(&mut state.repaint);
     state.rows = rows;
+    state.next = panel.catalogue_next;
     if changed {
         // The cells tell again which rows are in view.
         state.at_end = false;
