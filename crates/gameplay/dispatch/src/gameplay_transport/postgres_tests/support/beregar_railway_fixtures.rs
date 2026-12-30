@@ -225,6 +225,18 @@ pub(super) fn world(
                 123,
                 (32582, 31487, 32617, 31518)
             ),
+            crop!(
+                "region-z10-x127-y122.b3",
+                10,
+                122,
+                (32619, 31402, 32624, 31406)
+            ),
+            crop!(
+                "region-z14-x127-y122.b3",
+                14,
+                122,
+                (32547, 31436, 32552, 31440)
+            ),
             NativeCrop {
                 region: (5, 128, 125),
                 ..crop!(
@@ -797,6 +809,21 @@ pub(super) async fn exercise(
         .talk(rehal, &["hail emperor", "nokmir", "bye"])
         .await?;
     journey.state("justice_for_all", 5, &[(8777, 0)]).await?;
+    let shelf = at(32621, 31404, -10);
+    let chest = at(32549, 31437, -14);
+    journey.place_at(at(32621, 31405, -10)).await?;
+    assert_ne!(
+        journey.use_object(shelf, 1).await?,
+        UseDisposition::Committed
+    );
+    journey.place_at(at(32550, 31438, -14)).await?;
+    assert_ne!(
+        journey.use_object(chest, 2).await?,
+        UseDisposition::Committed
+    );
+    journey
+        .state("justice_for_all", 5, &[(2832, 0), (9027, 0)])
+        .await?;
     journey.place_at(at(32593, 31445, -9)).await?;
     journey.purchase(harog, keys[7], 9016, 50, 1, false).await?;
     journey
@@ -825,6 +852,12 @@ pub(super) async fn exercise(
         .talk(rehal, &["hail emperor", "mission", "yes", "bye"])
         .await?;
     journey.state("royal_rescue", 1, &[(9115, 0)]).await?;
+    journey.place_at(at(32621, 31405, -10)).await?;
+    let guide = journey.use_object(shelf, 1).await?;
+    assert_ne!(
+        journey.use_object(shelf, 1).await?,
+        UseDisposition::Committed
+    );
     journey.place_at(at(32593, 31445, -9)).await?;
     for _ in 0..2 {
         journey.purchase(harog, keys[7], 9115, 500, 1, true).await?;
@@ -854,6 +887,23 @@ pub(super) async fn exercise(
     journey
         .state("sweet_as_chocolate_cake", 3, &[(8019, 0)])
         .await?;
+    journey.place_at(at(32550, 31438, -14)).await?;
+    let crystal = journey.use_object(chest, 2).await?;
+    assert_ne!(
+        journey.use_object(chest, 2).await?,
+        UseDisposition::Committed
+    );
+    assert_eq!(
+        (guide, crystal),
+        (UseDisposition::Committed, UseDisposition::Committed)
+    );
+    journey
+        .state("sweet_as_chocolate_cake", 3, &[(2832, 1), (9027, 1)])
+        .await?;
+    let guide_text: String = sqlx::query_scalar("SELECT t.text FROM game_item_texts t JOIN game_item_instances i USING(item_instance_id) WHERE i.definition_production_key='oteryn:item.tibia.i2832' AND i.lifecycle=1").fetch_one(&harness.pool).await?;
+    assert!(
+        guide_text.starts_with("Tunnelling guide") && guide_text.ends_with("Gromward Hammerfist")
+    );
     journey.place_at(at(32609, 31514, -14)).await?;
     journey.talk(grombur, &["hi", "mission", "yes"]).await?;
     journey.place_at(at(32919, 32068, -5)).await?;
