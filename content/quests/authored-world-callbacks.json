@@ -13677,64 +13677,6 @@
       "requires_world_admission": true,
       "effects": {
         "storage_branch": true,
-        "timed_swap": {
-          "swap": "fa/well",
-          "duration_ms": 3600000,
-          "tiles": [
-            {
-              "position": {
-                "x": 33421,
-                "y": 32383,
-                "floor": -12
-              },
-              "items": [
-                20374,
-                15487,
-                22166
-              ],
-              "blocked": true
-            },
-            {
-              "position": {
-                "x": 33422,
-                "y": 32383,
-                "floor": -12
-              },
-              "items": [
-                20379,
-                15487,
-                22167
-              ],
-              "blocked": true
-            },
-            {
-              "position": {
-                "x": 33421,
-                "y": 32384,
-                "floor": -12
-              },
-              "items": [
-                20379,
-                15487,
-                22168
-              ],
-              "blocked": true
-            },
-            {
-              "position": {
-                "x": 33422,
-                "y": 32384,
-                "floor": -12
-              },
-              "items": [
-                20374,
-                15487,
-                22169
-              ],
-              "blocked": true
-            }
-          ]
-        },
         "tool_refusal": {
           "track": "oteryn:quest-progress/fa/well/flower",
           "message": "You already put the grave flower on the blood well."
@@ -13859,64 +13801,6 @@
       "requires_world_admission": true,
       "effects": {
         "storage_branch": true,
-        "timed_swap": {
-          "swap": "fa/well",
-          "duration_ms": 3600000,
-          "tiles": [
-            {
-              "position": {
-                "x": 33421,
-                "y": 32383,
-                "floor": -12
-              },
-              "items": [
-                20374,
-                15487,
-                22166
-              ],
-              "blocked": true
-            },
-            {
-              "position": {
-                "x": 33422,
-                "y": 32383,
-                "floor": -12
-              },
-              "items": [
-                20379,
-                15487,
-                22167
-              ],
-              "blocked": true
-            },
-            {
-              "position": {
-                "x": 33421,
-                "y": 32384,
-                "floor": -12
-              },
-              "items": [
-                20379,
-                15487,
-                22168
-              ],
-              "blocked": true
-            },
-            {
-              "position": {
-                "x": 33422,
-                "y": 32384,
-                "floor": -12
-              },
-              "items": [
-                20374,
-                15487,
-                22169
-              ],
-              "blocked": true
-            }
-          ]
-        },
         "tool_refusal": {
           "track": "oteryn:quest-progress/fa/well/teeth",
           "message": "You already put the vampire teeth on the blood well."
@@ -14041,64 +13925,6 @@
       "requires_world_admission": true,
       "effects": {
         "storage_branch": true,
-        "timed_swap": {
-          "swap": "fa/well",
-          "duration_ms": 3600000,
-          "tiles": [
-            {
-              "position": {
-                "x": 33421,
-                "y": 32383,
-                "floor": -12
-              },
-              "items": [
-                20374,
-                15487,
-                22166
-              ],
-              "blocked": true
-            },
-            {
-              "position": {
-                "x": 33422,
-                "y": 32383,
-                "floor": -12
-              },
-              "items": [
-                20379,
-                15487,
-                22167
-              ],
-              "blocked": true
-            },
-            {
-              "position": {
-                "x": 33421,
-                "y": 32384,
-                "floor": -12
-              },
-              "items": [
-                20379,
-                15487,
-                22168
-              ],
-              "blocked": true
-            },
-            {
-              "position": {
-                "x": 33422,
-                "y": 32384,
-                "floor": -12
-              },
-              "items": [
-                20374,
-                15487,
-                22169
-              ],
-              "blocked": true
-            }
-          ]
-        },
         "tool_refusal": {
           "track": "oteryn:quest-progress/fa/well/bones",
           "message": "You already put the bones on the blood well."
@@ -14223,64 +14049,6 @@
       "requires_world_admission": true,
       "effects": {
         "storage_branch": true,
-        "timed_swap": {
-          "swap": "fa/well",
-          "duration_ms": 3600000,
-          "tiles": [
-            {
-              "position": {
-                "x": 33421,
-                "y": 32383,
-                "floor": -12
-              },
-              "items": [
-                20374,
-                15487,
-                22166
-              ],
-              "blocked": true
-            },
-            {
-              "position": {
-                "x": 33422,
-                "y": 32383,
-                "floor": -12
-              },
-              "items": [
-                20379,
-                15487,
-                22167
-              ],
-              "blocked": true
-            },
-            {
-              "position": {
-                "x": 33421,
-                "y": 32384,
-                "floor": -12
-              },
-              "items": [
-                20379,
-                15487,
-                22168
-              ],
-              "blocked": true
-            },
-            {
-              "position": {
-                "x": 33422,
-                "y": 32384,
-                "floor": -12
-              },
-              "items": [
-                20374,
-                15487,
-                22169
-              ],
-              "blocked": true
-            }
-          ]
-        },
         "tool_refusal": {
           "track": "oteryn:quest-progress/fa/well/ring",
           "message": "You already put the signet ring on the blood well."
@@ -14349,6 +14117,128 @@
       }
     },
     {
+      "key": "oteryn:quest-callback/authored-ferumbras-well/rite",
+      "quest": "oteryn:quest.ferumbras_ascension_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33422,
+            "y": 32384,
+            "floor": -12
+          },
+          "appearance": 2097,
+          "ordinal": 2
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/fa/well/count",
+          "minimum": 4,
+          "maximum": 4,
+          "set": 4,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/fa/well/statue",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/fa/well/blood",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "requires_world_admission": true,
+      "effects": {
+        "timed_swap": {
+          "swap": "fa/well",
+          "duration_ms": 3600000,
+          "tiles": [
+            {
+              "position": {
+                "x": 33421,
+                "y": 32383,
+                "floor": -12
+              },
+              "items": [
+                20374,
+                15487,
+                22166
+              ],
+              "blocked": true
+            },
+            {
+              "position": {
+                "x": 33422,
+                "y": 32383,
+                "floor": -12
+              },
+              "items": [
+                20379,
+                15487,
+                22167
+              ],
+              "blocked": true
+            },
+            {
+              "position": {
+                "x": 33421,
+                "y": 32384,
+                "floor": -12
+              },
+              "items": [
+                20379,
+                15487,
+                22168
+              ],
+              "blocked": true
+            },
+            {
+              "position": {
+                "x": 33422,
+                "y": 32384,
+                "floor": -12
+              },
+              "items": [
+                20374,
+                15487,
+                22169
+              ],
+              "blocked": true
+            }
+          ]
+        }
+      },
+      "sources": [
+        "oteryn-authored:ferumbras-ascension/blood-well",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_statue.lua",
+        "https://tibia.fandom.com/wiki/Ferumbras%27_Ascension_Quest/Spoiler?oldid=1204031",
+        "https://tibia.fandom.com/wiki/The_Rite_of_Eternal_Night"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/fa/well/statue": 0,
+        "oteryn:quest-progress/fa/well/blood": 0
+      },
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i22160",
+        "count": 1,
+        "reusable": true,
+        "selected_instance": true
+      }
+    },
+    {
       "key": "oteryn:quest-callback/authored-ferumbras-well/gate",
       "quest": "oteryn:quest.ferumbras_ascension_quest",
       "trigger": "step_in",
@@ -14367,7 +14257,7 @@
       "passages": [],
       "storage": [
         {
-          "track": "oteryn:quest-progress/fa/well/statue",
+          "track": "oteryn:quest-progress/fa/well/blood",
           "minimum": 1,
           "maximum": 1,
           "set": 1,
@@ -14376,7 +14266,7 @@
       ],
       "offerings": [],
       "track_initials": {
-        "oteryn:quest-progress/fa/well/statue": 0
+        "oteryn:quest-progress/fa/well/blood": 0
       },
       "return_on_failure": true,
       "success_message": "You have performed the Blood Well Ritual and now are worthy to enter the lower tunnels.",

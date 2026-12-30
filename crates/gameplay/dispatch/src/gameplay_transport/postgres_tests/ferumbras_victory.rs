@@ -158,3 +158,66 @@ async fn habitats(
     eprintln!("POSTGRES_CASE_COMPLETED habitat_credit_is_distinct_across_paired_tiles");
     Ok(())
 }
+
+#[test]
+fn rite_follows_four_offerings_and_the_statue() -> TestResult {
+    use super::source_map_walk_fixtures::{Place, tile, walk_premium};
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    walk_premium(
+        "rite-of-eternal-night",
+        Place {
+            from: tile(33410, 32370, -13),
+            to: tile(33430, 32390, -12),
+            start: tile(33423, 32385, -12),
+        },
+        |p| Box::pin(rite(p)),
+    )
+}
+
+async fn rite(p: &mut super::source_map_walk_fixtures::Walk<'_, '_, '_, '_>) -> TestResult {
+    use super::{explorer_brooch_journey_fixtures::walk_to, source_map_walk_fixtures::tile};
+    use oteryn_protocol_oteryn::world_object::UseDisposition::{Committed, Rejected};
+    const RITE: &str = "oteryn:item.tibia.i22160";
+    const BLOOD: &str = "oteryn:quest-progress/fa/well/blood";
+    let at = tile(33423, 32385, -12);
+    let well = tile(33422, 32384, -12);
+    let statue = tile(33415, 32379, -12);
+    p.give(RITE, at).await?;
+    assert_eq!(p.use_tool(RITE, well, 2).await?, Rejected);
+    for id in [3661, 22170, 22158, 9685] {
+        let item = format!("oteryn:item.tibia.i{id}");
+        p.give(&item, at).await?;
+        assert_eq!(
+            p.use_tool(&item, well, 2).await?,
+            Committed,
+            "offering {id}"
+        );
+    }
+    assert_eq!(
+        p.track("oteryn:quest-progress/fa/well/count").await?,
+        Some(4)
+    );
+    assert_eq!(p.use_tool(RITE, well, 2).await?, Rejected);
+    walk_to(p.owner, p.admitted, tile(33416, 32380, -12)).await?;
+    assert_eq!(p.use_object(statue, 2).await?, Committed);
+    assert_ne!(p.track(BLOOD).await?, Some(1));
+    walk_to(p.owner, p.admitted, at).await?;
+    assert_eq!(p.use_tool(RITE, well, 2).await?, Committed);
+    assert_eq!(p.track(BLOOD).await?, Some(1));
+    assert!(
+        p.owner
+            .bundle_map()
+            .ok_or("map")?
+            .facts
+            .timed_swap_open("fa/well")
+    );
+    p.owner
+        .refresh_quest_session(p.admitted.game_session_id, false)
+        .await;
+    assert_eq!(p.use_tool(RITE, well, 2).await?, Rejected);
+    assert_eq!(p.track(BLOOD).await?, Some(1));
+    eprintln!("POSTGRES_CASE_COMPLETED rite_follows_four_offerings_and_the_statue");
+    Ok(())
+}
