@@ -76,7 +76,7 @@ fn logout_messages_describe_logging_out() {
             Language::Pl,
             "Recommendations\r\n\r\nBefore exploring: check equipment, carrying capacity and healing supplies.\r\nBefore a hunt: choose a suitable target, check your route back and keep reserve supplies.\r\nDuring a hunt: monitor health, mana and conditions; stop and recover before continuing if resources are low.\r\nBefore server-save: read the latest announcement in Notices and find a safe place to log out.\r\nAfter connection loss: return to sign-in and complete sign-in in your browser again.\r\nIf something looks wrong: record reproduction steps and review a bug report before sending it."
         ),
-        "Zalecenia\r\n\r\nPrzed odkryciem: sprawdź sprzęt, przewoźnik i dostawy leczenia.\r\nPrzed polowaniem: wybierz odpowiedni cel, sprawdź swoją trasę i zachowaj rezerwę dostaw.\r\nPodczas polowania: monitorowanie zdrowia, stanu i warunków; zatrzymanie i odzyskiwanie przed kontynuacją, jeśli zasoby są niskie.\r\nPrzed przechowywaniem serwera: przeczytaj najnowsze ogłoszenie w Notatki i znajdź bezpieczne miejsce do wylogowania się.\r\nPo utracie połączenia: powrót do rejestracji i zakończenie rejestracji w przeglądarce ponownie.\r\nJeśli coś wydaje się nie tak: zapisuj kroki odtwarzania i przeglądaj raport błędu przed jego wysłaniem."
+        "Zalecenia\r\n\r\nPrzed wyprawą: sprawdź wyposażenie, udźwig i zapas środków leczących.\r\nPrzed polowaniem: wybierz odpowiedni cel, sprawdź drogę powrotną i zachowaj rezerwę zapasów.\r\nPodczas polowania: pilnuj zdrowia, many i stanów; gdy zasobów jest mało, przerwij i zregeneruj się.\r\nPrzed zapisem serwera: przeczytaj najnowsze ogłoszenie w Powiadomieniach i znajdź bezpieczne miejsce, aby się wylogować.\r\nPo utracie połączenia: wróć do logowania i zaloguj się ponownie w przeglądarce.\r\nJeśli coś wygląda źle: zapisz kroki odtworzenia i sprawdź zgłoszenie błędu przed wysłaniem."
     );
     assert_eq!(
         translate(
@@ -162,7 +162,7 @@ fn table_headers_preserve_numeric_columns() {
             Language::Pl,
             "Imported party session · advisory\r\nVerify the supplied names and values before using these suggestions.\r\nName | loot value | supply cost | balance\r\n"
         ),
-        "Zgromadzenie imprezowe · Poradnik\r\nSprawdź podawane nazwy i wartości przed użyciem tych sugestii.\r\nImię | wartość łupów | koszt zapasów | saldo\r\n"
+        "Zaimportowana sesja drużyny · orientacyjnie\r\nZanim skorzystasz z tych propozycji, sprawdź podane imiona i wartości.\r\nImię | wartość łupów | koszt zapasów | saldo\r\n"
     );
     assert_eq!(
         translate(
@@ -197,7 +197,7 @@ fn table_headers_preserve_numeric_columns() {
             Language::Pl,
             "\nPage {} — snapshot {} (Unix milliseconds)\nRank | Name | Vocation | Level | Value"
         ),
-        "\nStrona {} - snapshot {} (w odniesieniu do 1 milisekund)\nPozycja | Imię | Profesja | Poziom | Wartość"
+        "\nStrona {} — migawka {} (milisekundy Unix)\nPozycja | Imię | Profesja | Poziom | Wartość"
     );
     assert_eq!(
         translate(
@@ -278,7 +278,7 @@ fn diagnostic_consent_preserves_literal_yes() {
             Language::Pl,
             "Category: {}. {guidance} Map reports need x,y,floor; other categories omit the position. Build details are attached only if you enter YES."
         ),
-        "w kategorii: {}. {guidance} Raporty mapy wymagają x, y, podłogi; inne kategorie pomijają pozycję. Szczegóły kompilacji są dołączane tylko po wpisaniu YES."
+        "Kategoria: {}. {guidance} Zgłoszenia mapy wymagają x,y,piętra; inne kategorie pomijają pozycję. Dane wersji zostaną dołączone tylko po wpisaniu YES."
     );
     assert_eq!(
         translate(
