@@ -196,6 +196,7 @@ async fn exercise(h: &Harness) -> TestResult {
     owner.quest_catalogue = Some(catalogue);
     owner.movement_cells = (&cells).into();
     install_rooms(&mut owner, &room, true);
+    let (initial_xp, expected_xp) = expected_reward(h, &owner, &admitted).await?;
     owner.admit_progression_session(&mut admitted).await;
     deps.initialize(&owner).await;
     owner.admit_quest_session(&admitted).await;
@@ -233,6 +234,7 @@ async fn exercise(h: &Harness) -> TestResult {
             .any(|line| line.contains("Will you help me?")),
         "{request:?}"
     );
+    let experience = super::rottin_rewards_fixtures::experience;
     assert_eq!(stage(h, track).await?.unwrap_or(0), 0);
     let accepted = talk(&mut owner, &admitted, npc, 9002, "yes").await?;
     assert!(accepted.iter().any(|line| line.contains("pleaze hurry")));
@@ -250,6 +252,7 @@ async fn exercise(h: &Harness) -> TestResult {
     assert_eq!(stage(h, track).await?, Some(1));
 
     let sources = oteryn_gameplay_quests::quest::world_callbacks::load()?;
+    assert_eq!(experience(h).await?, initial_xp);
     let paper = finish.present[0]
         .item
         .strip_prefix("oteryn:item.tibia.i")
@@ -298,6 +301,7 @@ async fn exercise(h: &Harness) -> TestResult {
         "{confession:?}"
     );
     assert_eq!(stage(h, track).await?, Some(2));
+    assert_eq!(experience(h).await?, expected_xp);
     for (id, word, item) in [(9020, "cape", "old cape"), (9030, "hat", "sedge hat")] {
         talk(&mut owner, &admitted, npc, id, "bye").await?;
         talk(&mut owner, &admitted, npc, id + 1, "hi").await?;
@@ -318,6 +322,7 @@ async fn exercise(h: &Harness) -> TestResult {
     let receipts:i64=sqlx::query_scalar("SELECT count(*) FROM game_character_quest_receipts WHERE quest_key=$1 AND transition_key=$2")
                 .bind(&finish.quest).bind(&finish.key).fetch_one(&h.pool).await?;
     assert_eq!(receipts, 1);
+    assert_eq!(experience(h).await?, expected_xp);
     assert_eq!(carried(h, paper).await?, i64::from(finish.present[0].count));
     let grants: i64 =
         sqlx::query_scalar("SELECT count(*) FROM game_account_appearance_unlock_receipts")
@@ -328,4 +333,22 @@ async fn exercise(h: &Harness) -> TestResult {
         "POSTGRES_EXECUTED spirit_mission one confession, three retained wills, both addon offers"
     );
     Ok(())
+}
+
+async fn expected_reward(
+    h: &Harness,
+    owner: &super::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &super::AdmittedSession,
+) -> TestResult<(i64, i64)> {
+    super::qengine_outfit_stories_fixtures::seed_production_progression_context(
+        h,
+        owner,
+        admitted.game_session_id,
+    )
+    .await?;
+    let (level, initial_xp): (i64, i64) = sqlx::query_as(
+        "SELECT level,total_experience FROM game_character_progression_state WHERE character_id=encode($1,'hex')::uuid",
+    ).bind(id(41).as_slice()).fetch_one(&h.pool).await?;
+    assert!(level > 1);
+    Ok((initial_xp, initial_xp + level * 50))
 }

@@ -118,6 +118,12 @@ fn journey() -> TestResult {
             owner.quest_catalogue = Some(catalogue.clone());
             owner.movement_cells = (&cells).into();
             install_rooms(&mut owner, &room, true);
+            super::qengine_outfit_stories_fixtures::seed_production_progression_context(
+                &h, &owner, admitted.game_session_id,
+            ).await?;
+            let expected_xp: i64 = sqlx::query_scalar(
+                "SELECT total_experience + level * 50 FROM game_character_progression_state WHERE character_id=encode($1,'hex')::uuid",
+            ).bind(id(41).as_slice()).fetch_one(&h.pool).await?;
             owner.admit_progression_session(&mut admitted).await;
             deps.initialize(&owner).await;
             owner.admit_quest_session(&admitted).await;
@@ -165,6 +171,7 @@ fn journey() -> TestResult {
                 "SELECT count(*) FROM game_character_quest_receipts WHERE quest_key=$1 AND transition_key=$2",
             ).bind(QUEST).bind(FINISH).fetch_one(&h.pool).await?;
             assert_eq!(receipts, 1);
+            assert_eq!(super::rottin_rewards_fixtures::experience(&h).await?, expected_xp);
             assert_eq!(
                 super::classic_quests_fixtures::progress(
                     &reloaded, &admitted, &authority, "oteryn:quest-progress/l6/spirit/stage",
