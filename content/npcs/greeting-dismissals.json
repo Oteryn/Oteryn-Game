@@ -1,0 +1,16 @@
+{
+  "oteryn:npc.atrad": {
+    "condition": "fire",
+    "delay_ms": 1000,
+    "source": "crystal:201189f8:data-global/npc/atrad.lua:53-65"
+  },
+  "oteryn:npc.vescu": {
+    "condition": "drunk",
+    "delay_ms": 1000,
+    "until": {
+      "track": "oteryn:quest-progress/quest/u7_8/assassin_outfits/assassin_base_outfit",
+      "value": 1
+    },
+    "source": "crystal:201189f8:data-global/npc/vescu.lua:94-115"
+  }
+}

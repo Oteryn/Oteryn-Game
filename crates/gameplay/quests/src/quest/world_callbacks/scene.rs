@@ -73,6 +73,9 @@ pub struct SceneEdits {
     /// Multiple unchanged controls can toggle the same scene by its physical object.
     #[serde(default, skip_serializing_if = "is_false")]
     pub toggle_by_presence: bool,
+    /// The open door can close its paired control from the doorway itself.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub direct_close: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub opposite_lever: Option<Position>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -96,6 +99,9 @@ pub struct SceneEdits {
     /// The lever turns on every pull; the scene plays only when it is complete.
     #[serde(default, skip_serializing_if = "is_false")]
     pub idle_turn: bool,
+    /// Distinct transfers required to retry a failed conversion during this save.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retry_transfers: Option<u8>,
     /// Consume one Ground item and publish its immovable scene replacement.
     #[serde(default, skip_serializing_if = "is_false")]
     pub ground_conversion: bool,
@@ -306,9 +312,30 @@ pub(super) fn valid_scene(callback: &Callback, scene: &SceneEdits) -> bool {
             |machine| machine.valid(callback, scene),
         )
         && pads_valid
+        && (!scene.direct_close
+            || (callback.reversible
+                && callback.lever.is_some()
+                && callback.selector.position.is_some()
+                && callback
+                    .selector
+                    .ordinal
+                    .is_some_and(|ordinal| u8::try_from(ordinal).is_ok())
+                && !callback.has_personal_state()
+                && callback.world_requirements.is_empty()
+                && matches!((scene.open.as_slice(), scene.close.as_slice()), ([open], [close])
+                if open.position == close.position
+                && open.remove.is_some() && open.remove == close.create
+                && open.create.is_some() && open.create == close.remove
+                && open.passable == Some(true) && close.passable == Some(false)
+                && !open.allow_missing && !close.allow_missing)))
         && (!scene.ground_conversion || ground_conversion)
+        && scene.retry_transfers.is_none_or(|limit| {
+            scene.idle_turn && (2..=MAX_SCENE_EDITS).contains(&usize::from(limit))
+        })
         && (!scene.idle_turn
-            || (scene.ground_move.is_some() && callback.lever.is_some() && !callback.reversible))
+            || ((scene.ground_move.is_some() || ground_conversion)
+                && callback.lever.is_some()
+                && !callback.reversible))
         && scene.ground_move.as_ref().is_none_or(|movement| {
             (-15..=0).contains(&movement.from.floor)
                 && (-15..=0).contains(&movement.to.floor)
@@ -348,7 +375,15 @@ pub(super) fn valid_scene(callback: &Callback, scene: &SceneEdits) -> bool {
         && callback.experience.is_none()
         && callback.monk_reward.is_none()
         && callback.effects.transform.is_none()
-        && (callback.effects.magic.is_none() || offering_scene)
+        && (callback.effects.magic.is_none()
+            || offering_scene
+            || scene.ground_move.as_ref().is_some_and(|movement| {
+                callback
+                    .effects
+                    .magic
+                    .as_ref()
+                    .is_some_and(|magic| magic.position == Some(movement.from))
+            }))
         && (callback.effects.reset_after_ms.is_none() || offering_scene)
         && callback.effects.facing.is_none()
         && callback.effects.item_reward.is_none()

@@ -338,6 +338,13 @@ fn druid_griffinclaw_startup_transform_binds_the_selected_tool_and_track() -> Re
     assert!(validate_callbacks(std::slice::from_ref(callback)).is_ok());
 
     let mut invalid = callback.clone();
+    assert!(rule.server_save);
+    invalid.effects.startup_transform = Some(StartupTransform {
+        active_intervals: [1, 2],
+        ..rule
+    });
+    assert!(validate_callbacks(&[invalid]).is_err());
+    let mut invalid = callback.clone();
     invalid.effects.startup_transform = Some(StartupTransform { one_in: 0, ..rule });
     assert!(validate_callbacks(&[invalid]).is_err());
     let mut invalid = callback.clone();
@@ -359,6 +366,10 @@ fn druid_griffinclaw_startup_draw_has_one_hit_and_inclusive_durations() -> Resul
         .and_then(|row| row.effects.startup_transform)
         .ok_or("Griffinclaw startup rule")?;
     let odds = u64::from(rule.one_in);
+    assert_eq!(
+        (rule.interval_ms, odds, rule.active_intervals),
+        (86_400_000, 30, [1, 1])
+    );
     let step = u64::from(rule.interval_ms) * 1_000;
     let [min, max] = rule.active_intervals.map(u64::from);
     for draw in 1..odds {

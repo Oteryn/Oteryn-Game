@@ -141,6 +141,9 @@ impl MountReward {
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct StartupTransform {
+    /// The map epoch owns both the draw and expiry. Personal use leaves the tile intact.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub server_save: bool,
     pub dormant: u16,
     pub active: u16,
     pub interval_ms: u32,
@@ -162,7 +165,8 @@ impl StartupTransform {
 
     pub(super) fn valid(self, callback: &Callback) -> bool {
         let [minimum, maximum] = self.active_intervals;
-        self.dormant != 0
+        (!self.server_save || self.active_intervals == [1, 1])
+            && self.dormant != 0
             && self.active != 0
             && self.dormant != self.active
             && (1_000..=86_400_000).contains(&self.interval_ms)

@@ -12,6 +12,7 @@
           "floor": -11
         },
         "unique": 30029,
+        "ordinal": 1,
         "action": null,
         "appearance": 2772
       },
@@ -28,6 +29,7 @@
       "failure_message": null,
       "effects": {
         "scene": {
+          "direct_close": true,
           "open": [
             {
               "position": {
@@ -76,7 +78,8 @@
         }
       },
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/rookgaard/katana_quest/katana_quest_lever.lua:6-28"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/rookgaard/katana_quest/katana_quest_lever.lua:6-28",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/rookgaard/katana_quest/katana_quest_door.lua:6-19"
       ]
     },
     {
@@ -586,10 +589,13 @@
             }
           ],
           "close": [],
-          "ground_conversion": true
+          "ground_conversion": true,
+          "idle_turn": true,
+          "retry_transfers": 2
         }
       },
       "sources": [
+        "https://tibia.fandom.com/wiki/The_Outlaw_Camp_Quest/Spoiler",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_outlaw_camp/actions_power_burn.lua:1-18",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:1011-1020"
       ],
@@ -648,6 +654,14 @@
       "return_on_failure": false,
       "failure_message": null,
       "effects": {
+        "magic": {
+          "position": {
+            "x": 32594,
+            "y": 32214,
+            "floor": -9
+          },
+          "effect": 11
+        },
         "scene": {
           "open": [
             {
@@ -657,6 +671,7 @@
                 "floor": -9
               },
               "remove": 1271,
+              "allow_missing": true,
               "create": null,
               "passable": null
             }
@@ -675,10 +690,12 @@
             },
             "appearance": 3050
           },
-          "idle_turn": true
+          "idle_turn": true,
+          "retry_transfers": 2
         }
       },
       "sources": [
+        "https://tibia.fandom.com/wiki/The_Outlaw_Camp_Quest/Spoiler",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_outlaw_camp/actions_power_switch.lua:1-18",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:1011-1020"
       ]

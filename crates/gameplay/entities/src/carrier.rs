@@ -1245,6 +1245,7 @@ pub struct ScopeRuntimeV1 {
     raid_spawns: raid_spawn::RaidSpawnLedger,
     world_event_leech_until_ms: i64,
     world_loot_exclusion: Option<(&'static str, &'static str)>,
+    seasonal_events: Vec<String>,
     seasonal_respawn_multiplier: u8,
     seasonal_regeneration_multiplier: u8,
     world_change_cycles: Option<(u64, std::collections::BTreeMap<String, u64>)>,
@@ -1279,6 +1280,14 @@ pub struct ScopeRuntimeV1 {
 pub type ChannelRuntimeV1 = ScopeRuntimeV1;
 
 impl ChannelRuntimeV1 {
+    pub fn install_seasonal_events(&mut self, events: &[String]) {
+        self.seasonal_events = events.to_vec();
+    }
+
+    pub fn seasonal_event_active(&self, event: &str) -> bool {
+        self.seasonal_events.iter().any(|key| key == event)
+    }
+
     /// Install the reset occurrence's projection before actors or spawns are realized.
     pub fn install_seasonal_rewards(
         &mut self,
@@ -1417,6 +1426,7 @@ impl ChannelRuntimeV1 {
             protected_boss: None,
             raid_spawns: raid_spawn::RaidSpawnLedger::default(),
             world_loot_exclusion: None,
+            seasonal_events: Vec::new(),
             seasonal_respawn_multiplier: 1,
             seasonal_regeneration_multiplier: 1,
             world_change_cycles: None,

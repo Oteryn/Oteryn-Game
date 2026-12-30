@@ -397,6 +397,7 @@ pub(super) async fn prepare_channel(
             .configure_boss_spawns(spawns)
             .map_err(|_| BootError::Readiness("boss spawn configuration"))?;
     }
+    channel_runtime.install_seasonal_events(&seasonal);
     channel_runtime.install_seasonal_rewards(
         seasonal_rewards.respawn_multiplier,
         seasonal_rewards.regeneration_multiplier,

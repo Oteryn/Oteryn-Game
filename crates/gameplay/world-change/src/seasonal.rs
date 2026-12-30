@@ -1,4 +1,6 @@
 //! Seasonal windows evaluated on the committed Berlin server-save date.
+pub mod offers;
+
 use crate::owner::SeasonalWindow;
 use sha2::{Digest, Sha256};
 

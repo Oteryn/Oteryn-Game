@@ -17,6 +17,7 @@ pub mod boss_reward_settlement;
 pub mod late_prey;
 pub mod list_experience;
 pub mod list_kill;
+mod seasonal_experience;
 
 use crate::combat::{
     CapturedRewardPrincipal, CombatDeathRewardBestiaryError, CombatDeathRewardLootError,
@@ -936,6 +937,10 @@ pub fn record_quest_encounter_kill<H: MonsterHost>(
                     // when the corpse is unqualified. This grants no ordinary XP.
                     0
                 };
+                let Some(amount) = seasonal_experience::apply(runtime, &creature, amount) else {
+                    refuse("seasonal_xp_overflow", &creature);
+                    return;
+                };
                 let amount = if daily_boost
                     .as_ref()
                     .is_some_and(|choice| choice.creature == creature)
@@ -979,6 +984,13 @@ pub fn record_quest_encounter_kill<H: MonsterHost>(
             return;
         }
     };
+    let Some(amount) = seasonal_experience::apply(runtime, &creature, row.xp_amount.get()) else {
+        refuse("seasonal_xp_overflow", &creature);
+        return;
+    };
+    if amount != row.xp_amount.get() {
+        Arc::make_mut(&mut row).xp_amount = oteryn_simulation_determinism::ExactI64::new(amount);
+    }
     let world_loot_exclusion = runtime.world_loot_exclusion(&creature);
     exclude_world_loot(&mut row, world_loot_exclusion);
     let mut loot_reasons = oteryn_gameplay_dispatch_core::gameplay_transport::kill_reward::loot_notice::LootReasons::default();

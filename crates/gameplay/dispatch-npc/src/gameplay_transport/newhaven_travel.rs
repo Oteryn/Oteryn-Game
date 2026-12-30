@@ -77,6 +77,9 @@ impl<H: NpcHost> NpcOwner<'_, '_, '_, '_, H> {
         let received_at = self.host.owner_now();
         let ordinary =
             npc_command::npc_bank_talk(self, actor, command, intent.clone(), received_at).await;
+        if ordinary.disposition == NpcIntentDisposition::Ok && ordinary.conversation.is_some() {
+            npc_command::greeting_dismissal::addressed(self, actor, command, &intent).await;
+        }
         let ordinary = self
             .paid_travel_talk(actor, command, &intent, ordinary, received_at)
             .await;

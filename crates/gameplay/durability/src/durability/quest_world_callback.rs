@@ -14,6 +14,7 @@ pub mod paid_projection;
 #[path = "quest_world_callback/phosphorus_world.rs"]
 pub mod phosphorus_world;
 mod portable_output;
+mod scene_inputs;
 pub mod projected_barrier;
 mod selected_tool;
 mod skinning;
@@ -1409,7 +1410,10 @@ async fn consume_inputs(
         .chain(survey_offering)
         .collect::<Vec<_>>();
     offerings.sort_by_key(|o| o.position);
-    for offering in offerings {
+    let Some(selected) = scene_inputs::select(callback, context, offerings) else {
+        return Ok(false);
+    };
+    for (offering, source_id) in selected {
         let Position { x, y, floor } = offering.position;
         let mut spatial = i32::from(x).to_be_bytes().to_vec();
         spatial.extend_from_slice(&i32::from(y).to_be_bytes());
@@ -1457,12 +1461,7 @@ async fn consume_inputs(
         .bind(&offering.item)
         .bind(i64::from(offering.count))
         .bind(callback.effects.offering_fluid_subtype.map(i16::from))
-        .bind(
-            context
-                .survey
-                .as_ref()
-                .map(|survey| survey.source.as_slice()),
-        )
+        .bind(source_id)
         .fetch_optional(&mut **tx)
         .await?;
         let Some(row) = row else {
