@@ -44,6 +44,7 @@ pub mod mimar;
 pub mod moonsnow;
 pub mod occupied;
 pub mod thalassara_access;
+pub(crate) mod visit;
 
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]

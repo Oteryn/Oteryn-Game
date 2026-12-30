@@ -1,0 +1,7 @@
+{
+  "entry": "oteryn:quest-callback/koshei/tomb-entry",
+  "creature": "oteryn:creature.koshei_the_deathless",
+  "required_item": "oteryn:item.tibia.i7532",
+  "remains": "oteryn:item.tibia.i7535",
+  "taunt": "YOU FOOL! NOW DIE AND SERVE ME IN HELL!"
+}

@@ -2030,6 +2030,21 @@ pub(super) async fn completion_claims_are_current(
     fence: CurrentCharacterGameplayFence,
     callback: &Callback,
 ) -> Result<bool, DurabilityError> {
+    use oteryn_gameplay_content::content::visit_spawn;
+    if callback.key == visit_spawn::ENTRY
+        && !sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS (SELECT 1 FROM game_quest_callback_carried(encode($1,'hex')::uuid,encode($2,'hex')::uuid) c
+             JOIN game_item_instances i ON i.item_instance_id=c.item
+             WHERE i.lifecycle=1 AND i.quantity>0 AND i.definition_production_key=$3)",
+        )
+        .bind(fence.character_id.as_bytes().as_slice())
+        .bind(fence.runtime_scope.world_id().as_bytes().as_slice())
+        .bind(visit_spawn::REQUIRED_ITEM)
+        .fetch_one(&mut **tx)
+        .await?
+    {
+        return Ok(false);
+    }
     if !super::reward_claim_mint::bundled_letters::allows_standalone(
         tx,
         fence.character_id,

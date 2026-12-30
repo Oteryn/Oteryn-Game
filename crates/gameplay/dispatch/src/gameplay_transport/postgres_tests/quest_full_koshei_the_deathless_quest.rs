@@ -656,6 +656,45 @@ async fn play(
             .await?;
     }
 
+    {
+        let mut runtime = owner.runtime.lock().await;
+        let sources = world
+            .activation_spawns(|key| {
+                let policy = runtime.companion_policy(key).ok()?;
+                Some((
+                    u64::try_from(policy.maximum_health).ok()?,
+                    policy.blocked_by_nearby_players,
+                ))
+            })
+            .ok_or("source Koshei spawn policy")?;
+        assert_eq!(
+            runtime
+                .begin_activation_spawn_sources(sources)
+                .map_err(debug)?,
+            1
+        );
+        let progress = runtime.realize_activation_spawn_window(0).map_err(debug)?;
+        assert_eq!((progress.realized, progress.remaining), (1, 0));
+        assert!(matches!(
+            runtime.spawn_point_creatures().as_slice(),
+            [(_, _, None)]
+        ));
+    }
+    move_to(owner, admitted, STAGING).await?;
+    assert_ne!(
+        use_object(owner, admitted, TOMB_STATUE, 1).await?,
+        UseDisposition::Committed
+    );
+    assert!(matches!(
+        owner
+            .runtime
+            .lock()
+            .await
+            .spawn_point_creatures()
+            .as_slice(),
+        [(_, _, None)]
+    ));
+    assert_eq!(State::read(h).await?, expected);
     commission(owner, admitted, h, &mut expected).await?;
     super::reward_journey_fixtures::assert_hidden_journal(owner, admitted, journal_index).await?;
 
@@ -692,31 +731,6 @@ async fn play(
     assert_eq!(State::read(h).await?, expected);
 
     super::questpc7_native_deaths_fixtures::prepare_native_hunter(owner, admitted).await?;
-    let native_boss = {
-        let mut runtime = owner.runtime.lock().await;
-        let sources = world
-            .activation_spawns(|key| {
-                let policy = runtime.companion_policy(key).ok()?;
-                Some((
-                    u64::try_from(policy.maximum_health).ok()?,
-                    policy.blocked_by_nearby_players,
-                ))
-            })
-            .ok_or("source Koshei spawn policy")?;
-        assert_eq!(
-            runtime
-                .begin_activation_spawn_sources(sources)
-                .map_err(debug)?,
-            1
-        );
-        let progress = runtime.realize_activation_spawn_window(0).map_err(debug)?;
-        assert_eq!((progress.realized, progress.remaining), (1, 0));
-        let points = runtime.spawn_point_creatures();
-        let [(_, _, Some(boss))] = points.as_slice() else {
-            return Err("one live Koshei from the shipped spawn table".into());
-        };
-        *boss
-    };
     let potion_fence = owner
         .current_quest_fence(admitted.game_session_id)
         .await
@@ -749,6 +763,9 @@ async fn play(
     assert_eq!(State::read(h).await?, expected);
     let boss = {
         let runtime = owner.runtime.lock().await;
+        let native_boss = runtime.spawn_point_creatures()[0]
+            .2
+            .ok_or("unoccupied native point")?;
         let visible = runtime.visible_entities();
         let mut matching = visible.creatures.into_iter().filter(|creature| {
             runtime.matches_live_creature_identity(creature.actor, CREATURE.as_bytes())
