@@ -916,13 +916,8 @@ fn quest_learning_permits(
     requirement: Option<&knowledge::Rule>,
     copy: &crate::durability::quest_state::QuestStateCopy,
 ) -> bool {
-    let completed = requirement.map(|rule| {
-        rule.permits(|quest| {
-            copy.states()
-                .get(quest)
-                .is_some_and(|state| state.completed)
-        })
-    });
+    let completed =
+        requirement.map(|rule| rule.permits(|quest| unlocks::programme_completed(quest, copy)));
     if tier == 3 {
         // The canonical completed programme and the individual branch unlocks are
         // alternative earned proofs. An absent completion rule grants no unlock.
@@ -1072,9 +1067,7 @@ mod knowledge_gate_tests {
             completes,
             changes: boss
                 .map(|boss| QuestTrackChange {
-                    track: format!(
-                        "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/{boss}"
-                    ),
+                    track: format!("oteryn:quest-progress/quest/u11_02/forgotten_knowledge/{boss}"),
                     before: 0,
                     after: 1,
                 })
