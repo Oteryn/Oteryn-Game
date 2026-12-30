@@ -516,6 +516,66 @@
               }
             }
           }
+        },
+        {
+          "key": "wall-entry",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/forgotten-knowledge/wall-entry",
+              "quest": "oteryn:quest.forgotten_knowledge_quest",
+              "trigger": "use",
+              "selector": {
+                "native": {
+                  "position": {
+                    "x": 32891,
+                    "y": 31619,
+                    "floor": -10
+                  },
+                  "appearance": 1503,
+                  "ordinal": 1
+                }
+              },
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "teleport": {
+                "x": 32924,
+                "y": 31637,
+                "floor": -14
+              },
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/forgotten-knowledge/old-silver-key",
+                  "minimum": 2,
+                  "maximum": 2,
+                  "set": 2
+                }
+              ],
+              "offerings": [],
+              "return_on_failure": false,
+              "failure_message": "You don't have the fitting key.",
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_secret_wall.lua:7-19",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:2006-2009"
+              ],
+              "present": [
+                {
+                  "item": "oteryn:item.tibia.i23738",
+                  "count": 1
+                },
+                {
+                  "item": "oteryn:item.tibia.i23733",
+                  "count": 1
+                }
+              ],
+              "requires_world_admission": true,
+              "track_initials": {
+                "oteryn:quest-progress/forgotten-knowledge/old-silver-key": 0
+              }
+            }
+          }
         }
       ]
     }

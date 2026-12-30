@@ -1060,19 +1060,27 @@ impl Callback {
                 })
     }
 
-    /// A reusable selected tool can act directly at its exact native teleport anchor.
+    /// Direct use requires the player to stand on the exact native anchor.
     #[must_use]
     pub fn direct_native_tool_anchor(&self) -> Option<&NativeSelector> {
         self.selector.native.as_ref().filter(|_| {
-            self.use_range == 0
-                && self.trigger == Trigger::Use
+            self.trigger == Trigger::Use
                 && self.actor_kind == ActorKind::Player
                 && self.requires_world_admission
-                && self.teleport.is_some()
-                && self
-                    .item_on_target
-                    .as_ref()
-                    .is_some_and(|tool| tool.selected_instance && tool.reusable)
+                && self.item_on_target.as_ref().is_some_and(|tool| {
+                    tool.selected_instance
+                        && if self.effects.direct_native_exchange {
+                            self.teleport.is_none()
+                                && !tool.reusable
+                                && tool.count == 1
+                                && tool.replacement.is_some()
+                                && tool.target_replacement.is_none()
+                                && !tool.target_remove
+                                && tool.ingredients.is_empty()
+                        } else {
+                            self.use_range == 0 && self.teleport.is_some() && tool.reusable
+                        }
+                })
         })
     }
 
