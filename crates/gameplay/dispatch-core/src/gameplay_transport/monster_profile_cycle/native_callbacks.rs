@@ -738,7 +738,10 @@ impl NativeCallbacks {
                 collision,
             ) = room.movement_cells().index()
             && let Some(line) = crate::map::facts::MovementSpeech::capture_monster(
-                runtime, speaker, 36, SCRIPTS.split_speech,
+                runtime,
+                speaker,
+                36,
+                SCRIPTS.split_speech,
             )
         {
             collision.map().facts.emit_movement_speech(line);

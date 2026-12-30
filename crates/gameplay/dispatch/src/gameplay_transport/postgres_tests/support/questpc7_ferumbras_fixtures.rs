@@ -461,10 +461,19 @@ pub(super) async fn exercise(
         oteryn_protocol_oteryn::world_object::decode_use_result(&replay).map_err(debug)?,
         UseDisposition::Rejected
     );
-    assert_eq!(super::questpc7_outfit_items_fixtures::quantity(h, 6499).await?, 10);
+    assert_eq!(
+        super::questpc7_outfit_items_fixtures::quantity(h, 6499).await?,
+        10
+    );
     assert_eq!(value(owner, a, TRACK).await?, 1);
     assert_eq!(
-        owner.runtime.lock().await.read_actor_position(actor).map_err(debug)?.position(),
+        owner
+            .runtime
+            .lock()
+            .await
+            .read_actor_position(actor)
+            .map_err(debug)?
+            .position(),
         super::quest_world_callbacks_fixtures::local(pos((33275, 32389, -8)))
     );
 
@@ -486,8 +495,11 @@ pub(super) async fn exercise(
     saved.commit().await?;
     owner.refresh_quest_session(a.game_session_id, false).await;
     super::questpc8_trader::teleport(
-        owner, a, super::quest_world_callbacks_fixtures::local(pos(ARRIVALS[0])),
-    ).await?;
+        owner,
+        a,
+        super::quest_world_callbacks_fixtures::local(pos(ARRIVALS[0])),
+    )
+    .await?;
     assert_eq!(value(owner, a, TRACK).await?, 2);
     assert_eq!(
         owner
@@ -641,9 +653,9 @@ pub(super) async fn exercise(
         "exact native command replay"
     );
     assert_eq!(facts(h).await?, (5, 0, 0), "the chest contains items only");
-    let [messenger] = super::classic_quests_fixtures::install(
-        owner, a, ["oteryn:npc.heavenly_messenger"],
-    ).await?;
+    let [messenger] =
+        super::classic_quests_fixtures::install(owner, a, ["oteryn:npc.heavenly_messenger"])
+            .await?;
     let greeting = super::classic_quests_fixtures::talk(owner, a, messenger, 19500, "hi").await?;
     assert!(!greeting.is_empty());
     owner.refresh_quest_session(a.game_session_id, false).await;

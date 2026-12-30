@@ -1592,9 +1592,14 @@ impl RoomFight {
                         }
                         Some(*at)
                     }
-                    (BossWhen::Cast { creature, spell, unless_all_hit }, Event::Cast(caster, cast, at))
-                        if creature == caster && spell == cast =>
-                    {
+                    (
+                        BossWhen::Cast {
+                            creature,
+                            spell,
+                            unless_all_hit,
+                        },
+                        Event::Cast(caster, cast, at),
+                    ) if creature == caster && spell == cast => {
                         if !unless_all_hit.is_empty()
                             && state.all_hit(&self.members, unless_all_hit)
                         {
@@ -2185,9 +2190,9 @@ impl RoomFight {
                         at,
                         item: *to,
                         before: Some(*from),
-                        step_hit: step_hit.as_ref().map(|hit| {
-                            (PlayerHitKind::from_element(Some(&hit.kind)), hit.amount)
-                        }),
+                        step_hit: step_hit
+                            .as_ref()
+                            .map(|hit| (PlayerHitKind::from_element(Some(&hit.kind)), hit.amount)),
                     });
                 }
             }

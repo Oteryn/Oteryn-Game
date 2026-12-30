@@ -1030,7 +1030,11 @@ impl BossRule {
                 BossWhen::Hit {
                     creature, chance, ..
                 } => named(creature) && (1..=100).contains(chance),
-                BossWhen::Cast { creature, spell, unless_all_hit } => {
+                BossWhen::Cast {
+                    creature,
+                    spell,
+                    unless_all_hit,
+                } => {
                     named(creature)
                         && unless_all_hit.len() <= 16
                         && unless_all_hit.iter().all(named)
@@ -1318,7 +1322,8 @@ impl BossAction {
             } => {
                 at.valid(known, here, in_room)
                     && step_hit.as_ref().is_none_or(|hit| {
-                        *to != 0 && STRIKE_KINDS.contains(&hit.kind.as_str())
+                        *to != 0
+                            && STRIKE_KINDS.contains(&hit.kind.as_str())
                             && range(&[hit.amount; 2])
                     })
                     && from != to
