@@ -215,6 +215,8 @@ fn scenario(name: &str, case: Case) -> TestResult {
             }
         };
         open_session(&owner, &mut admitted).await?;
+        // Her answers without a hand-in read the admitted account's Premium.
+        owner.admit_premium(id(40), admitted.game_session_id);
 
         if matches!(case, Case::HistoricalReceipt) {
             historical_replay(&owner, &admitted, npc, &h).await?;
