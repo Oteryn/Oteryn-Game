@@ -177,7 +177,16 @@ pub struct OfferCooldown {
 
 #[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct MountRequirement {
+    pub key: String,
+    pub owned: bool,
+}
+
+#[derive(Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Offer {
+    #[serde(default)]
+    pub account_mount: Option<MountRequirement>,
     pub npc: String,
     #[serde(default)]
     pub shared_with: Option<String>,

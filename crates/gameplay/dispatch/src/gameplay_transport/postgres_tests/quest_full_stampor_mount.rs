@@ -180,3 +180,78 @@ async fn play(
     }
     Ok(())
 }
+
+#[test]
+fn stampor_owned_by_another_character() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(
+        "stampor-account",
+        256 << 20,
+        || {
+            quest_npc_scenario(approach()?, None, true, 16, |owner, admitted, h| {
+                Box::pin(account_owner(owner, admitted, h))
+            })
+        },
+    )
+}
+
+async fn account_owner(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+) -> TestResult {
+    let [npc] = super::classic_quests_fixtures::install(owner, admitted, [NPC]).await?;
+    let row = reward_callbacks::load()?
+        .into_iter()
+        .find(|r| r.npc == NPC && r.mount.as_deref() == Some(MOUNT))
+        .ok_or("exchange")?;
+    let fence = owner
+        .current_quest_fence(admitted.game_session_id)
+        .await
+        .map_err(|()| "fence")?
+        .ok_or("fence")?
+        .item_fence();
+    // Only the other character owns a prior receipt. The speaker has no quest progress.
+    sqlx::query("WITH alt AS (
+        INSERT INTO game_character_roots(character_id,account_id,world_id,lifecycle,character_revision,
+            profile_revision,ruleset_revision,content_revision,starter_template_revision,name,sex,creation_vocation)
+        SELECT uuidv7(),account_id,world_id,1,1,profile_revision,ruleset_revision,content_revision,
+            starter_template_revision,'Stampor Rider',sex,creation_vocation
+        FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid
+        RETURNING account_id,character_id
+    ), receipt AS (
+        INSERT INTO game_account_appearance_unlock_receipts(grant_occurrence_id,account_id,unlock_key,
+            content_revision,granting_character_id,source_kind,source_event_id)
+        SELECT uuidv7(),account_id,$2,$3,character_id,'quest','stampor-alt'::bytea FROM alt
+        RETURNING account_id,unlock_key,grant_occurrence_id
+    ) INSERT INTO game_account_appearance_unlocks(account_id,unlock_key,grant_occurrence_id)
+        SELECT account_id,unlock_key,grant_occurrence_id FROM receipt")
+        .bind(fence.character_id.as_bytes().as_slice())
+        .bind(reward_callbacks::mount_grant_key(MOUNT))
+        .bind(reward_callbacks::PROVENANCE).execute(&h.pool).await?;
+    for (i, input) in row.take.iter().enumerate() {
+        let offering = Offering {
+            position: approach()?,
+            item: input.item.clone(),
+            count: input.count,
+        };
+        input_item(owner, fence, &offering, 8200 + u64::try_from(i)?, true).await?;
+    }
+    assert_eq!(talk(owner, admitted, npc, 100, "hi").await?, Accepted);
+    let answer = talk_outcome(owner, admitted, npc, 101, "mount").await?;
+    assert_eq!(answer.disposition, Accepted);
+    assert_eq!(
+        answer.conversation.ok_or("owned")?.lines,
+        ["You already have stampor mount."]
+    );
+    for _ in 0..2 {
+        assert_eq!(talk(owner, admitted, npc, 102, "yes").await?, Rejected);
+        assert_eq!(rewards(h, &row).await?, (0, 0, 1, 0));
+    }
+    for input in &row.take {
+        assert_eq!(quantity(h, &input.item).await?, i64::from(input.count));
+    }
+    Ok(())
+}

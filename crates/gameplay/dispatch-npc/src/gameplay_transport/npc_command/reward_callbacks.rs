@@ -11,11 +11,13 @@ use serde::Deserialize;
 #[cfg(test)]
 mod any_topic_tests;
 pub mod dice;
+mod mount_facts;
 mod offer_match;
 mod offer_topic;
 mod offers;
 mod selection_facts;
 mod storkus;
+pub(super) use mount_facts::read_mounts;
 pub(super) use selection_facts::needs_facts;
 
 pub(super) use oteryn_gameplay_dispatch_core::gameplay_transport::npc_command::reward_callbacks::{
@@ -335,6 +337,14 @@ pub(super) fn prepare<H: NpcHost>(
                 catalogue::awaiting_gnomally_amount(state, &context, actor, intent.npc_actor)
             });
     let offers = offers.iter().filter(|offer| {
+        if let Some(requirement) = &offer.account_mount {
+            let Some(owned) = inventory.and_then(|facts| facts.mounts.get(&requirement.key)) else {
+                return false;
+            };
+            if *owned != requirement.owned {
+                return false;
+            }
+        }
         !(amount_prompt && offer.npc == context.2 && offer.keywords == [DIALOGUE.items])
     });
     let santa_story = context.2 == DIALOGUE.ruprecht

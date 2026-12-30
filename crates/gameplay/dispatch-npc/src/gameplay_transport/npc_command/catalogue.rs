@@ -203,11 +203,24 @@ pub(super) async fn read_appearance<H: NpcHost>(
     NpcReadRefusal,
 > {
     use crate::domain::appearance::AppearanceContent;
-    use crate::durability::character_appearance::AppearanceWriteError;
     let (_, content) = admission
         .host
         .appearance_context()
         .ok_or(NpcReadRefusal::Unavailable)?;
+    let state = read_earned(admission, command, budget, content.earned_grant_keys()).await?;
+    Ok((
+        crate::durability::character_appearance::npc_outfits::snapshot(&content, &state.earned),
+        state.sex,
+    ))
+}
+
+pub(super) async fn read_earned<H: NpcHost>(
+    admission: &NpcOwner<'_, '_, '_, '_, H>,
+    command: UseCommand,
+    budget: &super::host::AdmissionRetryBudget<'_>,
+    keys: Vec<String>,
+) -> Result<crate::durability::character_appearance::CurrentCharacterAppearance, NpcReadRefusal> {
+    use crate::durability::character_appearance::AppearanceWriteError;
     let fence = budget
         .retry_command_guard(async || {
             super::host::current_once(admission, command.game_session_id, false).await
@@ -221,7 +234,7 @@ pub(super) async fn read_appearance<H: NpcHost>(
     {
         return Err(NpcReadRefusal::Stale);
     }
-    let state = budget
+    budget
         .retry_command_guard(async || {
             npc_read_attempt(
                 admission
@@ -230,7 +243,7 @@ pub(super) async fn read_appearance<H: NpcHost>(
                         admission.character,
                         admission.holder,
                         fence,
-                        content.earned_grant_keys(),
+                        keys.clone(),
                     )
                     .await,
                 |error| match error {
@@ -251,11 +264,7 @@ pub(super) async fn read_appearance<H: NpcHost>(
             ) => NpcReadRefusal::Durability(error),
             AppearanceWriteError::Fence(_) => NpcReadRefusal::Stale,
             _ => NpcReadRefusal::Unavailable,
-        })?;
-    Ok((
-        crate::durability::character_appearance::npc_outfits::snapshot(&content, &state.earned),
-        state.sex,
-    ))
+        })
 }
 
 pub(super) async fn discovery<H: NpcHost>(
