@@ -653,26 +653,41 @@ fn an_npc_in_view_is_refused_as_not_a_creature_and_keeps_the_held_target() {
     let mut owner = owner_with_capacity(OPEN_PLAYER, OPEN_RAT, 3);
     let rat = owner.rat;
     assert_eq!(owner.target(T0, Some(rat), 1), AttackIntentDisposition::Ok);
+    let placement = |x: i32| NpcPlacement {
+        floor: i8::try_from(OPEN_PLAYER.floor).unwrap(),
+        y: u16::try_from(OPEN_PLAYER.y).unwrap(),
+        x: u16::try_from(x).unwrap(),
+        direction: MovementFacing::South,
+    };
     let table = NpcPlacementTable {
         npcs: vec![NpcPlacements {
             key: "oteryn:npc.alice".into(),
-            placements: vec![NpcPlacement {
-                floor: i8::try_from(OPEN_PLAYER.floor).unwrap(),
-                y: u16::try_from(OPEN_PLAYER.y).unwrap(),
-                x: u16::try_from(OPEN_PLAYER.x + 1).unwrap(),
-                direction: MovementFacing::South,
-            }],
+            placements: vec![placement(OPEN_PLAYER.x + 1), placement(OPEN_PLAYER.x + 40)],
         }],
     };
     owner.runtime.place_npcs(&table, |_| true, true).unwrap();
-    let npc = owner.runtime.visible_entities().npcs[0];
-    let npc = EntityRef {
-        identity: npc.actor.placement_identity(),
-        generation: npc.generation,
+    let npc_at = |owner: &Owner, x: i32| {
+        let npcs = owner.runtime.visible_entities().npcs;
+        let npc = npcs.iter().find(|npc| {
+            let at = owner.runtime.read_actor_position(npc.actor).unwrap();
+            at.position().x == x
+        });
+        let npc = npc.unwrap();
+        EntityRef {
+            identity: npc.actor.placement_identity(),
+            generation: npc.generation,
+        }
     };
+    let near = npc_at(&owner, OPEN_PLAYER.x + 1);
     assert_eq!(
-        owner.target(T0, Some(npc), 2),
+        owner.target(T0, Some(near), 2),
         AttackIntentDisposition::TargetNotACreature
+    );
+    let far = npc_at(&owner, OPEN_PLAYER.x + 40);
+    assert_eq!(
+        owner.target(T0, Some(far), 3),
+        AttackIntentDisposition::TargetNotVisible,
+        "an NPC out of view answers like an unknown entity"
     );
     assert_eq!(owner.held(), Some(rat));
 }

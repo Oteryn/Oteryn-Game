@@ -629,4 +629,27 @@ mod action_bar_cooldown_tests {
         }
         Ok(())
     }
+
+    #[test]
+    fn a_staff_ghost_eats_without_a_public_cue() -> Result<(), Box<dyn std::error::Error>> {
+        use crate::gameplay_transport::actor_spell::{ChannelSpellStates, tests as player};
+        use oteryn_gameplay_dispatch_core::gameplay_transport::chat_intent::ChatRuntime;
+        use oteryn_gameplay_dispatch_items::gameplay_transport::item_use::cues;
+        let now = oteryn_simulation_determinism::SemanticTimeMicros::from_micros(1);
+        let (mut runtime, actor, session) = player::runtime_with_player(86);
+        let mut states = ChannelSpellStates::default();
+        states
+            .initialize(&runtime, actor, session, player::FACTS, (0, 0), now)
+            .ok_or("vitals")?;
+        let chat = ChatRuntime::default();
+        chat.admit(session, "Eater", now);
+        for (ghost, lines) in [(true, 0), (false, 1)] {
+            runtime
+                .set_staff_visibility(actor, session, ghost, false)
+                .map_err(|error| format!("{error:?}"))?;
+            cues::publish_drink(&chat, &runtime, &mut states, actor, session, 0);
+            assert_eq!(chat.drain(session).len(), lines, "ghost {ghost}");
+        }
+        Ok(())
+    }
 }
