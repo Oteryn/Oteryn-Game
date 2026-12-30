@@ -331,7 +331,7 @@ async fn scenario(h: &Harness, recipes: bool) -> TestResult {
         );
         assert_eq!(instance(h, 21142).await?, pill);
         assert_eq!(carried(h, 21142).await?, 1);
-        return Ok(());
+        return sabotage(o, a, h, start).await;
     }
     let [chavis, doubleday, jacob, barnabas] = install(
         o,
@@ -771,5 +771,81 @@ async fn carried_recipes(
     assert_eq!(carried(h, 21154).await?, 0);
     assert_eq!(carried(h, 21213).await?, 0);
     assert_eq!(carried(h, 21216).await?, 1);
+    Ok(())
+}
+
+// Fandom Oramond Quest/Spoiler#Sabotage and Mootant Armor Rack (Destroyed).
+async fn sabotage(
+    o: &mut ComposedFreshAdmission<'_, '_, '_>,
+    a: &mut AdmittedSession,
+    h: &Harness,
+    start: Position,
+) -> TestResult {
+    let nozzle = callback("oramond/cowcoa-nozzle")?
+        .selector
+        .native
+        .ok_or("nozzle")?;
+    let rack = embedded_callbacks()?
+        .iter()
+        .filter(|row| {
+            row.key
+                .starts_with("oteryn:quest-callback/oramond/armor-rack-")
+        })
+        .filter_map(|row| row.selector.native.as_ref())
+        .find(|site| approach_cell(o, site.position).is_some())
+        .ok_or("armor rack")?;
+    let counter = "oteryn:quest-progress/oramond/sabotage/racks";
+    for hit in 1..=10 {
+        approach(o, a, nozzle.position).await?;
+        assert_eq!(
+            use_object(o, a, nozzle.position, nozzle.ordinal).await?,
+            UseDisposition::Committed
+        );
+        let cup = instance(h, 21187).await?;
+        let duration:i64=sqlx::query_scalar("SELECT t.expires_at_unix_ms-r.occurred_at
+            FROM game_spell_item_temporal_schedules t JOIN game_reward_claim_mint_receipts r USING(item_instance_id)
+            WHERE t.item_instance_id=encode($1,'hex')::uuid")
+            .bind(cup.as_slice()).fetch_one(&h.pool).await?;
+        assert_eq!(duration, 180_000);
+        assert_ne!(
+            use_object(o, a, nozzle.position, nozzle.ordinal).await?,
+            UseDisposition::Committed
+        );
+        assert_eq!(carried(h, 21187).await?, 1);
+        approach(o, a, rack.position).await?;
+        assert_eq!(
+            use_tool(o, a, 21187, rack.position, rack.ordinal, 0).await?,
+            UseDisposition::Committed
+        );
+        assert_eq!(carried(h, 21187).await?, 0);
+        assert_eq!(track(h, counter).await?, hit);
+        if hit < 10 {
+            o.clock_origin -= std::time::Duration::from_secs(181);
+            let map = o.bundle_map().ok_or("rack map")?;
+            assert!(map.facts.expire_movement_items(o.owner_now().get()) >= 1);
+        }
+    }
+    approach(o, a, nozzle.position).await?;
+    assert_ne!(
+        use_object(o, a, nozzle.position, nozzle.ordinal).await?,
+        UseDisposition::Committed
+    );
+    assert_eq!(carried(h, 21187).await?, 0);
+    relocate(o, a, start).await?;
+    let [captain] = install(o, a, ["oteryn:npc.terrence"]).await?;
+    say(o, a, captain, 400, &["hi", "sabotage"]).await?;
+    let votes = "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points";
+    assert_eq!(track(h, votes).await?, 1);
+    assert_eq!(track(h, counter).await?, 0);
+    talk_expecting(
+        o,
+        a,
+        captain,
+        402,
+        "sabotage",
+        oteryn_protocol_oteryn::npc_service::NpcIntentDisposition::Rejected,
+    )
+    .await?;
+    assert_eq!(track(h, votes).await?, 1);
     Ok(())
 }
