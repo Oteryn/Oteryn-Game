@@ -139,7 +139,6 @@ async fn temple_world(
         pin,
     )
     .map_err(debug)?;
-    runtime.use_classic_creature_deaths().map_err(debug)?;
     let reservation = runtime
         .reserve_fresh_session(a.game_session_id)
         .map_err(debug)?;
@@ -263,7 +262,7 @@ async fn play(
     at(owner, a, entry.teleport.ok_or("Replica Dungeon")?).await?;
     let rows = oteryn_gameplay_quests::quest::world_callbacks::load()?;
     energy(owner, a, h, &rows).await?;
-    rooms::powers(owner, a).await
+    rooms::expedition(owner, a, h).await
 }
 
 fn callback<'a>(rows: &'a [Callback], name: &str) -> TestResult<&'a Callback> {
@@ -416,6 +415,15 @@ async fn source_damage(
             );
             encounter_phases::tick(&mut runtime, &states, observed.get());
         }
+    }
+    if owner
+        .runtime
+        .lock()
+        .await
+        .has_pending_source_creature_deaths()
+    {
+        super::srx3_native_source_cast_fixtures::drain_source_death(owner, target, observed)
+            .await?;
     }
     if queue.has_session(a.game_session_id) {
         assert_eq!(
