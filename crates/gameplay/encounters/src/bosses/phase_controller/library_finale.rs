@@ -4,12 +4,6 @@ mod charging;
 type Key = &'static str;
 oteryn_gameplay_world::map::content_constants! {
     "../../../../../../content/encounters/bosses/library-finale.json",
-    reflective: Key,
-    charging: Key,
-    defeat: [Key;3],
-    death_range: u32,
-    death_damage:[u32;2],
-    reflection:u32,
     source: Key,
     scourge: Key,
     raid_delay_us: u64,
@@ -26,11 +20,17 @@ oteryn_gameplay_world::map::content_constants! {
     raid: [Key; 6],
     form_us: u64,
     scourge_after: u64,
-    books: (Key,usize),
-    bounds:[(i32,i32);2],
+    partial_gates: [u64; 2],
     raids:[Key;6],
     breaches:[Key;6],
-    partial_gates: [u64; 2],
+    bounds:[(i32,i32);2],
+    books: (Key,usize),
+    reflective: Key,
+    charging: Key,
+    defeat: [Key;3],
+    death_range: u32,
+    death_damage:[u32;2],
+    reflection:u32,
 }
 
 use super::{NativePhaseOwner, Plan, Role};

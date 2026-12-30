@@ -3,7 +3,7 @@
 use super::*;
 
 impl Finale {
-    pub(super) fn take_messages(&mut self) -> Vec<Key> {
+    pub(in super::super) fn take_messages(&mut self) -> Vec<Key> {
         std::mem::take(&mut self.messages)
     }
 

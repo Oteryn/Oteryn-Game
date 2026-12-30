@@ -12,11 +12,11 @@ fn on_ray(origin: MovementLocalPosition, at: MovementLocalPosition) -> bool {
 }
 
 impl Finale {
-    pub(super) fn terminal_messages(&mut self) {
+    pub(in super::super) fn terminal_messages(&mut self) {
         self.messages.extend(FACTS.defeat);
     }
 
-    pub(super) fn take_hits(&mut self) -> Vec<ChargeHit> {
+    pub(in super::super) fn take_hits(&mut self) -> Vec<ChargeHit> {
         std::mem::take(&mut self.hits)
     }
 
