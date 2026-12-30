@@ -64,6 +64,7 @@ use crate::domain::progression::FiniteProgressionPolicy;
 use crate::domain::{CharacterId, CharacterRevision};
 use crate::foundation::{CommandId, CommandRef, GameSessionId, RuntimeScopeRefV1};
 
+pub(in crate::durability) mod blessing_marks;
 mod competitive_trial;
 mod counter_alias;
 pub mod escort;
