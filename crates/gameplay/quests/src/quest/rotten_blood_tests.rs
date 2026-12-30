@@ -599,3 +599,44 @@ fn jaded_roots_reservoirs_have_an_independent_area_counter() -> TestResult {
     assert_eq!(clocks.len(), 5);
     Ok(())
 }
+
+// Crystal items.xml 75684-75733 supplies each broken form and decay target.
+// Fandom Darklight Obelisk specifies the shared reset and personal cooldown.
+#[test]
+fn obelisks_restore_the_exact_form_and_keep_area_counters_separate() -> TestResult {
+    let rows = crate::quest::world_callbacks::load()?;
+    let mut clocks = std::collections::BTreeSet::new();
+    for area in ["darklight-core", "gloom-pillars"] {
+        let mut forms = std::collections::BTreeSet::new();
+        for c in rows
+            .iter()
+            .filter(|c| c.key.contains(&format!("rotten-{area}-charge-")))
+        {
+            let source = c.selector.native.as_ref().ok_or("obelisk")?;
+            assert_eq!(c.effects.requires_form, Some(source.appearance));
+            assert_eq!(c.effects.transform, Some(source.appearance + 1));
+            assert_eq!(c.effects.reset_after_ms, Some(10_000));
+            assert_eq!(
+                c.storage[0].track,
+                format!("oteryn:quest-progress/rotten-blood/{area}-charges")
+            );
+            assert_eq!(
+                c.storage[0].set,
+                if c.storage[0].increment { 15 } else { 100 }
+            );
+            let transition = crate::quest::world_callbacks::primary_transition(c)?;
+            assert_eq!(
+                transition.effects[1].from,
+                crate::quest::QuestComparison::ElapsedAtLeast(600)
+            );
+            forms.insert(source.appearance);
+            clocks.insert(&c.state_operations[0].track);
+        }
+        assert_eq!(
+            forms.into_iter().collect::<Vec<_>>(),
+            [43792, 43794, 43796, 43798, 43800]
+        );
+    }
+    assert_eq!(clocks.len(), 10);
+    Ok(())
+}
