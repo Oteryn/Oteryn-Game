@@ -1,0 +1,740 @@
+{
+  "schema": 1,
+  "callbacks": [
+    {
+      "key": "oteryn:quest-callback/rotten-putrefactory-charge-1-add",
+      "quest": "oteryn:quest/rotten-blood",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 34081,
+            "y": 31704,
+            "floor": -14
+          },
+          "ordinal": 2,
+          "appearance": 43789
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u13_20/rotten_blood/putrefactory_task",
+          "minimum": 0,
+          "maximum": 84,
+          "set": 15,
+          "increment": true
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/crystalserver/quest/u13_20/rotten_blood/putrefactory_task": 0
+      },
+      "activation": {
+        "track": "oteryn:quest-progress/crystalserver/quest/u13_20/rotten_blood/putrefactory_task",
+        "minimum": 0,
+        "maximum": 84
+      },
+      "state_operations": [
+        {
+          "track": "oteryn:quest-progress/rotten-blood/reservoir-1",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 600
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ],
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": "You already exhausted this reservoir.",
+      "requires_world_admission": true,
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 34081,
+            "y": 31704,
+            "floor": -14
+          },
+          "effect": 241
+        }
+      },
+      "sources": [
+        "https://tibia.fandom.com/wiki/Spore_Reservoir",
+        "https://tibia.fandom.com/wiki/Rotten_Blood_Quest/Spoiler#Putrefactory",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/rotten_blood_quest/creaturescripts_putrefactory-x.lua:155-220",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3069-3080"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/rotten-putrefactory-charge-1-cap",
+      "quest": "oteryn:quest/rotten-blood",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 34081,
+            "y": 31704,
+            "floor": -14
+          },
+          "ordinal": 2,
+          "appearance": 43789
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u13_20/rotten_blood/putrefactory_task",
+          "minimum": 85,
+          "maximum": 99,
+          "set": 100
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/crystalserver/quest/u13_20/rotten_blood/putrefactory_task": 0
+      },
+      "activation": {
+        "track": "oteryn:quest-progress/crystalserver/quest/u13_20/rotten_blood/putrefactory_task",
+        "minimum": 85,
+        "maximum": 99
+      },
+      "state_operations": [
+        {
+          "track": "oteryn:quest-progress/rotten-blood/reservoir-1",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 600
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ],
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": "You already exhausted this reservoir.",
+      "requires_world_admission": true,
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 34081,
+            "y": 31704,
+            "floor": -14
+          },
+          "effect": 241
+        }
+      },
+      "sources": [
+        "https://tibia.fandom.com/wiki/Spore_Reservoir",
+        "https://tibia.fandom.com/wiki/Rotten_Blood_Quest/Spoiler#Putrefactory",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/rotten_blood_quest/creaturescripts_putrefactory-x.lua:155-220",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3069-3080"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/rotten-putrefactory-charge-2-add",
+      "quest": "oteryn:quest/rotten-blood",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 34013,
+            "y": 31744,
+            "floor": -14
+          },
+          "ordinal": 1,
+          "appearance": 43790
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u13_20/rotten_blood/putrefactory_task",
+          "minimum": 0,
+          "maximum": 84,
+          "set": 15,
+          "increment": true
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/crystalserver/quest/u13_20/rotten_blood/putrefactory_task": 0
+      },
+      "activation": {
+        "track": "oteryn:quest-progress/crystalserver/quest/u13_20/rotten_blood/putrefactory_task",
+        "minimum": 0,
+        "maximum": 84
+      },
+      "state_operations": [
+        {
+          "track": "oteryn:quest-progress/rotten-blood/reservoir-2",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 600
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ],
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": "You already exhausted this reservoir.",
+      "requires_world_admission": true,
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 34013,
+            "y": 31744,
+            "floor": -14
+          },
+          "effect": 241
+        }
+      },
+      "sources": [
+        "https://tibia.fandom.com/wiki/Spore_Reservoir",
+        "https://tibia.fandom.com/wiki/Rotten_Blood_Quest/Spoiler#Putrefactory",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/rotten_blood_quest/creaturescripts_putrefactory-x.lua:155-220",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3069-3080"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/rotten-putrefactory-charge-2-cap",
+      "quest": "oteryn:quest/rotten-blood",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 34013,
+            "y": 31744,
+            "floor": -14
+          },
+          "ordinal": 1,
+          "appearance": 43790
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u13_20/rotten_blood/putrefactory_task",
+          "minimum": 85,
+          "maximum": 99,
+          "set": 100
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/crystalserver/quest/u13_20/rotten_blood/putrefactory_task": 0
+      },
+      "activation": {
+        "track": "oteryn:quest-progress/crystalserver/quest/u13_20/rotten_blood/putrefactory_task",
+        "minimum": 85,
+        "maximum": 99
+      },
+      "state_operations": [
+        {
+          "track": "oteryn:quest-progress/rotten-blood/reservoir-2",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 600
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ],
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": "You already exhausted this reservoir.",
+      "requires_world_admission": true,
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 34013,
+            "y": 31744,
+            "floor": -14
+          },
+          "effect": 241
+        }
+      },
+      "sources": [
+        "https://tibia.fandom.com/wiki/Spore_Reservoir",
+        "https://tibia.fandom.com/wiki/Rotten_Blood_Quest/Spoiler#Putrefactory",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/rotten_blood_quest/creaturescripts_putrefactory-x.lua:155-220",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3069-3080"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/rotten-putrefactory-charge-3-add",
+      "quest": "oteryn:quest/rotten-blood",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 34044,
+            "y": 31712,
+            "floor": -14
+          },
+          "ordinal": 1,
+          "appearance": 43788
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u13_20/rotten_blood/putrefactory_task",
+          "minimum": 0,
+          "maximum": 84,
+          "set": 15,
+          "increment": true
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/crystalserver/quest/u13_20/rotten_blood/putrefactory_task": 0
+      },
+      "activation": {
+        "track": "oteryn:quest-progress/crystalserver/quest/u13_20/rotten_blood/putrefactory_task",
+        "minimum": 0,
+        "maximum": 84
+      },
+      "state_operations": [
+        {
+          "track": "oteryn:quest-progress/rotten-blood/reservoir-3",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 600
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ],
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": "You already exhausted this reservoir.",
+      "requires_world_admission": true,
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 34044,
+            "y": 31712,
+            "floor": -14
+          },
+          "effect": 241
+        }
+      },
+      "sources": [
+        "https://tibia.fandom.com/wiki/Spore_Reservoir",
+        "https://tibia.fandom.com/wiki/Rotten_Blood_Quest/Spoiler#Putrefactory",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/rotten_blood_quest/creaturescripts_putrefactory-x.lua:155-220",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3069-3080"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/rotten-putrefactory-charge-3-cap",
+      "quest": "oteryn:quest/rotten-blood",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 34044,
+            "y": 31712,
+            "floor": -14
+          },
+          "ordinal": 1,
+          "appearance": 43788
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u13_20/rotten_blood/putrefactory_task",
+          "minimum": 85,
+          "maximum": 99,
+          "set": 100
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/crystalserver/quest/u13_20/rotten_blood/putrefactory_task": 0
+      },
+      "activation": {
+        "track": "oteryn:quest-progress/crystalserver/quest/u13_20/rotten_blood/putrefactory_task",
+        "minimum": 85,
+        "maximum": 99
+      },
+      "state_operations": [
+        {
+          "track": "oteryn:quest-progress/rotten-blood/reservoir-3",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 600
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ],
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": "You already exhausted this reservoir.",
+      "requires_world_admission": true,
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 34044,
+            "y": 31712,
+            "floor": -14
+          },
+          "effect": 241
+        }
+      },
+      "sources": [
+        "https://tibia.fandom.com/wiki/Spore_Reservoir",
+        "https://tibia.fandom.com/wiki/Rotten_Blood_Quest/Spoiler#Putrefactory",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/rotten_blood_quest/creaturescripts_putrefactory-x.lua:155-220",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3069-3080"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/rotten-putrefactory-charge-5-add",
+      "quest": "oteryn:quest/rotten-blood",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 34060,
+            "y": 31735,
+            "floor": -15
+          },
+          "ordinal": 1,
+          "appearance": 43787
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u13_20/rotten_blood/putrefactory_task",
+          "minimum": 0,
+          "maximum": 84,
+          "set": 15,
+          "increment": true
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/crystalserver/quest/u13_20/rotten_blood/putrefactory_task": 0
+      },
+      "activation": {
+        "track": "oteryn:quest-progress/crystalserver/quest/u13_20/rotten_blood/putrefactory_task",
+        "minimum": 0,
+        "maximum": 84
+      },
+      "state_operations": [
+        {
+          "track": "oteryn:quest-progress/rotten-blood/reservoir-5",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 600
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ],
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": "You already exhausted this reservoir.",
+      "requires_world_admission": true,
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 34060,
+            "y": 31735,
+            "floor": -15
+          },
+          "effect": 241
+        }
+      },
+      "sources": [
+        "https://tibia.fandom.com/wiki/Spore_Reservoir",
+        "https://tibia.fandom.com/wiki/Rotten_Blood_Quest/Spoiler#Putrefactory",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/rotten_blood_quest/creaturescripts_putrefactory-x.lua:155-220",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3069-3080"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/rotten-putrefactory-charge-5-cap",
+      "quest": "oteryn:quest/rotten-blood",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 34060,
+            "y": 31735,
+            "floor": -15
+          },
+          "ordinal": 1,
+          "appearance": 43787
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u13_20/rotten_blood/putrefactory_task",
+          "minimum": 85,
+          "maximum": 99,
+          "set": 100
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/crystalserver/quest/u13_20/rotten_blood/putrefactory_task": 0
+      },
+      "activation": {
+        "track": "oteryn:quest-progress/crystalserver/quest/u13_20/rotten_blood/putrefactory_task",
+        "minimum": 85,
+        "maximum": 99
+      },
+      "state_operations": [
+        {
+          "track": "oteryn:quest-progress/rotten-blood/reservoir-5",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 600
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ],
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": "You already exhausted this reservoir.",
+      "requires_world_admission": true,
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 34060,
+            "y": 31735,
+            "floor": -15
+          },
+          "effect": 241
+        }
+      },
+      "sources": [
+        "https://tibia.fandom.com/wiki/Spore_Reservoir",
+        "https://tibia.fandom.com/wiki/Rotten_Blood_Quest/Spoiler#Putrefactory",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/rotten_blood_quest/creaturescripts_putrefactory-x.lua:155-220",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3069-3080"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/rotten-putrefactory-charge-6-add",
+      "quest": "oteryn:quest/rotten-blood",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 34095,
+            "y": 31684,
+            "floor": -15
+          },
+          "ordinal": 1,
+          "appearance": 43786
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u13_20/rotten_blood/putrefactory_task",
+          "minimum": 0,
+          "maximum": 84,
+          "set": 15,
+          "increment": true
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/crystalserver/quest/u13_20/rotten_blood/putrefactory_task": 0
+      },
+      "activation": {
+        "track": "oteryn:quest-progress/crystalserver/quest/u13_20/rotten_blood/putrefactory_task",
+        "minimum": 0,
+        "maximum": 84
+      },
+      "state_operations": [
+        {
+          "track": "oteryn:quest-progress/rotten-blood/reservoir-6",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 600
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ],
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": "You already exhausted this reservoir.",
+      "requires_world_admission": true,
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 34095,
+            "y": 31684,
+            "floor": -15
+          },
+          "effect": 241
+        }
+      },
+      "sources": [
+        "https://tibia.fandom.com/wiki/Spore_Reservoir",
+        "https://tibia.fandom.com/wiki/Rotten_Blood_Quest/Spoiler#Putrefactory",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/rotten_blood_quest/creaturescripts_putrefactory-x.lua:155-220",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3069-3080"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/rotten-putrefactory-charge-6-cap",
+      "quest": "oteryn:quest/rotten-blood",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 34095,
+            "y": 31684,
+            "floor": -15
+          },
+          "ordinal": 1,
+          "appearance": 43786
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u13_20/rotten_blood/putrefactory_task",
+          "minimum": 85,
+          "maximum": 99,
+          "set": 100
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/crystalserver/quest/u13_20/rotten_blood/putrefactory_task": 0
+      },
+      "activation": {
+        "track": "oteryn:quest-progress/crystalserver/quest/u13_20/rotten_blood/putrefactory_task",
+        "minimum": 85,
+        "maximum": 99
+      },
+      "state_operations": [
+        {
+          "track": "oteryn:quest-progress/rotten-blood/reservoir-6",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 600
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ],
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": "You already exhausted this reservoir.",
+      "requires_world_admission": true,
+      "effects": {
+        "magic": {
+          "position": {
+            "x": 34095,
+            "y": 31684,
+            "floor": -15
+          },
+          "effect": 241
+        }
+      },
+      "sources": [
+        "https://tibia.fandom.com/wiki/Spore_Reservoir",
+        "https://tibia.fandom.com/wiki/Rotten_Blood_Quest/Spoiler#Putrefactory",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/rotten_blood_quest/creaturescripts_putrefactory-x.lua:155-220",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3069-3080"
+      ]
+    }
+  ]
+}

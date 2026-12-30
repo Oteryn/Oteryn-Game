@@ -5753,6 +5753,10 @@ fn scenario_case(
                 name,
             ))
             .await?;
+        } else if name.starts_with("rotten-putrefactory-charge-") {
+            pin_scenario_future!(super::rotten_blood::reservoir(
+                &mut owner, &mut admitted, &h, &authority, fence, &callback,
+            )).await?;
         } else if name.starts_with("rotten-putrefactory-") {
             pin_scenario_future!(super::rotten_blood::sphere(
                 &mut owner, &mut admitted, &callback, trigger,

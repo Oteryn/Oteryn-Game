@@ -498,3 +498,75 @@ fn gloom_trigger_and_knight_jump_follow_global() {
     assert_eq!(area_icons::CROSS_TRIGGER_COUNT, 100);
     assert_eq!((GLOOM_JUMP_NUMERATOR, GLOOM_JUMP_DENOMINATOR), (137, 100));
 }
+
+// Crystal creaturescripts_putrefactory-x.lua:155-220, Fandom Putrefactory +15.
+#[test]
+fn putrefactory_reservoirs_advance_the_gate_and_share_only_their_own_clock() -> TestResult {
+    use crate::quest::world_callbacks::{Trigger, load, primary_transition};
+    let rows = load()?;
+    let gate = rows
+        .iter()
+        .find(|c| c.selector.action == Some(34065))
+        .ok_or("gate")?;
+    let track = &gate.storage[0].track;
+    let mut clocks = std::collections::BTreeSet::new();
+    // Crystal also lists a rotten mushroom. Global lists only the five reservoirs.
+    assert!(!rows.iter().any(|c| {
+        c.key.contains("rotten-putrefactory-charge")
+            && c.selector
+                .native
+                .as_ref()
+                .is_some_and(|p| p.appearance == 43744)
+    }));
+    for appearance in [43789, 43790, 43788, 43787, 43786] {
+        let variants = rows
+            .iter()
+            .filter(|c| {
+                c.trigger == Trigger::Use
+                    && c.selector
+                        .native
+                        .as_ref()
+                        .is_some_and(|p| p.appearance == appearance)
+                    && c.key.contains("rotten-putrefactory-charge")
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(variants.len(), 2);
+        let clock = &variants[0].state_operations[0].track;
+        assert!(clocks.insert(clock));
+        for value in [0, 15, 84, 85, 90, 99, 100] {
+            let active = variants
+                .iter()
+                .filter(|c| {
+                    c.activation.as_ref().is_some_and(|a| {
+                        a.track == *track && (a.minimum..=a.maximum).contains(&value)
+                    })
+                })
+                .collect::<Vec<_>>();
+            if value == 100 {
+                assert!(active.is_empty());
+                continue;
+            }
+            assert_eq!(active.len(), 1);
+            let row = active[0];
+            assert!(row.has_repeating_clock());
+            let transition = primary_transition(row)?;
+            assert_eq!(transition.effects[0].track, *track);
+            assert_eq!(transition.effects[1].track, *clock);
+            assert_eq!(
+                transition.effects[1].from,
+                crate::quest::QuestComparison::ElapsedAtLeast(600)
+            );
+            let storage = &row.storage[0];
+            let after = if storage.increment {
+                value + storage.set
+            } else {
+                storage.set
+            };
+            assert_eq!(after, (value + 15).min(100));
+        }
+    }
+    let loaded = crate::quest::loader::load_embedded_quest_state("content-1")
+        .map_err(|e| format!("{e:?}"))?;
+    assert_eq!(loaded.catalogue().track(track).ok_or("counter")?.initial, 0);
+    Ok(())
+}
