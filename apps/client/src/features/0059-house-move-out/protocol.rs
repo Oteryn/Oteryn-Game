@@ -96,12 +96,16 @@ pub(in crate::play) fn apply(
         3 => tr!("Drained (owner retained)"),
         _ => tr!("Cancelled"),
     };
-    panel.summary = lfmt!(
-        "{}: due {} ms; delivered {}/{}",
-        state,
-        reply.due_at_unix_ms,
-        reply.delivered,
-        reply.census_count
-    );
+    panel.summary = if reply.state == 0 {
+        state.into()
+    } else {
+        lfmt!(
+            "{}: due {}; delivered {}/{}",
+            state,
+            oteryn_client_ui::house::format_ownership_date(reply.due_at_unix_ms),
+            reply.delivered,
+            reply.census_count
+        )
+    };
     panel.feedback = tr!("Move-out status updated").into();
 }

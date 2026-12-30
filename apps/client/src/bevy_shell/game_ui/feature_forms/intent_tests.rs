@@ -944,7 +944,9 @@ fn oversized_replacements_reject_the_entire_form_action() -> TestResult {
         // A valid sibling draft makes partial application observable even when
         // the feature would refuse the command for a separate reason.
         set(&mut app, 0, "01010101010171018101010101010101");
-        set(&mut app, 1, &"9".repeat(length));
+        // The move-out date is chosen, so its one typed text is the house.
+        let field = usize::from(title != "House move-out");
+        set(&mut app, field, &"9".repeat(length));
         for &action in actions {
             click(&mut app, Some(action))?;
             assert!(commands.try_recv().is_err(), "{title} action {action}");

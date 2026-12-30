@@ -447,5 +447,6 @@
  "Page {}/{pages}",
  "Buy {count}x",
  "Do you really want to deliver {}x item {}?",
- "Do you really want to deliver {}x {}?"
+ "Do you really want to deliver {}x {}?",
+  "{}: due {}; delivered {}/{}"
 ]

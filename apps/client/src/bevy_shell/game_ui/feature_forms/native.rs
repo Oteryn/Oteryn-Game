@@ -12,6 +12,7 @@ use oteryn_client_ui::localization::tr;
 use std::collections::BTreeMap;
 
 mod guild;
+mod houses;
 mod widgets;
 #[cfg(test)]
 pub(super) use widgets::Slot;
@@ -29,12 +30,27 @@ const GUILD_TABS: &[Tab] = &[
     (Kind::Guildhall, "Guildhall", PlayLink::guildhall_open),
 ];
 
+const HOUSE_TABS: &[Tab] = &[
+    (
+        Kind::MoveOut,
+        "House move-out",
+        PlayLink::house_move_out_open,
+    ),
+    (
+        Kind::Transfer,
+        "House transfer",
+        PlayLink::house_transfer_open,
+    ),
+];
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Kind {
     Guild,
     Bank,
     Wars,
     Guildhall,
+    MoveOut,
+    Transfer,
 }
 
 impl Kind {
@@ -45,6 +61,8 @@ impl Kind {
             "Guild bank" => Self::Bank,
             "Guild wars" => Self::Wars,
             "Guildhall leadership" => Self::Guildhall,
+            "House move-out" => Self::MoveOut,
+            "House transfer" => Self::Transfer,
             _ => return None,
         })
     }
@@ -52,6 +70,7 @@ impl Kind {
     fn tabs(self) -> &'static [Tab] {
         match self {
             Self::Guild | Self::Bank | Self::Wars | Self::Guildhall => GUILD_TABS,
+            Self::MoveOut | Self::Transfer => HOUSE_TABS,
         }
     }
 
@@ -61,6 +80,8 @@ impl Kind {
             Self::Bank => guild::bank(body),
             Self::Wars => guild::wars(body),
             Self::Guildhall => guild::leadership(body),
+            Self::MoveOut => houses::move_out(body),
+            Self::Transfer => houses::transfer(body),
         }
     }
 
@@ -70,6 +91,8 @@ impl Kind {
             Self::Bank => guild::bank_content(link),
             Self::Wars => guild::wars_content(link),
             Self::Guildhall => guild::leadership_content(link),
+            Self::MoveOut => houses::move_out_content(link),
+            Self::Transfer => houses::transfer_content(link),
         }
     }
 
@@ -108,6 +131,8 @@ enum Usage {
     Value(usize),
     /// As `Value`, for a selector: it shows its first row until the player chooses.
     Selector(usize),
+    /// A selector whose value the window joins with others to one value of the form.
+    Part,
     /// The row's value goes into the text field of this number, where the player can still edit it.
     Fills(usize),
 }
@@ -126,6 +151,8 @@ struct Row {
 struct Rows {
     usage: Usage,
     rows: Vec<Row>,
+    /// The row a selector shows until the player chooses.
+    start: usize,
     /// The choice the session keeps; otherwise the window remembers the player's.
     chosen: Option<String>,
 }
@@ -151,10 +178,20 @@ impl Native {
     fn at(&self, content: &Content, slot: usize) -> Option<usize> {
         let list = content.lists.get(slot)?;
         let wanted = list.chosen.as_ref().or_else(|| self.picks.get(&slot));
-        let first = matches!(list.usage, Usage::Selector(_)) && !list.rows.is_empty();
+        let start = matches!(list.usage, Usage::Selector(_) | Usage::Part)
+            .then_some(list.start)
+            .filter(|start| *start < list.rows.len());
         wanted
             .and_then(|wanted| list.rows.iter().position(|row| row.id == *wanted))
-            .or(first.then_some(0))
+            .or(start)
+    }
+
+    /// The value of the chosen row of this list, or nothing.
+    fn value(&self, content: &Content, slot: usize) -> String {
+        self.at(content, slot)
+            .and_then(|index| content.lists.get(slot)?.rows.get(index))
+            .map(|row| row.value.clone())
+            .unwrap_or_default()
     }
 
     /// Puts the chosen rows into the values of the form, as the session lists them now.
@@ -171,12 +208,13 @@ impl Native {
                 continue;
             }
             if let Some(value) = values.get_mut(field) {
-                *value = self
-                    .at(&content, slot)
-                    .and_then(|index| list.rows.get(index))
-                    .map(|row| row.value.clone())
-                    .unwrap_or_default();
+                *value = self.value(&content, slot);
             }
+        }
+        if kind == Kind::MoveOut
+            && let Some(due) = values.get_mut(houses::DUE)
+        {
+            *due = houses::due(houses::DATE.map(|slot| self.value(&content, slot)));
         }
     }
 }
