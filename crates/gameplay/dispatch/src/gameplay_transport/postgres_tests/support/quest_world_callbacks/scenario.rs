@@ -2766,7 +2766,7 @@ fn scenario_case(
             if spirithunters {
                 16
             } else if beregar_journey {
-                10 // Player, eight contacts and Pythius.
+                11 // Player, nine contacts and Pythius.
             } else if explorer || demon_oak || document.is_some() {
                 8 // Player and the source contacts or arena defenders.
             } else if m07_realm || name == "qengine-rewards-questpc4-native-tower-third" {

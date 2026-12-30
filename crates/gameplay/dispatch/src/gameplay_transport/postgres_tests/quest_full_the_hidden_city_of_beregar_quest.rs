@@ -789,7 +789,7 @@ fn play() -> TestResult {
     quest_npc_scenario(approach, Some(100), true, 16, |owner, a, h| {
         Box::pin(lair(true, owner, a, h))
     })?;
-    // This route prepares three gear wheels, cake, ale, mug and pick. It earns
+    // This route prepares three gear wheels, cake, coins, mug and pick. It earns
     // the ring, fights Pythius, checks one pair, refuses a second USE and equips it.
     let entry = railway::lift_callback()?.selector.position.ok_or("lift")?;
     scenario(railway::NAME, entry, false)

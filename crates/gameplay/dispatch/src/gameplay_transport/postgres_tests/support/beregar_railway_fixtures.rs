@@ -225,6 +225,15 @@ pub(super) fn world(
                 123,
                 (32582, 31487, 32617, 31518)
             ),
+            NativeCrop {
+                region: (5, 128, 125),
+                ..crop!(
+                    "region-z05-x128-y125.b3",
+                    5,
+                    125,
+                    (32918, 32067, 32923, 32070)
+                )
+            },
             crop!(
                 "region-z09-x127-y122.b3",
                 9,
@@ -642,6 +651,7 @@ pub(super) async fn exercise(
         "oteryn:npc.bolfona",
         "oteryn:npc.pythius_the_rotten",
         "oteryn:npc.harog",
+        "oteryn:npc.boozer",
     ];
     assert!(
         owner
@@ -675,6 +685,7 @@ pub(super) async fn exercise(
         bolfona,
         pythius,
         harog,
+        boozer,
     ] = super::classic_quests_fixtures::install_positions(
         owner,
         admitted,
@@ -696,7 +707,6 @@ pub(super) async fn exercise(
     for (index, (item, count)) in [
         (8775, 3),
         (8019, 1),
-        (8774, 1),
         (2903, 1),
         (3456, 1),
         (3035, 90),
@@ -846,7 +856,39 @@ pub(super) async fn exercise(
         .await?;
     journey.place_at(at(32609, 31514, -14)).await?;
     journey.talk(grombur, &["hi", "mission", "yes"]).await?;
+    journey.place_at(at(32919, 32068, -5)).await?;
+    journey
+        .purchase(boozer, keys[8], 8774, 3000, 1, false)
+        .await?;
+    journey
+        .state("the_good_guard", 1, &[(8774, 0), (3035, 80)])
+        .await?;
+    // Only the external Tibia Tales prerequisite is imported.
+    super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
+        harness,
+        journey.owner,
+        journey.admitted,
+        &[(
+            "oteryn:quest-progress/quest/u8_1/tibia_tales/ultimate_booze_quest".into(),
+            3,
+        )],
+        97,
+    )
+    .await?;
+    journey.owner.admit_quest_session(journey.admitted).await;
+    journey
+        .purchase(boozer, keys[8], 8774, 3000, 2, false)
+        .await?;
+    journey
+        .purchase(boozer, keys[8], 8774, 3000, 1, true)
+        .await?;
+    journey.owner.admit_quest_session(journey.admitted).await;
+    journey
+        .purchase(boozer, keys[8], 8774, 3000, 1, false)
+        .await?;
+    journey.state("the_good_guard", 1, &[(3035, 50)]).await?;
     journey.state("the_good_guard", 1, &[(8774, 1)]).await?;
+    journey.place_at(at(32609, 31514, -14)).await?;
     journey.talk(grombur, &["hi", "mission", "bye"]).await?;
     journey.state("the_good_guard", 2, &[(8774, 0)]).await?;
     journey.place_at(at(32590, 31407, -15)).await?;
