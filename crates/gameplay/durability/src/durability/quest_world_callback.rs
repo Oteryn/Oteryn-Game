@@ -11,6 +11,7 @@ pub(crate) mod ground_stack;
 #[path = "quest_world_callback_npc_input.rs"]
 mod npc_input;
 pub mod paid_projection;
+mod passage_window;
 #[path = "quest_world_callback/phosphorus_world.rs"]
 pub mod phosphorus_world;
 mod portable_output;
@@ -1188,6 +1189,20 @@ async fn consume_inputs(
         .bind(context.selected_tool.as_ref().map(|tool| tool.source.to_vec()))
         .fetch_optional(&mut **tx)
         .await?;
+        if let Some(seconds) = callback.effects.shared_passage_seconds {
+            let admitted = passage_window::admit(
+                tx,
+                world_id,
+                channel_id,
+                &callback.key,
+                seconds,
+                row.is_some(),
+            )
+            .await?;
+            if row.is_none() {
+                return Ok(admitted);
+            }
+        }
         let Some(row) = row else { return Ok(false) };
         let input = Input {
             item: row.try_get("item")?,

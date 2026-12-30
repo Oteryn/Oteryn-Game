@@ -595,6 +595,9 @@ pub struct CallbackEffects {
     pub paired_transform: Option<PairedTransform>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shared_latch: Option<SharedLatch>,
+    /// Allow guests through a paid step for a limited time in this channel.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shared_passage_seconds: Option<u32>,
     /// Base vocation checked by the fenced writer, including promoted characters.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub base_vocation: Option<String>,
@@ -1859,6 +1862,18 @@ pub(super) fn valid(callback: &Callback) -> bool {
         .as_ref()
         .is_some_and(|latch| !latch.valid(callback))
     {
+        return false;
+    }
+    if effects.shared_passage_seconds.is_some_and(|seconds| {
+        seconds == 0
+            || callback.teleport.is_none()
+            || !callback.return_on_failure
+            || !callback.passages.is_empty()
+            || !callback.offerings.is_empty()
+            || callback.item_on_target.as_ref().is_none_or(|item| {
+                !item.on_step || item.selected_instance || !item.ingredients.is_empty()
+            })
+    }) {
         return false;
     }
     if effects.base_vocation.as_deref().is_some_and(|vocation| {
@@ -3491,3 +3506,7 @@ fn valid_reward_chance(callback: &Callback, chance: &RewardChance) -> bool {
 
 #[cfg(test)]
 mod boss_phase_tests;
+
+#[cfg(test)]
+#[path = "passage_window_tests.rs"]
+mod passage_window_tests;
