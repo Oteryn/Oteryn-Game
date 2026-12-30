@@ -14104,9 +14104,6 @@
       "return_on_failure": false,
       "success_message": "You douse the sacred statue's flame. The room darkens.",
       "requires_world_admission": true,
-      "effects": {
-        "timed_swap_close": "fa/well"
-      },
       "sources": [
         "oteryn-authored:ferumbras-ascension/blood-well",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_statue.lua",

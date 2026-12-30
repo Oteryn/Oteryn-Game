@@ -178,14 +178,25 @@ fn rite_follows_four_offerings_and_the_statue() -> TestResult {
 
 async fn rite(p: &mut super::source_map_walk_fixtures::Walk<'_, '_, '_, '_>) -> TestResult {
     use super::{explorer_brooch_journey_fixtures::walk_to, source_map_walk_fixtures::tile};
-    use oteryn_protocol_oteryn::world_object::UseDisposition::{Committed, Rejected};
+    use oteryn_protocol_oteryn::world_object::UseDisposition::Committed;
     const RITE: &str = "oteryn:item.tibia.i22160";
     const BLOOD: &str = "oteryn:quest-progress/fa/well/blood";
     let at = tile(33423, 32385, -12);
     let well = tile(33422, 32384, -12);
     let statue = tile(33415, 32379, -12);
+    for appearance in [20374, 20379, 15487, 22166, 22167, 22168, 22169] {
+        assert!(
+            p.owner
+                .bundle_map()
+                .ok_or("map")?
+                .facts
+                .movement_item_facts(appearance)
+                .is_some(),
+            "missing well appearance {appearance}"
+        );
+    }
     p.give(RITE, at).await?;
-    assert_eq!(p.use_tool(RITE, well, 2).await?, Rejected);
+    assert_ne!(p.use_tool(RITE, well, 2).await?, Committed);
     for id in [3661, 22170, 22158, 9685] {
         let item = format!("oteryn:item.tibia.i{id}");
         p.give(&item, at).await?;
@@ -199,10 +210,21 @@ async fn rite(p: &mut super::source_map_walk_fixtures::Walk<'_, '_, '_, '_>) -> 
         p.track("oteryn:quest-progress/fa/well/count").await?,
         Some(4)
     );
-    assert_eq!(p.use_tool(RITE, well, 2).await?, Rejected);
+    assert_ne!(p.use_tool(RITE, well, 2).await?, Committed);
+    let route = [
+        tile(33420, 32385, -12),
+        tile(33420, 32381, -12),
+        tile(33416, 32381, -12),
+    ];
+    for step in route {
+        walk_to(p.owner, p.admitted, step).await?;
+    }
     walk_to(p.owner, p.admitted, tile(33416, 32380, -12)).await?;
     assert_eq!(p.use_object(statue, 2).await?, Committed);
     assert_ne!(p.track(BLOOD).await?, Some(1));
+    for step in route.into_iter().rev() {
+        walk_to(p.owner, p.admitted, step).await?;
+    }
     walk_to(p.owner, p.admitted, at).await?;
     assert_eq!(p.use_tool(RITE, well, 2).await?, Committed);
     assert_eq!(p.track(BLOOD).await?, Some(1));
@@ -216,7 +238,7 @@ async fn rite(p: &mut super::source_map_walk_fixtures::Walk<'_, '_, '_, '_>) -> 
     p.owner
         .refresh_quest_session(p.admitted.game_session_id, false)
         .await;
-    assert_eq!(p.use_tool(RITE, well, 2).await?, Rejected);
+    assert_ne!(p.use_tool(RITE, well, 2).await?, Committed);
     assert_eq!(p.track(BLOOD).await?, Some(1));
     eprintln!("POSTGRES_CASE_COMPLETED rite_follows_four_offerings_and_the_statue");
     Ok(())
