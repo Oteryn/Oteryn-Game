@@ -2878,6 +2878,18 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                     context = context.with_phosphorus(selection.clone());
                 }
             }
+            if callback
+                .effects
+                .scene
+                .as_ref()
+                .is_some_and(|scene| scene.ground_conversion && scene.retry_transfers.is_some())
+                && let [offering] = callback.offerings.as_slice()
+            {
+                let Some(items) = map.facts.scene_deliveries(tile(offering.position)) else {
+                    return refused();
+                };
+                context = context.with_scene_inputs(items);
+            }
             let context = context.with_paid_arrivals(paid_arrivals);
             let reward_weights = self
                 .active_generation

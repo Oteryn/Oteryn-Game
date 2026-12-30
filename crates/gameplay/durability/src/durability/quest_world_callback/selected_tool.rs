@@ -25,6 +25,8 @@ pub struct QuestWorldToolContext {
     pub(super) selected_tool: Option<SelectedQuestTool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) survey: Option<SurveyUse>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(super) scene_inputs: Vec<[u8; 16]>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(in crate::durability) timira_group: Option<([u8; 16], u64)>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -65,12 +67,18 @@ impl From<QuestWorldContext> for QuestWorldToolContext {
             survey: None,
             timira_group: None,
             phosphorus: None,
+            scene_inputs: Vec::new(),
         }
     }
 }
 impl QuestWorldToolContext {
     pub fn with_survey(mut self, survey: SurveyUse) -> Self {
         self.survey = Some(survey);
+        self
+    }
+
+    pub fn with_scene_inputs(mut self, items: Vec<[u8; 16]>) -> Self {
+        self.scene_inputs = items;
         self
     }
 
@@ -176,6 +184,7 @@ impl QuestWorldContext {
             paid_arrivals: Vec::new(),
             timira_group: None,
             phosphorus: None,
+            scene_inputs: Vec::new(),
             selected_tool: Some(SelectedQuestTool {
                 source,
                 recipe_target,
@@ -223,6 +232,7 @@ impl QuestWorldContext {
             paid_arrivals: Vec::new(),
             timira_group: None,
             phosphorus: None,
+            scene_inputs: Vec::new(),
             selected_tool: Some(SelectedQuestTool {
                 source: target,
                 recipe_target: None,
@@ -268,6 +278,7 @@ impl QuestWorldContext {
             paid_arrivals: Vec::new(),
             timira_group: None,
             phosphorus: None,
+            scene_inputs: Vec::new(),
             selected_tool: Some(SelectedQuestTool {
                 source,
                 recipe_target: None,

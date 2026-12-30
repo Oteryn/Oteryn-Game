@@ -89,6 +89,9 @@ pub struct SceneEdits {
     /// The lever turns on every pull; the scene plays only when it is complete.
     #[serde(default, skip_serializing_if = "is_false")]
     pub idle_turn: bool,
+    /// Distinct transfers required to retry a failed conversion during this save.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retry_transfers: Option<u8>,
     /// Consume one Ground item and publish its immovable scene replacement.
     #[serde(default, skip_serializing_if = "is_false")]
     pub ground_conversion: bool,
@@ -294,6 +297,9 @@ pub(super) fn valid_scene(callback: &Callback, scene: &SceneEdits) -> bool {
         && ((callback.trigger == Trigger::Use && valid_control) || movement_scene)
         && pads_valid
         && (!scene.ground_conversion || ground_conversion)
+        && scene.retry_transfers.is_none_or(|limit| {
+            scene.idle_turn && (2..=MAX_SCENE_EDITS).contains(&usize::from(limit))
+        })
         && (!scene.idle_turn
             || ((scene.ground_move.is_some() || ground_conversion)
                 && callback.lever.is_some()

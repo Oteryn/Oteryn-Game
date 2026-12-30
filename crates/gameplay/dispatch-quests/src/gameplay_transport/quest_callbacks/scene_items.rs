@@ -496,7 +496,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         ) else {
             return false;
         };
-        scene.publish();
+        scene.publish_with_delivery(super::scene::delivery(callback, intent.request.item));
         true
     }
 
@@ -682,10 +682,11 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         else {
             return UseDisposition::Rejected;
         };
+        let delivery = super::scene::delivery(callback, attempt.intent.request.item);
         if let Some(proof) = proof {
             let observations = proof.observations();
             let Ok(positions) = runtime.commit_source_scene_relocations(proof, || {
-                publication.map.publish();
+                publication.map.publish_with_delivery(delivery);
                 true
             }) else {
                 return UseDisposition::Rejected;
@@ -698,7 +699,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 observations.into_iter().zip(positions),
             );
         } else {
-            publication.map.publish();
+            publication.map.publish_with_delivery(delivery);
         }
         attempt.settled = true;
         for effect in &callback.effects {

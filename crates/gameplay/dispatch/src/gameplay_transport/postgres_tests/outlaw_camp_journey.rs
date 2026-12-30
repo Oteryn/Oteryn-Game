@@ -247,7 +247,7 @@ async fn journey(admin: String, power_only: bool) -> TestResult {
     assert_snapshot(&h, &owner, &admitted, &[], (0, 0, false)).await?;
 
     if power_only {
-        return power_switches(&mut owner, &mut admitted).await;
+        return power_switches(&mut owner, &mut admitted, power_only).await;
     }
 
     for number in [3301, 3302, 3303] {
@@ -346,7 +346,7 @@ async fn journey(admin: String, power_only: bool) -> TestResult {
         use_object(&mut owner, &mut admitted, command, &key).await?,
         UseDisposition::Committed
     );
-    power_switches(&mut owner, &mut admitted).await?;
+    power_switches(&mut owner, &mut admitted, power_only).await?;
     position_actor(&owner, &admitted, MINE).await?;
     let keys = [3301, 3302, 3303, 3304];
     unlock(&mut owner, &mut admitted, door).await?;
@@ -468,6 +468,7 @@ async fn use_lever(
 async fn power_switches(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
+    retry: bool,
 ) -> TestResult {
     use crate::gameplay_transport::{
         connection::UseCommand,
@@ -540,7 +541,7 @@ async fn power_switches(
             .count()
     };
     assert_eq!(count_visuals(owner), 1);
-    if burn_scene.idle_turn {
+    if retry && burn_scene.idle_turn {
         let selector = burn.selector.native.as_ref().ok_or("burn selector")?;
         let key = placement_key(scene_cell(selector.position), selector.ordinal)
             .ok_or("burn placement")?;
@@ -568,7 +569,7 @@ async fn power_switches(
             source.item.item_instance_id
         );
         assert_eq!(count_visuals(owner), 1);
-    } else {
+    } else if !burn_scene.idle_turn {
         assert_eq!(
             use_lever(owner, admitted, &burn).await?,
             UseDisposition::Rejected
@@ -669,6 +670,55 @@ async fn power_switches(
     drop(permit);
     owner.states.loop_ground.invalidate();
 
+    if retry {
+        // Fixing the barrel alone must not restore the spent attempt.
+        for _ in 0..2 {
+            assert_eq!(
+                use_lever(owner, admitted, &burn).await?,
+                UseDisposition::Committed
+            );
+        }
+        let retained = owner
+            .root
+            .read_item_loop_ground_for_scope(fence.runtime_scope)
+            .await?;
+        assert_eq!(retained.len(), 2);
+        assert!(
+            retained
+                .iter()
+                .any(|row| row.item.item_instance_id == source.item.item_instance_id)
+        );
+        super::quest_world_callbacks_fixtures::offering(
+            owner,
+            fence,
+            &Offering {
+                position: transfer.from,
+                item: ring.item.clone(),
+                count: ring.count,
+            },
+            2,
+        )
+        .await?;
+        owner.states.loop_ground.invalidate();
+        for _ in 0..2 {
+            assert_eq!(
+                use_lever(owner, admitted, &switch).await?,
+                UseDisposition::Committed
+            );
+        }
+        let moved = owner
+            .root
+            .read_item_loop_ground_for_scope(fence.runtime_scope)
+            .await?;
+        assert_eq!(
+            moved
+                .iter()
+                .filter(|row| row.item.ground.spatial_position == spatial(transfer.to))
+                .count(),
+            2
+        );
+        assert_eq!(count_visuals(owner), 2);
+    }
     assert_eq!(
         use_lever(owner, admitted, &burn).await?,
         UseDisposition::Committed
