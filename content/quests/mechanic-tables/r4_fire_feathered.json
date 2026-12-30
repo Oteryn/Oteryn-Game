@@ -11,7 +11,9 @@
         "floor": -14
       },
       "appearance": 21804,
+      "achievements": ["oteryn:achievement/mind_the_step"],
       "input": "oteryn:item.tibia.i3062",
+      "requires_premium": true,
       "consumed": true
     },
     {
@@ -25,6 +27,7 @@
       },
       "appearance": 21812,
       "input": "oteryn:item.tibia.i21747",
+      "requires_premium": true,
       "consumed": true
     },
     {
@@ -38,6 +41,7 @@
       },
       "appearance": 21805,
       "input": "oteryn:item.tibia.i21803",
+      "requires_premium": true,
       "consumed": false
     }
   ]

@@ -1494,7 +1494,7 @@ pub(super) fn retain_arito_reward_predecessor(
     )
 }
 
-fn retain_additive_reward_predecessor(
+pub(super) fn retain_additive_reward_predecessor(
     catalogue: &mut QuestStateCatalogue,
     quest: &str,
     callbacks: impl IntoIterator<Item = RewardCallback>,
@@ -1679,6 +1679,8 @@ pub fn offered_rows(catalogue: &QuestStateCatalogue) -> Result<Vec<&RewardCallba
         .filter(|callback| {
             callback.blessing_purchase.is_none()
                 && catalogue.transition(&callback.key).is_some()
+                // The placed Guardian dialogue selects its own hand-in after all three orbs.
+                && callback.key != super::fire_feathered_native::CLAIM
                 && !phantom_army_source_only(&callback.key)
                 && !superseded_arito_offer(&callback.key)
                 && super::authored_bindings::personal_event_offered(callback)

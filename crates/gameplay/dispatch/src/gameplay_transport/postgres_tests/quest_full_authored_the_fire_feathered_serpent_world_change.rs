@@ -28,6 +28,9 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[path = "support/fire_feathered/surface.rs"]
+mod surface;
+
 const CHANGE: CounterKind = CounterKind::FireFeathered;
 
 #[test]
@@ -115,6 +118,7 @@ async fn play(h: &Harness) -> TestResult {
     .map_err(debug)?;
     // This generic bundle view has no qualified native onDeath source room.
     runtime.use_classic_creature_deaths().map_err(debug)?;
+    let scouts = surface::activate(&mut runtime)?;
     let reservation = runtime
         .reserve_fresh_session(deps.admitted.game_session_id)
         .map_err(debug)?;
@@ -125,6 +129,7 @@ async fn play(h: &Harness) -> TestResult {
     deps.runtime = tokio::sync::Mutex::new(runtime);
     deps.combat_room = Some(room);
 
+    let premium = super::qengine_endgame_stories_fixtures::current_premium(h).await?;
     let mut owner = deps.owner(h, &authority);
     owner.reset_epoch = 1;
     owner.active_generation = Some(generation);
@@ -229,15 +234,94 @@ async fn play(h: &Harness) -> TestResult {
         }
         Ok(())
     };
+    let dialogue: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../../content/npcs/fire-feathered.json"
+    ))?;
+    let [actor, guide] = install_positions(
+        &owner,
+        &admitted,
+        [
+            dialogue["npc"].as_str().ok_or("Guardian")?,
+            "oteryn:npc.guide_jonathan",
+        ],
+        [npc, Position { x: x + 1, ..npc }],
+    )
+    .await?;
+    let question = "Sea Serpent";
+    let asleep = "The Fire-Feathered Serpent is fast asleep.";
+    super::classic_quests_fixtures::talk_expecting(
+        &mut owner,
+        &admitted,
+        guide,
+        90,
+        question,
+        oteryn_protocol_oteryn::npc_service::NpcIntentDisposition::NoConversation,
+    )
+    .await?;
+    talk(&mut owner, &admitted, guide, 91, "hi").await?;
+    assert_eq!(
+        talk(&mut owner, &admitted, guide, 92, question).await?,
+        [asleep]
+    );
+    use crate::foundation::GameSessionId;
+    use oteryn_protocol_oteryn::zones_nologout::ServerMessage;
+    let hub = owner.states.server_messages.clone();
+    let listeners = [
+        GameSessionId::decode(&id(77)).map_err(debug)?,
+        GameSessionId::decode(&id(78)).map_err(debug)?,
+    ];
+    for session in listeners {
+        assert!(hub.join(session, 1));
+    }
+    let mut known = Default::default();
+    let news = |line: Option<&str>| {
+        for session in listeners {
+            assert_eq!(
+                hub.take(session, 1),
+                line.map(|text| ServerMessage::Advance(text.into()))
+            );
+            assert_eq!(hub.take(session, 1), None);
+        }
+    };
+    owner.observe_counter_news(&mut known).await;
+    news(None);
     hunt(1..middle, 1, 0).await?;
+    let day = h.root.world_changes(wid, 1).await?.ok_or("day")?;
+    surface::project(&mut *deps.runtime.lock().await, &day, &scouts, true)?;
     assert_eq!(state().await?["stage"], 1);
     hunt(middle..middle + 1, 1, 0).await?;
+    let day = h.root.world_changes(wid, 1).await?.ok_or("day")?;
+    surface::project(&mut *deps.runtime.lock().await, &day, &scouts, false)?;
+    owner.observe_counter_news(&mut known).await;
+    news(Some(
+        "Sleeping beneath the Oramond sea, the Fire-Feathered Serpent twitches and dreams of calling its children back.",
+    ));
+    owner.observe_counter_news(&mut known).await;
+    news(None);
     assert_eq!(state().await?["stage"], 2);
+    assert_eq!(
+        talk(&mut owner, &admitted, guide, 93, question).await?,
+        ["The Fire-Feathered Serpent dreams and the earth is bleeding lava."]
+    );
     hunt(middle + 1..awake, 2, 0).await?;
     assert_eq!(state().await?["stage"], 2);
     hunt(awake..awake + 1, 2, 0).await?;
+    let day = h.root.world_changes(wid, 1).await?.ok_or("day")?;
+    surface::project(&mut *deps.runtime.lock().await, &day, &scouts, false)?;
+    owner.observe_counter_news(&mut known).await;
+    news(Some(
+        "The Fire-Feathered Serpent has awoken! Renegade Quara attack the sunken lands of Oramond!",
+    ));
+    owner.observe_counter_news(&mut known).await;
+    news(None);
     assert_eq!(state().await?["stage"], 3);
     assert_eq!(state().await?["condition"], false);
+    assert_eq!(
+        talk(&mut owner, &admitted, guide, 94, question).await?,
+        [
+            "The Fire-Feathered Serpent is awake. Renegade Quara control the sunken regions of Oramond."
+        ]
+    );
     for c in &orbs {
         assert!(
             owner
@@ -251,16 +335,6 @@ async fn play(h: &Harness) -> TestResult {
         );
     }
 
-    let dialogue: serde_json::Value = serde_json::from_str(include_str!(
-        "../../../../../../content/npcs/fire-feathered.json"
-    ))?;
-    let [actor] = install_positions(
-        &owner,
-        &admitted,
-        [dialogue["npc"].as_str().ok_or("Guardian")?],
-        [npc],
-    )
-    .await?;
     let topic = dialogue["help"][0].as_str().ok_or("orb topic")?;
     let instructions = dialogue["instructions"].as_str().ok_or("instructions")?;
     let read = || {
@@ -273,12 +347,23 @@ async fn play(h: &Harness) -> TestResult {
         [instructions]
     );
     assert!(!read().await?.states().contains_key(QUEST));
+    let mind = || achievement_count(h, "oteryn:achievement/mind_the_step");
+    let charmer = || achievement_count(h, "oteryn:achievement/snake_charmer");
     let mut inventory = carried(h).await?;
     assert_eq!(orbs.len(), 3);
+    for c in &orbs {
+        use_source(&mut owner, &mut admitted, c, UseDisposition::Rejected).await?;
+        assert_eq!(carried(h).await?, inventory);
+        assert!(!read().await?.states().contains_key(QUEST));
+    }
+    assert_eq!(mind().await?, 0);
+    owner.premium_coordinator = Some(&premium);
+    owner.admit_premium(id(40), admitted.game_session_id);
     for (i, c) in orbs.iter().enumerate() {
         let tool = c.item_on_target.as_ref().ok_or("tool")?;
         assert_eq!(inventory.get(&tool.item), Some(&1));
         use_source(&mut owner, &mut admitted, c, UseDisposition::Committed).await?;
+        assert_eq!(mind().await?, 1);
         if i < 2 {
             inventory.remove(&tool.item);
         }
@@ -299,11 +384,23 @@ async fn play(h: &Harness) -> TestResult {
         UseDisposition::Rejected,
     )
     .await?;
+    assert_eq!(mind().await?, 1);
+    assert_eq!(charmer().await?, 0);
     talk(&mut owner, &admitted, actor, 103, "hi").await?;
     assert_eq!(
-        talk(&mut owner, &admitted, actor, 104, topic).await?,
+        talk(&mut owner, &admitted, actor, 104, "mission").await?,
         [dialogue["complete"].as_str().ok_or("completion")?]
     );
+    for key in [
+        "oteryn:item.tibia.i16119",
+        "oteryn:item.tibia.i16121",
+        "oteryn:item.tibia.i16120",
+        "oteryn:item.tibia.i3098",
+    ] {
+        inventory.insert(key.into(), 1);
+    }
+    assert_eq!(carried(h).await?, inventory);
+    assert_eq!(charmer().await?, 1);
     let after = state().await?;
     assert_eq!(after["stage"], 3);
     assert_eq!(after["condition"], true);
@@ -340,6 +437,7 @@ async fn play(h: &Harness) -> TestResult {
     .fetch_one(&h.pool)
     .await?;
     assert_eq!(completions, 1);
+    assert_eq!(charmer().await?, 1);
     assert_eq!(state().await?, after);
     assert_eq!(carried(h).await?, inventory);
     hunt(awake + 1..awake + reset, 3, 1).await?;
@@ -347,6 +445,19 @@ async fn play(h: &Harness) -> TestResult {
     assert_eq!(pending["stage"], 3);
     assert_eq!(pending["counts"][1], reset - 1);
     hunt(awake + reset..awake + reset + 1, 3, 1).await?;
+    let day = h.root.world_changes(wid, 1).await?.ok_or("day")?;
+    surface::project(&mut *deps.runtime.lock().await, &day, &scouts, true)?;
+    owner.observe_counter_news(&mut known).await;
+    news(Some(
+        "The Fire-Feathered Serpent goes back to sleep, beseeched by the blood of the Renegade Quara.",
+    ));
+    owner.observe_counter_news(&mut known).await;
+    news(None);
+    talk(&mut owner, &admitted, guide, 106, "hi").await?;
+    assert_eq!(
+        talk(&mut owner, &admitted, guide, 107, question).await?,
+        [asleep]
+    );
     let sleeping = state().await?;
     assert_eq!(sleeping["stage"], 1);
     assert_eq!(sleeping["condition"], false);
@@ -356,6 +467,15 @@ async fn play(h: &Harness) -> TestResult {
         Some(line)
     );
     Ok(())
+}
+async fn achievement_count(h: &Harness, key: &str) -> TestResult<i64> {
+    Ok(sqlx::query_scalar(
+        "SELECT count(*) FROM game_account_achievements WHERE account_id=encode($1,'hex')::uuid AND achievement_key=$2",
+    )
+    .bind(id(40).as_slice())
+    .bind(key)
+    .fetch_one(&h.pool)
+    .await?)
 }
 async fn use_source(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,

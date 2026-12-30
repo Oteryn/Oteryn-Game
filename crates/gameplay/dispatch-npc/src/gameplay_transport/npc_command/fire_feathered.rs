@@ -3,12 +3,15 @@ use super::host::{NpcHost, NpcOwner, UseCommand};
 use super::quest_dialogue::{self, Choice, Step};
 use super::*;
 use oteryn_gameplay_quests::quest::fire_feathered_native as quest;
+pub(super) mod guide;
+
 pub(super) fn prepare<H: NpcHost>(
     admission: &NpcOwner<'_, '_, '_, '_, H>,
     actor: ExactActorRef,
     command: UseCommand,
     intent: &NpcTalkIntent,
     runtime: &ChannelRuntimeV1,
+    guide_reply: Option<&str>,
 ) -> Option<Step> {
     quest_dialogue::prepare(
         admission,
@@ -17,6 +20,15 @@ pub(super) fn prepare<H: NpcHost>(
         intent,
         runtime,
         |context, _, _, tracks| {
+            if let Some(line) = guide_reply
+                && guide::is_guide(&context.2)
+            {
+                return Some(Choice {
+                    transition: None,
+                    next_topic: None,
+                    reply: vec![line.into()],
+                });
+            }
             if context.2 != ORB_DIALOGUE.npc
                 || !service_context::at_placement(
                     runtime,
@@ -48,7 +60,13 @@ pub(super) fn prepare<H: NpcHost>(
                 ORB_DIALOGUE.instructions
             };
             Some(Choice {
-                transition: complete.then(|| quest::COMPLETE.into()),
+                transition: complete.then(|| {
+                    if tracks.get(quest::PERSONAL_COMPLETION) == Some(&1) {
+                        quest::COMPLETE.into()
+                    } else {
+                        quest::CLAIM.into()
+                    }
+                }),
                 next_topic: None,
                 reply: vec![reply.into()],
             })

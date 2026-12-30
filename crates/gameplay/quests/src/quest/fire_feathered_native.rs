@@ -14,6 +14,7 @@ use serde::Deserialize;
 facts! {
     "../../../../../content/quests/native-facts/fire-feathered-native.json",
     pub QUEST: text,
+    pub CLAIM: text,
     pub COMPLETE: text,
     pub PERSONAL_COMPLETION: text,
     GUARDIAN_X: u16,
@@ -37,6 +38,9 @@ pub(super) struct Orb {
     #[serde(deserialize_with = "leaked")]
     pub(super) input: Key,
     consumed: bool,
+    requires_premium: bool,
+    #[serde(default)]
+    achievements: Vec<String>,
 }
 
 fn orbs() -> &'static [Orb] {
@@ -57,9 +61,9 @@ pub fn callbacks() -> Vec<Callback> {
         failure_teleport: None,
         item_reward: None,
         reward_bundle: false,
-        achievements: Vec::new(),
+        achievements: orb.achievements.clone(),
         activation: None,
-        requirements: None,track_initials: Default::default(),required_completed_quests:Vec::new(),admission: None, requires_premium: false,actor_kind: Default::default(), opening_only: false, requires_world_admission: false, facing: None, state_ops: Vec::new(), world_requirements: Vec::new(),
+        requirements: None,track_initials: Default::default(),required_completed_quests:Vec::new(),admission: None, requires_premium: orb.requires_premium,actor_kind: Default::default(), opening_only: false, requires_world_admission: false, facing: None, state_ops: Vec::new(), world_requirements: Vec::new(),
         key:orb.key.into(),quest:QUEST.into(),trigger:Trigger::Use,
 use_range:1,disguise:None,completes:false,premium_required:false,present:vec![],required_travel:vec![],
         selector:Selector{ target_definition: None, position_aliases: Vec::new(),ordinal:None,native: None,position:Some(orb.position),unique:None,action:None,appearance:Some(orb.appearance)},
@@ -71,6 +75,10 @@ use_range:1,disguise:None,completes:false,premium_required:false,present:vec![],
         sources:vec!["crystalserver:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/guardian_of_the_deep_seas.lua:explicit-native-world-quest-adaptation;wiki69583@1149608:145,153,158,160,162;NOT_DONOR_GEOMETRY".into()],
     }).collect()
 }
+pub fn is_completion(key: &str) -> bool {
+    matches!(key, CLAIM | COMPLETE)
+}
+
 pub fn completed(changes: &[QuestTrackChange]) -> bool {
     let tracks = tracks();
     changes.len() == tracks.len() + 1
@@ -138,6 +146,12 @@ pub fn extend(catalogue: super::QuestStateCatalogue) -> Result<super::QuestState
 }
 // Existing orb receipts pinned the repeatable world-credit transition.
 pub(super) fn retain_predecessor(catalogue: &mut super::QuestStateCatalogue) -> Result<(), String> {
+    let claim = super::reward_callbacks::embedded_callbacks()?
+        .iter()
+        .find(|row| row.key == CLAIM)
+        .ok_or("missing Guardian reward")?;
+    let marker = super::reward_callbacks::reward_rule_key(claim)?;
+    super::reward_callbacks::retain_additive_reward_predecessor(catalogue, QUEST, [claim.clone()])?;
     let tracks = catalogue
         .declared_tracks()
         .filter(|track| track.quest == QUEST && track.key != PERSONAL_COMPLETION)
@@ -146,7 +160,9 @@ pub(super) fn retain_predecessor(catalogue: &mut super::QuestStateCatalogue) -> 
     let transitions = catalogue
         .transitions
         .values()
-        .filter(|transition| transition.quest == QUEST)
+        .filter(|transition| {
+            transition.quest == QUEST && transition.key != CLAIM && transition.key != marker
+        })
         .cloned()
         .map(|mut transition| {
             if transition.key == COMPLETE {
