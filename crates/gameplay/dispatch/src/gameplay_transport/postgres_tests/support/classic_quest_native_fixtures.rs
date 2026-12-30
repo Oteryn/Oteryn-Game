@@ -1938,7 +1938,12 @@ async fn vampire_shield(
 ) -> TestResult {
     super::questpc7_native_deaths_fixtures::prepare_native_hunter(owner, admitted).await?;
     for (spawn, command) in [(p(33114, 31674, 13), 641), (p(33196, 31671, 14), 642)] {
+        let before = admitted.continuity.next_command_id;
         approach(owner, admitted, spawn).await?;
+        assert!(
+            admitted.continuity.next_command_id > before,
+            "walk to {spawn:?}"
+        );
         clear_guardian(owner, admitted, spawn, "oteryn:creature.hero", command).await?;
     }
 
