@@ -276,7 +276,7 @@ async fn journey(h: &Harness, vocation: &'static str) -> TestResult {
     // Plain pickups cannot preserve writing. MOVE must use the text-preserving mint.
     use crate::gameplay_transport::{
         connection::UseCommand,
-        item_move::{LoopMove, LoopMoveResult, LoopTarget},
+        item_move::{LoopMove, LoopMoveRefusal, LoopMoveResult, LoopTarget},
         item_view::ItemKey,
     };
     let inscription = text.to_owned();
@@ -303,19 +303,23 @@ async fn journey(h: &Harness, vocation: &'static str) -> TestResult {
         command_id,
         item_fence: Some(fence),
     };
-    for _ in 0..2 {
-        assert_eq!(
-            owner
-                .move_loop_item(actor, command(1_000_000), request)
-                .await,
-            LoopMoveResult::Committed
-        );
-    }
+    assert_eq!(
+        owner
+            .move_loop_item(actor, command(1_000_000), request)
+            .await,
+        LoopMoveResult::Committed
+    );
+    assert_eq!(
+        owner.committed_loop_move(actor, command(1_000_000)).await,
+        crate::gameplay_transport::ReceiptOutcome::Committed(
+            oteryn_protocol_oteryn::item_view::ItemMoveOutcome::Moved
+        )
+    );
     assert!(matches!(
         owner
             .move_loop_item(actor, command(1_000_001), request)
             .await,
-        LoopMoveResult::Refused(_)
+        LoopMoveResult::Refused(LoopMoveRefusal::Stale)
     ));
     let bag = owner
         .root
