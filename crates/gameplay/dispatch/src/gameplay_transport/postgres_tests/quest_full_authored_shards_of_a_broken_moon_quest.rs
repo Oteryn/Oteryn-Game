@@ -468,6 +468,7 @@ async fn play(h: &Harness) -> TestResult {
     .await?;
     for (key, sample) in [("tide-veil-sample", 53692), ("whisper-reed-sample", 53693)] {
         let plant = site(key)?;
+        research::skip_tool_jam(h, admitted, 9598).await?;
         assert_eq!(
             interact_from(
                 owner,

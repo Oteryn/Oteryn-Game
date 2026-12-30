@@ -68,6 +68,15 @@ impl AdmissionOwners<'_, '_, '_> {
         force: bool,
     ) -> bool {
         use crate::durability::character_progression::CharacterProgressionError as Error;
+        // The play that started this timer was dropped, so it is not stored either.
+        if self
+            .states
+            .journal
+            .get()
+            .is_some_and(|journal| journal.went_back(session))
+        {
+            return true;
+        }
         // Only a started or restored timer needs a terminal snapshot.
         let pending = {
             let runtime = self.runtime.lock().await;
