@@ -276,3 +276,22 @@ macro_rules! dream_room {
     }};
 }
 pub(super) use dream_room;
+
+pub(super) fn field_policy(
+    owner: &mut Owner<'_, '_, '_>,
+    admitted: &AdmittedSession,
+) -> TestResult {
+    use crate::gameplay_transport::{
+        capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES,
+        world_required_capabilities::BoundRequiredCapabilities,
+    };
+    owner.required_capabilities = BoundRequiredCapabilities::for_channel_boot(
+        &[11, 30],
+        crate::foundation::RuntimeScopeRefV1::channel(owner.world_id, admitted.channel_id),
+        1,
+        "policy-1",
+        BUNDLE_WORLD_OFFERED_CAPABILITIES,
+    )
+    .map_err(debug)?;
+    Ok(())
+}

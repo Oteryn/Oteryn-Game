@@ -192,6 +192,7 @@ async fn exercise_journey(h: &Harness, fail_exit_fence: bool, board_replay: bool
     owner.active_generation = Some(generation);
     owner.quest_catalogue = Some(catalogue);
     owner.quest_log_content = Some(QuestLogLines::new(journal.content).ok_or("quest log")?);
+    super::dreamer_room_fixtures::field_policy(&mut owner, &deps.admitted)?;
     owner.movement_cells = (&cells).into();
     let mut admitted = deps.admitted;
     deps.runtime
@@ -272,8 +273,11 @@ async fn exercise_journey(h: &Harness, fail_exit_fence: bool, board_replay: bool
             15,
             16,
             18,
+            oteryn_protocol_oteryn::world_object::CAPABILITY_RUNE_USE_V1,
             25,
+            30,
             oteryn_protocol_oteryn::item_view::CAPABILITY_ITEM_STACK_COUNT_V1,
+            oteryn_protocol_oteryn::world_object::CAPABILITY_FIELD_RUNES_V1,
         ],
     )
     .ok_or("journey capabilities")?;
