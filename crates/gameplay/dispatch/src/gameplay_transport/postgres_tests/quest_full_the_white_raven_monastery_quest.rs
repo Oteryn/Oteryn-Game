@@ -1,5 +1,5 @@
 //! White Raven slice. Prepare NPCs at their published cells, ten gold and
-//! approaches between distant sites. The corpse currently grants a loose diary.
+//! approaches between distant sites. Recover the written diary from the backpack.
 use super::{
     TestResult,
     fixture::debug,
@@ -180,7 +180,7 @@ fn white_raven_ghostlands_slice() -> TestResult {
             j.use_at(corpse.position, corpse.ordinal, Committed).await?;
             assert_eq!(
                 j.inventory().await?,
-                [("oteryn:item.tibia.i3212".to_owned(), 1)]
+                [("oteryn:item.tibia.i2854".to_owned(), 1)]
             );
             investigation(j, false).await?;
             // Crystal startup/tables/teleport.lua:701-706, exit 38014.
@@ -200,8 +200,13 @@ fn white_raven_ghostlands_slice() -> TestResult {
             j.step(East).await?;
             assert_eq!(j.position().await?, outside);
             j.seat(south(abbot)).await?;
+            j.check_monks_pack(false).await?;
             assert_eq!(j.talk(costello, &["hi", "diary", "yes"]).await?, Accepted);
-            let reward = [("oteryn:item.tibia.i3214".to_owned(), 1)];
+            j.check_monks_pack(true).await?;
+            let reward = [
+                ("oteryn:item.tibia.i2854".to_owned(), 1),
+                ("oteryn:item.tibia.i3214".to_owned(), 1),
+            ];
             assert_eq!(j.inventory().await?, reward);
             investigation(j, true).await?;
             let claims = j.claim_keys().await?;
