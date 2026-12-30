@@ -6,7 +6,7 @@
         1,
         18
       ],
-      "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/last_lore_killed",
+      "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/last_lore_learned",
       "quest": "oteryn:quest.heart_of_destruction_quest"
     },
     {
@@ -14,21 +14,21 @@
         3,
         25
       ],
-      "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/lady_tenebris_killed",
+      "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/lady_tenebris_learned",
       "quest": null
     },
     {
       "families": [
         11
       ],
-      "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/lady_tenebris_killed",
+      "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/lady_tenebris_learned",
       "quest": "oteryn:quest.heart_of_destruction_quest"
     },
     {
       "families": [
         12
       ],
-      "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/dragonking_killed",
+      "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/dragonking_learned",
       "quest": "oteryn:quest.heart_of_destruction_quest"
     },
     {
@@ -38,7 +38,7 @@
         17,
         24
       ],
-      "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/lloyd_killed",
+      "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/lloyd_learned",
       "quest": null
     },
     {
@@ -49,7 +49,7 @@
         20,
         22
       ],
-      "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/thorn_knight_killed",
+      "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/thorn_knight_learned",
       "quest": null
     },
     {
@@ -57,7 +57,7 @@
         6,
         21
       ],
-      "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/dragonking_killed",
+      "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/dragonking_learned",
       "quest": null
     },
     {
@@ -74,7 +74,7 @@
         7,
         16
       ],
-      "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/time_guardian_killed",
+      "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/time_guardian_learned",
       "quest": null
     },
     {
@@ -92,5 +92,11 @@
       "track": "oteryn:quest-progress/quest/u12_00/the_dream_courts/nightmare_reported",
       "quest": "oteryn:quest.the_dream_courts_quest"
     }
-  ]
+  ],
+  "branch_completion": {
+    "quest": "oteryn:quest.forgotten_knowledge_quest",
+    "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/last_lore_learned",
+    "programme": "oteryn:quest-progress/questpc7/forgotten/programme",
+    "minimum": 11
+  }
 }

@@ -2517,7 +2517,8 @@ impl DurabilityRoot {
                     };
 
                     if let Some(Death(death, _)) = &native
-                        && !death.apply_outfit(&mut tx, fence, &request, &catalogue).await? {
+                        && (!death.charge_cooldown(&mut tx, fence).await?
+                            || !death.apply_outfit(&mut tx, fence, &request, &catalogue).await?) {
                         return Ok(Ok(super::stage_refusal::at_exit(&request)));
                     }
 

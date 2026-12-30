@@ -1080,19 +1080,27 @@ impl Callback {
                 })
     }
 
-    /// A reusable selected tool can act directly at its exact native teleport anchor.
+    /// Direct use requires the player to stand on the exact native anchor.
     #[must_use]
     pub fn direct_native_tool_anchor(&self) -> Option<&NativeSelector> {
         self.selector.native.as_ref().filter(|_| {
-            self.use_range == 0
-                && self.trigger == Trigger::Use
+            self.trigger == Trigger::Use
                 && self.actor_kind == ActorKind::Player
                 && self.requires_world_admission
-                && self.teleport.is_some()
-                && self
-                    .item_on_target
-                    .as_ref()
-                    .is_some_and(|tool| tool.selected_instance && tool.reusable)
+                && self.item_on_target.as_ref().is_some_and(|tool| {
+                    tool.selected_instance
+                        && if self.effects.direct_native_exchange {
+                            self.teleport.is_none()
+                                && !tool.reusable
+                                && tool.count == 1
+                                && tool.replacement.is_some()
+                                && tool.target_replacement.is_none()
+                                && !tool.target_remove
+                                && tool.ingredients.is_empty()
+                        } else {
+                            self.use_range == 0 && self.teleport.is_some() && tool.reusable
+                        }
+                })
         })
     }
 
@@ -1828,6 +1836,7 @@ fn answer_apart(peer: &Callback, callback: &Callback) -> bool {
         .zip(callback.effects.source_appearance)
         .is_some_and(|(first, second)| first != second);
     coffin_pair
+        || separate_tool_uses(peer, callback)
         || route_achievement::pair(peer, callback).is_some()
         || scene::machine::separate_inputs(peer, callback)
         || effects::disjoint_operands(peer, callback)
@@ -1881,10 +1890,30 @@ pub(super) fn shares_ownership(left: &Callback, right: &Callback) -> bool {
         || outfits.is_some_and(|(left, right)| left == right)
 }
 
+// USE partitions bare clicks from selected inventory instances before checking
+// storage. A native station may therefore offer both commands in the same phase.
+fn separate_tool_uses(left: &Callback, right: &Callback) -> bool {
+    let (bare, tool) = match (&left.item_on_target, &right.item_on_target) {
+        (None, Some(tool)) => (left, tool),
+        (Some(tool), None) => (right, tool),
+        _ => return false,
+    };
+    tool.selected_instance
+        && bare.effects.storage_branch
+        && left.trigger == Trigger::Use
+        && right.trigger == Trigger::Use
+        && left.actor_kind == ActorKind::Player
+        && right.actor_kind == ActorKind::Player
+        && left.quest == right.quest
+        && left.selector.native.is_some()
+        && left.selector == right.selector
+}
+
 /// Both rows can answer one World event.
 pub(super) fn shares_event(left: &Callback, right: &Callback) -> bool {
     left.trigger == right.trigger
         && selectors_share_event(&left.selector, &right.selector)
+        && !separate_tool_uses(left, right)
         && !super::quest_scripts::credits(&left.key)
         && !super::quest_scripts::credits(&right.key)
 }

@@ -12,6 +12,8 @@ pub use claim::claim_counter;
 mod fugue;
 pub(crate) mod great_dragon_hunt;
 mod phase_settlements;
+mod repeat;
+pub use repeat::{charges_at_death, death_cooldown};
 mod table;
 pub(super) use table::check;
 

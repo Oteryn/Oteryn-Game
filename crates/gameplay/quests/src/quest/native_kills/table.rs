@@ -40,6 +40,8 @@ struct Row {
     organisms_task: bool,
     /// The stored stages that a `phase_settlement` row settles, both included.
     #[serde(default)]
+    repeat: Option<super::repeat::Repeat>,
+    #[serde(default)]
     settles_from: Option<[i64; 2]>,
     #[serde(default, rename = "note")]
     _note: Option<String>,
@@ -52,6 +54,7 @@ pub(super) struct Table {
     pub(super) fugue: Vec<Counter>,
     pub(super) great_dragon_hunt: Vec<Counter>,
     pub(super) phase_settlements: Vec<Counter>,
+    pub(super) repeat: Vec<(&'static str, super::repeat::Repeat)>,
     pub(super) settles_from: Vec<(&'static str, i64, i64)>,
     pub(super) credits_party: Vec<&'static str>,
     pub(super) organisms_tasks: Vec<&'static str>,
@@ -65,6 +68,7 @@ impl Table {
             fugue: Vec::new(),
             great_dragon_hunt: Vec::new(),
             phase_settlements: Vec::new(),
+            repeat: Vec::new(),
             settles_from: Vec::new(),
             credits_party: Vec::new(),
             organisms_tasks: Vec::new(),
@@ -100,9 +104,19 @@ impl Table {
         if row.authored_stage && row.kind != Kind::Counter {
             return Err("authored_stage needs a counter row".to_owned());
         }
+        if let Some(repeat) = &row.repeat
+            && (row.kind != Kind::PhaseSettlement
+                || row.gate != row.track
+                || !repeat.valid(&row.creature, &row.track)
+                || self.repeat.iter().any(|(_, rule)| rule.boss == repeat.boss))
+        {
+            return Err("invalid repeat settlement".into());
+        }
         match (row.kind, row.settles_from) {
             (Kind::PhaseSettlement, Some([minimum, maximum]))
-                if (0..=maximum).contains(&minimum) && maximum < row.maximum => {}
+                if (0..=maximum).contains(&minimum)
+                    && (maximum < row.maximum
+                        || (row.repeat.is_some() && maximum == row.maximum)) => {}
             (Kind::PhaseSettlement, _) | (_, Some(_)) => {
                 return Err("invalid settles_from".to_owned());
             }
@@ -116,6 +130,9 @@ impl Table {
         }
         // Counters live as long as the process: each row is kept once.
         let transition = leak(row.transition);
+        if let Some(repeat) = row.repeat {
+            self.repeat.push((transition, repeat));
+        }
         if let Some(claim) = row.unlock_claim {
             if row.kind != Kind::Counter
                 || row.authored_stage
@@ -187,7 +204,12 @@ fn loaded() -> &'static Result<Table, String> {
 
 /// The lookups cannot report an invalid document, so the loader refuses it first.
 pub(in crate::quest) fn check() -> Result<(), String> {
-    loaded().as_ref().map(|_| ()).map_err(Clone::clone)
+    for (_, repeat) in &loaded().as_ref().map_err(Clone::clone)?.repeat {
+        if crate::quest::entry_cooldowns::of_boss(&repeat.boss).is_none() {
+            return Err(format!("missing room cooldown for {}", repeat.boss));
+        }
+    }
+    Ok(())
 }
 
 pub(super) fn get() -> &'static Table {

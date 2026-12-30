@@ -1059,6 +1059,24 @@ impl<H: MovementHost> MovementOwner<'_, '_, '_, '_, H> {
         let pvp_blocked = pz_blocked(&states, actor, session, self.host.owner_now());
         let pvp_blocking = self.host.pvp_blocker(blocking, pvp_blocked);
         let origin = runtime.read_actor_position(actor).ok();
+        if origin.is_some_and(|from| {
+            states.encounter_phases.annex_blocked(
+                &runtime,
+                session,
+                from.position(),
+                direction.delta(),
+            )
+        }) {
+            drop((states, runtime, objects, permit));
+            let _ = return_unused_field_step_pass(field_pass).await;
+            return (
+                StepOutcome {
+                    disposition: StepDisposition::Blocked,
+                    moved_to: None,
+                },
+                None,
+            );
+        }
         let blocked_callback = origin.and_then(|origin| {
             let map = self.host.bundle_map()?;
             let cells = &self.movement_cells;

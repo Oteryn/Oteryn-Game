@@ -477,6 +477,9 @@ pub struct CallbackEffects {
     /// Feedback when only this storage guard refuses the selected carried tool.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_refusal: Option<ToolRefusal>,
+    /// Also allow a carried exchange on the exact native station under the user.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub direct_native_exchange: bool,
     /// Survey tools credit the current player tile inside this inclusive rectangle.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub direct_use_area: Option<[Position; 2]>,
@@ -1809,6 +1812,11 @@ pub(super) fn valid(callback: &Callback) -> bool {
         return false;
     }
     let effects = &callback.effects;
+    if effects.direct_native_exchange
+        && (callback.direct_native_tool_anchor().is_none() || effects.direct_use_area.is_some())
+    {
+        return false;
+    }
     if effects.teleport_departure_effect
         && (effects.teleport_effect.is_none() || callback.teleport.is_none())
     {
