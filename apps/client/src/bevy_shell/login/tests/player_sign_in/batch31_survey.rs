@@ -133,7 +133,7 @@ fn a_survey_is_sent_once_and_only_after_consent() -> TestResult {
         let text = std::fs::read_to_string(&approved)?;
         assert!(last.starts_with(&text), "{last}");
         // The answer is "Easy".
-        assert!(text.contains("\nOdpowiedź : Łatwo\n"), "{text}");
+        assert!(text.contains("\nOdpowiedź: Łatwe\n"), "{text}");
         assert_eq!(surveys(&sent), Vec::<Vec<u8>>::new());
         enter(&mut client, root, &stack)?;
         client.wait("the delivery of the survey", |_| !approved.exists())?;
