@@ -51,6 +51,11 @@ pub fn active_conditions(
             .visible_statuses(now)
             .chain(spell_conditions.visible_statuses(now))
             .filter_map(|(kind, _)| requirement_of(kind))
+            .chain(
+                spell_conditions
+                    .outfit_at(now)
+                    .map(ActorConditionRequirement::Outfit),
+            )
             .collect(),
     )
 }

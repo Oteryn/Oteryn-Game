@@ -443,6 +443,31 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             }) {
                 return Ok(Some(outcome(UseDisposition::Rejected)));
             }
+            if let Some(duration) = rule.costume_duration_ms {
+                let Some(current) = states.get(&runtime, actor, command.game_session_id) else {
+                    return Err(());
+                };
+                let Ok(next) = crate::spell::actor_conditions::stage_item_costume(
+                    current,
+                    rule.appearance.into(),
+                    duration.get(),
+                    self.owner_now().get() / 1_000,
+                ) else {
+                    return Ok(Some(outcome(UseDisposition::Rejected)));
+                };
+                if !states.commit(&runtime, actor, command.game_session_id, next) {
+                    return Err(());
+                }
+                map.facts.emit_movement_speech(crate::map::facts::MovementSpeech {
+                    speaker: actor,
+                    position,
+                    talk_type: rule.speech_type,
+                    text: rule.use_text.to_owned(),
+                    captured_name: None,
+                });
+                states.owner_wake.notify_one();
+                return Ok(Some(outcome(UseDisposition::Committed)));
+            }
             let appearance = format!("oteryn:item.tibia.i{}", rule.appearance);
             if native
                 .item_index()

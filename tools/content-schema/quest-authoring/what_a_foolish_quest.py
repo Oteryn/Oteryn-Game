@@ -182,8 +182,6 @@ def world_callbacks(root):
              [state("crate_swapped", 0, 1)], 8, (32397, 32216, 7, 116), 117, output=118),
         tool(root, "age-cloth", prefix + "action_worn_cloth.lua:1-23:sha256:336e1566e64bc091750b71027191002db28a6365ef1eafee53e52a55f93fc0ac",
              [state("old_worn_cloth", 0, 1)], 34, (33210, 32455, 1, 3515), 142, output=143),
-        tool(root, "scare-kazzan", "crystal:" + PIN + ":data-global/npc/kazzan.lua:62-68:sha256:213b0e1dde4863ba6f14b538dd61bd02d6657871e6599d86d3c5aab73f68ddde",
-             [state("scared_kazzan", 0, 1)], 35, (33230, 32389, 6, 2355), 144, reusable=True),
         tool(root, "seat-cushion", prefix + "action_cushion.lua:1-22:sha256:2bffac5cd63aa06f9250fc1208ad6e0ac0b1d70139afb3a6a90894e6df4b3710",
              [state("whoopee_cushion", 0, 1)], 17, (32312, 31754, 7, 5916), 121),
         *[
@@ -318,7 +316,7 @@ def npc_callbacks():
             if before == 33:
                 reply = "Use this bale on the altar at the top of the Plague Spike and bring it back."
             if before == 34:
-                reply = "Use this mummy disguise by Kazzan's seat, then report back."
+                reply = "Use the mummy disguise near Kazzan and greet him within ten seconds. Then report back to me."
             if before == 35:
                 reply = "You have finished the guild's final test. Here is your second jester addon."
             offer(name, "mission", before, prompt, reply, changes, topic=100 + before, **options)
@@ -330,6 +328,9 @@ def npc_callbacks():
         "You lost his beard? At least the emperor will be surprised! Ask me about the jester outfit.",
         topic=111, requires=[guard("shave_emperor", 1)],
         inventory=[dict(item=item(113)["item"], minimum=0, maximum=0)])
+    add("scare-kazzan", "hi", [state("questline", 35, 35), state("scared_kazzan", 0, 1)],
+        "WAAAAAHHH!!!", npc="kazzan", requires_actor_conditions=[dict(outfit=65)],
+        source=f"crystal:{PIN}:data-global/npc/kazzan.lua:59-68")
     add("lost-disguise", "no", [state("questline", 35, 35), state("lost_disguise", 0, 1)],
         "Here is a replacement disguise. Try again, fool!", topic=135,
         requires=[guard("scared_kazzan", 0)], give=dict(item(144), contents=[]),
@@ -455,6 +456,12 @@ def main():
         "world-callbacks/what-a-foolish-quest.json": {"schema": 1, "callbacks": sorted(world_callbacks(ROOT), key=lambda row: row["key"])},
         "npc-callbacks/what-a-foolish-quest.json": {
             "schema": 1, "callbacks": sorted(npc_callbacks(), key=lambda row: row["key"]),
+            "item_disguises": [dict(
+                key="quest.mummy", item=item(144)["item"], track=TRACK+"questline", required=35,
+                sources=[f"crystal:{PIN}:data-global/scripts/quests/what_a_foolish_quest/action_disguise.lua:1-13"],
+                use_text="You are now disguised as a mummy for 10 seconds. Hurry up and scare the caliph!",
+                speech_type=36, use_effect=0, restore_text="", appearance=65, costume_duration_ms=10000,
+            )],
             "tracks": [
                 dict(key=TRACK+track, quest=QUEST, initial=0, min=0, max=maximum,
                      writable=True, sources=[BOZO])

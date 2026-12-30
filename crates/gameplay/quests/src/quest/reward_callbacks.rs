@@ -435,6 +435,7 @@ impl TrackRequirement {
 #[serde(rename_all = "snake_case")]
 pub enum ActorConditionRequirement {
     Fire,
+    Outfit(u32),
     Drunk,
     Poison,
 }

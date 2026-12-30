@@ -2439,6 +2439,51 @@
       "per_occurrence_mint": true
     },
     {
+      "key": "oteryn:quest-reward/foolish-scare-kazzan",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "npc": "oteryn:npc.kazzan",
+      "keywords": [
+        "hi"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 35,
+          "maximum": 35,
+          "set": 35,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/scared_kazzan",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1,
+          "preserve": false
+        }
+      ],
+      "requires": [],
+      "requires_premium": true,
+      "take": [],
+      "give": null,
+      "present": [],
+      "outfit": null,
+      "completes": false,
+      "achievement": null,
+      "reply": [
+        "WAAAAAHHH!!!"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/kazzan.lua:59-68"
+      ],
+      "requires_actor_conditions": [
+        {
+          "outfit": 65
+        }
+      ]
+    },
+    {
       "key": "oteryn:quest-reward/foolish-sign-contract",
       "quest": "oteryn:quest.what_a_foolish_quest",
       "npc": "oteryn:npc.sam",
@@ -4771,7 +4816,7 @@
       "completes": false,
       "achievement": null,
       "reply": [
-        "Use this mummy disguise by Kazzan's seat, then report back."
+        "Use the mummy disguise near Kazzan and greet him within ten seconds. Then report back to me."
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
@@ -5094,6 +5139,23 @@
       "sources": [
         "https://tibia.fandom.com/wiki/Special_Flask_(Fools_Guild)"
       ]
+    }
+  ],
+  "item_disguises": [
+    {
+      "key": "quest.mummy",
+      "item": "oteryn:item.tibia.i144",
+      "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+      "required": 35,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/what_a_foolish_quest/action_disguise.lua:1-13"
+      ],
+      "use_text": "You are now disguised as a mummy for 10 seconds. Hurry up and scare the caliph!",
+      "speech_type": 36,
+      "use_effect": 0,
+      "restore_text": "",
+      "appearance": 65,
+      "costume_duration_ms": 10000
     }
   ],
   "tracks": [

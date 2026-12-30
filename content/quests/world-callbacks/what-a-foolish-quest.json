@@ -453,58 +453,6 @@
       ]
     },
     {
-      "key": "oteryn:quest-callback/foolish-scare-kazzan",
-      "quest": "oteryn:quest.what_a_foolish_quest",
-      "trigger": "use",
-      "selector": {
-        "native": {
-          "position": {
-            "x": 33230,
-            "y": 32389,
-            "floor": -6
-          },
-          "ordinal": 1,
-          "appearance": 2355
-        }
-      },
-      "requires_world_admission": true,
-      "requires_premium": true,
-      "reversible": false,
-      "passages": [],
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
-          "minimum": 35,
-          "maximum": 35,
-          "set": 35,
-          "preserve": true
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/scared_kazzan",
-          "minimum": 0,
-          "maximum": 0,
-          "set": 1,
-          "preserve": false
-        }
-      ],
-      "offerings": [],
-      "track_initials": {
-        "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/scared_kazzan": 0
-      },
-      "return_on_failure": false,
-      "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/kazzan.lua:62-68:sha256:213b0e1dde4863ba6f14b538dd61bd02d6657871e6599d86d3c5aab73f68ddde"
-      ],
-      "teleport": null,
-      "item_on_target": {
-        "item": "oteryn:item.tibia.i144",
-        "count": 1,
-        "selected_instance": true,
-        "replacement": null,
-        "reusable": true
-      }
-    },
-    {
       "key": "oteryn:quest-callback/foolish-seat-cushion",
       "quest": "oteryn:quest.what_a_foolish_quest",
       "trigger": "use",
