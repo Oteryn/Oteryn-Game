@@ -930,6 +930,55 @@
       "repeatable": true
     },
     {
+      "key": "oteryn:quest-reward/forgotten-knowledge/lost-time",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "npc": "oteryn:npc.albinius",
+      "repeatable": true,
+      "carried_item": "oteryn:item.tibia.i23729",
+      "creature_target": "oteryn:creature.time_waster",
+      "capture_creature": true,
+      "driven_out": {
+        "says": "The time waster hungrily consumes the time and vanishes.",
+        "summoned": true,
+        "private": true
+      },
+      "keywords": [],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/time_waster_removed",
+          "from": {
+            "kind": "any"
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i23729",
+          "count": 1
+        }
+      ],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "magic_effects": [
+        {
+          "effect": "CONST_ME_POFF",
+          "target": "creature"
+        }
+      ],
+      "reply": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_lost_time.lua:1-14",
+        "https://tibia.fandom.com/wiki/Forgotten_Knowledge_Quest/Spoiler"
+      ]
+    },
+    {
       "key": "oteryn:quest-reward/forgotten-knowledge/silus-chalice",
       "quest": "oteryn:quest.forgotten_knowledge_quest",
       "npc": "oteryn:npc.a_strange_chalice",
@@ -1207,6 +1256,20 @@
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/a_strange_chalice.lua:96-104",
         "https://tibia.fandom.com/wiki/Forgotten_Knowledge_Quest/Spoiler#The_Unwary_Mage_-_Fire_Portal"
+      ]
+    }
+  ],
+  "tracks": [
+    {
+      "key": "oteryn:quest-progress/quest/u11_02/forgotten_knowledge/time_waster_removed",
+      "quest": "oteryn:quest.forgotten_knowledge_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 9223372036854775807,
+      "writable": true,
+      "sources": [
+        "oteryn-authored:forgotten-knowledge/lost-time-receipt",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/forgotten_knowledge/actions_lost_time.lua:1-14"
       ]
     }
   ]

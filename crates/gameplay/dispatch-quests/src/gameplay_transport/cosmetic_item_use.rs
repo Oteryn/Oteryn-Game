@@ -774,7 +774,12 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         )
         .await?;
         if let Some(farewell) = farewell {
-            self.show_driven_out(farewell, &callback.magic_effects);
+            let private = callback.driven_out.as_ref().is_some_and(|out| out.private);
+            self.show_driven_out(
+                farewell,
+                &callback.magic_effects,
+                private.then_some(command),
+            );
         }
         drop(sequence);
         drop(permit);

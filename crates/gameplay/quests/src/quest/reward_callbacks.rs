@@ -784,7 +784,10 @@ const CREATURE_LINE_BYTES: usize = 255;
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct DrivenOut {
-    /// Said aloud by the creature as it goes.
+    /// Deliver the removal line only to the user of the tool.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub private: bool,
+    /// Said aloud by the creature unless the tool sends a private message.
     pub says: String,
     /// The creature may serve a monster.
     #[serde(default, skip_serializing_if = "is_false")]
