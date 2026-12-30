@@ -4795,9 +4795,9 @@
               "storage": [
                 {
                   "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/questline",
-                  "minimum": 19,
+                  "minimum": 15,
                   "maximum": 29,
-                  "set": 19,
+                  "set": 15,
                   "preserve": true
                 }
               ],
@@ -4806,7 +4806,8 @@
               "return_on_failure": false,
               "failure_message": "Sorry, not possible.",
               "sources": [
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_new_frontier/action_elevator.lua:1-47"
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_new_frontier/action_elevator.lua:1-47",
+                "https://tibia.fandom.com/wiki/The_New_Frontier_Quest/Spoiler#Support_of_the_wormtamer"
               ],
               "requires_premium": true,
               "effects": {
@@ -4842,9 +4843,9 @@
               "storage": [
                 {
                   "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/questline",
-                  "minimum": 19,
+                  "minimum": 15,
                   "maximum": 29,
-                  "set": 19,
+                  "set": 15,
                   "preserve": true
                 }
               ],
@@ -4853,7 +4854,8 @@
               "return_on_failure": false,
               "failure_message": "Sorry, not possible.",
               "sources": [
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_new_frontier/action_elevator.lua:1-47"
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_new_frontier/action_elevator.lua:1-47",
+                "https://tibia.fandom.com/wiki/The_New_Frontier_Quest/Spoiler#Support_of_the_wormtamer"
               ],
               "requires_premium": true,
               "effects": {
@@ -4893,9 +4895,9 @@
               "storage": [
                 {
                   "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/questline",
-                  "minimum": 19,
+                  "minimum": 15,
                   "maximum": 29,
-                  "set": 19,
+                  "set": 15,
                   "preserve": true
                 }
               ],
@@ -4904,7 +4906,8 @@
               "return_on_failure": false,
               "failure_message": "Sorry, not possible.",
               "sources": [
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_new_frontier/action_elevator.lua:1-47"
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_new_frontier/action_elevator.lua:1-47",
+                "https://tibia.fandom.com/wiki/The_New_Frontier_Quest/Spoiler#Support_of_the_wormtamer"
               ],
               "requires_premium": true,
               "effects": {
@@ -5090,7 +5093,7 @@
                 {
                   "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/questline",
                   "minimum": 9,
-                  "maximum": 18,
+                  "maximum": 14,
                   "set": 9,
                   "preserve": true
                 }
@@ -5101,7 +5104,8 @@
               "failure_message": "Sorry, not possible.",
               "sources": [
                 "oteryn-authored:the-new-frontier/farmine-settlement",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_new_frontier/action_elevator.lua:19-32"
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_new_frontier/action_elevator.lua:19-32",
+                "https://tibia.fandom.com/wiki/The_New_Frontier_Quest/Spoiler#Support_of_the_wormtamer"
               ],
               "requires_premium": true,
               "effects": {

@@ -63,7 +63,8 @@ const HORIZON_CONTACTS: [(&str, Position, Position); 5] = [
     ("cael", pos(33028, 31513, 10), pos(33028, 31514, 10)),
 ];
 const TOME: u32 = 10217;
-const CITY: Position = pos(33061, 31527, 12);
+const CITY: Position = pos(33061, 31527, 10);
+const MIDDLE: Position = pos(33061, 31527, 12);
 const ZAO: Position = pos(32993, 31547, 4);
 const MINE_PLATFORM: Position = pos(33055, 31527, 12);
 const MINE_EXIT: Position = pos(33065, 31489, 15);
@@ -473,9 +474,9 @@ pub(super) async fn exercise(
     }
     state(h, 14, ("mission05/king_tibianus", 3), 0).await?;
     travel_to(owner, a, CONTACTS[0].2).await?;
-    travel_to(owner, a, CITY).await?;
+    travel_to(owner, a, MIDDLE).await?;
     use_object(owner, a, pos(33062, 31527, 12), 2, UseRejected).await?;
-    at(owner, a, CITY).await?;
+    at(owner, a, MIDDLE).await?;
     travel_to(owner, a, CONTACTS[0].2).await?;
     say(owner, a, ongulf, &["hi", "mission"], Rejected).await?;
     state(h, 14, ("mission05/leeland", 1), 0).await?;
@@ -510,7 +511,7 @@ pub(super) async fn exercise(
     assert_eq!(terminal_receipts(h).await?, (1, 1));
     state(h, 15, ("mission05_1", 2), 0).await?;
 
-    travel_to(owner, a, CITY).await?;
+    travel_to(owner, a, MIDDLE).await?;
     use_object(owner, a, pos(33062, 31527, 12), 2, Committed).await?;
     at(owner, a, ZAO).await?;
     use_object(owner, a, pos(32994, 31547, 4), 2, Committed).await?;
@@ -976,6 +977,13 @@ pub(super) fn world(native: &NativeGameplayState) -> TestResult<crate::map::boot
         crop!(
             "region-z12-x129-y123.b3",
             (12, 129, 123),
+            (33061, 31527, 33063, 31528),
+            (33061, 31527),
+            vec![object(33062, 31527, vec![429, 2317, 2772])]
+        ),
+        crop!(
+            "region-z10-x129-y123.b3",
+            (10, 129, 123),
             (33061, 31527, 33063, 31528),
             (33061, 31527),
             vec![object(33062, 31527, vec![429, 2317, 2772])]
