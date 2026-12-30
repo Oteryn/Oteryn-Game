@@ -5,11 +5,30 @@ use std::time::Duration;
 
 pub(super) async fn pickup(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
-    admitted: AdmittedSession,
+    mut admitted: AdmittedSession,
     at: Position,
     item: std::num::NonZeroU32,
     expected: u8,
 ) -> TestResult<AdmittedSession> {
+    // A move whose pass misses its deadline answers without an outcome and leaves the stack;
+    // the player then moves it again.
+    for _ in 0..3 {
+        let (next, moved) = pickup_once(owner, admitted, at, item, expected).await?;
+        admitted = next;
+        if moved {
+            return Ok(admitted);
+        }
+    }
+    Err("the token stack never moved".into())
+}
+
+async fn pickup_once(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    at: Position,
+    item: std::num::NonZeroU32,
+    expected: u8,
+) -> TestResult<(AdmittedSession, bool)> {
     use crate::gameplay_transport::connection::{ConnectionEnd, IDLE_LIVENESS, serve_admitted};
     use oteryn_protocol_oteryn::{
         ClientCommandValue, MessageType, decode_command_result, decode_snapshot_body,
@@ -102,12 +121,15 @@ pub(super) async fn pickup(
             }
             let reply = decode_command_result(envelope.payload()).map_err(debug)?;
             assert_eq!(reply.command_id, command);
-            assert_eq!(
-                decode_item_move_result_with_equip_drop(reply.payload, true).map_err(debug)?,
-                ItemMoveOutcome::Moved
-            );
+            let moved = !reply.payload.is_empty();
+            if moved {
+                assert_eq!(
+                    decode_item_move_result_with_equip_drop(reply.payload, true).map_err(debug)?,
+                    ItemMoveOutcome::Moved
+                );
+            }
             client.shutdown().await?;
-            return Ok::<_, Box<dyn std::error::Error>>(());
+            return Ok::<_, Box<dyn std::error::Error>>(moved);
         }
     };
     let (end, outcome) = tokio::time::timeout(
@@ -115,9 +137,9 @@ pub(super) async fn pickup(
         super::fixture::join_two(serve, peer),
     )
     .await?;
-    outcome?;
+    let moved = outcome?;
     let ConnectionEnd::AdmittedThenDisconnected(next) = end else {
         return Err(format!("token MOVE disconnected unexpectedly: {end:?}").into());
     };
-    Ok(next)
+    Ok((next, moved))
 }

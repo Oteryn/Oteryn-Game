@@ -1770,6 +1770,23 @@ const CONSTRUCTIONS: &[(&str, usize)] = &[
         "gameplay_transport/postgres_tests/quest_full_warmaster_outfits_quest.rs",
         1,
     ),
+    (
+        "gameplay_transport/postgres_tests/dreamers_challenge_journey.rs",
+        1,
+    ),
+    (
+        "gameplay_transport/postgres_tests/quest_full_brotherhood_outfits_quest.rs",
+        1,
+    ),
+    (
+        "gameplay_transport/postgres_tests/quest_full_dreamer_s_challenge_quest.rs",
+        1,
+    ),
+    (
+        "gameplay_transport/postgres_tests/quest_full_nightmare_outfits_quest.rs",
+        1,
+    ),
+    ("gameplay_transport/postgres_tests/zzaion_access.rs", 1),
 ];
 
 #[test]

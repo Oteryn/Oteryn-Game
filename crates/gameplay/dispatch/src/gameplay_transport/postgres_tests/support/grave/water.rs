@@ -293,6 +293,7 @@ pub(super) async fn access(
 ) -> TestResult {
     use super::super::classic_quests_fixtures::{install, talk};
     use oteryn_gameplay_quests::quest::grave_danger::{DOOR, NPC};
+    super::retire_jack(owner).await?;
     let [jack] = install(owner, a, [NPC]).await?;
     let next = a.continuity.next_command_id;
     for (offset, words) in ["hi", "report", "ultimate", "threat"]

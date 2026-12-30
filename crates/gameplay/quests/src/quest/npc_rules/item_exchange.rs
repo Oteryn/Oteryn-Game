@@ -141,11 +141,6 @@ impl NpcRuleCatalog {
                     // Separate payment topics do not supply item keys. The
                     // selected plan must still prove its payment owner below.
                     NpcRuleEffect::TakeMoney { .. } => {}
-                    // No owner takes this fee yet, so the rule answers that the money is missing.
-                    NpcRuleEffect::TakeMoney {
-                        include_bank: false,
-                        ..
-                    } if rule.quest == crate::quest::isle_of_evil::QUEST => {}
                     NpcRuleEffect::TakeAllItems { items: ingredients } => {
                         keys.extend(ingredients.iter().map(plain));
                         items = true;
