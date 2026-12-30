@@ -74,8 +74,12 @@ pub(in super::super) async fn exercise(
             .refresh_quest_session(admitted.game_session_id, false)
             .await;
         advance(owner)?;
+        // The dialogue above uses the NPC command owner directly. The wire
+        // stream still expects the command following the first STEP.
+        let next_step = admitted.continuity.next_command_id;
+        assert_eq!(next_step, 2);
         for _ in 0..2 {
-            wire(owner, admitted, 75, 1, step.clone()).await?;
+            wire(owner, admitted, next_step, 1, step.clone()).await?;
             assert_eq!(
                 owner
                     .runtime
@@ -235,13 +239,15 @@ pub(in super::super) async fn paid(
 ) -> TestResult {
     let actor = admitted.runtime_actor.ok_or("actor")?;
     let session = admitted.game_session_id;
-    let npc = super::super::rotten_blood_progression_fixtures::place_npc(
+    // Leave the eastern tile clear for the paid pool STEP.
+    let npc = super::super::classic_quests_fixtures::install_npcs(
         owner,
-        actor,
-        session,
-        "oteryn:npc.bloodshade_sacrifice",
+        admitted,
+        &["oteryn:npc.bloodshade_sacrifice"],
+        None,
+        |_| (0, 1),
     )
-    .await?;
+    .await?[0];
     for (number, text) in [
         (40, "hi"),
         (41, "quest"),
