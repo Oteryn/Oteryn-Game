@@ -25,11 +25,12 @@
 //! Monsters never enter a teleport tile (§6.5, [`is_teleport`]).
 //!
 //! Coordinates here are legacy `z` (`0..=15`, deeper is larger), the runtime floor of a bundle
-//! World; [`TilePos`] keeps the native floor `-z`. Not modelled: the source height-3 climb rule,
-//! because the bundle carries no height facts.
+//! World; [`TilePos`] keeps the native floor `-z`. Climbing uses the pinned appearance heights.
 
 use super::floor_catalogue::{ITEM, OBJECT, TERRAIN};
 mod door_displacement;
+mod height;
+pub use height::near_ledge;
 mod house;
 pub use door_displacement::{
     DoorOccupant, prepare_quest_door_displacement, prepare_quest_door_opening,
@@ -324,6 +325,9 @@ pub type Cell = (i32, i32, i32);
 /// only the few cells it considers, so an implementation answers by lookup, not by a set built
 /// per step.
 pub trait CellBlocker: Sync {
+    fn ground_height(&self, _position: TilePos) -> usize {
+        0
+    }
     fn permits_party_walkthrough(
         &self,
         _runtime: &ChannelRuntimeV1,
@@ -976,7 +980,6 @@ fn destination(
     pz_blocked: bool,
     closed: &dyn CellBlocker,
 ) -> Result<(MovementLocalPosition, bool), MovementError> {
-    let floor = i32::from(origin.floor);
     // A closed door blocks the entered tile and every tile a floor change resolves onto
     // before any teleport on it applies (WORLD-INTERACTION-0 §6.6); `landable` guards the
     // teleport destination.
@@ -1002,6 +1005,7 @@ fn destination(
             }
         }
     };
+    let floor = height::entry_floor(cells, table, origin, direction, closed, pz_blocked, &ground);
     let ((x, y, z), starts_stairhop) = resolve_landing_with_teleports(
         ground,
         landable_of(cells, pz_blocked, closed),

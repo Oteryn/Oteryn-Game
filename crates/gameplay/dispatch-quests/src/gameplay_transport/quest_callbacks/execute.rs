@@ -2548,6 +2548,20 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         };
         let coffin = VampireCoffinKind::for_callback(&callback.key);
         let mut recover_ordinary_coffin = false;
+        let offering_fields = if let Some(field) = callback.effects.offering_field {
+            if !durable || close {
+                return refused();
+            }
+            let Some(batch) = map.facts.reserve_offering_fields(
+                callback.offerings.iter().map(|item| tile(item.position)),
+                field.appearance,
+            ) else {
+                return refused();
+            };
+            Some((batch, u64::from(field.lifetime_ms) * 1_000))
+        } else {
+            None
+        };
         let ground_conversion = if !close
             && callback
                 .effects
@@ -3333,6 +3347,10 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                         return UseDisposition::Committed;
                     }
                     fresh_effects = fresh || resuming_publication;
+                    if fresh_effects && let Some((batch, lifetime)) = offering_fields {
+                        batch.publish(self.owner_now().get().saturating_add(lifetime));
+                        states.owner_wake.notify_one();
+                    }
                     if fresh && let Some(prepared) = transient {
                         self.publish_transient_spawn(runtime, states, map, callback, prepared);
                     }

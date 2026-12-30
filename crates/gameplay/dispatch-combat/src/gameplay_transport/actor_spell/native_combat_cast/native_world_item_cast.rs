@@ -424,6 +424,28 @@ pub async fn prepare(
         }
         facts.tile_items.push(fact);
     }
+    let mut field_removal = None;
+    let mut retained = None;
+    if facts.first_magic_field.is_none()
+        && rune.and_then(|r| r.target_item).is_none()
+        && profile.spell()["execution"]["native_behavior"]["parameters"]["operation"] == "remove_field"
+        && let crate::content::native_cell_lookup::NativeMovementCollisionIndex::Bundle(index) =
+            room.movement_cells().index()
+    {
+        use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::native_combat_cast::base_field::BaseField;
+        let pos = crate::map::overlay::TilePos {
+            x: u16::try_from(target.x).map_err(|_| SpellCastDisposition::TargetIllegal)?,
+            y: u16::try_from(target.y).map_err(|_| SpellCastDisposition::TargetIllegal)?,
+            floor: target
+                .floor
+                .checked_neg()
+                .and_then(|f| i8::try_from(f).ok())
+                .ok_or(SpellCastDisposition::TargetIllegal)?,
+        };
+        retained = BaseField::visible(index.map(), content, pos)
+            .map_err(|_| SpellCastDisposition::TargetIllegal)?;
+        facts.first_magic_field = retained.as_ref().map(|field| field.fact.clone());
+    }
     facts.top_item = facts.tile_items.first().cloned();
     let Plan::Item(plan) = profile
         .plan(Facts::Item(&facts), draw)
@@ -460,6 +482,13 @@ pub async fn prepare(
                     .map_err(|_| SpellCastDisposition::Rejected)?,
                 ));
             }
+        }
+        ItemOperation::RemoveField { remove_instance } if retained.is_some() => {
+            field_removal = Some(Box::new(
+                retained
+                    .and_then(|field| field.reserve(remove_instance))
+                    .ok_or(SpellCastDisposition::TargetIllegal)?,
+            ));
         }
         ItemOperation::RemoveField { remove_instance } => {
             let row = current
@@ -604,6 +633,7 @@ pub async fn prepare(
         .map_err(|_| SpellCastDisposition::Rejected)?;
     let players = vec![(b.actor, b.session, before.clone())];
     Ok(PreparedNativeCombatCast {
+        field_removal,
         shield_slam_debuff: None,
         outgoing_charms: None,
         leech_inputs: Vec::new(),
@@ -958,6 +988,7 @@ pub async fn prepare_barrier(
         .map_err(|_| SpellCastDisposition::Rejected)?;
     let players = vec![(b.actor, b.session, before.clone())];
     Ok(PreparedNativeCombatCast {
+        field_removal: None,
         shield_slam_debuff: None,
         outgoing_charms: None,
         leech_inputs: Vec::new(),
@@ -1252,6 +1283,7 @@ pub async fn prepare_carried(
     let roster = cast_roster(runtime, b.actor)?;
     let players = vec![(b.actor, b.session, before.clone())];
     Ok(PreparedNativeCombatCast {
+        field_removal: None,
         shield_slam_debuff: None,
         outgoing_charms: None,
         leech_inputs: Vec::new(),

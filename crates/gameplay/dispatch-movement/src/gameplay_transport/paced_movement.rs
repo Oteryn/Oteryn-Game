@@ -5,6 +5,7 @@ mod blocking;
 pub mod cave_rope;
 pub mod drunk;
 mod field_step_turn;
+mod height_ground;
 pub mod monster_trap;
 pub mod special_movement;
 pub mod step_in_effect;
@@ -761,6 +762,24 @@ impl<H: MovementHost> MovementOwner<'_, '_, '_, '_, H> {
                 return super::park_step(busy);
             }
         };
+        let ledge = self.host.bundle_map().filter(|_| {
+            position.is_some_and(|at| {
+                crate::map::floor::near_ledge(&self.movement_cells, at.position())
+            })
+        });
+        if let Some(map) = ledge
+            && let Some(native) = self.active_generation.and_then(|g| g.native_gameplay())
+        {
+            // Populate the projection outside the runtime lock. Only a still-current
+            // scope and generation may contribute portable items to the sealed step.
+            let index = native.item_index().map(AsRef::as_ref);
+            let _ = Box::pin(super::loop_move::loop_ground(
+                self,
+                map.overlay.base(),
+                index,
+            ))
+            .await;
+        }
         use crate::durability::spell_field_policy::FieldWorldType;
         let optional_pvp = world_mode.map(|mode| mode == FieldWorldType::NoPvp);
         let erayo_approach = self
@@ -1097,7 +1116,15 @@ impl<H: MovementHost> MovementOwner<'_, '_, '_, '_, H> {
                 Some(FieldWorldType::NoPvp | FieldWorldType::Pvp)
             ),
         );
-        let blocking: &dyn crate::map::floor::CellBlocker = &raid_access;
+        let height = height_ground::WithHeight {
+            inner: &raid_access,
+            ground: ledge.and_then(|map| {
+                self.states
+                    .loop_ground
+                    .current_for(&runtime, map.overlay.base())
+            }),
+        };
+        let blocking: &dyn crate::map::floor::CellBlocker = &height;
         let equipped_speed_delta = equipment
             .as_ref()
             .and_then(|read| read.current_delta(&runtime, &states, actor, session));

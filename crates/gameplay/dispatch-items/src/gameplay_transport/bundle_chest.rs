@@ -301,6 +301,14 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
                     {
                         return chest_refusal(command, "TooFar", UseDisposition::TooFar);
                     }
+                    use oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::native_combat_cast::base_field::BaseField;
+                    let Some((pos, _)) = crate::map::view::placement_of(bound.bundle_placement_key)
+                    else {
+                        return chest_refusal(command, "Placement", UseDisposition::Rejected);
+                    };
+                    if !matches!(BaseField::visible(map, native, pos), Ok(None)) {
+                        return chest_refusal(command, "Covered", UseDisposition::NothingToUse);
+                    }
                     if !self
                         .states
                         .world_gate

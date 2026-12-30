@@ -298,6 +298,10 @@ impl<'a, 'f, 's> Journey<'a, 'f, 's> {
         Ok(())
     }
 
+    pub fn expect_tools(&mut self, tools: &'static [(&'static str, i64)]) {
+        self.route.tools = tools;
+    }
+
     pub async fn checkpoint(&mut self, completed: bool) -> TestResult {
         tokio::time::timeout(Duration::from_secs(2), async {
             let mut poll = tokio::time::interval(Duration::from_millis(10));
