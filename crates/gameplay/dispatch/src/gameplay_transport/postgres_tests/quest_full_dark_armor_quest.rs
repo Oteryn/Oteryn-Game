@@ -117,7 +117,7 @@ async fn journey(w: &mut Walk<'_, '_, '_, '_>) -> TestResult {
     // Landings shared with Shaman Treasure and Poison Daggers. The lever
     // opens the west passage. The remaining floor changes are open holes.
     for landing in [
-        tile(33173, 31900, -8),
+        tile(33174, 31900, -8),
         tile(33164, 31932, -9),
         tile(33172, 31919, -10),
         tile(33171, 31883, -11),
