@@ -88,7 +88,7 @@ pub(crate) async fn service_in_transaction(
     let owner: String = row.try_get("owner")?;
     Ok(sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM game_hireling_entitlements \
-        WHERE character_id=$1::uuid AND entitlement_id=$2 FOR SHARE)",
+        WHERE character_id=$1::uuid AND entitlement_id=$2)",
     )
     .bind(owner)
     .bind(i16::try_from(skill).map_err(|_| DurabilityError::InvalidStoredState)?)

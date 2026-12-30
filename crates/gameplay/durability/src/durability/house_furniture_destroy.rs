@@ -129,7 +129,7 @@ impl DurabilityRoot {
     ) -> Result<Option<HouseDestroyObservation>, DurabilityError> {
         self.run_unfenced_look(move |tx| Box::pin(async move {
             let row: Option<ObservationRow> = sqlx::query_as(
-                "SELECT s.definition_family,s.definition_production_key,s.definition_revision_ref,t.definition_family,t.definition_production_key,t.definition_revision_ref,t.state_revision::text,p.acl_revision::text FROM game_item_instances s CROSS JOIN game_item_instances t JOIN game_house_properties p ON p.world_id=t.world_id AND p.house_key=$2 WHERE s.item_instance_id=encode($3,'hex')::uuid AND t.item_instance_id=encode($4,'hex')::uuid AND s.world_id=encode($1,'hex')::uuid AND t.world_id=s.world_id AND (EXISTS(SELECT 1 FROM game_item_house_interior_locations h WHERE h.item_instance_id=t.item_instance_id AND h.world_id=p.world_id AND h.house_key=p.house_key) OR EXISTS(SELECT 1 FROM game_house_furniture_destroy_receipts r WHERE r.game_session_id=encode($5,'hex')::uuid AND r.command_id=$6::text::numeric AND r.target=t.item_instance_id AND r.source=s.item_instance_id))")
+                "SELECT s.definition_family,s.definition_production_key,s.definition_revision_ref,t.definition_family,t.definition_production_key,t.definition_revision_ref,t.state_revision::text,p.acl_revision::text FROM game_item_instances s CROSS JOIN game_item_instances t JOIN game_house_properties p ON p.world_id=t.world_id AND p.house_key=$2 WHERE s.item_instance_id=encode($3,'hex')::uuid AND t.item_instance_id=encode($4,'hex')::uuid AND s.world_id=encode($1,'hex')::uuid AND t.world_id=s.world_id AND (EXISTS(SELECT 1 FROM game_item_house_placement(t.item_instance_id) h WHERE h.world_id=p.world_id AND h.house_key=p.house_key) OR EXISTS(SELECT 1 FROM game_house_furniture_destroy_receipts r WHERE r.game_session_id=encode($5,'hex')::uuid AND r.command_id=$6::text::numeric AND r.target=t.item_instance_id AND r.source=s.item_instance_id))")
                 .bind(house.world_id().as_bytes().as_slice()).bind(house.house_key())
                 .bind(source.as_slice()).bind(target.as_slice()).bind(session.as_bytes().as_slice())
                 .bind(command.to_string()).fetch_optional(&mut **tx).await?;
@@ -221,10 +221,7 @@ impl DurabilityRoot {
         self.run_unfenced_look(move |tx| {
             Box::pin(async move {
                 Ok(sqlx::query_scalar(
-                    "SELECT EXISTS(SELECT 1 FROM game_item_house_interior_locations h
-                     JOIN game_item_timed_states t USING(item_instance_id)
-                     WHERE h.world_id=encode($1,'hex')::uuid AND h.house_key=$2
-                       AND t.deadline_at<=floor(extract(epoch FROM clock_timestamp())*1000)::bigint)",
+                    "SELECT game_house_timed_item_due(encode($1,'hex')::uuid,$2)",
                 )
                 .bind(world.as_slice())
                 .bind(house_key)
