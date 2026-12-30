@@ -14,13 +14,6 @@ pub fn on_time(time: WorldTime, utc_ms: Option<u64>) -> bool {
         .is_some_and(|minute| in_world_time(minute, time.from.into(), time.to.into()))
 }
 
-/// Whether a row with a tool takes the place of the bare desk.
-pub fn replaces_bare_desk() -> bool {
-    callback_gates::rows()
-        .iter()
-        .any(|gate| gate.fight == Some(FightPart::LibraryDesk))
-}
-
 impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
     /// The committed row moves the fight on. A fight that ended meanwhile stays as it is.
     pub async fn settle_gate(
@@ -38,7 +31,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         let states = self.states.spell_states.lock().await;
         states
             .encounter_phases
-            .unleash_library_desk(&runtime, actor, session, local(at));
+            .use_library_desk(true, &runtime, actor, session, local(at));
     }
 }
 

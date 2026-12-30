@@ -70,6 +70,10 @@ pub(super) fn apply(position: TilePos, appearance: u16, house: u32, attrs: &mut 
         )).ok()?;
         capture.bindings.extend(classic_quests.bindings);
         capture.bindings.extend(key_doors.bindings);
+        let supplemental: Capture = serde_json::from_str(include_str!(
+            "../../../../../../content/movement/r4_secret_library.json"
+        )).ok()?;
+        capture.bindings.extend(supplemental.bindings);
         Some(capture)
     }) else {
         return;

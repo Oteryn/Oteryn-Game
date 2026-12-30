@@ -542,6 +542,12 @@ pub struct CallbackEffects {
     /// Source-authored renewable pickup: one mint for each admitted USE command.
     #[serde(default, skip_serializing_if = "is_false")]
     pub item_reward_per_use: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reward_lifetime_ms: Option<u32>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub requires_live_item: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub renew_item_ms: Option<u32>,
     /// Equally likely alternatives to the primary per-use reward.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub alternative_rewards: Vec<super::super::reward_callbacks::ItemReward>,
@@ -595,6 +601,9 @@ pub struct CallbackEffects {
     pub paired_transform: Option<PairedTransform>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shared_latch: Option<SharedLatch>,
+    /// Allow guests through a paid step for a limited time in this channel.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shared_passage_seconds: Option<u32>,
     /// Base vocation checked by the fenced writer, including promoted characters.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub base_vocation: Option<String>,
@@ -604,6 +613,11 @@ pub struct CallbackEffects {
     /// Empty the exact selected vessel only when this liquid is present.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pour_fluid: Option<u8>,
+    /// An ordered second liquid on this same placement.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next_fluid: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub requires_pours: Option<String>,
     /// Bind a guarded STEP to the original destination on a native teleport object.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub native_teleport_from: Option<Position>,
@@ -1115,6 +1129,9 @@ impl EncounterDeployment {
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct VisitTimeout {
+    /// Only the death of this member of the admitted formation opens the exit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub victory_index: Option<usize>,
     pub seconds: u32,
     pub exit: Position,
 }
@@ -1861,6 +1878,31 @@ pub(super) fn valid(callback: &Callback) -> bool {
     {
         return false;
     }
+    if effects.next_fluid.is_some_and(|second| {
+        !(1..=20).contains(&second)
+            || effects.pour_fluid.is_none_or(|first| first == second)
+            || !callback.requires_world_admission
+            || effects.requires_pours.is_some()
+    }) || effects.requires_pours.as_ref().is_some_and(|key| {
+        !key.starts_with("oteryn:quest-callback/")
+            || !callback.requires_world_admission
+            || callback.item_on_target.is_none()
+            || callback.teleport.is_none()
+    }) {
+        return false;
+    }
+    if effects.shared_passage_seconds.is_some_and(|seconds| {
+        seconds == 0
+            || callback.teleport.is_none()
+            || !callback.return_on_failure
+            || !callback.passages.is_empty()
+            || !callback.offerings.is_empty()
+            || callback.item_on_target.as_ref().is_none_or(|item| {
+                !item.on_step || item.selected_instance || !item.ingredients.is_empty()
+            })
+    }) {
+        return false;
+    }
     if effects.base_vocation.as_deref().is_some_and(|vocation| {
         !matches!(
             vocation,
@@ -2275,7 +2317,8 @@ pub(super) fn valid(callback: &Callback) -> bool {
         !boss.starts_with("oteryn:boss.")
             || !super::super::valid_quest_key(boss)
             || !callback.requires_world_admission
-            || callback.trigger != Trigger::Use
+            || !(callback.trigger == Trigger::Use
+                || (callback.trigger == Trigger::StepIn && callback.return_on_failure))
             || !callback.has_state_writes()
             || callback.selector.native.is_none()
             || callback.teleport.is_none()
@@ -2287,11 +2330,30 @@ pub(super) fn valid(callback: &Callback) -> bool {
     {
         return false;
     }
+    if effects.reward_lifetime_ms.is_some_and(|ms| {
+        ms == 0
+            || !callback.has_repeating_clock()
+            || !effects.item_reward_per_use
+            || effects.item_reward.as_ref().is_none_or(|r| r.count != 1)
+    }) || (effects.requires_live_item
+        && !callback
+            .item_on_target
+            .as_ref()
+            .is_some_and(|i| i.selected_instance))
+        || effects.renew_item_ms.is_some_and(|ms| {
+            ms == 0
+                || ms % 1000 != 0
+                || !effects.requires_live_item
+                || !callback.item_on_target.as_ref().is_some_and(|i| i.reusable)
+        })
+    {
+        return false;
+    }
     if !effects.alternative_rewards.is_empty()
         && (!effects.item_reward_per_use
             || effects.alternative_rewards.len() > 7
             || callback.item_reward.is_some()
-            || !callback.state_operations.is_empty()
+            || (!callback.state_operations.is_empty() && effects.reward_lifetime_ms.is_none())
             || callback.storage.iter().any(|s| s.add.is_some())
             || !effects
                 .alternative_rewards
@@ -3217,6 +3279,9 @@ pub(super) fn valid(callback: &Callback) -> bool {
                     || callback.trigger != Trigger::StepIn
                     || !callback.return_on_failure
                     || !callback.has_repeating_clock()
+                    || timeout.victory_index.is_some_and(|index| {
+                        index >= encounter.monsters.len() || encounter.phase.is_some()
+                    })
                     || !(1..=3_600).contains(&timeout.seconds)
                     || !pos(timeout.exit)
                     || in_room(timeout.exit)
@@ -3491,3 +3556,7 @@ fn valid_reward_chance(callback: &Callback, chance: &RewardChance) -> bool {
 
 #[cfg(test)]
 mod boss_phase_tests;
+
+#[cfg(test)]
+#[path = "passage_window_tests.rs"]
+mod passage_window_tests;

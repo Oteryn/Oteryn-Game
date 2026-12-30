@@ -2,6 +2,7 @@
 pub mod carried_step;
 pub(super) mod carrot;
 pub(crate) mod character_requirements;
+pub(crate) mod charged_items;
 mod completed_quests;
 pub(super) mod completion;
 mod definition_target;
@@ -11,6 +12,7 @@ pub(crate) mod ground_stack;
 #[path = "quest_world_callback_npc_input.rs"]
 mod npc_input;
 pub mod paid_projection;
+mod passage_window;
 #[path = "quest_world_callback/phosphorus_world.rs"]
 pub mod phosphorus_world;
 mod portable_output;
@@ -1188,6 +1190,20 @@ async fn consume_inputs(
         .bind(context.selected_tool.as_ref().map(|tool| tool.source.to_vec()))
         .fetch_optional(&mut **tx)
         .await?;
+        if let Some(seconds) = callback.effects.shared_passage_seconds {
+            let admitted = passage_window::admit(
+                tx,
+                world_id,
+                channel_id,
+                &callback.key,
+                seconds,
+                row.is_some(),
+            )
+            .await?;
+            if row.is_none() {
+                return Ok(admitted);
+            }
+        }
         let Some(row) = row else { return Ok(false) };
         let input = Input {
             item: row.try_get("item")?,
@@ -1204,6 +1220,22 @@ async fn consume_inputs(
         lock_location(tx, &input).await?;
         if !definition_target::require(tx, permit, fence, callback, context).await? {
             return Ok(false);
+        }
+        if callback.effects.requires_live_item {
+            if !charged_items::live(tx, &input.item).await? {
+                return Ok(false);
+            }
+            if let Some(ms) = callback.effects.renew_item_ms {
+                passage_window::admit(
+                    tx,
+                    world_id,
+                    channel_id,
+                    &format!("charge/{}", input.item),
+                    ms / 1000,
+                    true,
+                )
+                .await?;
+            }
         }
         if callback.effects.pour_fluid.is_some() && input.quantity != 1 {
             return Ok(false);
@@ -1532,7 +1564,41 @@ async fn consume_inputs(
     let transaction: String = sqlx::query_scalar("SELECT game_character_uuid_v7()::text")
         .fetch_one(&mut **tx)
         .await?;
-    if let Some(subtype) = callback.effects.pour_fluid {
+    if let Some(key) = &callback.effects.requires_pours
+        && !passage_window::mark(tx, world_id, channel_id, key, context.reset_epoch, 2, false)
+            .await?
+    {
+        return Ok(false);
+    }
+    if let Some(mut subtype) = callback.effects.pour_fluid {
+        if let Some(second) = callback.effects.next_fluid {
+            let first = passage_window::mark(
+                tx,
+                world_id,
+                channel_id,
+                &callback.key,
+                context.reset_epoch,
+                1,
+                false,
+            )
+            .await?;
+            if first {
+                subtype = second;
+            }
+            if !passage_window::mark(
+                tx,
+                world_id,
+                channel_id,
+                &callback.key,
+                context.reset_epoch,
+                if first { 2 } else { 1 },
+                true,
+            )
+            .await?
+            {
+                return Ok(false);
+            }
+        }
         use super::item_use::{ItemUseError, fluid::empty_for_quest};
         let tool = context
             .selected_tool

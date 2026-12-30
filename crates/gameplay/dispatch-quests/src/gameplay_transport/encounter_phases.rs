@@ -941,7 +941,7 @@ pub fn tick_phases(
                     Err(error) => Err(error),
                 }
             }
-            Fight::SecretLibrary(fight) => match tick_library(
+            Fight::SecretLibrary(fight) => {let result=tick_library(
                 runtime,
                 fight,
                 &phase.cells,
@@ -951,10 +951,14 @@ pub fn tick_phases(
                 phase
                     .library_deadline
                     .is_some_and(|deadline| now_us >= deadline),
-            ) {
+            );
+            for message in fight.take_announcements(){
+                feedback.extend(phase.participants.iter().map(|&(_,session)|(session,message)));
+            }
+            match result {
                 Ok(keep) => return keep,
                 Err(error) => Err(error),
-            },
+            }},
             Fight::Waves(fight) => {
                 match fight.advance(runtime, states, &phase.cells, &phase.room, now_us) {
                     Ok(keep) => return keep,

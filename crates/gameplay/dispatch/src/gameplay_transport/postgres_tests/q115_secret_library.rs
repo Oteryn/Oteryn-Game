@@ -51,6 +51,15 @@ enum Check {
     Threshold(i64),
     Charged,
     Waiting,
+    Finale,
+}
+
+#[test]
+fn secret_library_ordered_breaches_postgres() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    scenario("finale", Check::Finale)
 }
 
 fn scenario(name: &'static str, check: Check) -> TestResult {
@@ -69,7 +78,16 @@ fn scenario(name: &'static str, check: Check) -> TestResult {
                 .ok_or("production Library callback")?;
             let trigger = callback.selector.position.ok_or("lever position")?;
             let encounter = callback.effects.encounter.as_ref().ok_or("room")?;
-            let origin = encounter.players.first().ok_or("staging tile")?.from;
+            let origin = if check == Check::Finale {
+                encounter
+                    .players
+                    .iter()
+                    .find(|p| p.from.y == trigger.y && p.from.x == trigger.x + 1)
+                    .ok_or("lever pad")?
+                    .from
+            } else {
+                encounter.players.first().ok_or("staging tile")?.from
+            };
             let start_floor = u8::try_from(-origin.floor)?;
             let low = encounter.room_min;
             let high = encounter.room_max;
@@ -220,16 +238,20 @@ fn scenario(name: &'static str, check: Check) -> TestResult {
                 .states
                 .chat
                 .admit(admitted.game_session_id, "Reader", owner.owner_now());
+            let mut tracks = vec![(
+                "oteryn:quest-progress/quest/u11_80/the_secret_library/library/monument_open"
+                    .to_owned(),
+                1,
+            )];
+            if check == Check::Finale {
+                super::questpc7_native_deaths_fixtures::prepare_native_hunter(&owner, &admitted)
+                    .await?;
+                for boss in ["ghulosh", "gorzindel", "lokathmor", "mazzinor"] {
+                    tracks.push((format!("oteryn:quest-progress/quest/u11_80/the_secret_library/library/{boss}_defeated"),1));
+                }
+            }
             super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
-                &h,
-                &owner,
-                &admitted,
-                &[(
-                    "oteryn:quest-progress/quest/u11_80/the_secret_library/library/monument_open"
-                        .into(),
-                    1,
-                )],
-                0xc1,
+                &h, &owner, &admitted, &tracks, 0xc1,
             )
             .await?;
             owner
@@ -262,6 +284,18 @@ fn scenario(name: &'static str, check: Check) -> TestResult {
                 .await?;
             }
             let used = use_lever(&owner, &admitted, &placement, 0, 1).await;
+            if check == Check::Finale {
+                assert_eq!(used, UseDisposition::Committed);
+                assert_ne!(
+                    use_lever(&owner, &admitted, &placement, 0, 2).await,
+                    UseDisposition::Committed
+                );
+                super::r4_secret_library_finale_fixtures::breaches(&owner, &admitted, &h).await?;
+                drop(owner);
+                drop(authority);
+                drop(seal);
+                return h.cleanup().await;
+            }
             let cooldowns: Vec<(String, i64)> = sqlx::query_as(
                 "SELECT boss_key,
                         ceil(available_at-extract(epoch FROM clock_timestamp())*1000)::bigint

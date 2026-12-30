@@ -15892,24 +15892,42 @@
           "y": 32313,
           "floor": -8
         },
-        "unique": null,
-        "action": 4930,
-        "appearance": null
+        "appearance": 1949,
+        "native": {
+          "position": {
+            "x": 32945,
+            "y": 32313,
+            "floor": -8
+          },
+          "ordinal": 1,
+          "appearance": 1949
+        }
       },
-      "lever": null,
       "reversible": false,
       "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_80/the_secret_library/darashia/scorpion_timer",
+          "minimum": 1,
+          "maximum": 9223372036854775807,
+          "set": 1,
+          "at_least": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "requires_world_admission": true,
       "teleport": {
         "x": 33101,
         "y": 32381,
         "floor": -7
       },
-      "storage": [],
-      "offerings": [],
-      "return_on_failure": false,
-      "failure_message": null,
+      "effects": {
+        "encounter_victory": "oteryn:quest-callback/secret-library/furious_scorpion"
+      },
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_secret_library_quest/the_parth_of_defiances_desert/movements_teleportTo.lua:14"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_secret_library_quest/the_parth_of_defiances_desert/movements_teleportTo.lua:14,133-147",
+        "https://tibia.fandom.com/wiki/The_Secret_Library_Quest/Spoiler?oldid=1194739"
       ]
     },
     {
