@@ -292,7 +292,8 @@
       "offerings": [],
       "return_on_failure": false,
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_secret_library_quest/the_order_of_the_falcon/actions_entrance.lua:3-28"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_secret_library_quest/the_order_of_the_falcon/actions_entrance.lua:3-28",
+        "https://tibia.fandom.com/wiki/The_Secret_Library_Quest/Spoiler?oldid=1194739"
       ],
       "requires_world_admission": true,
       "item_on_target": {
@@ -307,7 +308,8 @@
         "floor": -4
       },
       "effects": {
-        "teleport_effect": 11
+        "teleport_effect": 11,
+        "requires_pours": "oteryn:quest-callback/secret-library/symbol"
       },
       "success_message": "Once more you mix the chalk with a drop of your blood and a bit of water and renew the symbol on the floor..."
     },

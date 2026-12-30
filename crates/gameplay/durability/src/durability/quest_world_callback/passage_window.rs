@@ -41,3 +41,35 @@ pub(super) async fn admit(
     .await?;
     Ok(true)
 }
+
+/// Ordered pours leave a shared marker until the next world reset. The primary
+/// key serializes simultaneous users. A losing insert never empties its vessel.
+pub(super) async fn mark(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    world: WorldId,
+    channel: ChannelId,
+    key: &str,
+    epoch: u64,
+    index: u8,
+    write: bool,
+) -> Result<bool, DurabilityError> {
+    let key = format!("{key}/{epoch}/{index}");
+    if !write {
+        return admit(tx, world, channel, &key, 0, false).await;
+    }
+    Ok(sqlx::query(
+        "INSERT INTO game_quest_passage_windows
+ (world_id,channel_id,transition_key,opened_ms,expires_ms)
+ VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3,
+ floor(extract(epoch FROM clock_timestamp())*1000)::bigint,$4)
+ ON CONFLICT DO NOTHING",
+    )
+    .bind(world.as_bytes().as_slice())
+    .bind(channel.as_bytes().as_slice())
+    .bind(key)
+    .bind(i64::MAX)
+    .execute(&mut **tx)
+    .await?
+    .rows_affected()
+        == 1)
+}

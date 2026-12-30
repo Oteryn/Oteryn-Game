@@ -607,6 +607,11 @@ pub struct CallbackEffects {
     /// Empty the exact selected vessel only when this liquid is present.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pour_fluid: Option<u8>,
+    /// An ordered second liquid on this same placement.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next_fluid: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub requires_pours: Option<String>,
     /// Bind a guarded STEP to the original destination on a native teleport object.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub native_teleport_from: Option<Position>,
@@ -1865,6 +1870,19 @@ pub(super) fn valid(callback: &Callback) -> bool {
         .as_ref()
         .is_some_and(|latch| !latch.valid(callback))
     {
+        return false;
+    }
+    if effects.next_fluid.is_some_and(|second| {
+        !(1..=20).contains(&second)
+            || effects.pour_fluid.is_none_or(|first| first == second)
+            || !callback.requires_world_admission
+            || effects.requires_pours.is_some()
+    }) || effects.requires_pours.as_ref().is_some_and(|key| {
+        !key.starts_with("oteryn:quest-callback/")
+            || !callback.requires_world_admission
+            || callback.item_on_target.is_none()
+            || callback.teleport.is_none()
+    }) {
         return false;
     }
     if effects.shared_passage_seconds.is_some_and(|seconds| {

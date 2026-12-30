@@ -86,7 +86,10 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 .then_some((
                     callback.item_on_target.as_ref()?,
                     resolved.placement_key,
-                    callback.effects.pour_fluid,
+                    callback
+                        .effects
+                        .pour_fluid
+                        .filter(|_| callback.effects.next_fluid.is_none()),
                     callback.effects.weapon_destruction.is_some(),
                 ))
             }));
@@ -97,7 +100,10 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 .then_some((
                     callback.item_on_target.as_ref()?,
                     key,
-                    callback.effects.pour_fluid,
+                    callback
+                        .effects
+                        .pour_fluid
+                        .filter(|_| callback.effects.next_fluid.is_none()),
                     callback.effects.weapon_destruction.is_some(),
                 ))
             }));
@@ -132,7 +138,10 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 matches(map, callback, key).then_some((
                     callback.item_on_target.as_ref()?,
                     key,
-                    callback.effects.pour_fluid,
+                    callback
+                        .effects
+                        .pour_fluid
+                        .filter(|_| callback.effects.next_fluid.is_none()),
                     callback.effects.weapon_destruction.is_some(),
                 ))
             }));

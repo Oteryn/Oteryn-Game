@@ -1547,7 +1547,41 @@ async fn consume_inputs(
     let transaction: String = sqlx::query_scalar("SELECT game_character_uuid_v7()::text")
         .fetch_one(&mut **tx)
         .await?;
-    if let Some(subtype) = callback.effects.pour_fluid {
+    if let Some(key) = &callback.effects.requires_pours
+        && !passage_window::mark(tx, world_id, channel_id, key, context.reset_epoch, 2, false)
+            .await?
+    {
+        return Ok(false);
+    }
+    if let Some(mut subtype) = callback.effects.pour_fluid {
+        if let Some(second) = callback.effects.next_fluid {
+            let first = passage_window::mark(
+                tx,
+                world_id,
+                channel_id,
+                &callback.key,
+                context.reset_epoch,
+                1,
+                false,
+            )
+            .await?;
+            if first {
+                subtype = second;
+            }
+            if !passage_window::mark(
+                tx,
+                world_id,
+                channel_id,
+                &callback.key,
+                context.reset_epoch,
+                if first { 2 } else { 1 },
+                true,
+            )
+            .await?
+            {
+                return Ok(false);
+            }
+        }
         use super::item_use::{ItemUseError, fluid::empty_for_quest};
         let tool = context
             .selected_tool

@@ -2769,7 +2769,7 @@ fn validate_document(
                 !(1..=20).contains(&subtype)
                     || callback.trigger != Trigger::Use
                     || callback.selector.native.is_none()
-                    || callback.effects.target_transform.is_none()
+                    || (callback.effects.target_transform.is_none() && callback.effects.next_fluid.is_none())
                     || !callback.has_personal_state()
                     || !callback.item_on_target.as_ref().is_some_and(|tool| {
                         tool.selected_instance && tool.reusable && tool.ingredients.is_empty()
