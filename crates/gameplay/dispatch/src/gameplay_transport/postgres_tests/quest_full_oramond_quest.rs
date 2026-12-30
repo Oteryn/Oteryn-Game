@@ -345,10 +345,41 @@ async fn scenario(h: &Harness) -> TestResult {
     say(o, a, jacob, 180, &["hi", "mission", "yes", "bye"]).await?;
     assert_eq!(track(h, &sewer).await?, 1);
     assert_eq!(track(h, &oramond("the_ancient_sewers/door")).await?, 1);
-    gather(o, a, h, repairs, &sewer, 1, 20).await?;
+    let bank = oramond("the_ancient_sewers/repairs");
+    let mut usable = repairs
+        .into_iter()
+        .filter(|site| approach_cell(o, site.position).is_some())
+        .collect::<Vec<_>>();
+    let extra = usable.pop().ok_or("surplus repair")?;
+    gather(o, a, h, usable, &sewer, 1, 20).await?;
+    approach(o, a, extra.position).await?;
+    assert_eq!(
+        use_object(o, a, extra.position, extra.ordinal).await?,
+        UseDisposition::Committed
+    );
+    assert_eq!(track(h, &sewer).await?, 21);
+    assert_eq!(track(h, &bank).await?, 21);
+    assert_eq!(
+        use_object(o, a, extra.position, extra.ordinal).await?,
+        UseDisposition::Rejected
+    );
+    assert_eq!(track(h, &bank).await?, 21);
     relocate(o, a, start).await?;
     say(o, a, jacob, 190, &["hi", "mission", "ok", "bye"]).await?;
     assert_eq!(track(h, &sewer).await?, 22);
+    assert_eq!(track(h, &votes).await?, 3);
+
+    assert_eq!(track(h, &bank).await?, 1);
+    say(
+        o,
+        a,
+        jacob,
+        194,
+        &["hi", "abandoned sewers", "mission", "yes", "bye"],
+    )
+    .await?;
+    assert_eq!(track(h, &sewer).await?, 1);
+    assert_eq!(track(h, &bank).await?, 1);
     assert_eq!(track(h, &votes).await?, 3);
 
     say(o, a, barnabas, 200, &["hi", "mission", "bye"]).await?;
@@ -356,6 +387,12 @@ async fn scenario(h: &Harness) -> TestResult {
     assert_eq!(track(h, &powder).await?, 1);
     let pollen = format!("{}blue_pollen", dark_trails::TRACK_PREFIX);
     gather(o, a, h, flowers, &pollen, 0, 15).await?;
+    for flower in embedded_callbacks()?.iter().filter(|row| {
+        row.key
+            .starts_with("oteryn:quest-callback/dark-trails/pollen-")
+    }) {
+        assert_eq!(flower.effects.reset_after_ms, Some(120_000));
+    }
     assert_eq!(carried(h, 21089).await?, 15);
     relocate(o, a, start).await?;
     // The Dark Trails séance is separate from the standalone vote.
@@ -392,6 +429,11 @@ async fn gather(
         used += 1;
         assert_eq!(track(h, key).await?, initial + used);
         if used == required {
+            assert_eq!(
+                use_object(o, a, site.position, site.ordinal).await?,
+                UseDisposition::Rejected
+            );
+            assert_eq!(track(h, key).await?, initial + used);
             break;
         }
     }
