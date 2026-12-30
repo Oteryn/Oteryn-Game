@@ -81,6 +81,7 @@ struct FormWindow {
 pub(super) fn install(app: &mut App) {
     app.init_resource::<FormWindow>()
         .init_resource::<podium::PodiumArtwork>()
+        .init_resource::<native::State>()
         .add_message::<KeyboardInput>()
         .add_systems(
             Update,
@@ -89,6 +90,7 @@ pub(super) fn install(app: &mut App) {
                 project.after(super::cyclopedia::Projection),
                 update_communication,
                 communication_buttons,
+                native::update,
                 podium::project,
                 hireling_preview,
             )
@@ -129,6 +131,7 @@ struct ShownWidgets<'w, 's> {
     titles_host: Query<'w, 's, Entity, With<TitlesHost>>,
     summaries: Query<'w, 's, &'static mut Text, With<Summary>>,
     controls: Query<'w, 's, (Entity, &'static Control)>,
+    native: ResMut<'w, native::State>,
 }
 
 #[allow(clippy::too_many_arguments)] // Projection owns the retained form, its fields and input focus together.
@@ -180,10 +183,13 @@ fn project(
                 .map(|(index, view)| (Host::Window(index), view));
         }
     }
-    let Some((host, view)) = top else {
+    let Some((host, mut view)) = top else {
         despawn(&mut commands, &mut state, &mut focus, &fields);
         return;
     };
+    if let Some(play) = &owner.play {
+        shown_widgets.native.read(&play.link, &mut view);
+    }
     let layout = Layout {
         host,
         title: view.title,
@@ -294,6 +300,7 @@ fn finish(
     owner: NonSend<HostOwner>,
     mut state: ResMut<FormWindow>,
     fields: Query<(&Field, &EditableText)>,
+    native: Res<native::State>,
 ) {
     let Some((root, action)) = state.request else {
         return;
@@ -338,6 +345,7 @@ fn finish(
     if values.len() < shown.layout.labels.len() {
         values.resize(shown.layout.labels.len(), String::new());
     }
+    native.fill(root, &mut values);
     for (field, text) in &fields {
         if let Some(value) = values.get_mut(field.0) {
             *value = text.value().to_string();
@@ -368,6 +376,7 @@ fn finish(
 
 fn build_window(commands: &mut Commands, skin: &Skins, title: &str) -> (Entity, Entity) {
     let communication = title == "Communication lists";
+    let native = native::Kind::of(title);
     let root = commands
         .spawn((
             GameModal,
@@ -394,7 +403,9 @@ fn build_window(commands: &mut Commands, skin: &Skins, title: &str) -> (Entity, 
             crate::bevy_shell::window_drag::DraggableDialog,
             source::frame(skin.frame.clone(), [4., 17., 4., 4.]),
             Node {
-                width: px(if title == "Communication lists" {
+                width: px(if let Some(native) = native {
+                    native.width()
+                } else if title == "Communication lists" {
                     super::otui::COMMUNICATION[0]
                 } else {
                     560.
@@ -406,7 +417,9 @@ fn build_window(commands: &mut Commands, skin: &Skins, title: &str) -> (Entity, 
                 },
                 max_width: percent(96.),
                 max_height: percent(94.),
-                padding: if communication {
+                padding: if native.is_some() {
+                    native::PADDING
+                } else if communication {
                     UiRect {
                         top: px(29.),
                         bottom: px(15.),
@@ -479,6 +492,22 @@ fn build(
     commands.entity(panel).add_child(content);
     if layout.title == "Communication lists" {
         build_communication(commands, skin, root, content, generation, layout);
+        return (root, panel);
+    }
+    if let (Some(kind), Host::Window(_)) = (native::Kind::of(layout.title), layout.host) {
+        let target = native::Target {
+            kind,
+            generation,
+            root,
+            pending,
+        };
+        let body = native::Body {
+            commands,
+            skin,
+            target,
+            layout,
+        };
+        native::build(body, content, panel, text);
         return (root, panel);
     }
     let summary = commands
@@ -731,6 +760,8 @@ fn hireling_preview(
 
 #[path = "feature_forms/podium.rs"]
 mod podium;
+
+mod native;
 
 #[cfg(test)]
 mod batch25;

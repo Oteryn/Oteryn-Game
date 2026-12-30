@@ -2,7 +2,7 @@
 use super::{Control, Field, FormWindow};
 use crate::bevy_shell::{
     click_harness::{Client, TestResult},
-    game_ui::live_client_tests::texts,
+    game_ui::{live_client_tests::texts, parts::Cell},
 };
 use bevy::prelude::*;
 
@@ -29,6 +29,7 @@ mod batch34_status;
 mod boss_difficulty;
 mod boss_rewards;
 mod every_form;
+mod exiva;
 mod friend_settings;
 mod furniture;
 mod guild;
@@ -102,6 +103,53 @@ fn press(client: &mut Client, caption: &str) -> TestResult {
 /// Types over the field of this number in the shown form.
 fn fill(client: &mut Client, number: usize, text: &str) -> TestResult {
     client.option_type(&format!("field {number}"), |app| field(app, number), text)
+}
+
+/// The row of the shown window's lists that reads this.
+fn row(app: &mut App, part: &str) -> Option<Entity> {
+    let root = window(app)?;
+    let world = app.world_mut();
+    let cells: Vec<Entity> = world
+        .query_filtered::<Entity, With<Cell>>()
+        .iter(world)
+        .collect();
+    cells.into_iter().find(|cell| {
+        let mut above = Some(*cell);
+        while let Some(entity) = above {
+            if entity == root {
+                return texts(world, *cell).contains(part);
+            }
+            above = world.get::<ChildOf>(entity).map(ChildOf::parent);
+        }
+        false
+    })
+}
+
+/// Clicks the row that reads this.
+fn pick(client: &mut Client, part: &str) -> TestResult {
+    client.option_press(part, |app| row(app, part))
+}
+
+/// The shown window lies inside the client, and none of its buttons is cut.
+fn fits(client: &mut Client, width: f32) -> TestResult {
+    let panel = |app: &mut App| Some(app.world().resource::<FormWindow>().shown.as_ref()?.panel);
+    let (_, place) = client.shown("the window", panel)?;
+    assert!(
+        (place.width() - width).abs() < 1.,
+        "{} pixels wide instead of {width}",
+        place.width()
+    );
+    let count = client
+        .app
+        .world()
+        .resource::<FormWindow>()
+        .shown
+        .as_ref()
+        .map_or(0, |shown| shown.layout.buttons.len());
+    for action in (0..count).map(Some).chain([None]) {
+        client.shown("a button", |app| button(app, action))?;
+    }
+    Ok(())
 }
 
 /// Waits until the shown form reads this.

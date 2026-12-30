@@ -33,6 +33,24 @@ fn set(app: &mut App, index: usize, value: &str) {
     }
 }
 
+/// Picks a row of list `list` in a window with its own body, as a press on the row does.
+fn pick(app: &mut App, list: usize, row: usize) -> TestResult {
+    app.update();
+    let source = app
+        .world_mut()
+        .query::<(Entity, &native::Rows)>()
+        .iter(app.world())
+        .find_map(|(entity, rows)| (rows.list == list).then_some(entity))
+        .ok_or("no such list")?;
+    app.world_mut().trigger(bevy::ui_widgets::ValueChange {
+        source,
+        value: row,
+        is_final: true,
+    });
+    app.update();
+    Ok(())
+}
+
 /// The shown form's summary text once the last submit has been projected.
 fn summary(app: &mut App) -> String {
     app.update();
@@ -231,7 +249,10 @@ fn exiva_buttons_map_to_their_requests() -> TestResult {
     );
     outbox.bevy_exiva_result(&list);
     app.update();
-    set(&mut app, 1, "1");
+    click(&mut app, Some(2))?;
+    assert!(commands.try_recv().is_err(), "nobody was picked");
+    assert!(summary(&mut app).contains("Enter a player row from the list"));
+    pick(&mut app, 0, 0)?;
     click(&mut app, Some(2))?;
     let mut remove = vec![2];
     remove.extend([3; 16]);
@@ -239,8 +260,14 @@ fn exiva_buttons_map_to_their_requests() -> TestResult {
     outbox.bevy_exiva_result(&list);
     app.update();
     for row in ["5", "0", "x"] {
-        set(&mut app, 1, row);
-        click(&mut app, Some(2))?;
+        with_link(&app, |link| {
+            let form = crate::play::FeatureForm::all()
+                .iter()
+                .find(|form| form.title(link) == "Exiva permissions");
+            if let Some(form) = form {
+                link.feature_form_submit(*form, 2, vec![String::new(), row.into()]);
+            }
+        })?;
         assert!(commands.try_recv().is_err(), "row {row:?} was removed");
         assert!(summary(&mut app).contains("Enter a player row from the list"));
     }
