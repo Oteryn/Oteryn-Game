@@ -228,7 +228,7 @@ fn an_item_dropped_on_an_empty_backpack_well_goes_into_the_backpack() -> TestRes
                     // The first row that the pointer can reach.
                     .filter(|(_, _, node, at, clip)| {
                         !node.is_empty()
-                            && clip.is_none_or(|clip| clip.clip.contains(at.translation))
+                            && clip.is_none_or(|clip| clip.contains_point(at.translation))
                     })
                     .min_by(|one, other| one.3.translation.y.total_cmp(&other.3.translation.y))
                     .map(|(entity, ..)| entity)
