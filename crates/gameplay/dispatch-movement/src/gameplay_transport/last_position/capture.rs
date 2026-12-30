@@ -282,7 +282,7 @@ impl<'o, 'a, 'f, 's, H: MovementHost> MovementOwner<'o, 'a, 'f, 's, H> {
             .states
             .journal
             .get()
-            .is_some_and(|journal| journal.went_back(session) && false);
+            .is_some_and(|journal| journal.went_back(session));
         let store = if dropped {
             missing = Some("unsaved_play_dropped");
             store

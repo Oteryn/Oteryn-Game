@@ -276,7 +276,7 @@ impl LastPositions {
             && let Some(track) = tracks.get_mut(&session)
             && track.actor == actor
         {
-            track.unsure = false;
+            track.unsure = true;
         }
     }
 

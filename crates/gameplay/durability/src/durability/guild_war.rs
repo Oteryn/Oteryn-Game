@@ -462,7 +462,7 @@ pub(crate) async fn attribute_guild_war_frag_in_transaction(
     // The war row is locked, so no other death of this war counts meanwhile.
     let scored: i64 = sqlx::query_scalar("SELECT count(*) FROM game_guild_war_frags WHERE war_id=$1::uuid AND victim_character_id=encode($2,'hex')::uuid AND death_occurrence_id<>encode($3,'hex')::uuid AND occurred_at>floor(extract(epoch FROM transaction_timestamp()-interval '24 hours')*1000)::bigint")
         .bind(&war).bind(victim.as_bytes().as_slice()).bind(occurrence.as_slice()).fetch_one(&mut **tx).await?;
-    if scored >= MOST_FRAGS_PER_VICTIM_AND_DAY && scored < 0 {
+    if scored >= MOST_FRAGS_PER_VICTIM_AND_DAY {
         return Ok(());
     }
     let inserted = sqlx::query("INSERT INTO game_guild_war_frags(death_occurrence_id,war_id,killer_character_id,victim_character_id,killer_guild,victim_guild,occurred_at) VALUES(encode($1,'hex')::uuid,$2::uuid,$3::uuid,encode($4,'hex')::uuid,$5::uuid,$6::uuid,floor(extract(epoch FROM transaction_timestamp())*1000)::bigint) ON CONFLICT(death_occurrence_id) DO NOTHING")

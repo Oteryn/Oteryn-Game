@@ -560,6 +560,9 @@ pub struct List {
     commanded: BTreeSet<GameSessionId>,
     /// The first item action of a session whose values did not come yet.
     owed: BTreeMap<GameSessionId, u64>,
+    /// When the newest place and the newest conditions of a session were read from the running
+    /// game. One that was read before is not what the player has any more.
+    shown: BTreeMap<GameSessionId, Shown>,
     /// Whose unsaved play was dropped and whose release is not committed yet.
     went_back: BTreeSet<GameSessionId>,
     /// The corpses with an entry or a row that players loot from memory.
@@ -614,6 +617,33 @@ pub struct List {
     refused: usize,
 }
 
+/// When the newest place and the newest conditions of one session were read.
+#[derive(Clone, Copy, Default)]
+struct Shown {
+    position: Option<Instant>,
+    conditions: Option<Instant>,
+}
+
+impl Shown {
+    const fn of(self, change: &Change) -> Option<Instant> {
+        match change {
+            Change::Position(_) => self.position,
+            Change::Conditions(_) => self.conditions,
+            _ => None,
+        }
+    }
+
+    /// `None` for a change that is no such value.
+    const fn with(mut self, change: &Change, taken: Instant) -> Option<Self> {
+        match change {
+            Change::Position(_) => self.position = Some(taken),
+            Change::Conditions(_) => self.conditions = Some(taken),
+            _ => return None,
+        }
+        Some(self)
+    }
+}
+
 impl List {
     pub fn new(
         scope: RuntimeScopeRefV1,
@@ -639,6 +669,7 @@ impl List {
             writes: 0,
             commanded: BTreeSet::new(),
             owed: BTreeMap::new(),
+            shown: BTreeMap::new(),
             went_back: BTreeSet::new(),
             corpses: BTreeMap::new(),
             held: HeldCorpses::default(),
@@ -702,40 +733,67 @@ impl List {
             Change::Conditions(value) => value.taken_at.into(),
             _ => now,
         };
-        self.push_taken(sessions, change, now, taken)
+        self.push_taken(sessions, change, now, taken).map(drop)
     }
 
-    /// As [`Self::push`], for a value that was read from the running game at `taken`.
-    fn push_taken(
+    /// As [`Self::push`], for a value that was read from the running game at `taken`. `false` when
+    /// a newer one of its kind is known: nothing is added then, because the older one would take
+    /// back what an item action did since.
+    pub(super) fn push_taken(
         &mut self,
         sessions: Vec<SaveSession>,
         change: Change,
         now: Instant,
         taken: Instant,
-    ) -> Result<(), NotRecorded> {
+    ) -> Result<bool, NotRecorded> {
+        if self.shows_newer(&sessions, &change, taken) {
+            return Ok(false);
+        }
         // Also while the list takes nothing new: its item actions cannot be saved without them.
-        self.give_values(&sessions, &change, taken);
+        if self.give_values(&sessions, &change, taken) {
+            self.show(&sessions, &change, taken);
+        }
         self.may_push(&sessions, &change, now)?;
+        self.show(&sessions, &change, taken);
         self.add(sessions, change, now);
-        Ok(())
+        Ok(true)
+    }
+
+    /// Whether a value of the same kind that was read after `taken` is known.
+    fn shows_newer(&self, sessions: &[SaveSession], change: &Change, taken: Instant) -> bool {
+        let [session] = sessions else { return false };
+        self.shown
+            .get(&session.game_session)
+            .and_then(|shown| shown.of(change))
+            .is_some_and(|known| known > taken)
+    }
+
+    fn show(&mut self, sessions: &[SaveSession], change: &Change, taken: Instant) {
+        let [session] = sessions else { return };
+        let shown = self.shown.get(&session.game_session).copied();
+        if let Some(shown) = shown.unwrap_or_default().with(change, taken) {
+            self.shown.insert(session.game_session, shown);
+        }
     }
 
     /// Put a value of a player into its item actions that wait for it. One that was read before an
-    /// action happened does not show it.
-    fn give_values(&mut self, sessions: &[SaveSession], change: &Change, taken: Instant) {
-        let [session] = sessions else { return };
+    /// action happened does not show it. `true` when an action took it.
+    fn give_values(&mut self, sessions: &[SaveSession], change: &Change, taken: Instant) -> bool {
+        let [session] = sessions else { return false };
         if !matches!(change, Change::Position(_) | Change::Conditions(_)) {
-            return;
+            return false;
         }
         let Some(first) = self.owed.get(&session.game_session).copied() else {
-            return;
+            return false;
         };
+        let mut given = false;
         let from = self.waiting.partition_point(|entry| entry.number < first);
         for entry in self.waiting.iter_mut().skip(from) {
             if !entry.has_values() || entry.sessions.first() != Some(session) || entry.born > taken
             {
                 continue;
             }
+            given = true;
             let values = entry.values.get_or_insert_default();
             match change {
                 Change::Position(value) => values.position = Some(value.clone()),
@@ -747,6 +805,7 @@ impl List {
         if matches!(change, Change::Position(_)) {
             self.values_came(session.game_session, taken);
         }
+        given
     }
 
     /// As [`Self::push`], for a value that was read at `taken` and may have changed at any time
@@ -758,14 +817,16 @@ impl List {
         now: Instant,
         since: Instant,
         taken: Instant,
-    ) -> Result<(), NotRecorded> {
-        self.push_taken(sessions, change, now, taken)?;
+    ) -> Result<bool, NotRecorded> {
+        if !self.push_taken(sessions, change, now, taken)? {
+            return Ok(false);
+        }
         if let Some(entry) = self.waiting.back_mut() {
             entry.born = entry.born.min(since);
             let born = entry.born;
             self.oldest = Some(self.oldest.map_or(born, |oldest| oldest.min(born)));
         }
-        Ok(())
+        Ok(true)
     }
 
     /// Add what [`Self::may_push`] or [`Self::may_join`] accepted.
@@ -968,6 +1029,7 @@ impl List {
     fn end(&mut self, session: SaveSession) {
         self.forget_carried(session.character);
         self.owed.remove(&session.game_session);
+        self.shown.remove(&session.game_session);
         if !self.is_ended(session) {
             self.newest.insert(
                 session.character,
@@ -1525,6 +1587,12 @@ impl List {
         {
             return Err(NotRecorded::Differs);
         }
+        // One look tells the values after all actions together. A second action before the look of
+        // the first would leave nobody who knows what the first one alone did, and a save that
+        // ends between them would have the values of both beside the items of one.
+        if item.values && self.owes_values(session.game_session) {
+            return Err(NotRecorded::Held);
+        }
         let (number, values) = (self.next, item.values);
         self.push(vec![session], Change::Item(Arc::new(item)), now)?;
         if values {
@@ -1572,6 +1640,11 @@ impl List {
         self.owed.contains_key(&game_session)
     }
 
+    /// Whether an item action of anybody waits for values that no look brought yet.
+    pub(super) fn owes_any_values(&self) -> bool {
+        !self.owed.is_empty()
+    }
+
     /// The item actions of `game_session` up to `taken` have their values, or changed none.
     pub(super) fn values_came(&mut self, game_session: GameSessionId, taken: Instant) {
         let Some(first) = self.owed.get(&game_session).copied() else {
@@ -1595,7 +1668,7 @@ impl List {
     /// Whether this item action still waits for its values. It never goes without them: when the
     /// look of its command could not take them, the next look at everybody does.
     fn waits_for_values(&self, entry: &Entry) -> bool {
-        false && entry.has_values()
+        entry.has_values()
             && entry.sessions.first().is_some_and(|session| {
                 self.owed
                     .get(&session.game_session)

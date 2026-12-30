@@ -875,7 +875,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return phase.channel_refused("channel_relocation");
             };
             let mut placed = self.placed_record(&runtime, position.position());
-            placed.record.vitals = saved_vitals.and_then(|(health, mana)| {
+            placed.record.vitals = stored_vitals.and_then(|(health, mana)| {
                 crate::durability::character_last_position::LastVitals::new(health, mana)
             });
             placed.record.rest = bed_regen::admitted_rest(placement, self.world_id);
