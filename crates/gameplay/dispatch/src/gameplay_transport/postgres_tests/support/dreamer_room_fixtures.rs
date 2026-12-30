@@ -208,6 +208,34 @@ pub(super) fn forms(owner: &Owner<'_, '_, '_>, open: bool, portal: bool) -> Test
             "form at {at:?}"
         );
     }
+    if portal {
+        let at = TilePos {
+            x: 32881,
+            y: 32270,
+            floor: -14,
+        };
+        let gates = crate::gameplay_transport::quest_callbacks::CallbackPortals {
+            inner: &map.facts,
+            map: Some(map),
+            callbacks: owner.callback_content(),
+            blocked_callback: None,
+        };
+        assert!(
+            !map.facts
+                .quest_callback_blocked(map.overlay.base(), at, false),
+            "stone must release"
+        );
+        assert!(
+            gates.unique_step(at).is_some(),
+            "portal needs a single STEP binding"
+        );
+        let pos = crate::foundation::MovementLocalPosition {
+            x: 32881,
+            y: 32270,
+            floor: 14,
+        };
+        assert!(gates.blocked_step(pos).is_some(), "portal landing binding");
+    }
     Ok(())
 }
 
@@ -258,6 +286,9 @@ macro_rules! dream_room {
             room::forms(&$player.owner, true, true)?;
             $player.walk(pos(32881, 32271, 14), 0).await?;
             $player.tick(Duration::from_millis(450))?;
+            // The portal is in a protection zone. Wait out the field policy lock.
+            $player.tick(Duration::from_secs(61))?;
+            room::verify_entry(&$player.owner, &$player.admitted).await?;
             let (entered, _) = $player
                 .owner
                 .paced_step(
@@ -293,5 +324,47 @@ pub(super) fn field_policy(
         BUNDLE_WORLD_OFFERED_CAPABILITIES,
     )
     .map_err(debug)?;
+    Ok(())
+}
+
+pub(super) async fn verify_entry(
+    owner: &Owner<'_, '_, '_>,
+    admitted: &AdmittedSession,
+) -> TestResult {
+    use crate::map::floor;
+    let map = owner.bundle_map().ok_or("bundle")?;
+    let rt = owner.runtime.lock().await;
+    let actor = admitted.runtime_actor.ok_or("actor")?;
+    let sess = admitted.game_session_id;
+    let origin = rt.read_actor_position(actor).map_err(debug)?;
+    let dir = crate::movement::CardinalStep::North;
+    let mut gates = crate::gameplay_transport::quest_callbacks::CallbackPortals {
+        inner: &map.facts,
+        map: Some(map),
+        callbacks: owner.callback_content(),
+        blocked_callback: None,
+    };
+    let cells = &owner.movement_cells;
+    if let Some(at) = floor::blocked_step_source(&rt, cells, origin.position(), dir, &map.facts) {
+        let (gate, key) = gates.blocked_step(at).ok_or("blocked source")?;
+        let landing = crate::gameplay_transport::quest_callbacks::blocked_step_destination(gate)
+            .ok_or("landing")?;
+        let _proof = floor::prepare_scripted_quest_teleport_facing(
+            &rt,
+            cells,
+            actor,
+            sess,
+            origin,
+            landing,
+            false,
+            &map.facts,
+            None,
+            gate.effects.scripted_teleport,
+        )
+        .map_err(|e| format!("landing {landing:?} {e:?}"))?;
+        gates.blocked_callback = Some((at, gate, key));
+    }
+    let _proof = floor::prepare_bundle_step(&rt, cells, actor, sess, origin, dir, false, &gates)
+        .map_err(|e| format!("portal step {e:?}"))?;
     Ok(())
 }
