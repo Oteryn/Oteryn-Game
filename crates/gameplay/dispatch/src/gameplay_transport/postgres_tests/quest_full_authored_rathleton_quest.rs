@@ -1,7 +1,7 @@
 //! Premium, an empty backpack, nearby NPCs and travel between plants are arranged.
 //! Every right comes from Chavis.
 use super::classic_quest_native_fixtures::{self as native, walkable};
-use super::classic_quests_fixtures::{install, talk};
+use super::classic_quests_fixtures::{install_with_offsets, talk};
 use super::fixture::{Harness, debug, id, run};
 use super::l6_paradox_native_fixtures::at;
 use super::quest_collect_owed_fixtures::{receipts, track};
@@ -217,7 +217,7 @@ async fn scenario(h: &Harness) -> TestResult {
     let o = &mut owner;
     let a = &mut admitted;
     let election = oteryn_gameplay_world_change::owner::civic::rathleton().ok_or("election")?;
-    let [chavis, marvin, alaistar, flint] = install(
+    let [chavis, marvin, alaistar, flint, gulliver] = install_with_offsets(
         o,
         a,
         [
@@ -225,7 +225,9 @@ async fn scenario(h: &Harness) -> TestResult {
             &election.npc,
             "oteryn:npc.alaistar",
             "oteryn:npc.flint",
+            "oteryn:npc.captain_gulliver",
         ],
+        Some([(0, 1), (1, 1), (2, 1), (-1, 1), (-2, 1)]),
     )
     .await?;
     let products = Sale {
@@ -403,10 +405,33 @@ async fn scenario(h: &Harness) -> TestResult {
         if rank.title == "Inhabitant" {
             speak(o, a, &mut commands, marvin, &["bye"]).await?;
             equipment.check(o, a, h, &mut commands, true).await?;
+            let before = super::questpc8_trader::gold(h).await?;
+            let denied = speak(o, a, &mut commands, gulliver, &["hi", "krailos"]).await?;
+            assert_eq!(denied, ["I'm sorry but I don't sail there."]);
+            speak(o, a, &mut commands, gulliver, &["yes", "bye"]).await?;
+            assert_eq!(at(o, a).await?, start);
+            assert_eq!(super::questpc8_trader::gold(h).await?, before);
             speak(o, a, &mut commands, marvin, &["hi", "voting"]).await?;
         }
         if rank.title == "Citizen" {
             speak(o, a, &mut commands, marvin, &["bye"]).await?;
+            speak(o, a, &mut commands, gulliver, &["hi"]).await?;
+            for (port, fare) in [
+                ("Edron", 110),
+                ("Venore", 130),
+                ("Port Hope", 200),
+                ("Issavi", 120),
+                ("Krailos", 60),
+                ("Krailos", 60),
+            ] {
+                let reply =
+                    speak(o, a, &mut commands, gulliver, &[&port.to_ascii_lowercase()]).await?;
+                assert_eq!(
+                    reply,
+                    [format!("Do you seek a passage to {port} for {fare} gold?")]
+                );
+            }
+            speak(o, a, &mut commands, gulliver, &["bye"]).await?;
             slides(o, a, h, true).await?;
             slides(o, a, h, true).await?;
             assert_eq!(track(h, &election.rank_track).await?, 3);

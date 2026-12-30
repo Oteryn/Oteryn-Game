@@ -593,7 +593,8 @@ async fn regional_quotes(
             let outcome = talk(owner, deps, npc, command, &input).await?;
             let reply = line(&outcome);
             command += 1;
-            let (expected, expected_state) = if route.held {
+            let needs_rank = stem == "captain_gulliver" && matches!(*slug, "issavi" | "krailos");
+            let (expected, expected_state) = if route.held || needs_rank {
                 (
                     "I'm sorry but I don't sail there.".to_owned(),
                     NpcConversationState::Open,
