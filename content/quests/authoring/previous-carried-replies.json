@@ -1,0 +1,12 @@
+[
+  {
+    "quest": "oteryn:quest.koshei_the_deathless_quest",
+    "transition": "oteryn:quest-reward/koshei/tomb-seal",
+    "previous": [
+      "At last... I have it back, my precious amulet."
+    ],
+    "current": [
+      "At least I have it back, my precious amulet. I am glad you didn't use it! I allow you to ....ahh....enter door ..... ahh"
+    ]
+  }
+]

@@ -102,6 +102,21 @@ async fn journey(admin: String) -> TestResult {
     owner.rooms = crate::gameplay_transport::SeamRooms::new(Some(&world_room), Some(&world_room));
     let catalogue = oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
         .map_err(debug)?;
+    // The final claim set can retain the exact prior hash even when the
+    // intermediate authored binding includes a corrected reply.
+    let prior = [
+        197, 201, 252, 19, 75, 150, 184, 183, 67, 137, 230, 212, 189, 89, 92, 39, 61, 138, 224,
+        141, 185, 178, 137, 117, 141, 14, 198, 90, 153, 80, 214, 190,
+    ];
+    assert!(
+        catalogue.catalogue().definition_hash(QUEST) == Some(prior)
+            || oteryn_gameplay_quests::quest::npc_rules::legacy_defaults(
+                catalogue.catalogue(),
+                QUEST,
+                &prior
+            )
+            .is_some()
+    );
     owner.quest_catalogue = Some(std::sync::Arc::new(catalogue.catalogue().clone()));
 
     let journal = oteryn_gameplay_quests::quest::log::loader::load_embedded_quest_log(&catalogue)?;
@@ -766,6 +781,22 @@ async fn play(
     expected.mission[3] = 1;
     assert_eq!(State::read(h).await?, expected);
 
+    let callbacks = oteryn_gameplay_quests::quest::reward_callbacks::load_for(
+        owner
+            .quest_catalogue
+            .as_deref()
+            .ok_or("missing catalogue")?,
+    )?;
+    let reply = callbacks
+        .iter()
+        .find(|row| row.key == "oteryn:quest-reward/koshei/tomb-seal")
+        .ok_or("seal reply")?;
+    assert_eq!(
+        reply.reply,
+        [
+            "At least I have it back, my precious amulet. I am glad you didn't use it! I allow you to ....ahh....enter door ..... ahh"
+        ]
+    );
     seal(owner, admitted).await?;
     expected.mission[4] = 1;
     expected.items[4] = 0;
