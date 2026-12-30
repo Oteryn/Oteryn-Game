@@ -1686,8 +1686,8 @@ mod tests {
             {"kind":"EQUIP","target":{"state":"KNOWN","value":{"key":"oteryn:item.tibia.i1"}}},
             {"kind":"USE","target":{"state":"KNOWN","value":{"key":"oteryn:item.tibia.i2"}}}
         ]}}});
-        assert_eq!(use_target(&facts), Some(2));
-        assert_eq!(use_target(&Value::Null), None);
+        assert_eq!(transform_target(&facts, "USE"), Some(2));
+        assert_eq!(transform_target(&Value::Null, "USE"), None);
     }
 
     fn all() -> TestResult<BTreeMap<u32, Item>> {
