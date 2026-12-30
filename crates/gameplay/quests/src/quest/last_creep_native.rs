@@ -14,6 +14,7 @@ super::const_facts::facts!(include_str!("../../../../../content/quests/last-cree
     reward_prefix: Key,
     period_seconds: i64,
     play_seconds: i64,
+    premium_entry: bool,
     respawn_rate: i32,
     first_day: i32,
     final_day: i32,
@@ -295,6 +296,7 @@ pub fn callbacks() -> Result<Vec<Callback>, String> {
         document.start_appearance,
         document.central,
     );
+    start.requires_premium = DATA.premium_entry;
     start.storage = vec![state(stage(DATA.first_stage), 1, 1, 0, true)];
     start.item_on_target = Some(super::world_callbacks::ItemOnTarget {
         source_fluid_subtype: None,
@@ -535,6 +537,9 @@ mod tests {
             );
         }
         assert!(lowered.catalogue().transition(CLAIM).is_some());
+        for callback in super::callbacks()? {
+            assert_eq!(callback.requires_live_premium(), callback.key == START);
+        }
         Ok(())
     }
 
