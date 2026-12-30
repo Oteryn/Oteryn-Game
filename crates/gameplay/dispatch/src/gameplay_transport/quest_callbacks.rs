@@ -25,6 +25,7 @@ mod daily_world_gates;
 mod definition_target;
 mod dreamer_carrot;
 mod effects;
+mod elemental_gate;
 mod encounter;
 mod endurance;
 mod entry_cooldowns;

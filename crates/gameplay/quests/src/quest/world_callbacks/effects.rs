@@ -471,6 +471,8 @@ pub struct CallbackEffects {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub passage_exit: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub elemental_gate: Option<super::elemental_gate::ElementalGate>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub offering_fluid_subtype: Option<u8>,
     #[serde(default, skip_serializing_if = "is_false")]
     pub offering_accepts_splash: bool,
@@ -1807,6 +1809,14 @@ pub struct EncounterRecovery {
 pub const TBI_TECHNOMANCER_LEVER: &str = FACTS.technomancer_lever;
 
 pub(super) fn valid(callback: &Callback) -> bool {
+    if callback
+        .effects
+        .elemental_gate
+        .as_ref()
+        .is_some_and(|gate| !gate.valid(callback))
+    {
+        return false;
+    }
     if callback
         .effects
         .shared_trial

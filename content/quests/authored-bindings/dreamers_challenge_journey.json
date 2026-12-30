@@ -69,6 +69,18 @@
           "initial": 0,
           "minimum": 0,
           "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/chosen-source/dreamer_s_challenge_quest/wells",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/chosen-source/dreamer_s_challenge_quest/dream-room",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
         }
       ],
       "stages": [
@@ -517,9 +529,9 @@
                 }
               ],
               "teleport": {
-                "x": 32920,
-                "y": 32296,
-                "floor": -13
+                "x": 32874,
+                "y": 32275,
+                "floor": -14
               },
               "storage": [
                 {
@@ -757,6 +769,310 @@
                 "requires_form": 1949,
                 "transform": 6298
               }
+            }
+          }
+        },
+        {
+          "key": "wells",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/dreamers-challenge/wells",
+              "quest": "oteryn:quest.dreamer_s_challenge_quest",
+              "trigger": "use",
+              "selector": {
+                "position": {
+                  "x": 32873,
+                  "y": 32263,
+                  "floor": -14
+                },
+                "unique": null,
+                "action": null,
+                "appearance": null,
+                "native": {
+                  "position": {
+                    "x": 32873,
+                    "y": 32263,
+                    "floor": -14
+                  },
+                  "ordinal": 1,
+                  "appearance": 2772
+                }
+              },
+              "lever": [
+                2772,
+                2773
+              ],
+              "reversible": true,
+              "passages": [
+                {
+                  "position": {
+                    "x": 32874,
+                    "y": 32263,
+                    "floor": -14
+                  },
+                  "appearance": 2094,
+                  "replacement": 2098,
+                  "replacement_passable": false
+                },
+                {
+                  "position": {
+                    "x": 32875,
+                    "y": 32263,
+                    "floor": -14
+                  },
+                  "appearance": 2095,
+                  "replacement": 2099,
+                  "replacement_passable": false
+                },
+                {
+                  "position": {
+                    "x": 32874,
+                    "y": 32264,
+                    "floor": -14
+                  },
+                  "appearance": 2096,
+                  "replacement": 2100,
+                  "replacement_passable": false
+                },
+                {
+                  "position": {
+                    "x": 32875,
+                    "y": 32264,
+                    "floor": -14
+                  },
+                  "appearance": 2097,
+                  "replacement": 2101,
+                  "replacement_passable": false
+                }
+              ],
+              "teleport": null,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/chosen-source/dreamer_s_challenge_quest/s4",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/chosen-source/dreamer_s_challenge_quest/wells",
+                  "minimum": 0,
+                  "maximum": 1,
+                  "set": 1,
+                  "at_least": true
+                }
+              ],
+              "offerings": [],
+              "item_on_target": null,
+              "return_on_failure": false,
+              "failure_message": null,
+              "sources": [
+                "https://tibia.fandom.com/wiki/Dreamer%27s_Challenge_Quest/Spoiler#Mission_5_-_Dream_room",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/dreamers_challenge_quest/actions_stone_teleport.lua:1-76",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/dreamers_challenge_quest/movement_stone_teleport.lua:1-33"
+              ],
+              "requires_world_admission": true,
+              "effects": {}
+            }
+          }
+        },
+        {
+          "key": "dream-room",
+          "completes": false,
+          "trigger": {
+            "kind": "step_in",
+            "callback": {
+              "key": "oteryn:quest-callback/dreamers-challenge/dream-room",
+              "quest": "oteryn:quest.dreamer_s_challenge_quest",
+              "trigger": "step_in",
+              "selector": {
+                "position": {
+                  "x": 32881,
+                  "y": 32270,
+                  "floor": -14
+                },
+                "unique": null,
+                "action": null,
+                "appearance": null,
+                "native": {
+                  "position": {
+                    "x": 32881,
+                    "y": 32270,
+                    "floor": -14
+                  },
+                  "ordinal": 1,
+                  "appearance": 1842
+                }
+              },
+              "lever": null,
+              "reversible": false,
+              "passages": [
+                {
+                  "position": {
+                    "x": 32873,
+                    "y": 32263,
+                    "floor": -14
+                  },
+                  "appearance": 2773,
+                  "replacement": 2772
+                },
+                {
+                  "position": {
+                    "x": 32874,
+                    "y": 32263,
+                    "floor": -14
+                  },
+                  "appearance": 2098,
+                  "replacement": 2094,
+                  "replacement_passable": false
+                },
+                {
+                  "position": {
+                    "x": 32875,
+                    "y": 32263,
+                    "floor": -14
+                  },
+                  "appearance": 2099,
+                  "replacement": 2095,
+                  "replacement_passable": false
+                },
+                {
+                  "position": {
+                    "x": 32874,
+                    "y": 32264,
+                    "floor": -14
+                  },
+                  "appearance": 2100,
+                  "replacement": 2096,
+                  "replacement_passable": false
+                },
+                {
+                  "position": {
+                    "x": 32875,
+                    "y": 32264,
+                    "floor": -14
+                  },
+                  "appearance": 2101,
+                  "replacement": 2097,
+                  "replacement_passable": false
+                }
+              ],
+              "teleport": {
+                "x": 32920,
+                "y": 32296,
+                "floor": -13
+              },
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/chosen-source/dreamer_s_challenge_quest/s4",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/chosen-source/dreamer_s_challenge_quest/dream-room",
+                  "minimum": 0,
+                  "maximum": 1,
+                  "set": 1,
+                  "at_least": true
+                }
+              ],
+              "offerings": [
+                {
+                  "position": {
+                    "x": 32881,
+                    "y": 32267,
+                    "floor": -14
+                  },
+                  "item": "oteryn:item.tibia.i3052",
+                  "count": 1
+                },
+                {
+                  "position": {
+                    "x": 32881,
+                    "y": 32273,
+                    "floor": -14
+                  },
+                  "item": "oteryn:item.tibia.i6299",
+                  "count": 1
+                },
+                {
+                  "position": {
+                    "x": 32884,
+                    "y": 32270,
+                    "floor": -14
+                  },
+                  "item": "oteryn:item.tibia.i2118",
+                  "count": 1
+                }
+              ],
+              "item_on_target": null,
+              "return_on_failure": true,
+              "failure_message": null,
+              "sources": [
+                "https://tibia.fandom.com/wiki/Dreamer%27s_Challenge_Quest/Spoiler#Mission_5_-_Dream_room",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/dreamers_challenge_quest/actions_stone_teleport.lua:1-76",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/dreamers_challenge_quest/movement_stone_teleport.lua:1-33"
+              ],
+              "requires_world_admission": true,
+              "effects": {
+                "requires_form": 1949,
+                "transform": 1842,
+                "elemental_gate": {
+                  "splash": {
+                    "x": 32878,
+                    "y": 32270,
+                    "floor": -14
+                  },
+                  "fluid": 1,
+                  "field": "oteryn:item.tibia.i2118"
+                }
+              },
+              "world_requirements": [
+                {
+                  "position": {
+                    "x": 32873,
+                    "y": 32263,
+                    "floor": -14
+                  },
+                  "appearance": 2773
+                },
+                {
+                  "position": {
+                    "x": 32874,
+                    "y": 32263,
+                    "floor": -14
+                  },
+                  "appearance": 2098
+                },
+                {
+                  "position": {
+                    "x": 32875,
+                    "y": 32263,
+                    "floor": -14
+                  },
+                  "appearance": 2099
+                },
+                {
+                  "position": {
+                    "x": 32874,
+                    "y": 32264,
+                    "floor": -14
+                  },
+                  "appearance": 2100
+                },
+                {
+                  "position": {
+                    "x": 32875,
+                    "y": 32264,
+                    "floor": -14
+                  },
+                  "appearance": 2101
+                }
+              ]
             }
           }
         },

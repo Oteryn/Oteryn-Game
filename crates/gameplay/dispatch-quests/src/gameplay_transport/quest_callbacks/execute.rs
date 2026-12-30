@@ -1332,6 +1332,9 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         let mut restored_trees = Vec::new();
         let mut passages = Vec::new();
         let mut replacements = Vec::new();
+        if callback.effects.elemental_gate.is_some() {
+            replacements.push((key, after, false));
+        }
         if remove_source_with_presence {
             // Publish the removed target with the other passages and the portal.
             passages.push(key);

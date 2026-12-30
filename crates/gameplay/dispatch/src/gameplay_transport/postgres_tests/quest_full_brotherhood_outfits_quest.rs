@@ -250,7 +250,7 @@ async fn exercise(h: &Harness) -> TestResult {
         .await?;
     }
     let mut parent = Parent { owner, admitted };
-    Box::pin(parent.puzzles()).await?;
+    Box::pin(parent.puzzles(h)).await?;
     let Parent {
         mut owner,
         mut admitted,
@@ -563,7 +563,7 @@ impl Parent<'_, '_, '_> {
         Ok(line)
     }
 
-    async fn puzzles(&mut self) -> TestResult {
+    async fn puzzles(&mut self, h: &Harness) -> TestResult {
         self.walk(pos(32861, 32239, 9), 0).await?;
         self.arrived(pos(32861, 32235, 9)).await?;
         self.use_item(dreamer_fire_bug::SOURCE, 3134, Some(2243))
@@ -636,7 +636,7 @@ impl Parent<'_, '_, '_> {
         self.use_item(pos(32834, 32285, 14), 2772, None).await?;
         self.use_item(pos(32834, 32285, 14), 2772, None).await?;
         self.walk(pos(32836, 32288, 14), 0).await?;
-        self.arrived(pos(32920, 32296, 13)).await?;
+        super::dreamer_room_fixtures::dream_room!(self, h);
         for (source, destination) in [
             (pos(32920, 32297, 13), pos(32916, 32278, 14)),
             (pos(32915, 32278, 14), pos(32915, 32263, 14)),

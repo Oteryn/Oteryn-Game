@@ -5,6 +5,7 @@ pub(crate) mod character_requirements;
 mod completed_quests;
 pub(super) mod completion;
 mod definition_target;
+mod elemental_gate;
 pub(super) mod floor_reward;
 mod ground_read;
 pub(crate) mod ground_stack;
@@ -1411,6 +1412,23 @@ async fn consume_inputs(
         inputs.extend(resolved);
     }
     // Stable tile order and then instance order. One item cannot satisfy two altars.
+    if let Some(gate) = &callback.effects.elemental_gate {
+        let Some(digest) = context.map_revision.strip_prefix("sha256:") else {
+            return Ok(false);
+        };
+        if !elemental_gate::consume_splash(
+            tx,
+            world_id.as_bytes(),
+            channel_id.as_bytes(),
+            digest,
+            gate.splash,
+            gate.fluid,
+        )
+        .await?
+        {
+            return Ok(false);
+        }
+    }
     let mut offerings = callback
         .offerings
         .iter()
@@ -1435,7 +1453,7 @@ async fn consume_inputs(
              AND g.native_room_placement_context=$6 \
              AND g.runtime_scope_ownership_generation=$7::text::numeric \
              AND i.lifecycle=1 AND i.definition_family='Item' AND i.definition_production_key=$8 \
-             AND i.quantity >= $9 AND game_item_loop_drop_ref(g.corpse_ref) \
+             AND i.quantity >= $9 AND CASE WHEN $12 THEN game_quest_live_field(i) ELSE game_item_loop_drop_ref(g.corpse_ref) END \
              AND ($10::smallint IS NULL OR (i.quantity=1 AND EXISTS (\
                  SELECT 1 FROM game_item_fluid_states f WHERE f.item_instance_id=i.item_instance_id \
                  AND f.fluid_subtype=$10))) \
@@ -1471,6 +1489,13 @@ async fn consume_inputs(
                 .as_ref()
                 .map(|survey| survey.source.as_slice()),
         )
+        .bind(
+            callback
+                .effects
+                .elemental_gate
+                .as_ref()
+                .is_some_and(|gate| gate.field == offering.item),
+        )
         .fetch_optional(&mut **tx)
         .await?;
         let Some(row) = row else {
@@ -1478,26 +1503,16 @@ async fn consume_inputs(
                 && let Some(subtype) = callback.effects.offering_fluid_subtype
                 && let Some(digest) = context.map_revision.strip_prefix("sha256:")
             {
-                // The splash belongs to the exact current map tile, irrespective
-                // of which base entry the player targeted when pouring.
-                let tile_key =
-                    u64::from(x) << 32 | u64::from(y) << 16 | u64::from(floor.unsigned_abs()) << 8;
-                let consumed = sqlx::query(
-                    "DELETE FROM game_item_fluid_splashes WHERE transaction_id=( \
-                     SELECT transaction_id FROM game_item_fluid_splashes \
-                     WHERE world_id=encode($1,'hex')::uuid AND channel_id=encode($2,'hex')::uuid \
-                     AND substring(placement FROM 1 FOR 39)=decode($3,'hex') \
-                     AND octet_length(placement)=40 AND splash_item_id=2886 AND fluid_subtype=$4 \
-                     AND expires_at>clock_timestamp() ORDER BY transaction_id LIMIT 1 FOR UPDATE) \
-                     AND expires_at>clock_timestamp()",
+                if elemental_gate::consume_splash(
+                    tx,
+                    world_id.as_bytes(),
+                    channel_id.as_bytes(),
+                    digest,
+                    offering.position,
+                    subtype,
                 )
-                .bind(world_id.as_bytes().as_slice())
-                .bind(channel_id.as_bytes().as_slice())
-                .bind(format!("{digest}{:014x}", tile_key >> 8))
-                .bind(i16::from(subtype))
-                .execute(&mut **tx)
-                .await?;
-                if consumed.rows_affected() == 1 {
+                .await?
+                {
                     continue;
                 }
             }

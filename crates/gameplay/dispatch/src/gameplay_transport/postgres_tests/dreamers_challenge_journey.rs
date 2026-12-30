@@ -113,7 +113,7 @@ fn dreamer_physical_board_replay() -> TestResult {
     use super::kill_reward_e2e_fixtures::scenario_thread;
     scenario_thread::run_async_with_stack(scenario_thread::LARGE_STACK_BYTES, async |admin| {
         let harness =
-            Harness::create_with_admission_seed(admin, "dreamer_board", false, false).await?;
+            Harness::create_quest_reward(admin, "dreamer_board", false).await?;
         scenario_thread::with_fixture(harness, async |h| exercise_journey(h, false, true).await)
             .await
     })
@@ -157,7 +157,7 @@ async fn exercise_journey(h: &Harness, fail_exit_fence: bool, board_replay: bool
     let server = generation.identity().server_artifact_digest();
     let client = generation.identity().client_artifact_digest();
     let start = local(if board_replay {
-        pos(32837, 32263, 14)
+        pos(32839, 32264, 14)
     } else {
         START
     });
@@ -284,7 +284,7 @@ async fn exercise_journey(h: &Harness, fail_exit_fence: bool, board_replay: bool
             mission: 0,
             inventory: inventory(h).await?,
         };
-        let lever = pos(32838, 32263, 14);
+        let lever = pos(32836, 32278, 14);
         journey.walk(lever, 1).await?;
         let target = super::questpc7_hoist_story_fixtures::target(&journey.owner, lever, 2772)?;
         let command = journey.admitted.continuity.next_command_id;
@@ -294,7 +294,7 @@ async fn exercise_journey(h: &Harness, fail_exit_fence: bool, board_replay: bool
             decode_use_result(&reply).map_err(debug)?,
             UseDisposition::Rejected
         );
-        journey.check("no tokens before mission three").await?;
+        journey.check("no passage before mission three").await?;
         journey
             .owner
             .admit_progression_session(&mut journey.admitted)
@@ -575,11 +575,14 @@ impl Journey<'_, '_, '_> {
         self.assert_board_state(true, 1949)?;
         self.check("tic-tac-toe switch").await?;
         self.walk(pos(32836, 32288, 14), 0).await?;
-        self.arrived(pos(32920, 32296, 13)).await?;
+        self.arrived(pos(32874, 32275, 14)).await?;
         self.assert_board_state(true, 6298)?;
         self.check_board_consumption().await?;
         self.mission = 4;
-        self.check("tic-tac-toe exit").await
+        self.check("tic-tac-toe exit").await?;
+        super::dreamer_room_fixtures::dream_room!(self, self.h);
+        self.update(2874, 1);
+        self.check("dream room").await
     }
 
     fn assert_board_state(&self, open: bool, appearance: u16) -> TestResult {
@@ -802,6 +805,7 @@ impl Journey<'_, '_, '_> {
         let replay = wire(&self.owner, &mut self.admitted, command, 7, payload).await?;
         assert_eq!(replay, reply);
         self.check("terminal command replay").await?;
+        super::dreamer_room_fixtures::check(self.h, 3).await?;
         self.assert_board_state(true, 6298)?;
         self.check_board_consumption().await?;
         self.terminal_receipts().await?;

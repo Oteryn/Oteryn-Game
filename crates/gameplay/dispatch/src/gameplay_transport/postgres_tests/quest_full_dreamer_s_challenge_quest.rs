@@ -454,11 +454,12 @@ impl Journey<'_, '_, '_> {
         self.use_item(pos(32834, 32285, 14), 2772, None).await?;
         self.check("tic-tac-toe switch").await?;
         self.walk(source(board)?, 0).await?;
-        // Stop here. The authored exit leads straight to the bed, skipping the
-        // stone room at 32874,32275,14 in movement_tic_teleport.lua.
         self.arrived(board.teleport.ok_or("board landing")?).await?;
         self.mission = 4;
-        self.check("tic-tac-toe exit").await
+        self.check("tic-tac-toe exit").await?;
+        super::dreamer_room_fixtures::dream_room!(self, self.h);
+        self.update(2874, 1);
+        self.check("dream room").await
     }
 
     fn tick(&mut self, duration: Duration) -> TestResult {

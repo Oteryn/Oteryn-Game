@@ -241,7 +241,7 @@ async fn exercise(h: &Harness) -> TestResult {
 
     let mut route = Route { owner, admitted };
     route.enter().await?;
-    route.puzzles().await?;
+    route.puzzles(h).await?;
     route.maze().await?;
     earn_level(&route.owner, &route.admitted, &authority, 150).await?;
     play(&mut route, h).await
@@ -267,7 +267,7 @@ impl Route<'_, '_, '_> {
         self.arrived(pos(32819, 32347, 9)).await?;
         Ok(())
     }
-    async fn puzzles(&mut self) -> TestResult {
+    async fn puzzles(&mut self, h: &Harness) -> TestResult {
         for (index, (control, count)) in COLOUR_MOVES.into_iter().enumerate() {
             let plate = if control < 6 {
                 pos(32816, 32334 + control, 9)
@@ -317,7 +317,7 @@ impl Route<'_, '_, '_> {
         self.use_item(pos(32834, 32285, 14), 2772, None).await?;
         self.use_item(pos(32834, 32285, 14), 2772, None).await?;
         self.walk(pos(32836, 32288, 14), 0).await?;
-        self.arrived(pos(32920, 32296, 13)).await?;
+        super::dreamer_room_fixtures::dream_room!(self, h);
         Ok(())
     }
     async fn maze(&mut self) -> TestResult {

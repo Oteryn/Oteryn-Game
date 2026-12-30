@@ -184,6 +184,7 @@ pub use creature_removal::CreatureRemoval;
 mod dense_ground;
 mod dense_step_teleport;
 mod effects;
+pub mod elemental_gate;
 mod endurance;
 pub use endurance::{BEAT_SECONDS, Endurance, EnduranceArea, EnduranceMessage};
 #[cfg(test)]
