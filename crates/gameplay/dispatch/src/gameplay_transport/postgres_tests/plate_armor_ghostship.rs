@@ -112,7 +112,7 @@ fn scenario(ghostship: bool) -> TestResult {
             2,
         )?;
         deps.combat_room = Some(room);
-        let premium = super::qengine_endgame_stories_fixtures::current_premium(&h).await?;
+        let premium = super::plate_armor_fixtures::current_premium(&h).await?;
         let mut owner = deps.owner(&h, &authority);
         owner.active_generation = Some(active);
         owner.movement_cells = (&cells).into();
@@ -375,7 +375,7 @@ async fn reach_coffin(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     deps: &Dependencies,
 ) -> TestResult {
-    use super::quest_world_callbacks_fixtures::wire;
+    use super::quest_command_wire_fixtures::wire;
     use StepDirection::{East, North, South, West};
 
     let mut admitted = deps.admitted;

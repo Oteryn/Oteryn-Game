@@ -182,24 +182,7 @@ fn scenario() -> TestResult {
         )?;
         deps.combat_room = Some(room);
 
-        use crate::gameplay_transport::spell_premium_coordinator::{
-            SpellPremiumCoordinator, purchase_fixture,
-        };
-        let (consumer, clock, activation, _) = purchase_fixture::current(id(40));
-        h.root
-            .latch_premium_activation(
-                &activation.activation_id,
-                activation.switch_over_us,
-                activation.switch_over_us + 60_000_000,
-            )
-            .await
-            .map_err(debug)?;
-        let premium = SpellPremiumCoordinator::new(
-            consumer,
-            Some(clock),
-            Some(activation),
-            Some(h.root.clone()),
-        );
+        let premium = super::plate_armor_fixtures::current_premium(&h).await?;
         let mut owner = deps.owner(&h, &authority);
         owner.active_generation = Some(active);
         owner.movement_cells = (&cells).into();
