@@ -40,7 +40,7 @@ type Held<'w, 's> = Query<'w, 's, (), (With<Action>, With<bevy::ui::Pressed>)>;
 #[derive(Resource, Default)]
 pub(in crate::bevy_shell) struct Dock {
     generation: Option<u64>,
-    minimised: bool,
+    pub(super) minimised: bool,
     level_only: bool,
     index: usize,
     search: String,

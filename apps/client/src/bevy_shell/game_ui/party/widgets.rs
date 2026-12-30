@@ -8,6 +8,8 @@ use oteryn_client_ui::social_channel::{
     channel_text, party_member_on_other_channel, party_member_text,
 };
 use std::borrow::Cow;
+/// The most height a list takes before it scrolls.
+pub(super) const ROWS: f32 = 180.;
 // The reused control entities join the widget inputs; bundling them would add a type for one call.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn build(
@@ -17,6 +19,7 @@ pub(super) fn build(
     (generation, serial): (u64, u64),
     panel: &PartyPanel,
     outgoing: &[(EntityRef, String)],
+    member_rows: f32,
     portraits: &std::collections::BTreeMap<EntityRef, Handle<Image>>,
     kept: &mut Vec<(Kind, Entity)>,
 ) -> Entity {
@@ -25,7 +28,9 @@ pub(super) fn build(
         .spawn((
             Name::new("party.sidebar"),
             TabGroup::new(4),
-            source::frame(skin.frame.clone(), [2., 17., 2., 2.]),
+            // The window picture has a bevel of four pixels. With less, the rest of it is part of
+            // the tiled middle and comes back as lines across the content.
+            source::frame(skin.frame.clone(), [4., 17., 4., 4.]),
             Node {
                 width: px(176.),
                 flex_shrink: 0.,
@@ -104,7 +109,7 @@ pub(super) fn build(
         );
         combat::controls(commands, skin, kept, root, generation, serial, panel);
         label(commands, skin, root, tr!("Members"));
-        let members = list(commands, root, 0);
+        let members = list(commands, root, 0, member_rows);
         let rows = panel.list_rows();
         let entries = rows
             .iter()
@@ -238,7 +243,7 @@ pub(super) fn build(
         }
         if !state.invitations.is_empty() {
             label(commands, skin, root, tr!("Invitations"));
-            let invitations = list(commands, root, 1);
+            let invitations = list(commands, root, 1, ROWS);
             for invitation in &state.invitations {
                 let entry = button(
                     commands,
@@ -261,7 +266,7 @@ pub(super) fn build(
         }
         if !outgoing.is_empty() {
             label(commands, skin, root, tr!("Outgoing invitations"));
-            let invitations = list(commands, root, 2);
+            let invitations = list(commands, root, 2, ROWS);
             for (entity, name) in outgoing {
                 let entry = row(commands, invitations);
                 label(commands, skin, entry, name);
@@ -386,14 +391,14 @@ pub(super) fn row(commands: &mut Commands, parent: Entity) -> Entity {
     commands.entity(parent).add_child(entity);
     entity
 }
-fn list(commands: &mut Commands, parent: Entity, role: u32) -> Entity {
+fn list(commands: &mut Commands, parent: Entity, role: u32, rows: f32) -> Entity {
     let entity = commands
         .spawn((
             ScrollArea,
             crate::bevy_shell::game_ui::install::RememberScroll("party", role),
             Node {
                 width: percent(100.),
-                max_height: px(180.),
+                max_height: px(rows),
                 min_height: px(0.),
                 flex_direction: FlexDirection::Column,
                 overflow: Overflow::scroll_y(),

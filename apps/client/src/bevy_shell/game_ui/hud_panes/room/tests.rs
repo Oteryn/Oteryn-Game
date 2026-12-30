@@ -13,7 +13,30 @@ fn item(widget: Option<Widget>, height: f32, low: f32) -> Item {
         minimised: false,
         height,
         rows: Some((Entity::PLACEHOLDER, height - 20., low)),
+        folded: widget.map(|_| MINIMISED),
+        close: None,
     }
+}
+
+#[test]
+fn a_tracker_that_cannot_be_minimised_is_closed_last() {
+    let tracker = |close| Item {
+        rows: None,
+        close,
+        ..item(None, 200., 0.)
+    };
+    let items = [
+        item(Some(Widget::BattleList), 170., 80.),
+        tracker(Some(Entity::PLACEHOLDER)),
+        tracker(None),
+    ];
+    assert_eq!(plan(&items, 2, 420.), Some(vec![Change::Minimise(0)]));
+    assert_eq!(
+        plan(&items, 2, 230.),
+        Some(vec![Change::Minimise(0), Change::Close(1)])
+    );
+    // The new window itself never goes.
+    assert_eq!(plan(&items, 1, 230.), None);
 }
 
 #[test]
@@ -39,6 +62,37 @@ fn the_new_window_gives_way_first_then_the_lowest_ones() {
         ])
     );
     assert_eq!(plan(&items, 2, 90.), None);
+}
+
+#[test]
+fn a_tracker_built_again_is_not_a_window_that_the_player_opened() {
+    let mut world = World::new();
+    let [old, new, other] = std::array::from_fn(|_| world.spawn_empty().id());
+    let shown = |entity| {
+        let place = Place {
+            dock: Dock::Right,
+            minimised: false,
+            height: 100.,
+            framed: false,
+        };
+        HashMap::from_iter([(entity, place)])
+    };
+    // The new one has its height at once, or one frame after the old one is gone.
+    for gap in [false, true] {
+        let mut watch = Watch {
+            seen: shown(old),
+            ..default()
+        };
+        if gap {
+            assert_eq!(watch.changed(&HashMap::default()), (None, None));
+            watch.seen = HashMap::default();
+        }
+        assert_eq!(watch.changed(&shown(new)), (None, Some(new)), "{gap}");
+        watch.seen = shown(new);
+        assert_eq!(watch.changed(&shown(new)), (None, None));
+        watch.seen = HashMap::default();
+        assert_eq!(watch.changed(&shown(other)), (Some(other), None));
+    }
 }
 
 fn button(app: &mut App, id: &str) -> Option<Entity> {
@@ -181,6 +235,169 @@ fn a_window_goes_to_the_second_sidebar_while_that_has_room() -> TestResult {
                 assert_eq!((entry.minimised, entry.height), (minimised, height));
             }
         }
+        Ok(())
+    })
+}
+
+/// The windows on show in the right sidebar and the place of that column, in window pixels.
+fn docked(client: &Client) -> TestResult<(Rect, f32, Vec<(Entity, Rect)>)> {
+    let world = client.app.world();
+    let rect = |entity: Entity| -> Option<Rect> {
+        let node = world.get::<ComputedNode>(entity)?;
+        let at = world.get::<UiGlobalTransform>(entity)?;
+        Some(Rect::from_center_size(at.translation, node.size()))
+    };
+    let pane = world.resource::<Sidebar>().right_widgets;
+    let analysers = world.resource::<GameRegions>().analyzers;
+    let mut windows = Vec::new();
+    for child in world.get::<Children>(pane).ok_or("no windows")?.iter() {
+        if child == analysers {
+            if let Some(reports) = world.get::<Children>(child) {
+                windows.extend(reports.iter());
+            }
+        } else if world.get::<FillPane>(child).is_none() {
+            windows.push(child);
+        }
+    }
+    let windows = windows
+        .into_iter()
+        .filter_map(|entity| Some((entity, rect(entity)?)))
+        .filter(|(_, place)| place.height() > 0.)
+        .collect();
+    let node = world.get::<ComputedNode>(pane).ok_or("no column")?;
+    let hidden = (node.content_size().y - node.size().y).max(0.);
+    Ok((rect(pane).ok_or("no column")?, hidden, windows))
+}
+
+type Open = fn(&mut Client) -> TestResult;
+
+/// Runs the frames in which the column makes room.
+fn settle(client: &mut Client) {
+    for _ in 0..30 {
+        client.app.update();
+    }
+}
+
+/// The party as the server answers: eight members.
+fn party_answer(client: &Client) -> TestResult {
+    use oteryn_client_runtime::party::{PartyResponse, party};
+    let members = (1..=8)
+        .map(|handle| party::PartyEntry {
+            channel: None,
+            handle,
+            name: format!("Member {handle}"),
+            leader: handle == 1,
+            expires_at: 0,
+            list: vec![],
+            party_spell_remaining_ms: None,
+        })
+        .collect();
+    let view = party::PartyResult {
+        disposition: party::PartyDisposition::Ok,
+        shared_xp_enabled: false,
+        members,
+        invitations: vec![],
+    };
+    client.outbox.bevy_party_response(&PartyResponse {
+        status: oteryn_session::CommandStatus::Accepted,
+        operation: party::encode_party_result(&party::PartyResult::refused(
+            party::PartyDisposition::Ok,
+        ))
+        .map_err(|_| "operation")?,
+        view: Some(party::encode_party_result(&view).map_err(|_| "view")?),
+    });
+    Ok(())
+}
+
+#[test]
+fn every_window_opened_into_a_full_column_shows_its_header() -> TestResult {
+    scenario(|| {
+        let mut client = Client::new([1444, 1328], |_, outbox| {
+            outbox.bevy_party_selected(true, true, "Member 1");
+            Ok(())
+        })?;
+        settle(&mut client);
+        let steps: [(&str, Open); 4] = [
+            ("the spell list", |client| {
+                client.app.world_mut().resource_scope(
+                    |world, mut dock: Mut<crate::bevy_shell::game_ui::spell_dock::Dock>| {
+                        dock.toggle(world.non_send::<HostOwner>());
+                    },
+                );
+                Ok(())
+            }),
+            ("the analytics selector", |client| {
+                client
+                    .app
+                    .world_mut()
+                    .resource_mut::<SidebarWidgets>()
+                    .set_open(Widget::AnalyticsSelector, true);
+                Ok(())
+            }),
+            ("the party", |client| {
+                client.link()?.open_party();
+                Ok(())
+            }),
+            ("the task tracker", |client| {
+                let mut owner = client.app.world_mut().non_send_mut::<HostOwner>();
+                owner.task_tracker = Some(owner.generation());
+                Ok(())
+            }),
+        ];
+        for (what, open) in steps {
+            let (_, _, before) = docked(&client)?;
+            open(&mut client)?;
+            settle(&mut client);
+            if what == "the party" {
+                // The members come long after the window.
+                party_answer(&client)?;
+                settle(&mut client);
+            }
+            let (column, hidden, after) = docked(&client)?;
+            let opened: Vec<_> = after
+                .iter()
+                .filter(|(entity, _)| !before.iter().any(|(old, _)| old == entity))
+                .collect();
+            assert_eq!(opened.len(), 1, "{what} is open");
+            for (_, place) in opened {
+                assert!(
+                    place.min.y >= column.min.y - 1. && place.min.y + HEADER <= column.max.y + 1.,
+                    "the header of {what} {place:?} in the column {column:?}"
+                );
+            }
+            // A full column makes room, so it neither scrolls nor cuts a window off.
+            assert!(hidden <= 2., "{what}: {hidden} px do not fit");
+            for (entity, place) in &after {
+                assert!(
+                    place.min.y >= column.min.y - 1. && place.min.y + HEADER <= column.max.y + 1.,
+                    "{what}: {entity} {place:?} in the column {column:?}"
+                );
+            }
+        }
+        let layout = client.app.world().resource::<SidebarWidgets>();
+        assert!(
+            layout.entries.iter().any(|entry| entry.minimised),
+            "the windows need more room than the column has"
+        );
+        Ok(())
+    })
+}
+
+#[test]
+fn a_column_that_fits_again_forgets_how_far_it_was_scrolled() -> TestResult {
+    scenario(|| {
+        let mut client = Client::new([1444, 1328], |_, _| Ok(()))?;
+        settle(&mut client);
+        let pane = client.app.world().resource::<Sidebar>().right_widgets;
+        client
+            .app
+            .world_mut()
+            .get_mut::<ScrollPosition>(pane)
+            .ok_or("the column does not scroll")?
+            .y = 300.;
+        settle(&mut client);
+        let place = client.app.world().get::<ScrollPosition>(pane);
+        assert_eq!(place.map(|place| place.y), Some(0.));
         Ok(())
     })
 }

@@ -4,6 +4,7 @@ use super::{
         owner::{HostOwner, Phase},
         ui::Skins,
     },
+    hud_panes::room::RowCap,
     modal::ModalGuard,
 };
 use crate::play::feature_0042_party::view::PartyViewAction;
@@ -17,6 +18,8 @@ use oteryn_client_ui::party::{Intent, PartyPanel};
 use oteryn_client_ui_bevy as source;
 use oteryn_session::EntityRef;
 mod combat;
+#[cfg(test)]
+mod frame_tests;
 #[cfg(test)]
 mod player_click_tests;
 mod rename;
@@ -139,7 +142,10 @@ fn project(
     mut commands: Commands,
     owner: NonSend<HostOwner>,
     skins: Res<Skins>,
-    (docks, controls): (Query<Entity, With<PartyDock>>, Query<(Entity, &Control)>),
+    (docks, controls): (
+        Query<(Entity, Option<&RowCap>), With<PartyDock>>,
+        Query<(Entity, &Control)>,
+    ),
     mut state: ResMut<State>,
     mut focus: ResMut<bevy::input_focus::InputFocus>,
     (time, mut artwork, mut images): (Res<Time>, ResMut<combat::Artwork>, ResMut<Assets<Image>>),
@@ -215,7 +221,11 @@ fn project(
     state.serial = state.serial.saturating_add(1);
     state.snapshot = panel;
     state.outgoing = outgoing;
-    let (Some(panel), Ok(dock)) = (&state.snapshot, docks.single()) else {
+    let (Some(panel), Ok((dock, cap))) = (&state.snapshot, docks.single()) else {
+        // The limit of a full sidebar ends with the window.
+        for (dock, _) in &docks {
+            commands.entity(dock).try_remove::<RowCap>();
+        }
         for (_, entity) in kept {
             commands.entity(entity).despawn();
         }
@@ -229,6 +239,7 @@ fn project(
         (owner.generation(), state.serial),
         panel,
         &state.outgoing,
+        cap.map_or(widgets::ROWS, |cap| cap.0),
         &portraits,
         &mut kept,
     );
