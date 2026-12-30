@@ -194,8 +194,8 @@ fn proficiency_weapon_list() -> Result {
     }
     let shown = bars(&mut app);
     // One bar for each level, in percent, and one for the way to mastery.
-    assert_eq!(shown.len(), 8);
-    for bar in [(100, 100), (50, 100), (0, 100), (150, 400)] {
+    assert_eq!(shown.len(), 3);
+    for bar in [(100, 100), (50, 100), (150, 400)] {
         assert!(shown.contains(&bar), "{bar:?} in {shown:?}");
     }
     click(&mut app, |kind| matches!(kind, Kind::Weapon(1)))?;

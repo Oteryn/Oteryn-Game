@@ -69,15 +69,16 @@ fn the_folder_dresses_the_perks_the_stars_and_the_banner() -> Result {
         // Life leech and the critical hit chance of fire, twice as large as they are.
         (320., 32., px(64.)),
         (32., 32., px(64.)),
-        // The edge of the picked perk, a lock, a star of a level, the banner and a tiny star.
+        // The edge of the picked perk, a lock and a star of a level, the banner and a tiny star.
         (0., 38., px(76.)),
-        (0., 9., px(18.)),
         (0., 9., px(9.)),
         (0., 190., px(190.)),
         (0., 5., px(5.)),
     ] {
         assert!(shown.contains(&cell), "{cell:?} of {shown:?}");
     }
+    // The lock stands in the lower field alone, not on the perks of the level.
+    assert!(!shown.contains(&(0., 9., px(18.))));
     assert!(!drawn(&mut app, "HP") && !drawn(&mut app, "CRT"));
     // A perk without a certain picture and one whose strip is absent keep their letters.
     assert!(drawn(&mut app, "RNG") && drawn(&mut app, "SKL"));

@@ -4,6 +4,7 @@ use crate::bevy_shell::{
     click_harness::{SIZES, TestResult, scenario},
     game_ui::live_client_tests::batch17_script::{Answer, Played, fault},
 };
+use bevy::prelude::*;
 use oteryn_client_runtime::{
     cyclopedia_character::{GeneralStats, TabExtension, TabView},
     weapon_proficiency::{
@@ -217,6 +218,14 @@ fn each_weapon_filter_lists_the_weapons_the_server_describes_and_can_be_undone()
             lists(&mut played, &[AXE])?;
             // The axe is not for a druid.
             played.reads("Perks are inactive because you don't meet the requirements")?;
+            let world = played.client.app.world_mut();
+            let white = world
+                .query_filtered::<(&Text, &TextColor), With<bevy::ui::widget::TextShadow>>()
+                .iter(world)
+                .any(|(text, color)| {
+                    text.0.starts_with("Perks are inactive") && color.0 == Color::WHITE
+                });
+            assert!(white, "the warning is white with a dark shade");
 
             let steps: [(&str, &[&str]); 6] = [
                 ("Weapons: Clubs", &[]),

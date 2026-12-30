@@ -5,7 +5,7 @@ use super::{
     window_clicks::{tap, weapon},
 };
 use crate::bevy_shell::{
-    click_harness::{SIZES, TestResult, scenario},
+    click_harness::{SIZES, TestResult, options_page::named, scenario},
     game_ui::live_client_tests::batch17_script::{Answer, Played, fault, visible_texts},
 };
 use oteryn_client_runtime::{
@@ -257,6 +257,14 @@ fn the_second_slot_of_the_chosen_weapon_is_shaped_and_cleared_only_after_confirm
             })?;
             played.open("proficiency")?;
             weapon(&mut played, "Frost Axe")?;
+            // The page buttons stand between the weapon and the filters.
+            let mut part = |name: &str| {
+                let shown = played.client.shown(name, |app| named(app, name))?;
+                Ok::<_, Box<dyn std::error::Error>>(shown.1)
+            };
+            let (item, pages) = (part("proficiency.item")?, part("proficiency.pages")?);
+            assert_eq!(pages.size(), bevy::math::Vec2::new(202., 25.));
+            assert_eq!(pages.min - item.min, bevy::math::Vec2::new(0., 163.));
             tap(&mut played, Kind::Page(Page::Shaping))?;
             tap(&mut played, Kind::Slot(2))?;
             second(&mut played, 30, &["Empty"])?;

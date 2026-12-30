@@ -34,6 +34,24 @@ fn the_proficiency_window_has_the_places_of_the_original() -> TestResult {
                     "{name}"
                 );
             }
+            // Right of the two levels each of the three fields is one undivided part.
+            let world = client.app.world_mut();
+            let rest: Vec<Entity> = world
+                .query::<(Entity, &Name)>()
+                .iter(world)
+                .filter_map(|(entity, name)| {
+                    (name.as_str() == "proficiency.rest").then_some(entity)
+                })
+                .collect();
+            assert_eq!(rest.len(), 3);
+            for part in rest {
+                let part = place(client.app.world(), part).ok_or("its place")?;
+                assert!(
+                    (part.width() - 540.).abs() <= 1.
+                        && (part.max.x - outer.min.x - 984.).abs() <= 1.,
+                    "{part:?}"
+                );
+            }
             // Two perks stand in the upper and the lower half, a lone one in the middle.
             for (perk, middle) in [
                 (Kind::Perk(0, 0), 89.),

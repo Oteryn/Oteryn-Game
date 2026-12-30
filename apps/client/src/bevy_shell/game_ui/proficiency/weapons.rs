@@ -37,6 +37,8 @@ struct Look {
 }
 pub(super) struct Left {
     item: Region<Option<Item>>,
+    /// The row of page buttons under the weapon.
+    pub pages: Entity,
     toggles: [Entity; 4],
     pub list: Entity,
     shown: Vec<Look>,
@@ -74,6 +76,22 @@ pub(super) fn build(
     commands
         .entity(item)
         .try_insert(Name::new("proficiency.item"));
+    let pages = group(
+        commands,
+        parent,
+        Node {
+            display: Display::None,
+            width: percent(100.),
+            height: px(25.),
+            margin: UiRect::bottom(px(5.)),
+            flex_shrink: 0.,
+            column_gap: px(5.),
+            ..default()
+        },
+    );
+    commands
+        .entity(pages)
+        .try_insert(Name::new("proficiency.pages"));
     let row = |commands: &mut Commands| {
         group(
             commands,
@@ -143,6 +161,7 @@ pub(super) fn build(
     commands.entity(list).observe(fill).observe(choose);
     Left {
         item: Region::new(item),
+        pages,
         toggles,
         list,
         shown: Vec::new(),

@@ -233,14 +233,7 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins, filters: &filters::F
     ] {
         commands.entity(part).try_insert(Name::new(name));
     }
-    let pages = group(
-        commands,
-        footer,
-        Node {
-            column_gap: px(5.),
-            ..default()
-        },
-    );
+    let pages = left.pages;
     let refresh = button(
         commands,
         skins,
@@ -327,9 +320,23 @@ impl Window {
         let row = self.pages.entity;
         let pages = panel.state_selected.then_some(state.page);
         self.pages.show(commands, pages, |commands, pages| {
+            let display = if pages.is_some() {
+                Display::Flex
+            } else {
+                Display::None
+            };
+            commands
+                .entity(row)
+                .entry::<Node>()
+                .and_modify(move |mut node| node.display = display);
             let Some(open) = pages else { return };
+            let width = (LEFT - 5.) / 2.;
             for (page, caption) in [(Page::Perks, tr!("Perks")), (Page::Shaping, tr!("Shaping"))] {
-                let tab = button(commands, skins, row, Kind::Page(page), caption, 60., true);
+                let tab = button(commands, skins, row, Kind::Page(page), caption, width, true);
+                commands
+                    .entity(tab)
+                    .entry::<Node>()
+                    .and_modify(|mut node| node.height = px(25.));
                 press(commands, tab, page == *open);
             }
         });

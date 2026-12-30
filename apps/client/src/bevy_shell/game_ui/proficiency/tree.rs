@@ -88,7 +88,7 @@ pub(super) fn build(commands: &mut Commands, skins: &Skins, parent: Entity) -> T
     };
     let fills = layer(commands, percent(100.));
     let perks = layer(commands, percent(100.));
-    let warning = layer(commands, px(17.));
+    let warning = layer(commands, px(19.));
     commands
         .entity(area)
         .try_insert(Name::new("proficiency.perks"));
@@ -150,7 +150,12 @@ impl Tree {
         let entry = draw.panel.weapon_entry();
         let progress = entry.map(|entry| Progress {
             experience: entry.experience,
-            goals: entry.thresholds.iter().copied().take(LEVELS).collect(),
+            goals: entry
+                .thresholds
+                .iter()
+                .copied()
+                .take(entry.levels.len().min(LEVELS))
+                .collect(),
             mastery: mastery_target(entry),
             mastered: mastered(entry),
         });
@@ -167,8 +172,7 @@ impl Tree {
         });
         let place = self.fills.entity;
         self.fills.show(commands, fills, |commands, fills| {
-            for index in 0..LEVELS {
-                let share = fills.get(index).copied().unwrap_or_default();
+            for share in fills {
                 let column = commands
                     .spawn((
                         Node {
@@ -184,7 +188,7 @@ impl Tree {
                     .id();
                 commands.spawn((
                     Node {
-                        width: percent(share as f32),
+                        width: percent(*share as f32),
                         height: percent(100.),
                         ..default()
                     },
@@ -192,6 +196,7 @@ impl Tree {
                     ChildOf(column),
                 ));
             }
+            rest(commands, place, UiRect::ZERO);
         });
         let place = self.perks.entity;
         let next = entry.map(levels).unwrap_or_default();
@@ -203,8 +208,15 @@ impl Tree {
         let place = self.details.entity;
         let next = entry.map(levels).unwrap_or_default();
         self.details.show(commands, next, |commands, levels| {
-            for index in 0..LEVELS {
-                detail(commands, skins, place, index, levels.get(index));
+            for (index, level) in levels.iter().enumerate() {
+                detail(commands, skins, place, index, level);
+            }
+            if levels.len() < LEVELS {
+                let mut border = px(1.).all();
+                if !levels.is_empty() {
+                    border.left = px(0.);
+                }
+                rest(commands, place, border);
             }
         });
         let place = self.warning.entity;
@@ -215,6 +227,23 @@ impl Tree {
             }
         });
     }
+}
+
+/// The undivided field right of the last level of a weapon with fewer levels than columns.
+fn rest(commands: &mut Commands, parent: Entity, border: UiRect) {
+    commands.spawn((
+        Name::new("proficiency.rest"),
+        Node {
+            flex_grow: 1.,
+            flex_basis: px(0.),
+            height: percent(100.),
+            border,
+            ..default()
+        },
+        BackgroundColor(GROUND),
+        BorderColor::all(EDGE),
+        ChildOf(parent),
+    ));
 }
 
 fn bars(commands: &mut Commands, skins: &Skins, parent: Entity, progress: &Progress) {
@@ -270,6 +299,9 @@ fn bars(commands: &mut Commands, skins: &Skins, parent: Entity, progress: &Progr
             bar,
             format!("{} / {}", grouped(progress.experience), grouped(*goal)),
         );
+    }
+    if progress.goals.len() < LEVELS {
+        rest(commands, row, px(1.).all());
     }
     let total = (progress.experience.into(), progress.mastery.into());
     let bar = parts::progress(commands, skins, parent, total, "", BAR);
@@ -361,12 +393,6 @@ fn column(commands: &mut Commands, skins: &Skins, parent: Entity, level: usize, 
             node.left = px(-edge);
             node.top = px(-edge);
         });
-        if !data.unlocked {
-            let built_in = lock(commands, icon);
-            place(commands, built_in, |node| node.bottom = px(2.));
-            let drawn = parts::local_over(commands, icon, built_in, art::LOCK, 28., Color::WHITE);
-            place(commands, drawn, move |node| node.bottom = px(-8. - edge));
-        }
     }
 }
 
@@ -418,13 +444,7 @@ fn lock(commands: &mut Commands, parent: Entity) -> Entity {
     lock
 }
 
-fn detail(
-    commands: &mut Commands,
-    skins: &Skins,
-    parent: Entity,
-    index: usize,
-    level: Option<&Level>,
-) {
+fn detail(commands: &mut Commands, skins: &Skins, parent: Entity, index: usize, level: &Level) {
     // One line parts two columns.
     let mut border = px(1.).all();
     if index > 0 {
@@ -447,7 +467,6 @@ fn detail(
             ChildOf(parent),
         ))
         .id();
-    let Some(level) = level else { return };
     if !level.unlocked {
         let built_in = lock(commands, panel);
         parts::local_over(commands, panel, built_in, art::LOCK, 14., Color::WHITE);
@@ -474,11 +493,17 @@ fn warning(commands: &mut Commands, skins: &Skins, parent: Entity) {
             ChildOf(parent),
         ))
         .id();
-    label(
+    let text = label(
         commands,
         skins,
         strip,
         tr!("Perks are inactive because you don't meet the requirements to use this weapon."),
-        Some(Color::BLACK),
+        Some(Color::WHITE),
     );
+    commands
+        .entity(text)
+        .try_insert(bevy::ui::widget::TextShadow {
+            offset: Vec2::splat(1.),
+            color: Color::BLACK,
+        });
 }
