@@ -30,7 +30,7 @@ pub(super) async fn credit(
         crate::durability::account_achievement::grant_missing(
             tx,
             fence.character_id,
-            &[VINTAGE.participation_achievement],
+            &[VINTAGE.participation_achievement.as_str()],
             "oteryn:quest-world-reward",
             &occurrence,
         )
