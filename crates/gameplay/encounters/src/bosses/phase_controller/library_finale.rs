@@ -1,8 +1,16 @@
 //! Ordered Library breaches. Room admission and settlement use the shared phase owner.
 mod breaches;
+mod charging;
 type Key = &'static str;
 oteryn_gameplay_world::map::content_constants! {
     "../../../../../../content/encounters/bosses/library-finale.json",
+    reflective: Key,
+    charging: Key,
+    defeat: [Key;3],
+    death_range: u32,
+    death_damage:[u32;2],
+    reflection:u32,
+    source: Key,
     scourge: Key,
     raid_delay_us: u64,
     breach_delay_us: u64,
@@ -107,6 +115,8 @@ impl ScourgeForm {
 
 #[derive(Debug)]
 pub(super) struct Finale {
+    pub(super) victory: Option<oteryn_gameplay_entities::CreatureDeathOccurrenceKey>,
+    hits: Vec<super::secret_library::ChargeHit>,
     messages: Vec<Key>,
     gate: u64,
     raid_at: Option<u64>,
@@ -139,6 +149,8 @@ impl Finale {
         Ok((
             phase,
             Self {
+                victory: None,
+                hits: Vec::new(),
                 messages: Vec::new(),
                 gate: 0,
                 raid_at: Some(admitted_at.saturating_add(RAID_DELAY_US)),
@@ -147,6 +159,13 @@ impl Finale {
                 scourge_form: None,
             },
         ))
+    }
+
+    pub(super) fn source(
+        &self,
+        death: oteryn_gameplay_entities::CreatureDeathOccurrenceKey,
+    ) -> Option<Key> {
+        (self.victory == Some(death)).then_some(FACTS.source)
     }
 
     pub(super) fn terminal(phase: &NativePhaseOwner, actor: ExactActorRef) -> bool {
@@ -158,32 +177,11 @@ impl Finale {
         phase: &mut NativePhaseOwner,
         runtime: &mut ChannelRuntimeV1,
         now: u64,
+        draw: impl FnMut(u32) -> u32,
         map_admits: impl Fn(&ChannelRuntimeV1, MovementLocalPosition) -> bool,
     ) -> Result<(), CarrierError> {
         if let Some(scourge) = phase.actors[5] {
-            let (form, until) = *self.scourge_form.get_or_insert((
-                ScourgeForm::Vulnerable,
-                now.saturating_add(super::secret_library::LIBRARY.vulnerable_us),
-            ));
-            if now >= until {
-                let (next, duration) = form.next();
-                let floor = if matches!(next, ScourgeForm::Charging) {
-                    Some(runtime.companion_policy(SCOURGE)?.maximum_health)
-                } else {
-                    None
-                };
-                runtime.set_encounter_damage_floor(scourge, floor)?;
-                runtime.set_encounter_reflection(
-                    scourge,
-                    if matches!(next, ScourgeForm::Reflective) {
-                        100
-                    } else {
-                        0
-                    },
-                )?;
-                self.scourge_form = Some((next, now.saturating_add(duration)));
-            }
-            return Ok(());
+            return self.change_form(phase, runtime, scourge, now, draw);
         }
         let gate = phase.progress.dead();
         if gate != self.gate && !FACTS.partial_gates.contains(&gate) {

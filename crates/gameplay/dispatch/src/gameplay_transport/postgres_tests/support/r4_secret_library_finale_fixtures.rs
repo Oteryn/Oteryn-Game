@@ -31,6 +31,7 @@ async fn actors(
 pub(super) async fn breaches(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     a: &AdmittedSession,
+    h: &super::fixture::Harness,
 ) -> TestResult {
     let mut now = owner.owner_now().get() + 30_000_000;
     assert!(
@@ -79,5 +80,77 @@ pub(super) async fn breaches(
             );
         }
     }
+    let awards = "SELECT count(*) FROM game_account_achievements WHERE achievement_key='oteryn:achievement/library_liberator'";
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>(awards)
+            .fetch_one(&h.pool)
+            .await?,
+        0
+    );
+    now += 60_000_000;
+    assert!(
+        tick(owner, now)
+            .await
+            .iter()
+            .any(|line| line.starts_with("The Leader"))
+    );
+    let key = "oteryn:creature.the_scourge_of_oblivion";
+    let [target]: [_; 1] = actors(owner, key)
+        .await?
+        .try_into()
+        .map_err(|_| "expected one leader")?;
+    assert!(tick(owner, now).await.is_empty());
+    now += 20_000_000;
+    assert!(
+        tick(owner, now)
+            .await
+            .iter()
+            .any(|line| line.contains("reflective shields"))
+    );
+    now += 8_000_000;
+    assert!(
+        tick(owner, now)
+            .await
+            .iter()
+            .any(|line| line.contains("devastating attack"))
+    );
+    now += 8_000_000;
+    for (at, expected) in [(now - 1, 0), (now, 1), (now, 0)] {
+        tick(owner, at).await;
+        let states = owner.states.spell_states.lock().await;
+        let mut active = states
+            .encounter_phases
+            .active
+            .lock()
+            .map_err(|_| "phase lock")?;
+        let mut hits = Vec::new();
+        for phase in active.iter_mut() {
+            if let oteryn_gameplay_dispatch_core::gameplay_transport::encounter_phases::Fight::SecretLibrary(fight)=&mut phase.fight{
+                hits.extend(fight.take_charge_hits());
+            }
+        }
+        assert_eq!(hits.len(), expected);
+        for hit in hits {
+            assert_eq!(hit.session, a.game_session_id);
+            assert!((8000..=11000).contains(&hit.amount));
+        }
+    }
+    super::cwarlock_fixtures::kill(owner, a, target, key, command).await?;
+    super::creature_death_fixtures::drain_deaths(owner, a, &[]).await?;
+    assert_eq!(
+        tick(owner, now + 1).await,
+        [
+            "NOOOO! WE HAVE BEEN FOOLED! THE ATTACK WAS A RUSE!",
+            "AMIDST THE DISTRACTION THE KNOWLEDGE ABOUT THE GODBREAKER HAS BEEN STOLEN!",
+            "COME TO ME! WE HAVE TO TALK!"
+        ]
+    );
+    assert!(tick(owner, now + 1).await.is_empty());
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>(awards)
+            .fetch_one(&h.pool)
+            .await?,
+        1
+    );
     Ok(())
 }

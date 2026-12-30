@@ -1,4 +1,5 @@
 {
+  "source": "oteryn:quest-callback/secret-library/finale",
   "scourge": "oteryn:creature.the_scourge_of_oblivion",
   "raid_delay_us": 30000000,
   "breach_delay_us": 60000000,
@@ -122,5 +123,18 @@
   "books": [
     "oteryn:creature.the_book_of_secrets",
     4
-  ]
+  ],
+  "reflective": "The Scourge of Oblivion activated its reflective shields!",
+  "charging": "The Scourge of Oblivion prepares a devastating attack!",
+  "defeat": [
+    "NOOOO! WE HAVE BEEN FOOLED! THE ATTACK WAS A RUSE!",
+    "AMIDST THE DISTRACTION THE KNOWLEDGE ABOUT THE GODBREAKER HAS BEEN STOLEN!",
+    "COME TO ME! WE HAVE TO TALK!"
+  ],
+  "death_range": 7,
+  "death_damage": [
+    8000,
+    11000
+  ],
+  "reflection": 100
 }

@@ -570,6 +570,9 @@ impl Registry {
         death: crate::foundation::CreatureDeathOccurrenceKey,
     ) -> Option<String> {
         self.active.lock().ok()?.iter().find_map(|phase| {
+            if let Fight::SecretLibrary(fight) = &phase.fight {
+                return fight.victory_source(runtime, death).map(str::to_owned);
+            }
             let Fight::RoomDeaths(fight) = &phase.fight else {
                 return None;
             };

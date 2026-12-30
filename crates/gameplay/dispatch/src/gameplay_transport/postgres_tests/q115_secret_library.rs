@@ -290,7 +290,7 @@ fn scenario(name: &'static str, check: Check) -> TestResult {
                     use_lever(&owner, &admitted, &placement, 0, 2).await,
                     UseDisposition::Committed
                 );
-                super::r4_secret_library_finale_fixtures::breaches(&owner, &admitted).await?;
+                super::r4_secret_library_finale_fixtures::breaches(&owner, &admitted, &h).await?;
                 drop(owner);
                 drop(authority);
                 drop(seal);
