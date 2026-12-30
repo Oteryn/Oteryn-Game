@@ -532,7 +532,16 @@ impl Journey<'_, '_, '_> {
                 }
             }
         }
-        self.walk(pos(32826, 32347, 9), 0).await?;
+        // The exit restores all 36 plates in one commit. A step whose commit runs past its
+        // deadline changes nothing, so the player steps on it again, as on the plates above.
+        let exit = pos(32826, 32347, 9);
+        for _ in 0..3 {
+            self.walk(exit, 0).await?;
+            if self.current().await? != local(exit) {
+                break;
+            }
+            self.walk(pos(32826, 32346, 9), 0).await?;
+        }
         self.arrived(pos(32766, 32275, 14)).await?;
         self.walk(pos(32765, 32275, 14), 0).await?;
         self.mission = 2;
