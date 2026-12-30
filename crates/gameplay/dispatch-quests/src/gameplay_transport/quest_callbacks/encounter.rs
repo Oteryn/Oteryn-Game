@@ -1689,6 +1689,17 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             {
                 return UseDisposition::Rejected;
             }
+            if callback.key == oteryn_gameplay_quests::quest::grave_danger::SCARLETT_LEVER
+                && !self.states.quest_sessions.lock().is_ok_and(|sessions| {
+                    sessions
+                        .get(&member_session)
+                        .and_then(|session| session.copy.as_ref())
+                        .and_then(|copy| copy.read_tracks(self.quest_catalogue.as_deref()?))
+                        .is_some_and(|tracks| oteryn_gameplay_quests::quest::grave_danger::cobra_access(&tracks))
+                })
+            {
+                return UseDisposition::Rejected;
+            }
             if encounter.phase
                 == Some(oteryn_gameplay_quests::quest::world_callbacks::EncounterPhase::KingZelos)
                 && !self.zelos_eligible(member_session)
@@ -2539,7 +2550,10 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 .get(&session)
                 .and_then(|entry| entry.copy.as_ref())
                 .and_then(|copy| copy.read_tracks(catalogue))
-                .is_some_and(|tracks| objective.active(&tracks))
+                .is_some_and(|tracks| {
+                    grave_danger::admitted(&tracks)
+                        || (tracks.get(grave_danger::DOOR) == Some(&1) && objective.active(&tracks))
+                })
         })
     }
 

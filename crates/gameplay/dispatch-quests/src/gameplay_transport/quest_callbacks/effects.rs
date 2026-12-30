@@ -219,6 +219,12 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         {
             return entered;
         }
+        if vortex {
+            crate::gameplay_transport::encounter_phases::health_limits::cleanse(
+                &mut runtime, &mut states, actor, session, self.owner_now().get() / 1000,
+            );
+            return entered;
+        }
         // The policy lookup awaited outside the owner. A lever/expiry may have
         // removed the pair while it was in flight; never teleport through that stale read.
         if !still_admitted() {
@@ -324,7 +330,9 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         let dynamic_to = portal.map(|portal| portal.destination);
         let zelos_legacy_exit = entered.position()
             == oteryn_gameplay_encounters::bosses::phase_controller::king_zelos::LEGACY_EXIT;
-        if !zelos_gate && !zelos_legacy_exit && portal.is_none() {
+        let vortex = entered.position()
+            == oteryn_gameplay_encounters::bosses::phase_controller::king_zelos::KING_POST;
+        if !vortex && !zelos_gate && !zelos_legacy_exit && portal.is_none() {
             return entered;
         }
         let optional_pvp = match self
@@ -359,6 +367,12 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             || !states.spell_idle(&runtime, actor, session)
             || !self.states.player_trades.physical(session, None)
         {
+            return entered;
+        }
+        if vortex {
+            crate::gameplay_transport::encounter_phases::health_limits::cleanse(
+                &mut runtime, &mut states, actor, session, self.owner_now().get() / 1000,
+            );
             return entered;
         }
         // The policy lookup awaited outside the owner. A lever/expiry may have

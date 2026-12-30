@@ -125,7 +125,7 @@ impl GuardianSpawn {
 
 impl DeathObjective {
     pub(crate) fn transition(&self) -> QuestTransition {
-        QuestTransition {
+        let mut transition = QuestTransition {
             key: self.key.clone(),
             quest: self.quest.clone(),
             completes: false,
@@ -154,7 +154,9 @@ impl DeathObjective {
             }))
             .chain(self.state_ops.iter().map(StateOperation::quest_effect))
             .collect(),
-        }
+        };
+        super::progress_thresholds::bind(&mut transition.effects);
+        transition
     }
 
     pub fn guardian_phase(&self) -> Option<GuardianPhase> {
@@ -222,6 +224,9 @@ struct Document {
 
 /// Static objective descriptions; independent from the native live actor budget.
 pub const MAX_OBJECTIVES: usize = 128;
+// Multiple descriptions may share one native creature. Keep the per-document
+// and live guardian bounds independent of the merged catalogue.
+const MAX_MERGED_OBJECTIVES: usize = 2 * MAX_OBJECTIVES;
 
 fn parse(text: &str) -> Result<Vec<DeathObjective>, String> {
     let document: Document = serde_json::from_str(text).map_err(|e| e.to_string())?;
@@ -280,6 +285,7 @@ pub fn load() -> Result<&'static [DeathObjective], String> {
         for source in [
             include_str!("../../../../../content/quests/authored-death-objectives.json"),
             include_str!("../../../../../content/quests/classic-death-objectives.json"),
+            include_str!("../../../../../content/quests/grave-danger-death-objectives.json"),
             include_str!("../../../../../content/quests/questpc7-death-objectives.json"),
             include_str!("../../../../../content/quests/wrath-payback-death-objectives.json"),
         ] {
@@ -308,7 +314,7 @@ pub fn load() -> Result<&'static [DeathObjective], String> {
                     *previous = objective;
                     continue;
                 }
-                if objectives.len() >= MAX_OBJECTIVES {
+                if objectives.len() >= MAX_MERGED_OBJECTIVES {
                     return Err("duplicate or oversized death objective catalogue".into());
                 }
                 objectives.push(objective);

@@ -8500,6 +8500,13 @@
           "minimum": -1,
           "maximum": -1,
           "set": 0
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_20/grave_danger/questline",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
         }
       ],
       "minimum_level": null,
@@ -8556,6 +8563,13 @@
           "minimum": 0,
           "maximum": 0,
           "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_20/grave_danger/questline",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
         }
       ],
       "minimum_level": null,
@@ -8612,6 +8626,13 @@
           "minimum": 1,
           "maximum": 1,
           "set": 2
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_20/grave_danger/questline",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
         }
       ],
       "minimum_level": null,
@@ -8668,6 +8689,13 @@
           "minimum": 2,
           "maximum": 2,
           "set": 3
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_20/grave_danger/questline",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
         }
       ],
       "minimum_level": null,
@@ -8724,6 +8752,13 @@
           "minimum": 3,
           "maximum": 3,
           "set": 4
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_20/grave_danger/questline",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
         }
       ],
       "minimum_level": null,
@@ -8780,6 +8815,13 @@
           "minimum": 4,
           "maximum": 4,
           "set": 5
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_20/grave_danger/questline",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
         }
       ],
       "minimum_level": null,
@@ -8836,6 +8878,13 @@
           "minimum": 5,
           "maximum": 5,
           "set": 6
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_20/grave_danger/questline",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
         }
       ],
       "minimum_level": null,
@@ -8892,6 +8941,13 @@
           "minimum": 6,
           "maximum": 6,
           "set": 7
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_20/grave_danger/questline",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
         }
       ],
       "minimum_level": null,
@@ -8948,6 +9004,13 @@
           "minimum": 7,
           "maximum": 7,
           "set": 8
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_20/grave_danger/questline",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
         }
       ],
       "minimum_level": null,
@@ -9004,6 +9067,13 @@
           "minimum": 8,
           "maximum": 8,
           "set": 9
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_20/grave_danger/questline",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
         }
       ],
       "minimum_level": null,
@@ -9060,6 +9130,13 @@
           "minimum": 9,
           "maximum": 9,
           "set": 10
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_20/grave_danger/questline",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
         }
       ],
       "minimum_level": null,
@@ -9116,6 +9193,13 @@
           "minimum": 10,
           "maximum": 10,
           "set": 11
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_20/grave_danger/questline",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
         }
       ],
       "minimum_level": null,
@@ -9155,8 +9239,8 @@
       "reversible": false,
       "passages": [],
       "teleport": {
-        "x": 33456,
-        "y": 31437,
+        "x": 33455,
+        "y": 31413,
         "floor": -13
       },
       "storage": [
@@ -9184,6 +9268,13 @@
           "minimum": -1,
           "maximum": -1,
           "set": 0
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_20/grave_danger/questline",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
         }
       ],
       "minimum_level": null,
@@ -9260,6 +9351,13 @@
           "minimum": -1,
           "maximum": -1,
           "set": 0
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_20/grave_danger/questline",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
         }
       ],
       "minimum_level": null,
@@ -9336,6 +9434,13 @@
           "minimum": -1,
           "maximum": -1,
           "set": 0
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_20/grave_danger/questline",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
         }
       ],
       "minimum_level": null,
@@ -9412,6 +9517,13 @@
           "minimum": -1,
           "maximum": -1,
           "set": 0
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_20/grave_danger/questline",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
         }
       ],
       "minimum_level": null,
@@ -9494,6 +9606,13 @@
           "minimum": -1,
           "maximum": -1,
           "set": 0
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_20/grave_danger/questline",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
         }
       ],
       "minimum_level": null,
@@ -9579,10 +9698,10 @@
           "set": 0
         },
         {
-          "track": "oteryn:quest-progress/crystalserver/quest/u12_20/grave_danger/bosses/king_zelos_door",
-          "minimum": -1,
-          "maximum": 1,
-          "set": 1
+          "track": "oteryn:quest-progress/quest/u12_20/grave_danger/questline",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 2
         }
       ],
       "minimum_level": null,
@@ -9601,7 +9720,8 @@
       "sources": [
         "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
         "content/world/placements/region-z13-x130-y122.b3:1:sha256:c4114f9f3e0ad968fee23d5c52176b3cb0ab04c85d0c7c81f45df506f4fb2d04",
-        "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5"
+        "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/grave_danger/grave_danger_access.lua"
       ]
     },
     {
@@ -10128,7 +10248,8 @@
         "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
         "content/world/placements/region-z06-x130-y127.b3:1:sha256:142b1af54e3bf9b22aca5afe41607c43b56b7fc46c34390437a773ee43934978",
         "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5",
-        "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/grave_danger/cobra_bastion/actions_scarlett.lua:1-101:sha256:7cf1f42e77e0f20423eae7cc8d898200cd7f739e6c4fa0bc57cad08398f9ac2c"
+        "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/grave_danger/cobra_bastion/actions_scarlett.lua:1-101:sha256:7cf1f42e77e0f20423eae7cc8d898200cd7f739e6c4fa0bc57cad08398f9ac2c",
+        "https://tibia.fandom.com/wiki/Grave_Danger_Quest/Spoiler#Scarlett_Etzel"
       ],
       "effects": {
         "encounter": {
@@ -10232,8 +10353,9 @@
                     "floor": -6
                   },
                   "armor_item": 31482,
-                  "armor_cooldown_ms": 20000,
-                  "window_ms": 2000,
+                  "armor_cooldown_ms": 30000,
+                  "lock_from_use": true,
+                  "window_ms": 8000,
                   "shuffle_after_ms": 10000,
                   "squares_min": {
                     "x": 33390,
@@ -10249,7 +10371,7 @@
                     31477
                   ],
                   "reduction_percent": 99,
-                  "lock_ms": 4000,
+                  "lock_ms": 8000,
                   "burst_health_percent": 25,
                   "blast_damage": 7500
                 }
@@ -11642,13 +11764,12 @@
         "premium": true,
         "completed_quests": []
       },
-      "success_message": "The twelve graves, Lich Knights, Zelos and Cobra threat are resolved.",
+      "success_message": null,
       "sources": [
         "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
         "content/world/placements/region-z06-x130-y127.b3:1:sha256:142b1af54e3bf9b22aca5afe41607c43b56b7fc46c34390437a773ee43934978",
         "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5"
       ],
-      "completes": true,
       "activation": {
         "track": "oteryn:quest-progress/questpc7/grave/programme",
         "minimum": 3,
@@ -11673,8 +11794,8 @@
       "reversible": false,
       "passages": [],
       "teleport": {
-        "x": 33456,
-        "y": 31437,
+        "x": 33455,
+        "y": 31413,
         "floor": -13
       },
       "storage": [
@@ -11701,6 +11822,13 @@
         },
         {
           "track": "oteryn:quest-progress/questpc7/grave/boss_0",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_20/grave_danger/questline",
           "minimum": 0,
           "maximum": 0,
           "set": 0,
@@ -11777,6 +11905,13 @@
           "minimum": -1,
           "maximum": -1,
           "set": 0
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_20/grave_danger/questline",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
         }
       ],
       "minimum_level": null,
@@ -11844,6 +11979,13 @@
         },
         {
           "track": "oteryn:quest-progress/questpc7/grave/boss_1",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_20/grave_danger/questline",
           "minimum": 0,
           "maximum": 0,
           "set": 0,
@@ -11920,6 +12062,13 @@
           "minimum": -1,
           "maximum": -1,
           "set": 0
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_20/grave_danger/questline",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
         }
       ],
       "minimum_level": null,
@@ -11987,6 +12136,13 @@
         },
         {
           "track": "oteryn:quest-progress/questpc7/grave/boss_2",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_20/grave_danger/questline",
           "minimum": 0,
           "maximum": 0,
           "set": 0,
@@ -12063,6 +12219,13 @@
           "minimum": -1,
           "maximum": -1,
           "set": 0
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_20/grave_danger/questline",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
         }
       ],
       "minimum_level": null,
@@ -12130,6 +12293,13 @@
         },
         {
           "track": "oteryn:quest-progress/questpc7/grave/boss_3",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_20/grave_danger/questline",
           "minimum": 0,
           "maximum": 0,
           "set": 0,
@@ -12212,6 +12382,13 @@
           "minimum": -1,
           "maximum": -1,
           "set": 0
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_20/grave_danger/questline",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
         }
       ],
       "minimum_level": null,
@@ -12290,6 +12467,13 @@
           "maximum": 1,
           "set": 0,
           "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_20/grave_danger/questline",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "read_only": true
         }
       ],
       "minimum_level": null,
@@ -12360,6 +12544,13 @@
         },
         {
           "track": "oteryn:quest-progress/questpc7/grave/boss_5",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "read_only": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_20/grave_danger/questline",
           "minimum": 0,
           "maximum": 0,
           "set": 0,
@@ -12445,10 +12636,10 @@
           "set": 0
         },
         {
-          "track": "oteryn:quest-progress/crystalserver/quest/u12_20/grave_danger/bosses/king_zelos_door",
-          "minimum": -1,
-          "maximum": 1,
-          "set": 1
+          "track": "oteryn:quest-progress/quest/u12_20/grave_danger/questline",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 2
         }
       ],
       "minimum_level": null,
@@ -12467,7 +12658,8 @@
       "sources": [
         "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
         "content/world/placements/region-z11-x129-y126.b3:1:sha256:25000632406f556ca125613aa69a3ed52a6ddca472e4874c2c4b6f1761dd5f94",
-        "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5"
+        "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/grave_danger/grave_danger_access.lua"
       ]
     },
     {

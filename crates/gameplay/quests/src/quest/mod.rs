@@ -106,6 +106,7 @@ pub mod npc_rules;
 pub mod pick_quest;
 pub mod planegazer_finale;
 pub mod podzilla;
+mod progress_thresholds;
 mod published_quest_pins;
 #[cfg(test)]
 mod quest_integrity_tests;

@@ -41,14 +41,15 @@ impl PlayerSpellState {
         let base_speed = crate::movement::speed::player_base_speed(level)?;
         // The current Wheel contribution stays projected over the new base until the Wheel
         // owner reconciles it.
-        let wheel_health = self.facts.max_health.saturating_sub(self.base_max_health);
+        let wheel_health = self.unlimited_health().saturating_sub(self.base_max_health);
         let wheel_mana = self.facts.max_mana.saturating_sub(self.base_max_mana);
         self.base_max_health = max_health;
         self.base_max_mana = max_mana;
         self.facts.level = level;
-        self.facts.max_health = max_health
+        let maximum = max_health
             .saturating_add(wheel_health)
             .min(super::MAX_VITAL_POOL);
+        self.facts.max_health = self.project_health(maximum);
         self.facts.max_mana = max_mana
             .saturating_add(wheel_mana)
             .min(super::MAX_VITAL_POOL);

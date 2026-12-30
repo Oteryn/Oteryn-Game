@@ -1,5 +1,7 @@
 //! Closed carried-tool callbacks routed through the existing World receipt owner.
 
+mod personal;
+
 use oteryn_gameplay_quests::quest::world_callbacks::ItemOnTarget;
 use oteryn_gameplay_quests::quest::world_callbacks::{Callback, timira_water};
 use oteryn_gameplay_quests::quest::{
@@ -88,6 +90,7 @@ pub fn accepts(callback: &Callback) -> bool {
                 .as_ref()
                 .is_some_and(|tool| tool.selected_instance)
                 && (callback.effects.startup_transform.is_some()
+                    || personal::accepts(callback)
                     || callback.quest == ROUTES.selected_quest
                     || (callback.requires_world_admission && ROUTES.admission_quests.contains(&callback.quest))
                     || ROUTES.selected_callbacks.contains(&callback.key)

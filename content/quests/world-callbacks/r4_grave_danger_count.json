@@ -1,0 +1,456 @@
+{
+  "schema": 1,
+  "callbacks": [
+    {
+      "key": "oteryn:quest-callback/boss-fight-count-vlarkorth",
+      "quest": "oteryn:quest.grave_danger_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33454,
+          "y": 31413,
+          "floor": -13
+        },
+        "appearance": 8911,
+        "unique": null,
+        "action": null
+      },
+      "lever": [
+        8911,
+        8912
+      ],
+      "reversible": true,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "minimum_level": null,
+      "experience": null,
+      "monk_reward": null,
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "requirements": null,
+      "success_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/grave_danger/actions_count_vlarkorth_lever.lua",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/grave_danger/grave_danger_count_vlarkorth.lua",
+        "https://tibia.fandom.com/wiki/Grave_Danger_Quest/Spoiler#Count_Vlarkorth"
+      ],
+      "effects": {
+        "encounter": {
+          "minimum_level": 250,
+          "players": [
+            {
+              "from": {
+                "x": 33455,
+                "y": 31413,
+                "floor": -13
+              },
+              "to": {
+                "x": 33454,
+                "y": 31445,
+                "floor": -13
+              }
+            },
+            {
+              "from": {
+                "x": 33456,
+                "y": 31413,
+                "floor": -13
+              },
+              "to": {
+                "x": 33454,
+                "y": 31445,
+                "floor": -13
+              }
+            },
+            {
+              "from": {
+                "x": 33457,
+                "y": 31413,
+                "floor": -13
+              },
+              "to": {
+                "x": 33454,
+                "y": 31445,
+                "floor": -13
+              }
+            },
+            {
+              "from": {
+                "x": 33458,
+                "y": 31413,
+                "floor": -13
+              },
+              "to": {
+                "x": 33454,
+                "y": 31445,
+                "floor": -13
+              }
+            },
+            {
+              "from": {
+                "x": 33459,
+                "y": 31413,
+                "floor": -13
+              },
+              "to": {
+                "x": 33454,
+                "y": 31445,
+                "floor": -13
+              }
+            }
+          ],
+          "monsters": [
+            {
+              "creature": "oteryn:creature.count_vlarkorth",
+              "position": {
+                "x": 33456,
+                "y": 31434,
+                "floor": -13
+              }
+            }
+          ],
+          "room_min": {
+            "x": 33448,
+            "y": 31428,
+            "floor": -13
+          },
+          "room_max": {
+            "x": 33464,
+            "y": 31446,
+            "floor": -13
+          },
+          "phase": {
+            "boss_room": {
+              "exit": {
+                "x": 33195,
+                "y": 31690,
+                "floor": -8
+              },
+              "limit_ms": 1200000,
+              "after_kill_ms": 60000,
+              "cooldown_s": 72000,
+              "fight": {
+                "boss_key": "oteryn:boss.count_vlarkorth",
+                "boss": "oteryn:creature.count_vlarkorth",
+                "win": [
+                  {
+                    "creature": "oteryn:creature.count_vlarkorth"
+                  }
+                ],
+                "rules": [
+                  {
+                    "when": {
+                      "lost": {
+                        "creature": "oteryn:creature.count_vlarkorth",
+                        "percent": 15
+                      }
+                    },
+                    "delay_ms": 100,
+                    "only_if": [
+                      {
+                        "counter": {
+                          "counter": "shield",
+                          "min": 0,
+                          "max": 0
+                        }
+                      }
+                    ],
+                    "actions": [
+                      {
+                        "spawn_for_players": {
+                          "by_vocation": {
+                            "sorcerer": "oteryn:creature.dark_sorcerer",
+                            "druid": "oteryn:creature.dark_druid",
+                            "paladin": "oteryn:creature.dark_paladin",
+                            "knight": "oteryn:creature.dark_knight",
+                            "monk": "oteryn:creature.dark_merudri"
+                          },
+                          "at": {
+                            "creature": "oteryn:creature.count_vlarkorth"
+                          },
+                          "counter": "shield"
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "when": {
+                      "lost": {
+                        "creature": "oteryn:creature.count_vlarkorth",
+                        "percent": 15
+                      }
+                    },
+                    "delay_ms": 100,
+                    "only_if": [
+                      {
+                        "counter": {
+                          "counter": "shield",
+                          "min": 1,
+                          "max": 65535
+                        }
+                      },
+                      {
+                        "marked": {
+                          "mark": "shield",
+                          "on": false
+                        }
+                      }
+                    ],
+                    "actions": [
+                      {
+                        "guard": {
+                          "creature": "oteryn:creature.count_vlarkorth",
+                          "percent": 100
+                        }
+                      },
+                      {
+                        "mark": {
+                          "mark": "shield",
+                          "for_ms": 120000
+                        }
+                      },
+                      {
+                        "say": {
+                          "creature": "oteryn:creature.count_vlarkorth",
+                          "text": "Face your own darkness!"
+                        }
+                      },
+                      {
+                        "effect": {
+                          "at": {
+                            "creature": "oteryn:creature.count_vlarkorth"
+                          },
+                          "effect": 18
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "when": {
+                      "used_on": {
+                        "creature": "oteryn:creature.count_vlarkorth",
+                        "tools": [
+                          {
+                            "item": "oteryn:item.tibia.i31206",
+                            "vocation": "sorcerer"
+                          },
+                          {
+                            "item": "oteryn:item.tibia.i31205",
+                            "vocation": "druid"
+                          },
+                          {
+                            "item": "oteryn:item.tibia.i31204",
+                            "vocation": "paladin"
+                          },
+                          {
+                            "item": "oteryn:item.tibia.i31203",
+                            "vocation": "knight"
+                          },
+                          {
+                            "item": "oteryn:item.tibia.i50311",
+                            "vocation": "monk"
+                          }
+                        ],
+                        "refusals": [
+                          {
+                            "when": {
+                              "counter": {
+                                "counter": "shield",
+                                "min": 0,
+                                "max": 0
+                              }
+                            },
+                            "text": "The count is not protected by darkness right now."
+                          }
+                        ],
+                        "wrong_vocation": "Only someone of the same vocation can use these remains."
+                      }
+                    },
+                    "only_if": [
+                      {
+                        "counter": {
+                          "counter": "shield",
+                          "min": 0,
+                          "max": 1
+                        }
+                      }
+                    ],
+                    "actions": [
+                      {
+                        "count": {
+                          "counter": "shield",
+                          "by": -1
+                        }
+                      },
+                      {
+                        "guard": {
+                          "creature": "oteryn:creature.count_vlarkorth",
+                          "percent": 0
+                        }
+                      },
+                      {
+                        "mark": {
+                          "mark": "shield",
+                          "for_ms": 0
+                        }
+                      },
+                      {
+                        "effect": {
+                          "at": "here",
+                          "effect": 50
+                        }
+                      },
+                      {
+                        "say": {
+                          "creature": "oteryn:creature.count_vlarkorth",
+                          "text": "The magic shield of protection breaks!"
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "when": {
+                      "used_on": {
+                        "creature": "oteryn:creature.count_vlarkorth",
+                        "tools": [
+                          {
+                            "item": "oteryn:item.tibia.i31206",
+                            "vocation": "sorcerer"
+                          },
+                          {
+                            "item": "oteryn:item.tibia.i31205",
+                            "vocation": "druid"
+                          },
+                          {
+                            "item": "oteryn:item.tibia.i31204",
+                            "vocation": "paladin"
+                          },
+                          {
+                            "item": "oteryn:item.tibia.i31203",
+                            "vocation": "knight"
+                          },
+                          {
+                            "item": "oteryn:item.tibia.i50311",
+                            "vocation": "monk"
+                          }
+                        ],
+                        "refusals": [
+                          {
+                            "when": {
+                              "counter": {
+                                "counter": "shield",
+                                "min": 0,
+                                "max": 0
+                              }
+                            },
+                            "text": "The count is not protected by darkness right now."
+                          }
+                        ],
+                        "wrong_vocation": "Only someone of the same vocation can use these remains."
+                      }
+                    },
+                    "only_if": [
+                      {
+                        "counter": {
+                          "counter": "shield",
+                          "min": 2,
+                          "max": 65535
+                        }
+                      }
+                    ],
+                    "actions": [
+                      {
+                        "count": {
+                          "counter": "shield",
+                          "by": -1
+                        }
+                      },
+                      {
+                        "effect": {
+                          "at": "here",
+                          "effect": 50
+                        }
+                      },
+                      {
+                        "say": {
+                          "creature": "oteryn:creature.count_vlarkorth",
+                          "text": "The magic shield of protection is weakened!"
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "when": {
+                      "faded": {
+                        "mark": "shield"
+                      }
+                    },
+                    "actions": [
+                      {
+                        "count": {
+                          "counter": "shield",
+                          "by": -32768
+                        }
+                      },
+                      {
+                        "guard": {
+                          "creature": "oteryn:creature.count_vlarkorth",
+                          "percent": 0
+                        }
+                      },
+                      {
+                        "effect": {
+                          "at": {
+                            "creature": "oteryn:creature.count_vlarkorth"
+                          },
+                          "effect": 50
+                        }
+                      },
+                      {
+                        "say": {
+                          "creature": "oteryn:creature.count_vlarkorth",
+                          "text": "The darkness fades and the shield dissolves!"
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "when": "start",
+                    "every_ms": 2000,
+                    "actions": [
+                      {
+                        "mend": {
+                          "healer": "oteryn:creature.soulless_minion",
+                          "targets": [
+                            "oteryn:creature.count_vlarkorth",
+                            "oteryn:creature.dark_sorcerer",
+                            "oteryn:creature.dark_druid",
+                            "oteryn:creature.dark_paladin",
+                            "oteryn:creature.dark_knight",
+                            "oteryn:creature.dark_merudri"
+                          ],
+                          "tiles": 1,
+                          "amount": [
+                            300,
+                            545
+                          ],
+                          "effect": 13
+                        }
+                      }
+                    ]
+                  }
+                ],
+                "joins": [
+                  "oteryn:creature.soulless_minion"
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

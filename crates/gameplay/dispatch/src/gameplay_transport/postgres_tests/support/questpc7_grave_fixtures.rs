@@ -68,7 +68,10 @@ fn callbacks() -> TestResult<Vec<oteryn_gameplay_quests::quest::world_callbacks:
     Ok(oteryn_gameplay_quests::quest::world_callbacks::load()
         .map_err(debug)?
         .into_iter()
-        .filter(|c| c.key.starts_with("oteryn:quest-callback/questpc7-grave-"))
+        .filter(|c| {
+            c.key.starts_with("oteryn:quest-callback/questpc7-grave-")
+                || c.key.ends_with("/boss-fight-count-vlarkorth")
+        })
         .collect())
 }
 
@@ -83,10 +86,17 @@ fn callback<'a>(
 
 pub(super) fn objects() -> TestResult<Vec<(Position, u16)>> {
     let mut cells = std::collections::BTreeMap::new();
-    for c in callbacks()? {
+    let mut world = callbacks()?;
+    world.extend(oteryn_gameplay_quests::quest::world_callbacks::load()
+        .map_err(debug)?.into_iter().filter(|c| c.key.contains("/grave-danger/visit/")
+            || c.key.ends_with("/boss-fight-sir-baeloc-and-sir-nictros")));
+    for c in &world {
         if let Some(encounter) = &c.effects.encounter {
             // The sealed lever rooms are walked from the arrival tile to the exit passage.
-            if matches!(encounter.phase, Some(EncounterPhase::GraveDanger(_))) {
+            if matches!(
+                encounter.phase,
+                Some(EncounterPhase::GraveDanger(_) | EncounterPhase::BossRoom(_))
+            ) {
                 for x in encounter.room_min.x..=encounter.room_max.x {
                     for y in encounter.room_min.y..=encounter.room_max.y {
                         cells.entry((x, y, encounter.room_min.floor)).or_insert(100);
@@ -122,13 +132,21 @@ pub(super) fn objects() -> TestResult<Vec<(Position, u16)>> {
             }
         }
     }
-    for c in callbacks()? {
+    for c in world {
         if let Some(p) = c.selector.position {
             cells.insert(
                 (p.x, p.y, p.floor),
                 c.selector.appearance.ok_or("appearance")?,
             );
         }
+    }
+    for (x, y, floor) in [(33376, 32825, -8), (33392, 32660, -3)] {
+        for dx in 0..=2 {
+            cells.insert((x + dx - 1, y, floor), 100);
+        }
+    }
+    for x in 33393..=33395 {
+        cells.insert((x, 32674, -4), 100);
     }
     for o in oteryn_gameplay_quests::quest::death_objectives::load()
         .map_err(debug)?
@@ -149,6 +167,7 @@ pub(super) fn objects() -> TestResult<Vec<(Position, u16)>> {
 async fn drive_ritual(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     a: &mut AdmittedSession,
+    h: &Harness,
     rows: &[oteryn_gameplay_quests::quest::world_callbacks::Callback],
     variant: Option<&str>,
 ) -> TestResult<Option<crate::foundation::ExactActorRef>> {
@@ -163,6 +182,11 @@ async fn drive_ritual(
     let ready = lever.selector.position.ok_or("lever")?;
     let appearance = lever.selector.appearance.ok_or("appearance")?;
     assert_eq!(use_at(owner, a, ready, appearance).await?, UseDisposition::Committed);
+    let deadlines: Vec<i64> = sqlx::query_scalar(
+        "SELECT available_at - floor(extract(epoch FROM clock_timestamp())*1000)::bigint
+         FROM game_character_boss_cooldowns WHERE boss_key = 'oteryn:boss.king_zelos'",
+    ).fetch_all(&h.pool).await?;
+    assert!(matches!(deadlines.as_slice(), [71_940_000..=72_000_000]));
     let started = owner.owner_now().get();
     let king = ritual_actor(owner, "king_zelos").await?;
     let mut outside = GATE;
@@ -177,6 +201,21 @@ async fn drive_ritual(
         assert_eq!(runtime.read_actor_position(actor).map_err(debug)?.position(), EXIT);
         assert!(!runtime.contains_live_creature(king));
         assert!(states.encounter_phases.active.lock().map_err(|_| "registry")?.is_empty());
+        drop(states);
+        drop(runtime);
+        let pad = encounter.players.iter().find(|p| p.from.y == ready.y).ok_or("pad")?;
+        move_ritual_player(owner, a, super::quest_world_callbacks_fixtures::local(pad.from)).await?;
+        let deadline = "SELECT available_at FROM game_character_boss_cooldowns WHERE boss_key = 'oteryn:boss.king_zelos'";
+        let original: i64 = sqlx::query_scalar(deadline).fetch_one(&h.pool).await?;
+        for _ in 0..2 {
+            let appearance = lever.lever.ok_or("lever appearances")?.into_iter()
+                .find(|id| super::questpc7_hoist_story_fixtures::target(owner, ready, *id).is_ok())
+                .ok_or("live lever")?;
+            assert_ne!(use_at(owner, a, ready, appearance).await?, UseDisposition::Committed);
+            assert_at(owner, a, pad.from).await?;
+            let after: Vec<i64> = sqlx::query_scalar(deadline).fetch_all(&h.pool).await?;
+            assert_eq!(after, [original]);
+        }
         return Ok(None);
     }
 
@@ -237,6 +276,9 @@ async fn drive_ritual(
         ARRIVAL,
         "the production north gate opens after the four exact knight phases"
     );
+    if variant == Some("ritual") {
+        hex::exercise(owner, a, king, started + 700_000_000).await?;
+    }
     let king_position = encounter.monsters.iter().find(|m| m.creature.ends_with(".king_zelos")).ok_or("king")?.position;
     let mut near_king = super::quest_world_callbacks_fixtures::local(king_position);
     near_king.y += 3;
@@ -258,14 +300,33 @@ async fn pull_boss_lever(
         "scarlett_etzel" => "scarlett-lever".to_owned(),
         _ => format!("{short}-lever"),
     };
-    let lever = callback(rows, &name)?;
+    let lever = if boss == "count_vlarkorth" {
+        rows.iter()
+            .find(|c| c.key.ends_with("/boss-fight-count-vlarkorth"))
+            .ok_or("Count lever")?
+    } else {
+        callback(rows, &name)?
+    };
     let at = lever.selector.position.ok_or("lever")?;
     let appearance = lever.selector.appearance.ok_or("lever appearance")?;
+    // A committed pull changes the lever graphic and revision. Replay the original hit.
+    let replay = (boss == "count_vlarkorth")
+        .then(|| super::questpc7_hoist_story_fixtures::target(owner, at, appearance))
+        .transpose()?;
     assert_eq!(
         use_at(owner, a, at, appearance).await?,
         UseDisposition::Committed
     );
     let actor = ritual_actor(owner, boss).await?;
+    if let Some(payload) = replay {
+        let id = a.continuity.next_command_id;
+        let reply = super::quest_world_callbacks_fixtures::wire(owner, a, id, 2, payload).await?;
+        assert_ne!(
+            oteryn_protocol_oteryn::world_object::decode_use_result(&reply).map_err(debug)?,
+            UseDisposition::Committed
+        );
+        assert_eq!(ritual_actor(owner, boss).await?, actor);
+    }
     if boss == "scarlett_etzel" {
         // The mirror puzzle that opens her is covered by grave_danger_tests.
         owner
@@ -394,10 +455,10 @@ pub(super) async fn exercise(
                 .any(|part| row.key.contains(part))
         })
         .count();
-    // Entry, twelve surveys, five knight passages, four source boss levers, the Zelos
+    // Entry, twelve surveys, five knight passages, five source boss levers, the Zelos
     // passage, Cobra, the Scarlett wall and passage, the reward, and thirteen ways
     // back on the city graves and the Zelos door (seven returns, six onward).
-    assert_eq!((rows.len() - ritual, ritual), (40, 21));
+    assert_eq!((rows.len() - ritual, ritual), (41, 21));
     let native = owner
         .active_generation
         .and_then(|g| g.native_gameplay())
@@ -436,6 +497,46 @@ pub(super) async fn exercise(
     a.continuity.selected_capabilities =
         crate::gameplay_transport::capabilities::SelectedCapabilities::select(&offered, &selected)
             .ok_or("capabilities")?;
+    if report_case == Some("water") {
+        return water::exercise(owner, a, h, &rows).await;
+    }
+    if report_case == Some("count") {
+        let encounter = rows
+            .iter()
+            .find(|c| c.key.ends_with("/boss-fight-count-vlarkorth"))
+            .and_then(|c| c.effects.encounter.as_ref())
+            .ok_or("Count encounter")?;
+        let pad = &encounter.players[0];
+        move_ritual_player(
+            owner,
+            a,
+            super::quest_world_callbacks_fixtures::local(pad.from),
+        )
+        .await?;
+        assert!(
+            guardian(owner, encounter.monsters[0].position)
+                .await?
+                .is_none()
+        );
+        let before: i64 = sqlx::query_scalar(
+            "SELECT floor(extract(epoch FROM clock_timestamp())*1000)::bigint",
+        )
+        .fetch_one(&h.pool)
+        .await?;
+        pull_boss_lever(owner, a, &rows, "count_vlarkorth").await?;
+        let deadlines: Vec<(i64, i64)> = sqlx::query_as(
+            "SELECT available_at, floor(extract(epoch FROM clock_timestamp())*1000)::bigint
+             FROM game_character_boss_cooldowns JOIN game_source_boss_admissions
+             USING (boss_key, admission) WHERE boss_key = 'oteryn:boss.count_vlarkorth'",
+        )
+        .fetch_all(&h.pool)
+        .await?;
+        assert_eq!(deadlines.len(), 1, "one paid entry despite replay");
+        let (deadline, after) = deadlines[0];
+        assert!((before..=after).contains(&(deadline - 72_000_000)));
+        assert_at(owner, a, pad.to).await?;
+        return no_rewards(h).await;
+    }
     if report_case == Some("legacy") {
         const COMMISSION: &str = "oteryn:quest-progress/questpc7/inquisition/programme";
         // Imported save from the old route with Henricus's commission already recorded.
@@ -578,7 +679,9 @@ pub(super) async fn exercise(
             .find(|o| o.key == format!("oteryn:quest-death/questpc7-grave-{name}"))
             .ok_or("native objective")?;
         let target = if *name == "king_zelos" {
-            let target = drive_ritual(owner, a, &rows, report_case).await?;
+            water::access(owner, a).await?;
+            owner.refresh_quest_session(a.game_session_id, true).await;
+            let target = drive_ritual(owner, a, h, &rows, report_case).await?;
             if let Some(target) = target {
                 target
             } else {
@@ -810,3 +913,12 @@ async fn report(
     );
     Ok(())
 }
+
+#[path = "grave/cobra.rs"]
+mod cobra;
+
+#[path = "grave/hex.rs"]
+mod hex;
+
+#[path = "grave/water.rs"]
+mod water;

@@ -104,6 +104,7 @@ pub struct PlayerSpellState {
     pub facts: CharacterCastFacts,
     /// Character-owner maxima before temporary Wheel dedication is projected.
     pub(crate) base_max_health: u32,
+    health_limit: Option<(u32, u8)>,
     pub(crate) base_max_mana: u32,
     pub(super) learned: std::collections::BTreeSet<String>,
     pub(super) premium_current: bool,
@@ -237,6 +238,7 @@ impl PlayerSpellState {
                 drome_practice: false,
                 facts,
                 base_max_health: facts.max_health,
+                health_limit: None,
                 base_max_mana: facts.max_mana,
                 health: facts.max_health,
                 mana: facts.max_mana,
@@ -306,6 +308,7 @@ mod equipped_invisibility;
 pub use equipped_invisibility::EquippedWear;
 mod equipped_regeneration;
 mod gate;
+mod health_limit;
 mod held_time;
 mod level_up_vitals;
 mod live_skill;
