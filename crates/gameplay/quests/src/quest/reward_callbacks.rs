@@ -2683,7 +2683,6 @@ fn validate_document_with_capacity(
                 .any(|key| key == &c.quest || !slug(key, FACTS.quest_prefix, b"._", 128))
             || (c.achievement_requires_full_outfit
                 && (c.achievement.is_none()
-                    || !c.addon_only
                     || c.outfit.as_ref().is_none_or(|reward| {
                         !matches!(reward.addons, 1 | 2)
                             || reward.sex.is_some()
