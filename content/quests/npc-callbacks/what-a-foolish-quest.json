@@ -3767,7 +3767,7 @@
       "completes": false,
       "achievement": null,
       "reply": [
-        "Now bring me some leaves from Tiquanda."
+        "Now travel to Tiquanda and use a kitchen knife to cut some leaves of the jungle dweller bush for me. Bring them with you when you report about your mission."
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
@@ -3835,7 +3835,7 @@
       "requires_premium": true,
       "take": [
         {
-          "item": "oteryn:item.tibia.i3129",
+          "item": "oteryn:item.tibia.i120",
           "count": 1
         }
       ],
@@ -3845,7 +3845,7 @@
       "completes": false,
       "achievement": null,
       "reply": [
-        "The guild has recorded your work."
+        "So far so good. I will prepare some nasty surprise for your next mission. Talk to me about it whenever you feel ready."
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"
@@ -3878,7 +3878,7 @@
       "completes": false,
       "achievement": null,
       "reply": [
-        "Have you brought the leaves for my cigar?"
+        "Do you have the leaves with you?"
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/bozo.lua:61-800:sha256:518f1fd0e427f6d5e66c7d6ba0401db4845978f4bbc75c159d57c6738918bdbd"

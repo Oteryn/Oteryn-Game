@@ -170,6 +170,8 @@ def world_callbacks(root):
     return [
         basket(root),
         *(confiscate_pies(root, x) for x in (33190, 33191, 33192)),
+        gather(root, "cut-leaves", 22, (32666, 32725, 7, 3744), 120, 3469,
+               sources=(ACTIONS, SPOILER)),
         gather(root, "cut-flower", 1, (32349, 32361, 7, 3656), 102, 3469, reusable=False,
                sources=(BOZO, f"crystal:{PIN}:data-global/scripts/lib/register_actions.lua:1148-1156",
                         "https://tibia.fandom.com/wiki/What_a_Foolish_Quest/Spoiler#Mission_1")),
@@ -246,7 +248,7 @@ def npc_callbacks():
         (19, 20, "mission7", 1, 2, "Did you frighten Carina with the toy mouse?", [], None, None, "scared_carina"),
         (20, 21, "mission8", 0, 1, "Use a spoon at an inactive lava hole in the tunnel to Fibula and bring me the sulphur.", [], None, None, None),
         (21, 22, "mission8", 1, 2, "Have you collected the sulphur?", [item(124)], None, None, None),
-        (22, 23, "mission8", 2, 3, "Have you brought the leaves for my cigar?", [item(3129)], None, None, None),
+        (22, 23, "mission8", 2, 3, "Do you have the leaves with you?", [item(120)], None, None, None),
         (23, 24, "mission8", 3, 4, "Offer this cigar to Theodore Loveless.", [], item(141), None, None),
         (24, 25, "mission8", 4, 5, "Did Theodore accept the cigar?", [], item(895), None, "cigar"),
         (25, 26, "mission9", 0, 1, "Collect warm blood from a freshly slain stalker.", [], item(135), None, None),
@@ -304,7 +306,9 @@ def npc_callbacks():
             if before == 14:
                 reply = "Now bring me one spider silk to sew the cushion."
             if before == 21:
-                reply = "Now bring me some leaves from Tiquanda."
+                reply = "Now travel to Tiquanda and use a kitchen knife to cut some leaves of the jungle dweller bush for me. Bring them with you when you report about your mission."
+            if before == 22:
+                reply = "So far so good. I will prepare some nasty surprise for your next mission. Talk to me about it whenever you feel ready."
             if before == 24:
                 reply = "Here is your jester staff and first addon. Ask me about your next mission."
             if before == 26:

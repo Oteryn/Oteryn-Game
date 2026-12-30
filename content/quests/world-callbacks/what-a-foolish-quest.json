@@ -395,6 +395,64 @@
       ]
     },
     {
+      "key": "oteryn:quest-callback/foolish-cut-leaves",
+      "quest": "oteryn:quest.what_a_foolish_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 32666,
+            "y": 32725,
+            "floor": -7
+          },
+          "ordinal": 1,
+          "appearance": 3744
+        }
+      },
+      "requires_world_admission": true,
+      "requires_premium": true,
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/questline",
+          "minimum": 22,
+          "maximum": 22,
+          "set": 22,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/cut_leaves",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1,
+          "preserve": false
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/quest/u8_1/what_afoolish_quest/cut_leaves": 0
+      },
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i3469",
+        "count": 1,
+        "selected_instance": true,
+        "reusable": true
+      },
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i120",
+          "count": 1,
+          "contents": []
+        }
+      },
+      "return_on_failure": false,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/lib/register_actions.lua:989-1176:sha256:5121124402c29aead613174c80e94e6b8d5c7db1e62ad152ad68f1280fc3df6d",
+        "https://tibia.fandom.com/wiki/What_a_Foolish_Quest/Spoiler"
+      ]
+    },
+    {
       "key": "oteryn:quest-callback/foolish-scare-kazzan",
       "quest": "oteryn:quest.what_a_foolish_quest",
       "trigger": "use",

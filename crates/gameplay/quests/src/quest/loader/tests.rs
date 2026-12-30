@@ -1103,6 +1103,7 @@ fn owner_scope_excludes_dawnport_from_runtime_state_and_callbacks() -> Result<()
         "confiscate-pies-33191",
         "confiscate-pies-33192",
         "cut-flower",
+        "cut-leaves",
         "scare-kazzan",
         "seat-cushion",
         "shave-emperor",
@@ -1112,7 +1113,7 @@ fn owner_scope_excludes_dawnport_from_runtime_state_and_callbacks() -> Result<()
     ] {
         assert!(expected.insert(format!("oteryn:quest-callback/foolish-{suffix}")));
     }
-    assert_eq!(expected.len() - before_foolish, 13);
+    assert_eq!(expected.len() - before_foolish, 14);
     let before_roshamuul = expected.len();
     for suffix in [
         "roshamuul-cross-traverse",
