@@ -158,8 +158,11 @@ fn m04_white_raven_final_hand_in_keeps_topic_and_exact_items() -> Result<(), Str
     assert!(choose("yes", 2, &returned)?.is_none());
     let thanks = choose("diary", 0, &returned)?.ok_or("diary acknowledgement")?;
     assert!(thanks.completes);
-    assert!(thanks.effects.is_empty());
-    assert!(thanks.track_changes.is_empty());
+    assert_eq!(thanks.effects.len(), 1);
+    assert_eq!(thanks.track_changes.len(), 1);
+    let mut acknowledged = returned.clone();
+    acknowledged.insert(thanks.track_changes[0].key.clone(), 1);
+    assert!(choose("diary", 0, &acknowledged)?.is_none());
     Ok(())
 }
 

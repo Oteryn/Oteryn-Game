@@ -275,6 +275,7 @@ async fn assert_completed(j: &Journey<'_, '_, '_>) -> TestResult {
         tracks,
         [
             ("diary".into(), 2),
+            ("diary_acknowledged".into(), 1),
             ("diary_retrieved".into(), 1),
             ("door".into(), 1),
             ("passage".into(), 2),
