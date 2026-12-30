@@ -61,8 +61,15 @@ async fn exercise(h: &Harness) -> TestResult {
     let generation = ScopeOwnershipGeneration::new(1).map_err(debug)?;
     let rule = oteryn_gameplay_world_change::rounds::bewitched()?;
     let start:i64=sqlx::query_scalar("SELECT extract(epoch FROM (make_date(2026,$1,$2)+time '10:00') AT TIME ZONE 'Europe/Berlin')::bigint").bind(rule.start_month).bind(rule.start_day).fetch_one(&h.pool).await?;
-    let boot = start;
-    sqlx::query("INSERT INTO game_world_reset_epochs(world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month) VALUES(encode($1,'hex')::uuid,1,$2,'round-map',$2,$2,$2,'TIBIA_SERVER_SAVE_BERLIN_06',1,to_timestamp($3),'2026-06')")
+    // Pick a boot offset whose first independent tick draws the optional boss.
+    let boot = (start..start + rule.wave_seconds)
+        .find(|boot| {
+            rule.raid
+                .draw(world.as_bytes(), boot + rule.raid.interval_seconds)
+                == Some(true)
+        })
+        .ok_or("boss slot")?;
+    sqlx::query("INSERT INTO game_world_reset_epochs(world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month) VALUES(encode($1,'hex')::uuid,1,$2,'round-map',$2,$2,$2,'TIBIA_SERVER_SAVE_BERLIN_06',1,to_timestamp($3::bigint),'2026-06')")
         .bind(world.as_bytes().as_slice()).bind(bundle.as_slice()).bind(boot).execute(&h.pool).await?;
     sqlx::query("INSERT INTO game_world_reset_active VALUES(encode($1,'hex')::uuid,1)")
         .bind(world.as_bytes().as_slice())
@@ -93,7 +100,8 @@ async fn exercise(h: &Harness) -> TestResult {
             }),
         }],
     };
-    let tick = boot * 1000 + 25 * 60 * 1000;
+    assert_eq!(i64::from(interval_ms), rule.raid.interval_seconds * 1000);
+    let tick = boot * 1000 + i64::from(interval_ms);
     for at in [
         boot * 1000,
         boot * 1000 + CHECK_INTERVAL_MS,

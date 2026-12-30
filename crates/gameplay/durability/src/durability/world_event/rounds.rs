@@ -110,21 +110,63 @@ pub(crate) async fn bewitched_wave_due(
     let rule = rule()?;
     let now = now_ms / 1000;
     let start = occurrence(tx, rule, now).await?;
-    if !rule.wave_due(start, now, previous_ms.map(|last| last / 1000)) {
+    if now < start || now >= rule.end(start) {
         return Ok(false);
     }
     let bytes: Vec<u8> =
         sqlx::query_scalar("SELECT decode(current_setting('oteryn.raid_world'),'hex')")
             .fetch_one(&mut **tx)
             .await?;
-    let bytes: [u8; 16] = bytes
-        .try_into()
-        .map_err(|_| DurabilityError::InvalidStoredState)?;
     let world = WorldId::decode(&bytes).map_err(|_| DurabilityError::InvalidStoredState)?;
-    Ok(matches!(
-        phase(tx, world, rule, start, now).await?,
-        Phase::Round(_)
-    ))
+    let Some((slot, _)) = slot(tx, rule, world, start, now).await? else {
+        return Ok(false);
+    };
+    Ok(previous_ms.is_none_or(|last| last / 1000 < slot)
+        && matches!(phase(tx, world, rule, start, now).await?, Phase::Round(_)))
+}
+
+async fn slot(
+    tx: &mut Transaction<'_, Postgres>,
+    rule: &Series,
+    world: WorldId,
+    start: i64,
+    now: i64,
+) -> Result<Option<(i64, bool)>, DurabilityError> {
+    // A daily save must not reset the 25-minute clock. Retain the offset of
+    // the first boot of this occurrence, even on a later Channel replay.
+    let boot: Option<i64> = sqlx::query_scalar(
+        "SELECT floor(extract(epoch FROM activated_at))::bigint FROM game_world_reset_epochs
+         WHERE world_id=encode($1,'hex')::uuid AND activated_at>=to_timestamp($2::bigint)
+         AND activated_at<=to_timestamp($3::bigint) ORDER BY reset_epoch LIMIT 1",
+    )
+    .bind(world.as_bytes().as_slice())
+    .bind(start)
+    .bind(now)
+    .fetch_optional(&mut **tx)
+    .await?;
+    Ok(boot.and_then(|boot| rule.raid_slot(world.as_bytes(), start, boot, now)))
+}
+
+pub(crate) async fn select_wave(
+    tx: &mut Transaction<'_, Postgres>,
+    key: &str,
+    firing: [u8; 16],
+    fired_at_ms: i64,
+    creatures: &mut Vec<crate::durability::raid_runner::RaidCreaturePlan>,
+) -> Result<(), DurabilityError> {
+    let rule = rule()?;
+    if key != rule.raid.key {
+        return Ok(());
+    }
+    let bytes:Vec<u8>=sqlx::query_scalar("SELECT uuid_send(world_id) FROM game_world_raid_firings WHERE firing_id=encode($1,'hex')::uuid")
+        .bind(firing.as_slice()).fetch_one(&mut **tx).await?;
+    let world = WorldId::decode(&bytes).map_err(|_| DurabilityError::InvalidStoredState)?;
+    let now = fired_at_ms / 1000;
+    let start = occurrence(tx, rule, now).await?;
+    if !matches!(slot(tx, rule, world, start, now).await?, Some((_, true))) {
+        creatures.retain(|entry| entry.creature.as_str() != rule.raid.boss);
+    }
+    Ok(())
 }
 
 pub(crate) async fn bewitched_xp_percent(
