@@ -4,7 +4,7 @@
 use super::super::parts::{self, Cells, FillCell, HoverText, List, ListSpec, Picture};
 use super::*;
 use crate::bevy_shell::local_art::{controls::RadioMark, skin::Dress};
-use crate::play::PlayLink;
+use crate::play::{PlayLink, PlayView};
 use bevy::{
     ui::Checked,
     ui_widgets::{Button, ValueChange},
@@ -19,6 +19,7 @@ mod exiva;
 mod friends;
 mod furniture;
 mod hotkeys;
+mod items;
 mod memorial;
 mod podium;
 mod returner;
@@ -73,6 +74,9 @@ pub(super) fn window(title: &str) -> Option<&'static Window> {
         ),
         ("House furniture", &furniture::WRAP),
         ("Rotate house furniture", &furniture::ROTATE),
+        ("Writing and mail", &items::MAIL),
+        ("Training", &items::TRAINING),
+        ("Timed items", &items::TIMED),
     ]
     .into_iter()
     .find_map(|(known, window)| (known == title).then_some(window))
@@ -146,6 +150,8 @@ pub(super) struct Held {
     picks: BTreeMap<usize, String>,
     /// Chosen values by field number.
     drafts: Values,
+    /// The objects in view that a request can name, with their distance; the nearest first.
+    around: Vec<(oteryn_session::ItemEntry, u32)>,
 }
 
 impl Held {
@@ -214,8 +220,11 @@ pub(super) struct State {
 
 impl State {
     /// Reads the shown form's values and puts its status in place of the technical text.
-    pub(super) fn read(&mut self, link: &PlayLink, view: &mut FormView) {
-        self.model = window(view.title).map(|window| (window.model)(link, view, &self.held));
+    pub(super) fn read(&mut self, link: &PlayLink, scene: &PlayView, view: &mut FormView) {
+        self.model = window(view.title).map(|window| {
+            self.held.around = scene.objects_around();
+            (window.model)(link, view, &self.held)
+        });
         if let Some(model) = &self.model {
             view.text.clone_from(&model.status);
         }

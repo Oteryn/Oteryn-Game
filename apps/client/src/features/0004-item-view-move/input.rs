@@ -182,6 +182,42 @@ impl crate::play::PlayView {
                 }),
         }
     }
+    /// The items on the ground in view that the session can name, with their distance from the
+    /// character; the nearest first.
+    #[cfg(bevy_shell)]
+    pub(crate) fn objects_around(&self) -> Vec<(oteryn_session::ItemEntry, u32)> {
+        use super::super::feature_0014_container_tree::input::ground_handle;
+        let on_ground = self
+            .ground_items
+            .iter()
+            .filter_map(|target| Some((target.tile, target.item?)));
+        let dropped = self.entities.iter().filter_map(|entity| {
+            let tile = oteryn_renderer::TileCoord::new(entity.position.x, entity.position.y);
+            Some((tile, super::state::entity_item(entity)?))
+        });
+        let mut found: Vec<_> = on_ground
+            .chain(dropped)
+            .filter(|(_, item)| item.floor() == self.floor)
+            .filter_map(|(tile, item)| {
+                let (appearance_id, count, sub_type) =
+                    self.ground_item_artwork(item).unwrap_or((0, 1, 0));
+                let entry = oteryn_session::ItemEntry {
+                    appearance_id,
+                    handle: ground_handle(item)?,
+                    item_definition_ref: item.definition().try_into().ok()?,
+                    count: count.try_into().ok()?,
+                    sub_type,
+                };
+                let distance = tile
+                    .x
+                    .abs_diff(self.own.x)
+                    .max(tile.y.abs_diff(self.own.y));
+                Some((entry, distance))
+            })
+            .collect();
+        found.sort_by_key(|(_, distance)| *distance);
+        found
+    }
     pub fn item_floor(&self) -> i16 {
         self.floor
     }

@@ -2,9 +2,12 @@
 use super::batch12_contents::{cell, choice, shown, window};
 use crate::bevy_shell::{
     click_harness::{Client, SIZES, TestResult, player_keys::button_captioned, scenario},
-    game_ui::live_client_tests::{Live, Server, batch17_script::fault},
+    game_ui::{
+        live_client_tests::{Live, Server, batch17_script::fault, texts},
+        parts::Cell,
+    },
 };
-use bevy::prelude::App;
+use bevy::prelude::{App, Entity};
 use oteryn_client_runtime::{
     container_tree::ContainerViews,
     timed_item::{
@@ -250,6 +253,51 @@ fn the_worn_boots_are_repaired_for_the_shown_price_and_an_old_revision_is_sent_o
             live.reply(id, CommandStatus::Accepted, &repaired)?;
             live.client.option_reads("Repair fee: 10000 gold")?;
             live.client.option_reads("Timed item updated")?;
+        }
+        Ok(())
+    })
+}
+
+/// The window opened by itself lists the carried items; the server's answer gives the revision
+/// that the use of the picked one names.
+#[test]
+fn an_item_picked_from_the_list_is_inspected_and_then_used() -> TestResult {
+    let row = |app: &mut App| {
+        let world = app.world_mut();
+        let cells: Vec<Entity> = world
+            .query::<(Entity, &Cell)>()
+            .iter(world)
+            .map(|(entity, _)| entity)
+            .collect();
+        let name = format!("Item {WORN_BOOTS}");
+        cells
+            .into_iter()
+            .find(|cell| texts(world, *cell).contains(&name))
+    };
+    scenario(|| {
+        for size in SIZES {
+            let mut live = join(size)?;
+            live.client
+                .wait("the boots", |app| shown(app, 4) == [RING, BOOTS])?;
+            let play = Live::play(&live.client.app).ok_or("play")?;
+            play.link.timed_item_open();
+            live.client.option_press("the boots in the list", row)?;
+            press(&mut live, "Inspect")?;
+            let id = heard(&mut live, TimedAction::Inspect, 0)?;
+            let facts = encode_timed_item_result_with_refusal_revision(TimedItemResult {
+                disposition: TimedDisposition::Ok,
+                revision: 5,
+                charges: Some(8),
+                remaining_ms: Some(90_000),
+                retired: false,
+                fee_gold: 0,
+            })
+            .map_err(fault)?;
+            live.reply(id, CommandStatus::Accepted, &facts)?;
+            live.client.option_reads("Charges: 8")?;
+            live.client.option_reads("Time left: 1min 30s")?;
+            press(&mut live, "Use")?;
+            heard(&mut live, TimedAction::Use, 5)?;
         }
         Ok(())
     })

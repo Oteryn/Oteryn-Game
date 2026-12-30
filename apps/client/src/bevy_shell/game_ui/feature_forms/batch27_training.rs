@@ -2,9 +2,13 @@
 use super::*;
 use crate::bevy_shell::{
     click_harness::{SIZES, TestResult, scenario},
-    game_ui::live_client_tests::{
-        Live,
-        batch17_script::{Answer, Played, fault},
+    game_ui::{
+        live_client_tests::{
+            Live,
+            batch17_script::{Answer, Played, fault},
+            texts,
+        },
+        parts::Cell,
     },
 };
 use bevy::input_focus::InputFocus;
@@ -17,18 +21,25 @@ use oteryn_session::{
     test_support::wire::{
         DomainSnapshot, item_view,
         world_map::{
-            CAPABILITY_WORLD_MAP_VIEW_V1, MapViewHeader, SNAPSHOT_TYPE_WORLD_MAP_VIEW_SNAPSHOT_V1,
-            STATE_DOMAIN_WORLD_MAP_VIEW, WorldMapViewSnapshot, encode_world_map_snapshot,
+            CAPABILITY_WORLD_MAP_VIEW_V1, MapDefinition, MapItem, MapOrigin, MapTile,
+            MapViewHeader, SNAPSHOT_TYPE_WORLD_MAP_VIEW_SNAPSHOT_V1, STATE_DOMAIN_WORLD_MAP_VIEW,
+            WorldMapViewSnapshot, encode_world_map_snapshot,
         },
     },
 };
 
-fn field(app: &mut App, index: usize) -> Option<Entity> {
+/// The row that reads this in list `list` of the window.
+fn row(app: &mut App, list: usize, part: &str) -> Option<Entity> {
     let world = app.world_mut();
-    world
-        .query::<(Entity, &Field)>()
+    let cells: Vec<(Entity, Entity)> = world
+        .query::<(Entity, &Cell)>()
         .iter(world)
-        .find_map(|(entity, field)| (field.0 == index).then_some(entity))
+        .map(|(entity, cell)| (entity, cell.list()))
+        .collect();
+    cells.into_iter().find_map(|(cell, at)| {
+        let shown = world.get::<native::Rows>(at)?.list == list;
+        (shown && texts(world, cell).contains(part)).then_some(cell)
+    })
 }
 
 fn start(played: &mut Played) -> TestResult<ExerciseIntent> {
@@ -43,9 +54,21 @@ fn start(played: &mut Played) -> TestResult<ExerciseIntent> {
 fn a_start_names_weapon_and_dummy_and_a_refused_one_keeps_the_charges() -> TestResult {
     scenario(|| {
         for size in SIZES {
-            let inventory =
-                item_view::encode_character_inventory(&item_view::CharacterInventory::default())
-                    .map_err(fault)?;
+            let item = |handle: u64, definition: u32| -> TestResult<_> {
+                Ok(oteryn_session::ItemEntry {
+                    appearance_id: 0,
+                    handle: handle.try_into()?,
+                    item_definition_ref: definition.try_into()?,
+                    count: 1.try_into()?,
+                    sub_type: 0,
+                })
+            };
+            let inventory = item_view::encode_character_inventory(&item_view::CharacterInventory {
+                main_backpack: Some(item(299, 2854)?),
+                entries: vec![item(300, 28552)?],
+                ..item_view::CharacterInventory::default()
+            })
+            .map_err(fault)?;
             let container = item_view::encode_open_container(&item_view::OpenContainer::default())
                 .map_err(fault)?;
             // The map of the join, whose content and place are those of `Server::admit`.
@@ -61,7 +84,22 @@ fn a_start_names_weapon_and_dummy_and_a_refused_one_keeps_the_charges() -> TestR
                     },
                     first_visible_floor: 7,
                 },
-                tiles: Vec::new(),
+                tiles: vec![MapTile {
+                    position: ActorPosition {
+                        x: 101,
+                        y: 100,
+                        floor: 7,
+                    },
+                    items: vec![MapItem {
+                        definition: MapDefinition::Item(28558.try_into()?),
+                        count: 1,
+                        sub_type: 0,
+                        origin: MapOrigin::Handle(7.try_into()?),
+                        appearance_id: 0,
+                    }],
+                    more: false,
+                    ground_speed: 0,
+                }],
             })
             .map_err(fault)?;
             let mut running = false;
@@ -121,13 +159,13 @@ fn a_start_names_weapon_and_dummy_and_a_refused_one_keeps_the_charges() -> TestR
                 .resource_mut::<InputFocus>()
                 .clear();
             played.client.press_chord("CTRL+ALT+N")?;
-            for (index, name, value) in [
-                (1, "the exercise weapon", "300"),
-                (2, "the exercise dummy", "7"),
+            for (list, name, item) in [
+                (1, "the exercise weapon", "Item 28552"),
+                (2, "the exercise dummy", "Item 28558"),
             ] {
                 played
                     .client
-                    .option_type(name, |app| field(app, index), value)?;
+                    .option_press(name, |app| row(app, list, item))?;
             }
 
             let wanted = ExerciseIntent::Start {

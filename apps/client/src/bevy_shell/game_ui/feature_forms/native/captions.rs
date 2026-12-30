@@ -10,6 +10,9 @@ pub(in super::super) fn title(source: &str) -> &str {
         "Boss cooldown tracker" => local("Boss cooldown tracker", "Czasy odnowienia bossów"),
         "House furniture" => tr!("House furniture"),
         "Rotate house furniture" => tr!("Rotate house furniture"),
+        "Writing and mail" => tr!("Writing and mail"),
+        "Training" => tr!("Training"),
+        "Timed items" => tr!("Timed items"),
         _ => source.split(" — ").next().unwrap_or(source),
     }
 }
@@ -68,6 +71,14 @@ pub(super) fn caption(label: &'static str) -> &'static str {
         "Share publicly" => "Pokaż wszystkim",
         "Block invitations" => "Blokuj zaproszenia",
         "Unblock invitations" => "Odblokuj zaproszenia",
+        // Training.
+        "Compare skills" => "Porównaj umiejętności",
+        "Train Magic" => "Trenuj magię",
+        "Train Fist" => "Trenuj walkę wręcz",
+        "Train Club" => "Trenuj walkę obuchem",
+        "Train Sword" => "Trenuj walkę mieczem",
+        "Train Axe" => "Trenuj walkę toporem",
+        "Train Distance" => "Trenuj walkę dystansową",
         "Find public main" => "Znajdź główną postać",
         _ => oteryn_client_ui::localization::tr(label),
     };

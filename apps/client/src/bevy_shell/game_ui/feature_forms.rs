@@ -190,7 +190,7 @@ fn project(
         return;
     };
     if let Some(play) = &owner.play {
-        shown_widgets.native.read(&play.link, &mut view);
+        shown_widgets.native.read(&play.link, &play.view, &mut view);
     }
     let layout = Layout {
         host,

@@ -40,6 +40,7 @@ mod guild_founding;
 mod guild_tabs;
 mod guild_war;
 mod guildhall;
+mod items;
 mod move_out;
 mod titles;
 mod welcome_back;
