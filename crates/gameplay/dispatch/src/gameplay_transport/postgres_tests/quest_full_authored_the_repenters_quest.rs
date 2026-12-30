@@ -76,11 +76,11 @@ fn scene(
     let map = super::source_world_crop::compile_regions(
         tile(Position {
             x: start.x.min(end.x),
-            y: start.y.min(end.y),
-            floor: end.floor,
+            y: start.y.min(end.y).min(31561),
+            floor: -14,
         }),
         tile(Position {
-            x: start.x.max(end.x),
+            x: start.x.max(end.x).max(32641),
             y: start.y.max(end.y),
             floor: start.floor,
         }),
@@ -484,6 +484,39 @@ async fn repenters(
     assert_eq!(carried(h, 19108).await?, 0);
     assert_eq!(carried(h, 19124).await?, 1);
     assert_eq!(experience(h).await?, start + 6400);
+    // Fandom locates the cave at 127.128,123.76,14. Use its retained spawn.
+    let cave: serde_json::Value = serde_json::from_str(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../content/world/spawns/spawns-48000-49999.json"
+    )))?;
+    let point = cave["records"]
+        .as_array()
+        .ok_or("spawn records")?
+        .iter()
+        .find(|r| r["declaration"]["identity"]["key"] == "oteryn:spawn.x32644_y31559_z14")
+        .map(|r| &r["declaration"]["points"][0])
+        .ok_or("cave spawn")?;
+    let species = point["creature"].as_str().ok_or("species")?;
+    assert_eq!(species, "oteryn:creature.furious_fire_elemental");
+    let mut spot: Position = serde_json::from_value(point["cell"].clone())?;
+    spot.floor = -spot.floor;
+    approach(o, a, spot).await?;
+    o.runtime
+        .lock()
+        .await
+        .use_classic_creature_deaths()
+        .map_err(debug)?;
+    super::questpc6_native_goals_fixtures::prepare(o, a).await?;
+    super::questpc6_native_goals_fixtures::capture_origin(
+        o,
+        a,
+        species,
+        super::quest_world_callbacks_fixtures::local(spot),
+        1,
+        true,
+    )
+    .await?;
+    super::creature_death_fixtures::drain_deaths(o, a, &[]).await?;
     Ok(())
 }
 
