@@ -570,6 +570,9 @@ pub struct CallbackEffects {
     pub startup_transform: Option<StartupTransform>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub survey: Option<super::survey::SurveyTool>,
+    /// Mirror the first unit counter into the second, one-based journal stage.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub counter_journal_limit: Option<u16>,
     /// A successful selected weapon roll transforms the source and attempts this spawn.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub weapon_destruction: Option<EncounterMonster>,

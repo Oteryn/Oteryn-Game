@@ -118,6 +118,16 @@
       ]
     },
     {
+      "key": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/repairs",
+      "quest": "oteryn:quest.oramond_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 2147483647,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/oramond/the_ancient_sewers/actions_the_ancient_sewers.lua:1-41"
+      ]
+    },
+    {
       "key": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/door",
       "quest": "oteryn:quest.oramond_quest",
       "initial": -1,
@@ -1231,7 +1241,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-npc/oramond_quest/jacob/sewers-report-first",
+      "key": "oteryn:quest-npc/oramond_quest/jacob/sewers-report-first-journal",
       "quest": "oteryn:quest.oramond_quest",
       "npc": "oteryn:npc.jacob",
       "trigger": "say",
@@ -1242,8 +1252,14 @@
         {
           "kind": "storage",
           "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/mission",
-          "op": "ge",
+          "op": "eq",
           "value": 21
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/repairs",
+          "op": "eq",
+          "value": 0
         },
         {
           "kind": "storage",
@@ -1284,7 +1300,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-npc/oramond_quest/jacob/sewers-report-repeat",
+      "key": "oteryn:quest-npc/oramond_quest/jacob/sewers-report-first",
       "quest": "oteryn:quest.oramond_quest",
       "npc": "oteryn:npc.jacob",
       "trigger": "say",
@@ -1295,8 +1311,79 @@
         {
           "kind": "storage",
           "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/mission",
+          "op": "between",
+          "value": 1,
+          "maximum": 21
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/repairs",
           "op": "ge",
+          "value": 20
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+          "op": "eq",
+          "value": -1
+        }
+      ],
+      "reply": [
+        "Good. Thanks, man. That's one vote you got for helping us with this."
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/mission",
+          "value": 22
+        },
+        {
+          "kind": "add",
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/repairs",
+          "value": -20
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+          "value": 1
+        },
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jacob.lua:102"
+      ],
+      "topics": [
+        3
+      ],
+      "exclude_keywords": [
+        "abandoned sewers",
+        "mission",
+        "yes"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/oramond_quest/jacob/sewers-report-repeat-journal",
+      "quest": "oteryn:quest.oramond_quest",
+      "npc": "oteryn:npc.jacob",
+      "trigger": "say",
+      "keywords": [
+        "ok"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/mission",
+          "op": "eq",
           "value": 21
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/repairs",
+          "op": "eq",
+          "value": 0
         },
         {
           "kind": "storage",
@@ -1313,6 +1400,71 @@
           "kind": "set",
           "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/mission",
           "value": 22
+        },
+        {
+          "kind": "add",
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+          "value": 1
+        },
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jacob.lua:102"
+      ],
+      "topics": [
+        3
+      ],
+      "exclude_keywords": [
+        "abandoned sewers",
+        "mission",
+        "yes"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/oramond_quest/jacob/sewers-report-repeat",
+      "quest": "oteryn:quest.oramond_quest",
+      "npc": "oteryn:npc.jacob",
+      "trigger": "say",
+      "keywords": [
+        "ok"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/mission",
+          "op": "between",
+          "value": 1,
+          "maximum": 21
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/repairs",
+          "op": "ge",
+          "value": 20
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+          "op": "ne",
+          "value": -1
+        }
+      ],
+      "reply": [
+        "Good. Thanks, man. That's one vote you got for helping us with this."
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/mission",
+          "value": 22
+        },
+        {
+          "kind": "add",
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/repairs",
+          "value": -20
         },
         {
           "kind": "add",
@@ -1451,7 +1603,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-npc/oramond_quest/elliott/sewers-report-first",
+      "key": "oteryn:quest-npc/oramond_quest/elliott/sewers-report-first-journal",
       "quest": "oteryn:quest.oramond_quest",
       "npc": "oteryn:npc.elliott",
       "trigger": "say",
@@ -1462,8 +1614,14 @@
         {
           "kind": "storage",
           "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/mission",
-          "op": "ge",
+          "op": "eq",
           "value": 21
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/repairs",
+          "op": "eq",
+          "value": 0
         },
         {
           "kind": "storage",
@@ -1504,7 +1662,7 @@
       ]
     },
     {
-      "key": "oteryn:quest-npc/oramond_quest/elliott/sewers-report-repeat",
+      "key": "oteryn:quest-npc/oramond_quest/elliott/sewers-report-first",
       "quest": "oteryn:quest.oramond_quest",
       "npc": "oteryn:npc.elliott",
       "trigger": "say",
@@ -1515,8 +1673,79 @@
         {
           "kind": "storage",
           "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/mission",
+          "op": "between",
+          "value": 1,
+          "maximum": 21
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/repairs",
           "op": "ge",
+          "value": 20
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+          "op": "eq",
+          "value": -1
+        }
+      ],
+      "reply": [
+        "Good. Thanks, man. That's one vote you got for helping us with this. If you want to redo this task just say {abandoned sewers} to repeat it."
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/mission",
+          "value": 22
+        },
+        {
+          "kind": "add",
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/repairs",
+          "value": -20
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+          "value": 1
+        },
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/elliott.lua:99"
+      ],
+      "topics": [
+        3
+      ],
+      "exclude_keywords": [
+        "abandoned sewers",
+        "mission",
+        "yes"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/oramond_quest/elliott/sewers-report-repeat-journal",
+      "quest": "oteryn:quest.oramond_quest",
+      "npc": "oteryn:npc.elliott",
+      "trigger": "say",
+      "keywords": [
+        "ok"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/mission",
+          "op": "eq",
           "value": 21
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/repairs",
+          "op": "eq",
+          "value": 0
         },
         {
           "kind": "storage",
@@ -1533,6 +1762,71 @@
           "kind": "set",
           "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/mission",
           "value": 22
+        },
+        {
+          "kind": "add",
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+          "value": 1
+        },
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/elliott.lua:99"
+      ],
+      "topics": [
+        3
+      ],
+      "exclude_keywords": [
+        "abandoned sewers",
+        "mission",
+        "yes"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/oramond_quest/elliott/sewers-report-repeat",
+      "quest": "oteryn:quest.oramond_quest",
+      "npc": "oteryn:npc.elliott",
+      "trigger": "say",
+      "keywords": [
+        "ok"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/mission",
+          "op": "between",
+          "value": 1,
+          "maximum": 21
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/repairs",
+          "op": "ge",
+          "value": 20
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/voting_points",
+          "op": "ne",
+          "value": -1
+        }
+      ],
+      "reply": [
+        "Good. Thanks, man. That's one vote you got for helping us with this. If you want to redo this task just say {abandoned sewers} to repeat it."
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/mission",
+          "value": 22
+        },
+        {
+          "kind": "add",
+          "track": "oteryn:quest-progress/quest/u10_50/oramond_quest/the_ancient_sewers/repairs",
+          "value": -20
         },
         {
           "kind": "add",
