@@ -217,11 +217,15 @@ async fn journey(h: &Harness) -> TestResult {
             use super::l6_paradox_native_fixtures::at as position;
             use oteryn_protocol_oteryn::world_spatial::{StepDirection, StepDisposition};
             let foot = Position {
-                x,
-                y: y + 2,
+                x: x - 1,
+                y: y + 3,
                 floor: floor - 1,
             };
-            let landing = Position { x, y: y + 1, floor };
+            let landing = Position {
+                x: x - 1,
+                y: y + 2,
+                floor,
+            };
             relocate(&owner, &player, foot).await?;
             let wood = oteryn_gameplay_quests::quest::world_callbacks::Offering {
                 position: foot,
