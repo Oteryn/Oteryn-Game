@@ -53,7 +53,11 @@ def build():
         if creature(boss) not in native:
             continue
         nearest = min(
-            (point for point in points if point[2] == floor and point[:3] not in reserved),
+            (
+                point
+                for point in points
+                if point[2] == floor and point[:3] not in reserved
+            ),
             key=lambda point: (abs(point[0] - x) + abs(point[1] - y), point),
             default=None,
         )
