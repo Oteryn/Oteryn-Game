@@ -606,6 +606,7 @@ impl DurabilityRoot {
                 tx.commit(deadline).await?;
                 return Ok(Ok(result));
             }
+            eprintln!("DIAG npc program key={} level={} premium={} vocation={} evaluated={:?} tracks={:?}", request.transition_key, eligibility.level, eligibility.premium_current, eligibility.vocation, evaluated.as_ref().map(|plan| plan.as_ref().map(|plan| (plan.selected_rule_keys.clone(), plan.track_changes.len()))), effective_tracks.iter().filter(|(key, _)| key.contains("yalahar")).collect::<Vec<_>>());
             let mut plan=match evaluated {
                 Ok(Some(plan)) if plan.selected_rule_keys.first()==Some(&request.transition_key) && (!plan.track_changes.is_empty() || plan.completes
                     || (generic_items && items::changes_items(&plan)
@@ -731,7 +732,9 @@ impl DurabilityRoot {
     }
 }
 
+#[track_caller]
 fn refused(refusal: QuestRefusal) -> NpcProgramCommit {
+    eprintln!("DIAG npc program refused at {}", std::panic::Location::caller().line());
     NpcProgramCommit {
         transition: QuestTransitionOutcome::Refused(refusal),
         reply: Vec::new(),
