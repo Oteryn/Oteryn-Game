@@ -23,8 +23,10 @@ fn window(
     if let Some(folder) = folder {
         app.insert_resource(LocalArt::at(folder));
     }
-    app.update();
-    app.update();
+    // The grid of weapons fills its cells once it knows its room, and the pictures follow.
+    for _ in 0..4 {
+        app.update();
+    }
     Ok(app)
 }
 /// The left edge and the width of the drawn cells, and the width they are drawn at.

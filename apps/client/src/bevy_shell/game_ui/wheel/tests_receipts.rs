@@ -200,11 +200,11 @@ fn gap_0148_character_inspection_displays_server_refusal() -> TestResult {
             let id = "08080808-0808-7008-8008-080808080808";
             let identity = peer::identity(8);
             // The window has no field for the id of a character; the command stays served.
-            assert!(
-                !texts(&mut app)
-                    .iter()
-                    .any(|text| text.contains("Character"))
+            let shown = crate::bevy_shell::game_ui::live_client_tests::batch33_window::texts_in(
+                &mut app,
+                "wheel.window",
             );
+            assert!(!shown.is_empty() && !shown.contains("Character"), "{shown}");
             let link = &app
                 .world()
                 .non_send::<HostOwner>()
