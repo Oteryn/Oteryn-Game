@@ -437,7 +437,7 @@ async fn exercise(h: &Harness) -> TestResult {
     // as Dread Lord with a purchased small diamond for each independent claim.
     let levers = oteryn_gameplay_quests::quest::world_callbacks::load_for(lowered.catalogue())?;
     let mut player = Parent { owner, admitted };
-    for (uid, output, approach) in [(3045, 7844, 1_i16), (3046, 7846, -1)] {
+    for (uid, output, approach) in [(3045, 768, 1_i16), (3046, 770, -1)] {
         let lever = levers
             .iter()
             .find(|row| row.quest == join.quest && row.selector.unique == Some(uid))
@@ -473,22 +473,10 @@ async fn exercise(h: &Harness) -> TestResult {
         player
             .use_item(source.position, source.appearance, None)
             .await?;
-        let entries = player
-            .owner
-            .bundle_map()
-            .ok_or("world")?
-            .facts
-            .movement_item_entries();
         assert_eq!(
-            entries
-                .iter()
-                .filter(|(pos, entry)| {
-                    (pos.x, pos.y, pos.floor) == (altar.x, altar.y, altar.floor)
-                        && entry.facts.appearance_id == output
-                })
-                .count(),
+            super::m07_dreamer_levers_fixtures::documents(h, altar, output).await?,
             1,
-            "ground output for {uid}"
+            "portable ground output for {uid}"
         );
         let [rank, claim] = lever.storage.as_slice() else {
             return Err("rank and claim".into());

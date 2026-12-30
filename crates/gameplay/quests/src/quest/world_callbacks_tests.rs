@@ -2808,7 +2808,7 @@ fn ape_city_amphoras_and_dread_lord_benefits_are_admitted() -> Result<(), String
         }
     }
 
-    for uid in [3047, 3054, 3055, 3056] {
+    for uid in [3045, 3046, 3047, 3054, 3055, 3056] {
         let benefit = by_uid(uid)?;
         let transition = catalogue
             .transition(&benefit.key)
@@ -2819,7 +2819,7 @@ fn ape_city_amphoras_and_dread_lord_benefits_are_admitted() -> Result<(), String
             (3, 0, false),
             (0, 3, false),
             (4, 0, true),
-            (0, 4, uid != 3047),
+            (0, 4, uid > 3047),
         ] {
             let tracks = BTreeMap::from([
                 (rank.clone(), brotherhood),
@@ -2831,7 +2831,7 @@ fn ape_city_amphoras_and_dread_lord_benefits_are_admitted() -> Result<(), String
                 "UID {uid}"
             );
         }
-        if uid == 3047 {
+        if uid <= 3047 {
             assert_eq!(benefit.trigger, Trigger::Use);
             assert_eq!(benefit.offerings.len(), 1);
             assert!(benefit.item_reward().is_none());
@@ -2844,7 +2844,15 @@ fn ape_city_amphoras_and_dread_lord_benefits_are_admitted() -> Result<(), String
                 return Err("expected one offering output".into());
             };
             assert_eq!(created.position, benefit.offerings[0].position);
-            assert_eq!(created.create, Some(7845));
+            assert!(scene.portable_output);
+            assert_eq!(
+                created.create,
+                Some(match uid {
+                    3045 => 768,
+                    3046 => 770,
+                    _ => 769,
+                })
+            );
             assert_eq!(benefit.effects.reset_after_ms, Some(4000));
         } else {
             assert_eq!(benefit.trigger, Trigger::StepIn);

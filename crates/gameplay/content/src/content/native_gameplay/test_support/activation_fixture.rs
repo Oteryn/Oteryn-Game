@@ -1044,7 +1044,7 @@ pub fn activated_loop_monster_missing_child(
 
 #[cfg(test)]
 #[test]
-fn knightwatch_diamond_lever_creates_crystal_ground_item() -> Result<(), String> {
+fn knightwatch_diamond_lever_creates_portable_document() -> Result<(), String> {
     use crate::content::native_gameplay::NativeItemDestination;
 
     let levers: serde_json::Value = serde_json::from_str(include_str!(
@@ -1069,7 +1069,7 @@ fn knightwatch_diamond_lever_creates_crystal_ground_item() -> Result<(), String>
         return Err("expected one ground item".into());
     };
     assert_eq!(created["position"], offering["position"]);
-    assert_eq!(created["create"], 7845);
+    assert_eq!(created["create"], 769);
 
     let world = test_source(1)
         .map_err(|error| format!("source world: {error:?}"))?
@@ -1081,13 +1081,21 @@ fn knightwatch_diamond_lever_creates_crystal_ground_item() -> Result<(), String>
         .and_then(|generation| generation.native_gameplay())
         .ok_or("active native gameplay")?;
     let record = native
-        .item_policy_for_source_id(7845)
+        .item_policy_for_source_id(769)
         .ok_or("missing policy for Crystal lever ground item")?
         .record();
     assert!(record.admission.materializable);
-    assert_eq!(
-        record.admission.legal_destinations,
-        [NativeItemDestination::Ground]
+    assert!(
+        record
+            .admission
+            .legal_destinations
+            .contains(&NativeItemDestination::Ground)
+    );
+    assert!(
+        record
+            .admission
+            .legal_destinations
+            .contains(&NativeItemDestination::CharacterInventory)
     );
     Ok(())
 }

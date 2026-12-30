@@ -28,7 +28,7 @@ fn dread_lord_lever_loads_its_ground_output_policy() -> TestResult {
     };
     assert_eq!(
         (output.position, output.create),
-        (offering.position, Some(7845))
+        (offering.position, Some(769))
     );
     let item = output.create.ok_or("Dread Lord ground item")?;
     let content = native(&input()?)?;
@@ -37,9 +37,17 @@ fn dread_lord_lever_loads_its_ground_output_policy() -> TestResult {
         .ok_or("Dread Lord lever item policy")?;
     let record = policy.record();
     assert!(record.admission.materializable);
-    assert_eq!(
-        record.admission.legal_destinations,
-        [NativeItemDestination::Ground]
+    assert!(
+        record
+            .admission
+            .legal_destinations
+            .contains(&NativeItemDestination::Ground)
+    );
+    assert!(
+        record
+            .admission
+            .legal_destinations
+            .contains(&NativeItemDestination::CharacterInventory)
     );
     assert_eq!(record.attributes.blocks_movement, Some(false));
     Ok(())

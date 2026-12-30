@@ -911,9 +911,9 @@
       "storage": [
         {
           "track": "oteryn:quest-progress/quest/u7_9/brotherhood_outfits/outfits",
-          "minimum": 2,
+          "minimum": 4,
           "maximum": 5,
-          "set": 2,
+          "set": 4,
           "preserve": true
         },
         {
@@ -939,7 +939,9 @@
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/dreamers_challenge_quest/actions_lever_brotherhood.lua:1-18",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/dreamers_challenge_quest/actions_lever_brotherhood.lua:19-36",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm",
+        "https://tibia.fandom.com/wiki/Dreamer%27s_Challenge_Quest/Spoiler#Creating_Documents",
+        "https://tibia.fandom.com/wiki/Document_of_the_Follower"
       ],
       "track_initials": {
         "oteryn:quest-progress/quest/u7_9/brotherhood_outfits/lever_3045_claim": 0
@@ -963,11 +965,12 @@
                 "y": 32222,
                 "floor": -14
               },
-              "create": 7844,
+              "create": 768,
               "passable": true
             }
           ],
-          "close": []
+          "close": [],
+          "portable_output": true
         }
       }
     },
@@ -1004,9 +1007,9 @@
       "storage": [
         {
           "track": "oteryn:quest-progress/quest/u7_9/brotherhood_outfits/outfits",
-          "minimum": 3,
+          "minimum": 4,
           "maximum": 5,
-          "set": 3,
+          "set": 4,
           "preserve": true
         },
         {
@@ -1032,7 +1035,9 @@
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/dreamers_challenge_quest/actions_lever_brotherhood.lua:1-18",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/dreamers_challenge_quest/actions_lever_brotherhood.lua:37-54",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm",
+        "https://tibia.fandom.com/wiki/Dreamer%27s_Challenge_Quest/Spoiler#Creating_Documents",
+        "https://tibia.fandom.com/wiki/Document_of_the_Leader"
       ],
       "track_initials": {
         "oteryn:quest-progress/quest/u7_9/brotherhood_outfits/lever_3046_claim": 0
@@ -1056,11 +1061,12 @@
                 "y": 32230,
                 "floor": -14
               },
-              "create": 7846,
+              "create": 770,
               "passable": true
             }
           ],
-          "close": []
+          "close": [],
+          "portable_output": true
         }
       }
     },
@@ -1124,7 +1130,9 @@
       "failure_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/dreamers_challenge_quest/actions_lever_brotherhood.lua:55-71",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm",
+        "https://tibia.fandom.com/wiki/Dreamer%27s_Challenge_Quest/Spoiler#Creating_Documents",
+        "https://tibia.fandom.com/wiki/Document_of_the_Officer"
       ],
       "track_initials": {
         "oteryn:quest-progress/quest/u7_9/brotherhood_outfits/dread_lord_scroll_claim": 0
@@ -1148,11 +1156,12 @@
                 "y": 32226,
                 "floor": -14
               },
-              "create": 7845,
+              "create": 769,
               "passable": true
             }
           ],
-          "close": []
+          "close": [],
+          "portable_output": true
         }
       }
     },
