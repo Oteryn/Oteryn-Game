@@ -44,7 +44,7 @@ pub(crate) async fn contribute(
         None => clock(tx).await?,
     };
     let start = occurrence(tx, rule, now).await?;
-    let Phase::Round(round) = rule.phase(start, now, 0) else {
+    let Phase::Round(round) = phase(tx, world, rule, start, now).await? else {
         return Ok(false);
     };
     if subject.item == bewitched::FIREWOOD {
@@ -110,7 +110,21 @@ pub(crate) async fn bewitched_wave_due(
     let rule = rule()?;
     let now = now_ms / 1000;
     let start = occurrence(tx, rule, now).await?;
-    Ok(rule.wave_due(start, now, previous_ms.map(|last| last / 1000)))
+    if !rule.wave_due(start, now, previous_ms.map(|last| last / 1000)) {
+        return Ok(false);
+    }
+    let bytes: Vec<u8> =
+        sqlx::query_scalar("SELECT decode(current_setting('oteryn.raid_world'),'hex')")
+            .fetch_one(&mut **tx)
+            .await?;
+    let bytes: [u8; 16] = bytes
+        .try_into()
+        .map_err(|_| DurabilityError::InvalidStoredState)?;
+    let world = WorldId::decode(&bytes).map_err(|_| DurabilityError::InvalidStoredState)?;
+    Ok(matches!(
+        phase(tx, world, rule, start, now).await?,
+        Phase::Round(_)
+    ))
 }
 
 pub(crate) async fn bewitched_xp_percent(
@@ -125,7 +139,27 @@ pub(crate) async fn bewitched_xp_percent(
     if now < end || now >= end + rule.bonus_seconds {
         return Ok(0);
     }
-    Ok(rule.experience_percent(start, now, completed(tx, world, rule, start).await?))
+    Ok(rule.experience_percent(
+        start,
+        now,
+        completed(tx, world, rule, start, rule.rounds()).await?,
+    ))
+}
+
+async fn phase(
+    tx: &mut Transaction<'_, Postgres>,
+    world: WorldId,
+    rule: &Series,
+    start: i64,
+    now: i64,
+) -> Result<Phase, DurabilityError> {
+    let closed = rule.closed(start, now);
+    let count = if closed == 0 {
+        0
+    } else {
+        completed(tx, world, rule, start, closed).await?
+    };
+    Ok(rule.phase(start, now, count))
 }
 
 async fn completed(
@@ -133,6 +167,7 @@ async fn completed(
     world: WorldId,
     rule: &Series,
     start: i64,
+    closed: u16,
 ) -> Result<u16, DurabilityError> {
     // Wait for in-flight offerings at the boundary without serializing
     // concurrent XP settlements for the duration of the bonus.
@@ -145,7 +180,7 @@ async fn completed(
     .bind(world.as_bytes().as_slice())
     .bind(&rule.key)
     .bind(start)
-    .bind(i32::from(rule.rounds()))
+    .bind(i32::from(closed))
     .bind(rule.goal)
     .fetch_one(&mut **tx)
     .await?;
@@ -162,11 +197,7 @@ pub(super) async fn announcement(
     if now < start || now >= rule.end(start) + rule.bonus_seconds {
         return Ok(None);
     }
-    let phase = if now >= rule.end(start) {
-        rule.phase(start, now, completed(tx, world, rule, start).await?)
-    } else {
-        rule.phase(start, now, 0)
-    };
+    let phase = phase(tx, world, rule, start, now).await?;
     let message = match phase {
         Phase::Upcoming => return Ok(None),
         Phase::Round(round) => {

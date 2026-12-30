@@ -41,11 +41,17 @@ impl Series {
         start + self.round_seconds * i64::from(self.rounds())
     }
 
+    pub fn closed(&self, start: i64, now: i64) -> u16 {
+        (now.saturating_sub(start) / self.round_seconds).clamp(0, i64::from(self.rounds())) as u16
+    }
+
     pub fn phase(&self, start: i64, now: i64, completed: u16) -> Phase {
         if now < start {
             Phase::Upcoming
+        } else if completed < self.closed(start, now) {
+            Phase::Failed
         } else if now < self.end(start) {
-            Phase::Round(((now - start) / self.round_seconds) as u16)
+            Phase::Round(self.closed(start, now))
         } else if completed == self.rounds() {
             Phase::Succeeded
         } else {
@@ -63,10 +69,12 @@ impl Series {
     }
 
     pub fn wave_due(&self, start: i64, now: i64, previous: Option<i64>) -> bool {
-        let Phase::Round(round) = self.phase(start, now, 0) else {
+        // This is the calendar window only. The durable caller verifies the
+        // world's completed rounds before admitting a firing.
+        if now < start || now >= self.end(start) {
             return false;
-        };
-        let opened = start + i64::from(round) * self.round_seconds;
+        }
+        let opened = start + i64::from(self.closed(start, now)) * self.round_seconds;
         now < opened + self.wave_seconds && previous.is_none_or(|last| last < opened)
     }
 

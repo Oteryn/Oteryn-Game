@@ -86,11 +86,14 @@ pub(super) async fn clock(
     world: WorldId,
     now_ms: i64,
 ) -> Result<RaidCalendarClock, DurabilityError> {
+    // Calendar predicates run in this same transaction. Scope their World
+    // to the verified active reset, never to the pooled connection.
     let row = sqlx::query(
         "WITH instant AS (SELECT to_timestamp($2::double precision/1000.0) AS now), \
          local AS (SELECT now, now AT TIME ZONE 'Europe/Berlin' AS t FROM instant), \
          c AS (SELECT *, game_server_save_day(now) AS save_day FROM local) \
-         SELECT (c.save_day-DATE '1970-01-01')::bigint AS day, \
+         SELECT set_config('oteryn.raid_world',encode($1,'hex'),true), \
+                (c.save_day-DATE '1970-01-01')::bigint AS day, \
                 (c.t::date-DATE '1970-01-01')::bigint AS civil_day, \
                 (extract(hour FROM c.t)::int*60+extract(minute FROM c.t)::int)::int AS minute_of_day, \
                 floor(extract(epoch FROM date_trunc('minute',c.now))*1000)::bigint AS minute_started_at_ms, \
