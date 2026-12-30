@@ -27,8 +27,26 @@ fn framed(commands: &mut Commands, row: Entity, name: String, width: f32) -> Ent
         .id()
 }
 
-pub(super) fn show(commands: &mut Commands, skin: &Skins, face: Entity, slot: &Slot) {
-    let row = commands
+/// The empty card, the unknown bonus and the empty time bar of a locked slot.
+pub(super) fn locked(commands: &mut Commands, skin: &Skins, face: Entity) {
+    let row = pair(commands, face);
+    let creature = framed(commands, row, "prey.nobody".to_owned(), 134.);
+    let card = LocalPicture::whole("images/prey-noprey.png", 57, 91);
+    let card = Picture::Local(card, Box::new(Picture::Unknown));
+    picture(commands, skin, creature, &card, 91.);
+    let bonus = framed(commands, row, "prey.nobonus".to_owned(), 66.);
+    parts::exact(commands, skin, bonus, bonus_banner(0));
+    let grey = Color::srgb_u8(59, 59, 59);
+    let bar = parts::progress(commands, skin, face, (0, HUNT), "", grey);
+    commands
+        .entity(bar)
+        .entry::<Node>()
+        .and_modify(|mut node| node.height = px(20.));
+}
+
+/// The row of the creature and its bonus.
+fn pair(commands: &mut Commands, face: Entity) -> Entity {
+    commands
         .spawn((
             Node {
                 column_gap: px(4.),
@@ -36,7 +54,11 @@ pub(super) fn show(commands: &mut Commands, skin: &Skins, face: Entity, slot: &S
             },
             ChildOf(face),
         ))
-        .id();
+        .id()
+}
+
+pub(super) fn show(commands: &mut Commands, skin: &Skins, face: Entity, slot: &Slot) {
+    let row = pair(commands, face);
     let creature = framed(commands, row, format!("prey.creature.{}", slot.slot), 134.);
     portraits::attach_sized(commands, creature, &slot.selected, 128.);
     let bonus = framed(commands, row, format!("prey.bonus.{}", slot.slot), 66.);

@@ -96,7 +96,7 @@ pub(super) fn project(
                     ..px(16.).all()
                 },
                 flex_direction: FlexDirection::Column,
-                row_gap: px(5.),
+                row_gap: px(10.),
                 ..default()
             },
         ))
@@ -105,7 +105,7 @@ pub(super) fn project(
     source::dialog_caption(
         &mut commands,
         frame,
-        local("Prey Creatures", "Zdobycz"),
+        local("Prey", "Zdobycz"),
         skin.font.clone(),
     );
     let root = commands
@@ -141,25 +141,25 @@ pub(super) fn project(
         ))
         .id();
     commands.entity(frame).add_children(&[root, footer]);
+    describe::tab_bar(&mut commands, &skin, root);
     let details = commands
         .spawn((
             Name::new("prey.details"),
             source::frame(skin.inset.clone(), [1.; 4]),
             Node {
-                min_height: px(106.),
+                min_height: px(101.),
                 width: percent(100.),
                 flex_shrink: 0.,
-                padding: px(7.).all(),
+                padding: UiRect::axes(px(4.), px(5.)),
                 flex_direction: FlexDirection::Column,
-                row_gap: px(4.),
                 ..default()
             },
         ))
         .id();
-    let hint = label(&mut commands, &skin, details, hint_text());
-    commands
-        .entity(hint)
-        .try_insert((HoverHint, TextColor(Color::srgb_u8(229, 193, 118))));
+    describe::line(&mut commands, &skin, details);
+    if let Some(reply) = &panel.confirmed {
+        describe::balance(&mut commands, &skin, footer, reply.wildcard_balance);
+    }
     #[cfg(feature = "live-ui")]
     let offline = preview.is_some();
     #[cfg(not(feature = "live-ui"))]
@@ -179,10 +179,21 @@ pub(super) fn project(
             .try_insert(Name::new("prey.tracker.toggle"));
     }
     if let Some(reply) = &panel.confirmed {
+        let status = commands
+            .spawn((
+                Node {
+                    column_gap: px(16.),
+                    flex_wrap: FlexWrap::Wrap,
+                    flex_shrink: 0.,
+                    ..default()
+                },
+                ChildOf(details),
+            ))
+            .id();
         label(
             &mut commands,
             &skin,
-            details,
+            status,
             &format!(
                 "{}: {} / 52",
                 local("Prey Wildcards", "Karty zdobyczy"),
@@ -192,7 +203,7 @@ pub(super) fn project(
         label(
             &mut commands,
             &skin,
-            details,
+            status,
             &format!(
                 "{}: {} · {} {}",
                 local("Creature list", "Lista stworzeń"),
@@ -203,15 +214,6 @@ pub(super) fn project(
                 } else {
                     local("not owned", "nieaktywne")
                 }
-            ),
-        );
-        label(
-            &mut commands,
-            &skin,
-            details,
-            local(
-                "Controls requiring more Wildcards than your balance are disabled.",
-                "Opcje wymagające większej liczby kart są niedostępne.",
             ),
         );
         button(
@@ -453,11 +455,7 @@ pub(super) fn project(
                     .entity(title)
                     .try_insert(TextLayout::justify(Justify::Center));
                 // The creatures of an offer fill the place; a hunt has frames of its own.
-                let (edge, inset) = if picking || slot.state == 0 {
-                    (1., 3.)
-                } else {
-                    (0., 0.)
-                };
+                let (edge, inset) = if picking { (1., 3.) } else { (0., 0.) };
                 let face = commands
                     .spawn((
                         Name::new(format!("prey.face.{id}")),
@@ -466,14 +464,14 @@ pub(super) fn project(
                         Node {
                             width: px(204.),
                             max_width: percent(100.),
-                            height: if slot.state == 2 { Val::Auto } else { px(204.) },
+                            height: if slot.state == 1 { px(204.) } else { Val::Auto },
                             flex_shrink: 0.,
                             border: px(edge).all(),
                             padding: px(inset).all(),
                             flex_direction: FlexDirection::Column,
                             align_items: AlignItems::Center,
                             justify_content: JustifyContent::Center,
-                            row_gap: px(if slot.state == 2 { 2. } else { 5. }),
+                            row_gap: px(2.),
                             ..default()
                         },
                     ))
@@ -494,17 +492,6 @@ pub(super) fn project(
                     ))
                     .id();
                 commands.entity(card).add_children(&[face, root]);
-                if slot.state != 0 {
-                    let availability = label(
-                        &mut commands,
-                        &skin,
-                        root,
-                        &reroll_time(slot.free_reroll_at, server_time),
-                    );
-                    commands
-                        .entity(availability)
-                        .try_insert(FreeReroll(slot.free_reroll_at));
-                }
                 // The button that sends the choice stands at the right end.
                 let choices = commands
                     .spawn((
@@ -529,11 +516,40 @@ pub(super) fn project(
                         ChildOf(root),
                     ))
                     .id();
+                if slot.state == 0 {
+                    hunted::locked(&mut commands, &skin, face);
+                }
                 if slot.state == 0 && id >= 2 {
+                    let unlock = button(
+                        &mut commands,
+                        &skin,
+                        root,
+                        generation,
+                        &panel,
+                        Kind::Store,
+                        &if polish() {
+                            format!("Odblokuj w sklepie · {id}")
+                        } else {
+                            format!("Unlock slot {id} in Store")
+                        },
+                    );
+                    commands
+                        .entity(unlock)
+                        .entry::<Node>()
+                        .and_modify(|mut node| node.min_height = px(67.));
+                    commands.entity(unlock).try_insert(Symbol {
+                        pictures: [Art::new("images/prey-unlock-permanently.png", 154, 16); 2],
+                        size: [204., 67.],
+                        hover: local(
+                            "Unlock permanently in the Store",
+                            "Odblokuj na stałe w sklepie",
+                        )
+                        .to_owned(),
+                    });
                     label(
                         &mut commands,
                         &skin,
-                        face,
+                        root,
                         if id == 2 {
                             local(
                                 "Slot 2: Premium access or a permanent Store unlock.",
@@ -546,32 +562,10 @@ pub(super) fn project(
                             )
                         },
                     );
-                    let unlock = button(
-                        &mut commands,
-                        &skin,
-                        face,
-                        generation,
-                        &panel,
-                        Kind::Store,
-                        &if polish() {
-                            format!("Odblokuj w sklepie · {id}")
-                        } else {
-                            format!("Unlock slot {id} in Store")
-                        },
-                    );
-                    commands.entity(unlock).try_insert(Symbol {
-                        pictures: [Art::new("images/prey-unlock-permanently.png", 154, 16); 2],
-                        size: [178., 24.],
-                        hover: local(
-                            "Unlock permanently in the Store",
-                            "Odblokuj na stałe w sklepie",
-                        )
-                        .to_owned(),
-                    });
                     label(
                         &mut commands,
                         &skin,
-                        face,
+                        root,
                         local(
                             "After a purchase, reopen Prey and Refresh to check access.",
                             "Po zakupie otwórz ponownie okno i odśwież dane.",
@@ -634,7 +628,7 @@ pub(super) fn project(
                             let candidate = commands
                                 .spawn((
                                     Name::new(format!("prey.candidate.{id}.{index}")),
-                                    Candidate(format!("{} · {}", local("Select", "Wybierz"), name)),
+                                    describe::Describes(describe::creature(slot, &name)),
                                     source::button(skin.buttons.clone(), 68.),
                                     Action {
                                         generation,
@@ -714,12 +708,18 @@ pub(super) fn project(
                         }
                         _ => continue,
                     };
-                    let place = if symbol(&kind, &text).is_some() {
-                        choices
-                    } else {
-                        root
+                    let price = match kind {
+                        Kind::Reroll(_) => Some(describe::Price::Time(slot.free_reroll_at)),
+                        Kind::Send(Intent::BonusReroll { .. }) => {
+                            Some(describe::Price::Wildcards(wildcards(&kind)))
+                        }
+                        _ => None,
                     };
-                    button(&mut commands, &skin, place, generation, &panel, kind, &text);
+                    let place = if price.is_some() { choices } else { root };
+                    let sent = button(&mut commands, &skin, place, generation, &panel, kind, &text);
+                    if let Some(price) = price {
+                        describe::priced(&mut commands, &skin, choices, sent, price);
+                    }
                 }
                 if slot.state == 1 && !picking {
                     let choose = button(
@@ -737,6 +737,19 @@ pub(super) fn project(
                     commands
                         .entity(choose)
                         .try_insert(Name::new(format!("prey.wildcard.choose.{id}")));
+                    let price = describe::Price::Wildcards(wildcards(&Kind::ChooseAny(id)));
+                    describe::priced(&mut commands, &skin, choices, choose, price);
+                }
+                if slot.state != 0 {
+                    let availability = label(
+                        &mut commands,
+                        &skin,
+                        root,
+                        &reroll_time(slot.free_reroll_at, server_time),
+                    );
+                    commands
+                        .entity(availability)
+                        .try_insert(FreeReroll(slot.free_reroll_at));
                 }
                 if slot.state != 0 {
                     offered_today(&mut commands, &skin, root, generation, &panel, id);
@@ -892,34 +905,5 @@ fn offered_today(
             }),
             local("More offered creatures", "Więcej ofert"),
         );
-    }
-}
-
-#[derive(Component)]
-#[require(bevy::picking::hover::Hovered)]
-pub(super) struct Candidate(String);
-#[derive(Component)]
-pub(super) struct HoverHint;
-
-fn hint_text() -> &'static str {
-    local(
-        "Select a creature to preview it before confirming.",
-        "Wybierz stworzenie, aby sprawdzić je przed zatwierdzeniem.",
-    )
-}
-pub(super) fn hover_details(
-    candidates: Query<(&Candidate, &bevy::picking::hover::Hovered)>,
-    mut hints: Query<&mut Text, With<HoverHint>>,
-) {
-    let Some(mut hint) = hints.iter_mut().next() else {
-        return;
-    };
-    let next = candidates
-        .iter()
-        .find(|(_, state)| state.get())
-        .map(|(candidate, _)| candidate.0.as_str())
-        .unwrap_or_else(|| hint_text());
-    if hint.0 != next {
-        hint.0 = next.to_owned();
     }
 }

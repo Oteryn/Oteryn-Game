@@ -49,3 +49,37 @@ fn without_the_folder_the_actions_keep_their_width() -> TestResult {
     assert_eq!(node.width, px(204.));
     Ok(())
 }
+
+/// The shown fields under the pictured actions, by their texts.
+fn fields(app: &mut App) -> Vec<String> {
+    let world = app.world_mut();
+    let shown: Vec<Entity> = world
+        .query_filtered::<(Entity, &Node), With<describe::Below>>()
+        .iter(world)
+        .filter(|(_, node)| node.display == Display::Flex)
+        .map(|(entity, _)| entity)
+        .collect();
+    let mut texts: Vec<_> = world
+        .query::<(&Text, &ChildOf)>()
+        .iter(world)
+        .filter(|(_, parent)| shown.contains(&parent.parent()))
+        .map(|(text, _)| text.0.clone())
+        .collect();
+    texts.sort();
+    texts
+}
+
+#[test]
+fn a_pictured_action_has_its_price_below_it() -> TestResult {
+    let folder = tempfile::tempdir()?;
+    let mut app = window(folder.path(), 5)?;
+    assert!(fields(&mut app).is_empty());
+    for art in ALL {
+        write(folder.path(), art)?;
+    }
+    let mut app = window(folder.path(), 5)?;
+    app.update();
+    // Both lists can be drawn for free; any creature costs five cards.
+    assert_eq!(fields(&mut app), ["5", "Free", "Free"]);
+    Ok(())
+}

@@ -7,7 +7,7 @@ fn prey_toolbar_centres_three_cards_and_refreshes_once() -> TestResult {
     let (mut app, mut commands) = fixture()?;
     let frame = named(&mut app, "prey.frame")?;
     let geometry = app.world().get::<Node>(frame).ok_or("frame")?;
-    assert_eq!((geometry.width, geometry.height), (px(698.), px(522.)));
+    assert_eq!((geometry.width, geometry.height), (px(698.), px(563.)));
     let overlay = app.world().resource::<State>().root.ok_or("layer")?;
     let node = app.world().get::<Node>(overlay).ok_or("overlay")?;
     assert_eq!(node.justify_content, JustifyContent::Center);
@@ -62,7 +62,7 @@ fn prey_grid_marks_the_localized_choice_without_sending_it() -> TestResult {
             let detail = named(&mut app, "prey.details")?;
             assert_eq!(
                 app.world().get::<Node>(detail).ok_or("detail")?.min_height,
-                px(106.)
+                px(101.)
             );
             app.world_mut().trigger(Activate { entity: candidate });
             app.update();

@@ -15,6 +15,7 @@ use oteryn_client_ui::prey::{Intent, PreyPanel, creature_label};
 use oteryn_client_ui_bevy as source;
 use std::time::{Duration, Instant};
 mod catalogue;
+mod describe;
 mod hunted;
 pub(super) mod portraits;
 #[cfg(test)]
@@ -139,7 +140,9 @@ pub(super) fn install(app: &mut App) {
             escape.after(crate::bevy_shell::input::route),
             project,
             refresh_rerolls,
-            view::hover_details,
+            describe::count_down,
+            describe::show_prices,
+            describe::follow_pointer,
         )
             .chain(),
     );
@@ -249,6 +252,10 @@ fn symbol(kind: &Kind, text: &str) -> Option<Symbol> {
                 64,
             ),
             [66., 66.],
+        ),
+        Kind::Store => (
+            [Art::new("images/icon-store-16x10.png", 16, 10); 2],
+            [26., 20.],
         ),
         _ => return None,
     };
@@ -534,7 +541,14 @@ fn button(
         _ => 204.,
     };
     let portrait = matches!(kind, Kind::Select(..));
-    let symbol = symbol(&kind, text);
+    let mut symbol = symbol(&kind, text);
+    let explained = describe::action(&kind, panel, text);
+    if explained.is_some()
+        && let Some(symbol) = &mut symbol
+    {
+        // The box below the slots says it all.
+        symbol.hover.clear();
+    }
     let color = match &kind {
         Kind::Store => Some(ButtonColor::Blue),
         kind if wildcards(kind) > 0 => Some(ButtonColor::Gold),
@@ -591,6 +605,11 @@ fn button(
     }
     if let Some(symbol) = symbol {
         commands.entity(child).try_insert(symbol);
+    }
+    if let Some(explained) = explained {
+        commands
+            .entity(child)
+            .try_insert(describe::Describes(explained));
     }
     let caption = label(commands, skin, child, text);
     commands.entity(caption).try_insert((

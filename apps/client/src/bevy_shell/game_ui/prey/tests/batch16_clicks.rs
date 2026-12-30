@@ -251,27 +251,49 @@ fn the_prey_window_has_the_sizes_of_the_original() -> TestResult {
             live.client.wait("the offer", |app| {
                 named(app, "prey.candidate.2.1").is_some()
             })?;
-            let window = live.measures("prey.frame", 698., 522.)?;
+            let window = live.measures("prey.frame", 698., 563.)?;
+            let tab = live.measures("prey.tab", 666., 36.)?;
+            assert!((tab.min.y - window.min.y - 29.).abs() <= 1., "{size:?}");
             let mut edge = window.min.x + 16.;
             for slot in 1..=3 {
                 let card = live.measures(&format!("prey.slot.{slot}"), 218., 329.)?;
                 assert!((card.min.x - edge).abs() <= 1., "{size:?} {slot}: {card:?}");
-                assert!((card.min.y - window.min.y - 29.).abs() <= 1., "{size:?}");
+                assert!((card.min.y - window.min.y - 70.).abs() <= 1., "{size:?}");
                 edge = card.max.x + 6.;
             }
             live.measures("prey.creature.1", 134., 134.)?;
             live.measures("prey.bonus.1", 66., 134.)?;
             live.measures("prey.time.1", 204., 20.)?;
             live.measures("prey.face.2", 204., 204.)?;
+            live.measures("prey.nobody", 134., 134.)?;
+            live.measures("prey.nobonus", 66., 134.)?;
             let first = live.measures("prey.candidate.2.1", 68., 68.)?;
             let third = live.measures("prey.candidate.2.3", 68., 68.)?;
             let fourth = live.measures("prey.candidate.2.4", 68., 68.)?;
             assert!((third.min.y - first.min.y).abs() <= 1., "{size:?}");
             assert!((fourth.min.y - first.max.y).abs() <= 1., "{size:?}");
-            live.measures("prey.details", 666., 106.)?;
+            live.measures("prey.details", 666., 101.)?;
             let footer = live.measures("prey.footer", 666., 32.)?;
             assert!((window.max.y - footer.max.y - 16.).abs() <= 1., "{size:?}");
             live.texts_fit("prey.frame")?;
+        }
+        Ok(())
+    })
+}
+
+#[test]
+fn the_box_explains_what_the_pointer_is_on() -> TestResult {
+    scenario(|| {
+        for size in SCREENS {
+            let mut live = open(size, &offering()?)?;
+            live.client
+                .reach("the troll", |app| named(app, "prey.candidate.2.4"))?;
+            live.shows("Select · troll")?;
+            live.client
+                .reach("any creature", |app| named(app, "prey.wildcard.choose.2"))?;
+            live.shows("Lets you choose from all creatures.")?;
+            live.measures("prey.details", 666., 101.)?;
+            live.texts_fit("prey.details")?;
         }
         Ok(())
     })
