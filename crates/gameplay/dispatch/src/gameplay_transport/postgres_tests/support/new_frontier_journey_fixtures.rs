@@ -24,6 +24,8 @@ use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
 mod apologies;
 #[path = "new_frontier_journey/prison.rs"]
 mod prison;
+#[path = "new_frontier_journey/services.rs"]
+mod services;
 
 pub(super) const NAME: &str = "authored-new-frontier";
 pub(super) const BAIT_RECOVERY: &str = "authored-new-frontier-bait-recovery";
@@ -38,7 +40,7 @@ const TREES: [Position; 3] = [
     pos(32474, 31947, 7),
     pos(32458, 31997, 7),
 ];
-const CONTACTS: [(&str, Position, Position); 12] = [
+const CONTACTS: [(&str, Position, Position); 17] = [
     ("ongulf", pos(33024, 31539, 12), pos(33024, 31538, 12)),
     ("melfar", pos(32522, 31966, 7), pos(32521, 31966, 7)),
     ("lazaran", pos(32992, 31471, 3), pos(32992, 31472, 3)),
@@ -51,6 +53,11 @@ const CONTACTS: [(&str, Position, Position); 12] = [
     ("curos", pos(33174, 31394, 7), pos(33174, 31395, 7)),
     HORIZON_CONTACTS[1],
     HORIZON_CONTACTS[3],
+    ("swolt", pos(32993, 31542, 10), pos(32993, 31543, 10)),
+    ("murim", pos(33012, 31494, 10), pos(33012, 31495, 10)),
+    ("esrik", pos(33036, 31530, 10), pos(33036, 31531, 10)),
+    ("pompan", pos(33037, 31543, 10), pos(33037, 31544, 10)),
+    ("rabaz", pos(33009, 31532, 10), pos(33009, 31531, 10)),
 ];
 // Mission 8: Ztiss's offer in the Zao prison. Mission 10: Chrak in Zao, the Ongulf report,
 // then Chemar's carpet route to Farmine and Cael's later Tomes of Knowledge.
@@ -283,6 +290,11 @@ pub(super) async fn exercise(
         curos,
         chrak,
         ztiss,
+        swolt,
+        murim,
+        esrik,
+        pompan,
+        rabaz,
     ] = super::classic_quests_fixtures::install_positions(
         owner,
         a,
@@ -433,6 +445,7 @@ pub(super) async fn exercise(
         say(owner, a, npc, &["hi", "farmine", "reason"], Spoken).await?;
         state(h, 14, (&format!("mission05/{name}"), 3), 0).await?;
     }
+    services::check(owner, a, swolt, 12, false).await?;
     let king_approach = CONTACTS[7].2;
     travel_to(owner, a, king_approach).await?;
     assert_eq!(carried(h, 10009).await?, 0);
@@ -516,6 +529,8 @@ pub(super) async fn exercise(
     at(owner, a, ZAO).await?;
     use_object(owner, a, pos(32994, 31547, 4), 2, Committed).await?;
     at(owner, a, CITY).await?;
+    services::check(owner, a, swolt, 12, true).await?;
+    services::check(owner, a, murim, 13, false).await?;
 
     travel_to(
         owner,
@@ -585,6 +600,10 @@ pub(super) async fn exercise(
     travel_to(owner, a, CONTACTS[0].2).await?;
     say(owner, a, ongulf, &["hi", "mission"], Spoken).await?;
     state(h, 20, ("mission06", 5), 0).await?;
+    services::check(owner, a, murim, 13, true).await?;
+    for (npc, i) in [(esrik, 14), (pompan, 15), (rabaz, 16)] {
+        services::check(owner, a, npc, i, false).await?;
+    }
     let sealed = pos(33170, 31260, 10);
     travel_to(owner, a, pos(33170, 31261, 10)).await?;
     use_object(owner, a, sealed, 1, UseDisposition::Locked).await?;
@@ -596,7 +615,11 @@ pub(super) async fn exercise(
     step(owner, a, a.continuity.next_command_id, StepDirection::North).await?;
     at(owner, a, pos(33170, 31259, 10)).await?;
     state(h, 21, ("mission07_1", 1), 0).await?;
-    prison::escape(owner, a, h, ztiss, chrak).await
+    prison::escape(owner, a, h, ztiss, chrak).await?;
+    for (npc, i) in [(esrik, 14), (pompan, 15), (rabaz, 16)] {
+        services::check(owner, a, npc, i, true).await?;
+    }
+    Ok(())
 }
 
 /// Only the Mission 9 predecessor counters use fixture privileges; every Mission 10
@@ -904,6 +927,41 @@ pub(super) fn world(native: &NativeGameplayState) -> TestResult<crate::map::boot
     };
     // Half-open source rectangles keep only the encounter objects and walkable approaches.
     let crops = vec![
+        crop!(
+            "region-z10-x128-y123.b3",
+            (10, 128, 123),
+            (33009, 31531, 33011, 31533),
+            (33009, 31531),
+            vec![]
+        ),
+        crop!(
+            "region-z10-x129-y123.b3",
+            (10, 129, 123),
+            (33037, 31543, 33039, 31545),
+            (33037, 31544),
+            vec![]
+        ),
+        crop!(
+            "region-z10-x129-y123.b3",
+            (10, 129, 123),
+            (33036, 31530, 33038, 31532),
+            (33036, 31531),
+            vec![]
+        ),
+        crop!(
+            "region-z10-x128-y123.b3",
+            (10, 128, 123),
+            (33012, 31494, 33014, 31496),
+            (33012, 31495),
+            vec![]
+        ),
+        crop!(
+            "region-z10-x128-y123.b3",
+            (10, 128, 123),
+            (32993, 31542, 32995, 31544),
+            (32993, 31543),
+            vec![]
+        ),
         crop!(
             "region-z10-x129-y122.b3",
             (10, 129, 122),
@@ -1323,11 +1381,7 @@ pub(super) fn farmine_world_spawn() -> TestResult<crate::foundation::BossSpawn> 
             }
         }
     }
-    assert_eq!(
-        contacts.len(),
-        CONTACTS.len(),
-        "all eight production NPC cells"
-    );
+    assert_eq!(contacts.len(), CONTACTS.len(), "all production NPC cells");
     let project = oteryn_world_bundle_compiler::source::project_regions(&root, &[(129, 122)])?;
     let (registry, palette) = oteryn_world_bundle_compiler::source::registry(&root, &project)?;
     let (table, _) = oteryn_world_bundle_compiler::compile::realize_spawns(
