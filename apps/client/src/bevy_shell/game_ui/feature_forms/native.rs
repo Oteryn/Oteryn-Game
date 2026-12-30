@@ -17,6 +17,7 @@ mod cooldowns;
 mod effects;
 mod exiva;
 mod friends;
+mod furniture;
 mod hotkeys;
 mod memorial;
 mod podium;
@@ -70,6 +71,8 @@ pub(super) fn window(title: &str) -> Option<&'static Window> {
             tr!("Character effects — Ctrl+Alt+Shift+U"),
             &effects::CHARACTER,
         ),
+        ("House furniture", &furniture::WRAP),
+        ("Rotate house furniture", &furniture::ROTATE),
     ]
     .into_iter()
     .find_map(|(known, window)| (known == title).then_some(window))

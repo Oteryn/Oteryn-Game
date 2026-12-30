@@ -8,6 +8,8 @@ pub(in super::super) fn title(source: &str) -> &str {
         "Outfit Memorial" => local("Outfit Memorial", "Pamiątka stroju"),
         "Account Friends" => local("Account Friends", "Znajomi konta"),
         "Boss cooldown tracker" => local("Boss cooldown tracker", "Czasy odnowienia bossów"),
+        "House furniture" => tr!("House furniture"),
+        "Rotate house furniture" => tr!("Rotate house furniture"),
         _ => source.split(" — ").next().unwrap_or(source),
     }
 }

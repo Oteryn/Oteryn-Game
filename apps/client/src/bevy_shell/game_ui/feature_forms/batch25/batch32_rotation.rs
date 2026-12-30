@@ -1,5 +1,5 @@
 //! The Rotate house furniture window: its pages, the chosen row and a refused rotation.
-use super::{fill, id, press, reads};
+use super::{fits, id, pick, press, reads, row, row_reads};
 use crate::bevy_shell::{
     click_harness::{SIZES, TestResult, scenario},
     game_ui::live_client_tests::{
@@ -74,44 +74,42 @@ fn the_numbered_furniture_of_the_shown_page_is_rotated() -> TestResult {
             })?;
             played.client.press_chord("Ctrl+Alt+Shift+F")?;
             asked(&mut played, &Request::Query(0))?;
-            reads(&mut played.client, "2. big table \u{2014} Rotate")?;
+            row_reads(&mut played.client, "big table", &[])?;
+            fits(&mut played.client, 400.)?;
 
             press(&mut played.client, "Rotate")?;
             let choose = "Choose a furniture number from the list";
             reads(&mut played.client, choose)?;
-            fill(&mut played.client, 0, "3")?;
-            press(&mut played.client, "Rotate")?;
-            let refresh = "Refresh and choose furniture from the list";
-            reads(&mut played.client, refresh)?;
             assert!(played.unread(COMMAND).is_empty());
 
             for (button, page, shown) in [
-                ("Next", 1, "2. rocking horse \u{2014} Rotate"),
-                ("Previous", 0, "2. big table \u{2014} Rotate"),
-                ("Next", 1, "2. rocking horse \u{2014} Rotate"),
+                ("Next", 1, "rocking horse"),
+                ("Previous", 0, "big table"),
+                ("Next", 1, "rocking horse"),
             ] {
                 press(&mut played.client, button)?;
                 asked(&mut played, &Request::Query(page))?;
-                reads(&mut played.client, shown)?;
+                row_reads(&mut played.client, shown, &[])?;
             }
             press(&mut played.client, "Next")?;
             reads(&mut played.client, "No more furniture")?;
 
-            fill(&mut played.client, 0, "2")?;
+            pick(&mut played.client, "rocking horse")?;
             press(&mut played.client, "Rotate")?;
             asked(&mut played, &Request::Rotate(target(4)))?;
             let changed = "Furniture or house access changed. Refresh the list";
             reads(&mut played.client, changed)?;
-            // The list that is out of date rotates nothing more.
-            fill(&mut played.client, 0, "2")?;
+            // The list that is out of date is gone, and nothing more is rotated.
+            played.client.wait("the emptied list", |app| {
+                row(app, "rocking horse").is_none()
+            })?;
             press(&mut played.client, "Rotate")?;
-            reads(&mut played.client, refresh)?;
+            reads(&mut played.client, choose)?;
             assert!(played.unread(COMMAND).is_empty());
 
             press(&mut played.client, "Refresh")?;
             asked(&mut played, &Request::Query(0))?;
-            reads(&mut played.client, "1. wooden chair \u{2014} Rotate")?;
-            fill(&mut played.client, 0, "1")?;
+            pick(&mut played.client, "wooden chair")?;
             press(&mut played.client, "Rotate")?;
             asked(&mut played, &Request::Rotate(target(1)))?;
             let rotated = "Furniture rotated. Refresh the list";
