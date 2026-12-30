@@ -1,6 +1,8 @@
 //! The shaping of the two slots of a weapon, which OTClient does not have: a slot changes the
 //! perk of one level, rises in rank and can be reshaped or cleared.
 use super::{
+    art,
+    parts::LocalPicture,
     shell::{RIGHT, boxed, button, group, label, press},
     wording::perk,
     *,
@@ -201,7 +203,11 @@ fn work(commands: &mut Commands, skins: &Skins, page: Entity, shown: &Shown, sha
         return;
     };
     let enabled = shown.enabled;
-    let line = |commands: &mut Commands, intent, caption: &str, price: String, allowed: bool| {
+    let line = |commands: &mut Commands,
+                intent,
+                caption: &str,
+                (price, unit): (String, Option<LocalPicture>),
+                allowed: bool| {
         let line = row(commands, page);
         button(
             commands,
@@ -212,6 +218,9 @@ fn work(commands: &mut Commands, skins: &Skins, page: Entity, shown: &Shown, sha
             110.,
             enabled && allowed,
         );
+        if let Some(unit) = unit {
+            parts::icon(commands, skins, line, unit, 12.);
+        }
         label(commands, skins, line, price, None);
     };
     // The server sends the price of each step from rank zero.
@@ -223,23 +232,26 @@ fn work(commands: &mut Commands, skins: &Skins, page: Entity, shown: &Shown, sha
         commands,
         Intent::RankUp,
         tr!("Rank up"),
-        price,
+        (price, step.map(|_| art::DUST)),
         step.is_some(),
     );
     line(
         commands,
         Intent::OrbRank,
         tr!("Rank up with orb"),
-        tr!("1 orb").into(),
+        (tr!("1 orb").into(), Some(art::ORB)),
         step.is_some(),
     );
     line(
         commands,
         Intent::ReshapeOffer,
         tr!("Reshape"),
-        lfmt!(
-            "{} dust for three perks to choose from",
-            shaped.reshape_dust
+        (
+            lfmt!(
+                "{} dust for three perks to choose from",
+                shaped.reshape_dust
+            ),
+            Some(art::DUST),
         ),
         true,
     );
@@ -247,7 +259,7 @@ fn work(commands: &mut Commands, skins: &Skins, page: Entity, shown: &Shown, sha
         commands,
         Intent::Clear,
         tr!("Clear slot"),
-        lfmt!("{} dust", shaped.clear_dust),
+        (lfmt!("{} dust", shaped.clear_dust), Some(art::DUST)),
         true,
     );
     if !slot.offers.is_empty() {

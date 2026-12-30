@@ -1,6 +1,7 @@
 //! The right column: the levels as stars, the progress to mastery, the perks of each level and
 //! what the chosen ones do.
 use super::{
+    art,
     shell::{DARK, RIGHT, boxed, group, hover, label, metal, star},
     weapons::mastered,
     wording::{grouped, perk},
@@ -19,6 +20,8 @@ const GROUND: Color = Color::srgb_u8(64, 64, 64);
 const REACHED: Color = Color::srgb_u8(86, 86, 78);
 const BAR: Color = Color::srgb_u8(54, 112, 60);
 const LOCK: Color = Color::srgb_u8(128, 128, 128);
+/// Over the picture of a perk that is not picked.
+const DIM: Color = Color::srgb_u8(110, 110, 110);
 
 #[derive(PartialEq)]
 struct Progress {
@@ -161,7 +164,6 @@ impl Tree {
                             width: px(COLUMN),
                             height: percent(100.),
                             border: px(1.).right(),
-                            align_items: AlignItems::End,
                             ..default()
                         },
                         BackgroundColor(GROUND),
@@ -171,8 +173,8 @@ impl Tree {
                     .id();
                 commands.spawn((
                     Node {
-                        width: percent(100.),
-                        height: percent(share as f32),
+                        width: percent(share as f32),
+                        height: percent(100.),
                         ..default()
                     },
                     BackgroundColor(REACHED),
@@ -246,6 +248,7 @@ fn bars(commands: &mut Commands, skins: &Skins, parent: Entity, progress: &Progr
             },
         );
         let bar = parts::progress(commands, skins, holder, (share.into(), 100), "", BAR);
+        parts::progress_art(commands, bar, art::LEVEL_BAR);
         hover(
             commands,
             bar,
@@ -254,6 +257,7 @@ fn bars(commands: &mut Commands, skins: &Skins, parent: Entity, progress: &Progr
     }
     let total = (progress.experience.into(), progress.mastery.into());
     let bar = parts::progress(commands, skins, parent, total, "", BAR);
+    parts::progress_art(commands, bar, art::MASTERY_BAR);
     hover(
         commands,
         bar,
@@ -289,6 +293,7 @@ fn column(commands: &mut Commands, skins: &Skins, parent: Entity, level: usize, 
         let perk = perk(description);
         let chosen = data.selected == Some(index);
         let lit = chosen && data.unlocked;
+        let edge = if lit { 3. } else { 1. };
         let icon = commands
             .spawn((
                 bevy::ui_widgets::Button,
@@ -300,7 +305,7 @@ fn column(commands: &mut Commands, skins: &Skins, parent: Entity, level: usize, 
                     width: px(76.),
                     height: px(76.),
                     flex_shrink: 0.,
-                    border: px(if lit { 3. } else { 1. }).all(),
+                    border: px(edge).all(),
                     align_items: AlignItems::Center,
                     justify_content: JustifyContent::Center,
                     ..default()
@@ -320,25 +325,51 @@ fn column(commands: &mut Commands, skins: &Skins, parent: Entity, level: usize, 
         commands
             .entity(letters)
             .try_insert(bevy::picking::Pickable::IGNORE);
+        if let Some(picture) = perk.icon {
+            let tint = if lit { Color::WHITE } else { DIM };
+            parts::local_over(commands, icon, letters, picture, 64., tint);
+        }
+        // The picture of the edge covers the drawn one, so it starts outside of it.
+        let none = group(commands, icon, Node::default());
+        let picture = art::EDGES[usize::from(lit)];
+        let ring = parts::local_over(commands, icon, none, picture, 76., Color::WHITE);
+        place(commands, ring, move |node| {
+            node.left = px(-edge);
+            node.top = px(-edge);
+        });
         if !data.unlocked {
-            let place = Node {
-                position_type: PositionType::Absolute,
-                bottom: px(2.),
-                ..default()
-            };
-            lock(commands, icon, place);
+            let built_in = lock(commands, icon);
+            place(commands, built_in, |node| node.bottom = px(2.));
+            let drawn = parts::local_over(commands, icon, built_in, art::LOCK, 28., Color::WHITE);
+            place(commands, drawn, move |node| node.bottom = px(-8. - edge));
         }
     }
 }
 
+/// Takes a part out of the row and moves it.
+fn place(
+    commands: &mut Commands,
+    part: Entity,
+    to: impl FnOnce(&mut Node) + Send + Sync + 'static,
+) {
+    commands
+        .entity(part)
+        .entry::<Node>()
+        .and_modify(move |mut node| {
+            node.position_type = PositionType::Absolute;
+            to(&mut node);
+        });
+}
+
 /// The lock of a level the weapon has not reached.
-fn lock(commands: &mut Commands, parent: Entity, place: Node) {
+fn lock(commands: &mut Commands, parent: Entity) -> Entity {
     let lock = commands
         .spawn((
             Node {
                 width: px(14.),
                 height: px(18.),
-                ..place
+                flex_shrink: 0.,
+                ..default()
             },
             bevy::picking::Pickable::IGNORE,
             ChildOf(parent),
@@ -360,6 +391,7 @@ fn lock(commands: &mut Commands, parent: Entity, place: Node) {
     ] {
         parts::mark(commands, lock, node, LOCK);
     }
+    lock
 }
 
 fn detail(commands: &mut Commands, skins: &Skins, parent: Entity, level: Option<&Level>) {
@@ -382,7 +414,8 @@ fn detail(commands: &mut Commands, skins: &Skins, parent: Entity, level: Option<
         .id();
     let Some(level) = level else { return };
     if !level.unlocked {
-        lock(commands, panel, Node::default());
+        let built_in = lock(commands, panel);
+        parts::local_over(commands, panel, built_in, art::LOCK, 14., Color::WHITE);
     } else if let Some(description) = level.selected.and_then(|index| level.perks.get(index)) {
         let text = label(commands, skins, panel, perk(description).text, None);
         commands

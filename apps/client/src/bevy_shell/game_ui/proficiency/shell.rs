@@ -1,5 +1,6 @@
 //! The frame of the window: the two columns, the line with the server's word and the buttons.
 use super::{
+    art,
     parts::HoverText,
     wording::{ACCEPTED, outcome},
     *,
@@ -388,10 +389,24 @@ pub(super) fn star(commands: &mut Commands, parent: Entity, size: f32, color: Co
                 width: px(size),
                 height: px(size),
                 flex_shrink: 0.,
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
                 ..default()
             },
             bevy::picking::Pickable::IGNORE,
             ChildOf(parent),
+        ))
+        .id();
+    let drawn = commands
+        .spawn((
+            Node {
+                width: px(size),
+                height: px(size),
+                flex_shrink: 0.,
+                ..default()
+            },
+            bevy::picking::Pickable::IGNORE,
+            ChildOf(holder),
         ))
         .id();
     // Two squares, one of them turned, make eight points.
@@ -409,9 +424,17 @@ pub(super) fn star(commands: &mut Commands, parent: Entity, size: f32, color: Co
             UiTransform::from_rotation(Rot2::degrees(turn)),
             BackgroundColor(color),
             bevy::picking::Pickable::IGNORE,
-            ChildOf(holder),
+            ChildOf(drawn),
         ));
     }
+    let gold = color == GOLD;
+    let (picture, size) = if size < 10. {
+        (art::TINY_STARS[usize::from(gold)], 5.)
+    } else {
+        let silver = color == SILVER;
+        (art::STARS[if gold { 2 } else { usize::from(silver) }], 10.)
+    };
+    parts::local_over(commands, holder, drawn, picture, size, Color::WHITE);
 }
 pub(super) const DARK: Color = Color::srgb_u8(48, 48, 48);
 const SILVER: Color = Color::srgb_u8(192, 192, 192);

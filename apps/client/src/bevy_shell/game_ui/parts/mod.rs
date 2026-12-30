@@ -26,7 +26,9 @@ mod tests;
 mod tile;
 
 pub(in crate::bevy_shell::game_ui) use amount::{Amount, AmountSpec, amount};
-pub(in crate::bevy_shell::game_ui) use bars::{Progress, arrow, mark, progress, scrollbar};
+pub(in crate::bevy_shell::game_ui) use bars::{
+    Progress, arrow, mark, progress, progress_art, scrollbar,
+};
 pub(in crate::bevy_shell::game_ui) use combo::{Combo, combo};
 pub(in crate::bevy_shell::game_ui) use fields::{SearchSpec, check_box, search};
 pub(in crate::bevy_shell::game_ui) use hover::HoverText;
@@ -36,7 +38,7 @@ pub(in crate::bevy_shell::game_ui) use list::{
 #[cfg(test)]
 pub(in crate::bevy_shell::game_ui) use local::draw_pictures;
 pub(in crate::bevy_shell::game_ui) use local::{
-    LocalPicture, caption_icon, exact, icon, local_size, over,
+    LocalPicture, caption_icon, exact, icon, local_over, local_size, over,
 };
 pub(in crate::bevy_shell::game_ui) use question::{Answer, ask};
 pub(in crate::bevy_shell::game_ui) use symbol::Symbol;

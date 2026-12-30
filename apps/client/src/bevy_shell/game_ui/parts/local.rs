@@ -105,25 +105,51 @@ pub(in crate::bevy_shell::game_ui) fn over(
     built_in: Entity,
     size: f32,
 ) -> Entity {
+    let room = Node {
+        width: px(size),
+        height: px(size),
+        justify_content: JustifyContent::Center,
+        align_items: AlignItems::Center,
+        ..default()
+    };
+    let wanted = Wanted {
+        picture,
+        built_in,
+        size,
+        grows: false,
+        tint: Color::WHITE,
+    };
+    in_place(commands, parent, room, wanted)
+}
+
+/// Draws a picture of the folder in the place of `built_in`, a child of the same `parent`: as large
+/// as `size` allows and in the colour `tint`. Without the picture everything stays as it is.
+pub(in crate::bevy_shell::game_ui) fn local_over(
+    commands: &mut Commands,
+    parent: Entity,
+    built_in: Entity,
+    picture: LocalPicture,
+    size: f32,
+    tint: Color,
+) -> Entity {
+    let wanted = Wanted {
+        picture,
+        built_in,
+        size,
+        grows: true,
+        tint,
+    };
+    in_place(commands, parent, Node::default(), wanted)
+}
+
+fn in_place(commands: &mut Commands, parent: Entity, room: Node, wanted: Wanted) -> Entity {
+    let room = Node {
+        display: Display::None,
+        flex_shrink: 0.,
+        ..room
+    };
     commands
-        .spawn((
-            Pickable::IGNORE,
-            Node {
-                width: px(size),
-                height: px(size),
-                flex_shrink: 0.,
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                display: Display::None,
-                ..default()
-            },
-            Wanted {
-                picture,
-                built_in,
-                size,
-            },
-            ChildOf(parent),
-        ))
+        .spawn((Pickable::IGNORE, room, wanted, ChildOf(parent)))
         .id()
 }
 
@@ -133,6 +159,9 @@ pub(super) struct Wanted {
     picture: LocalPicture,
     built_in: Entity,
     size: f32,
+    /// Whether the picture may be drawn larger than it is.
+    grows: bool,
+    tint: Color,
 }
 
 pub(super) fn spawn(
@@ -168,6 +197,8 @@ pub(super) fn spawn(
         picture: wanted,
         built_in,
         size,
+        grows: false,
+        tint: Color::WHITE,
     });
     entity
 }
@@ -196,14 +227,20 @@ pub(super) fn resolve(
                 node.display = display;
             }
         }
-        // Drawn at its own size, only ever smaller, so that its pixels stay square.
-        let scale = (wanted.size / width.max(height) as f32).min(1.);
+        // Drawn at its own size or smaller, unless the window asks for more.
+        let fitting = wanted.size / width.max(height) as f32;
+        let scale = if wanted.grows {
+            fitting
+        } else {
+            fitting.min(1.)
+        };
         let min = UVec2::new(x, y).as_vec2();
         let drawn = UVec2::new(width, height).as_vec2();
         commands.spawn((
             Pickable::IGNORE,
             ImageNode {
                 rect: Some(Rect::from_corners(min, min + drawn)),
+                color: wanted.tint,
                 image_mode: bevy::ui::widget::NodeImageMode::Stretch,
                 ..ImageNode::new(image)
             },

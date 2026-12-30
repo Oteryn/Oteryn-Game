@@ -1,6 +1,7 @@
 //! The Weapon Proficiency window, laid out as OTClient's `game_proficiency`: the weapons with
 //! their filters on the left, the perk tree of the chosen weapon on the right. The server owns
 //! the progress, the perks and the shaping of the slots.
+mod art;
 mod draft;
 mod filters;
 mod shaping;

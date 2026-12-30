@@ -1,5 +1,6 @@
 //! What the server's perk descriptions and results say, in the words of OTClient's
 //! `game_proficiency`. The server sends `kind (field: value, ...)`; anything else is shown as is.
+use super::{art, parts::LocalPicture};
 use bevy::prelude::Color;
 
 /// A perk as the player reads it.
@@ -10,6 +11,8 @@ pub(super) struct Perk {
     /// The letters of the drawn icon and its ground.
     pub letters: &'static str,
     pub ground: Color,
+    /// The player's own picture in the place of the letters.
+    pub icon: Option<LocalPicture>,
 }
 impl Perk {
     /// The hover text: the name over what the perk does.
@@ -30,9 +33,9 @@ const PURPLE: Color = Color::srgb_u8(84, 44, 104);
 const GREY: Color = Color::srgb_u8(70, 70, 70);
 
 /// The fields of a description, by their names.
-struct Fields<'a>(Vec<(&'a str, &'a str)>);
+pub(super) struct Fields<'a>(Vec<(&'a str, &'a str)>);
 impl<'a> Fields<'a> {
-    fn get(&self, key: &str) -> Option<&'a str> {
+    pub fn get(&self, key: &str) -> Option<&'a str> {
         self.0
             .iter()
             .find(|(name, _)| *name == key)
@@ -107,6 +110,7 @@ pub(super) fn perk(description: &str) -> Perk {
         text: description.into(),
         letters: "*",
         ground: GREY,
+        icon: None,
     })
 }
 
@@ -304,6 +308,7 @@ fn known(description: &str) -> Option<Perk> {
         text,
         letters,
         ground,
+        icon: art::perk(kind, &fields),
     })
 }
 

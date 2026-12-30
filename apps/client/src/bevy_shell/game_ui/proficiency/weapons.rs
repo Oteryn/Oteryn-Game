@@ -1,5 +1,6 @@
 //! The left column: the chosen weapon, the filters, the search and the grid of weapons.
 use super::{
+    art,
     filters::{CATEGORIES, Change},
     parts::{
         Cells, FillCell, ListSpec, Picture, SearchSpec, Tile, combo, list, mark, search, tile,
@@ -261,13 +262,12 @@ fn describe(commands: &mut Commands, skins: &Skins, parent: Entity, item: &Item)
         item.name.clone(),
         Some(Color::srgb_u8(144, 144, 144)),
     );
-    let plate = boxed(
+    let plate = group(
         commands,
-        skins,
         parent,
         Node {
             width: px(190.),
-            height: px(72.),
+            height: px(84.),
             flex_direction: FlexDirection::Column,
             align_items: AlignItems::Center,
             justify_content: JustifyContent::Center,
@@ -275,6 +275,20 @@ fn describe(commands: &mut Commands, skins: &Skins, parent: Entity, item: &Item)
             ..default()
         },
     );
+    let ground = boxed(
+        commands,
+        skins,
+        plate,
+        Node {
+            position_type: PositionType::Absolute,
+            left: px(0.),
+            top: px(0.),
+            width: percent(100.),
+            height: percent(100.),
+            ..default()
+        },
+    );
+    banner(commands, plate, ground, art::banner(item.stars));
     parts::picture(
         commands,
         skins,
@@ -282,17 +296,28 @@ fn describe(commands: &mut Commands, skins: &Skins, parent: Entity, item: &Item)
         &Picture::item_key(&item.key, 1),
         32.,
     );
-    let row = group(
+    // The room of the stars stays when the banner brings its own.
+    let line = group(
         commands,
         plate,
         Node {
             height: px(12.),
+            ..default()
+        },
+    );
+    let row = group(
+        commands,
+        line,
+        Node {
             column_gap: px(4.),
             ..default()
         },
     );
     for _ in 0..item.stars {
         star(commands, row, 12., metal(item.mastered));
+    }
+    if let Some(stars) = art::banner_stars(item.stars, item.mastered) {
+        banner(commands, plate, row, stars);
     }
     label(
         commands,
@@ -310,6 +335,20 @@ fn describe(commands: &mut Commands, skins: &Skins, parent: Entity, item: &Item)
         )
     };
     label(commands, skins, parent, rest, None);
+}
+
+/// A picture as large as the plate. Its field for the weapon is 6 pixels lower and 3 further left
+/// than the weapon stands here.
+fn banner(commands: &mut Commands, plate: Entity, built_in: Entity, picture: parts::LocalPicture) {
+    let drawn = parts::local_over(commands, plate, built_in, picture, 190., Color::WHITE);
+    commands
+        .entity(drawn)
+        .entry::<Node>()
+        .and_modify(|mut node| {
+            node.position_type = PositionType::Absolute;
+            node.left = px(3.);
+            node.top = px(-6.);
+        });
 }
 
 fn fill(event: On<FillCell>, state: Res<State>, skins: Res<Skins>, mut commands: Commands) {

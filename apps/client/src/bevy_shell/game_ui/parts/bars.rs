@@ -1,6 +1,6 @@
 //! Progress bar, scroll bar and the small arrow drawn from fixed UI pixels.
 use super::*;
-use crate::bevy_shell::local_art::skin::Dress;
+use crate::bevy_shell::local_art::{Art, skin::Dress};
 use bevy::ui_widgets::{ControlOrientation, Scrollbar, ScrollbarThumb};
 
 /// The live state of a progress bar; change it to move the bar.
@@ -89,6 +89,16 @@ pub(super) fn project(
             text.0.clone_from(&bar.text);
         }
     }
+}
+
+/// Fills `bar` with this picture instead of the one its colour picks.
+pub(in crate::bevy_shell::game_ui) fn progress_art(commands: &mut Commands, bar: Entity, art: Art) {
+    commands.queue(move |world: &mut World| {
+        let fill = world.get::<Progress>(bar).map(|bar| bar.fill);
+        if let Some(mut fill) = fill.and_then(|fill| world.get_entity_mut(fill).ok()) {
+            fill.insert(Dress::Back(art));
+        }
+    });
 }
 
 /// A vertical scroll bar for the scroll area `target`.

@@ -82,6 +82,8 @@ built-in look, so never test for the folder yourself.
   One cell of a strip: `LocalPicture { cell: Some([32 * n, 0, 32, 32]), ..LocalPicture::whole(..) }`.
   It is never drawn larger than its own size. With `Picture::None` as fallback an absent picture
   takes no room.
+  `parts::local_over` draws a picture, also a larger or tinted one, in the place of a part that is
+  already built.
   `Picture::Letters` and `Picture::Swatch` are plain fallbacks; `parts::icon` puts a small picture
   before a text.
 - `parts::exact` draws a picture that is not square in its own size; `parts::over` lets one replace a
@@ -100,7 +102,7 @@ the listed or obvious rest of the name, check the exact file):
 | Charms | `border_charmgrades` 48x48; `indicator_charmpoints` 20x20 |
 | Bosstiary | `boostedbosspodestal` 69x72; `skin/classic/icon-bosstiarytracker` 15x14 |
 | Wheel | in `skillwheel/`: `icons-skillwheel-sockets` 612x39, `icon-gem-socketed` 32x32; `icon-modgrade1` 6x6, `2` 10x9, `3` 10x10, `4` 12x12; `backdrop_modgrades` 450x50 |
-| Proficiency | in `proficiency/`: `icons-weaponmastery` 704x32; `icons-weaponmastery-` `elementalPiercing`, `criticalHitChanceElement`, `criticalExtraDamageElement`, `homingMissile` 224x32, `damagaAgainstBestiary` 672x32, `offensiveBonusSkill` 256x32, `gainExtraDamageAutoAttack`, `gainExtraDamageSpells`, `gainExtraHealingSpells` 288x32; `icon-weaponsmastery-specializedMagicLevel` 224x32; `icon-masterylevel-0` to `7`, from `1` also `-silver`, `-gold` 190x84; `border-weaponmasterytreeicons-` `active`, `inactive` 38x38; `icon-star-tiny-` `silver`, `gold` 5x5 |
+| Proficiency | in `proficiency/`: `icons-weaponmastery` 704x32, cells 16 and 18 (damage at a range and attack range; which is which is not certain), `icons-weaponmastery-homingMissile` 224x32, `backdrop_manipulation_rank`, `backdrop_manipulation_rank_disabled` 16x16, `icon_forge`, `icon_manipulation`, also `_disabled` 20x20 |
 | Forge | `icon-fusion` 28x26, `icon-transfer` 27x22, `icon-conversion` 21x27, `icon-history` 28x23; `icon-currency-dust` 9x6, `icon-currency-sliver`, `icon-currency-exaltedcore` 9x9; `tiers-strip` 90x8, `tiers-strip-big` 180x16 (10 cells) |
 | Store | `store-flag-new`, `store-flag-sale` 28x28, `store-flag-expires` 10x15; `icon-store-home`, `icon-store-search-result` 13x13; `transaction-history-logo` 63x60; `premium/premium-icons-32x32` 1152x32, `premium/premium-icons-20x20` 720x20 (36 cells); `button-featured-offers-` `left-highlight`, `right-highlight` 16x29 |
 | Market | `icon-marketchest` 29x30, `icon-depot` 31x24, `icon-inbox` 30x25, `icon-supplystash` 32x32 |
