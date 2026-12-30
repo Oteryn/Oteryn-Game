@@ -1176,7 +1176,7 @@ async fn consume_inputs(
         .passages
         .iter()
         .any(|p| p.replacement_passable == Some(false));
-    if solid_repair {
+    if solid_repair && callback.effects.elemental_gate.is_none() {
         let Some(required) = &callback.item_on_target else {
             return Ok(false);
         };
