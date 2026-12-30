@@ -421,12 +421,27 @@ async fn open_vescu(
         super::m39_bone_journey_fixtures::stage(h, BODY).await?,
         None
     );
-    refused_greeting_expires(owner, admitted, vescu).await?;
+    // Exercise the condition refusal inside the greeting window. The paced wire
+    // conversation below crosses the one-second deadline before its fifth word.
+    let talk = super::qengine_rewards_fixtures::talk;
+    let first = admitted.continuity.next_command_id;
+    for (id, word) in (first..).zip(["hi", "sober", "potion", "yes"]) {
+        assert_eq!(
+            talk(owner, admitted, vescu, id, word).await?,
+            NpcIntentDisposition::Ok
+        );
+    }
+    assert_eq!(
+        talk(owner, admitted, vescu, first + 4, "yes").await?,
+        NpcIntentDisposition::Rejected
+    );
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert!(owner.states.chat.engaged(session).is_none());
     assert_eq!(
         super::qengine_rewards_fixtures::wire_reward(owner, admitted, vescu, &callback, false)
             .await?
             .0,
-        NpcIntentDisposition::Rejected
+        NpcIntentDisposition::NoConversation
     );
     owner
         .runtime
