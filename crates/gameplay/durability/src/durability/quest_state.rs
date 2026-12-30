@@ -67,6 +67,7 @@ use crate::foundation::{CommandId, CommandRef, GameSessionId, RuntimeScopeRefV1}
 mod competitive_trial;
 mod counter_alias;
 pub mod escort;
+pub mod greeting_access;
 mod map_marks;
 pub use map_marks::{PersonalQuestMapMark, QuestMapMarksSnapshot};
 pub mod npc_program;

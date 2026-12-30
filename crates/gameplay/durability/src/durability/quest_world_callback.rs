@@ -853,7 +853,9 @@ pub(super) async fn consume(
         .bind(fence.character_id.as_bytes().as_slice())
         .fetch_optional(&mut **tx)
         .await?;
-        if level.is_none_or(|level| level < i64::from(minimum)) {
+        if level.is_none_or(|level| level < i64::from(minimum))
+            && !super::quest_state::greeting_access::prior_access(tx, fence.character_id, &callback.key).await?
+        {
             return Ok(false);
         }
     }
