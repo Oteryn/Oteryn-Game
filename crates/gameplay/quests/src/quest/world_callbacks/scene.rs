@@ -68,6 +68,9 @@ pub struct SceneEdits {
     /// Multiple unchanged controls can toggle the same scene by its physical object.
     #[serde(default, skip_serializing_if = "is_false")]
     pub toggle_by_presence: bool,
+    /// The open door can close its paired control from the doorway itself.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub direct_close: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub relocations: Vec<SceneRelocation>,
     pub open: Vec<SceneEdit>,
@@ -296,6 +299,22 @@ pub(super) fn valid_scene(callback: &Callback, scene: &SceneEdits) -> bool {
             && callback.lever.is_some()))
         && ((callback.trigger == Trigger::Use && valid_control) || movement_scene)
         && pads_valid
+        && (!scene.direct_close
+            || (callback.reversible
+                && callback.lever.is_some()
+                && callback.selector.position.is_some()
+                && callback
+                    .selector
+                    .ordinal
+                    .is_some_and(|ordinal| u8::try_from(ordinal).is_ok())
+                && !callback.has_personal_state()
+                && callback.world_requirements.is_empty()
+                && matches!((scene.open.as_slice(), scene.close.as_slice()), ([open], [close])
+                if open.position == close.position
+                && open.remove.is_some() && open.remove == close.create
+                && open.create.is_some() && open.create == close.remove
+                && open.passable == Some(true) && close.passable == Some(false)
+                && !open.allow_missing && !close.allow_missing)))
         && (!scene.ground_conversion || ground_conversion)
         && scene.retry_transfers.is_none_or(|limit| {
             scene.idle_turn && (2..=MAX_SCENE_EDITS).contains(&usize::from(limit))

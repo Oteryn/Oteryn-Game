@@ -14,6 +14,8 @@ use oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::{
 use oteryn_gameplay_quests::quest::world_callbacks::{Callback, Trigger};
 use oteryn_protocol_oteryn::world_object::UseDisposition;
 
+mod direct_close;
+
 pub(super) fn delivery(callback: &Callback, item: [u8; 16]) -> Option<(TilePos, [u8; 16])> {
     let scene = callback.effects.scene.as_ref()?;
     scene.retry_transfers?;

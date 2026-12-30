@@ -71,6 +71,10 @@ fn katana_scene_closes_with_source_doorway_evacuation() -> Result<(), String> {
         .find(|callback| callback.key == "oteryn:quest-callback/katana-hidden-lever")
         .ok_or("Katana lever")?;
     let scene = callback.effects.scene.as_ref().ok_or("Katana scene")?;
+    assert!(scene.direct_close);
+    let mut broken = scene.clone();
+    broken.close[0].passable = Some(true);
+    assert!(!super::scene::valid_scene(callback, &broken));
     let doorway = Position {
         x: 32177,
         y: 32148,

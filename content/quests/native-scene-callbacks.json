@@ -12,6 +12,7 @@
           "floor": -11
         },
         "unique": 30029,
+        "ordinal": 1,
         "action": null,
         "appearance": 2772
       },
@@ -28,6 +29,7 @@
       "failure_message": null,
       "effects": {
         "scene": {
+          "direct_close": true,
           "open": [
             {
               "position": {
@@ -76,7 +78,8 @@
         }
       },
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/rookgaard/katana_quest/katana_quest_lever.lua:6-28"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/rookgaard/katana_quest/katana_quest_lever.lua:6-28",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/rookgaard/katana_quest/katana_quest_door.lua:6-19"
       ]
     },
     {
