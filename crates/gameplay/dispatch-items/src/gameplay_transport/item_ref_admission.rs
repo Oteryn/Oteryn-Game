@@ -608,10 +608,9 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
                     if error.is_holder_unavailable()
                         || matches!(error, crate::durability::DurabilityError::RootPassDeadlineExceeded)
             ) {
-                busy.map_or(
-                    (),
-                    oteryn_gameplay_dispatch_core::gameplay_transport::park_command,
-                );
+                if let Some(busy) = busy {
+                    oteryn_gameplay_dispatch_core::gameplay_transport::park_command(busy);
+                }
                 return result;
             }
             #[cfg(any(test, feature = "test-support"))]
@@ -626,7 +625,9 @@ impl<H: ItemsHost> ItemsOwner<'_, '_, '_, '_, H> {
                     .await
                 || !outside_lane(true).await
             {
-                busy.map_or((), oteryn_gameplay_dispatch_core::gameplay_transport::park_command);
+                if let Some(busy) = busy {
+                    oteryn_gameplay_dispatch_core::gameplay_transport::park_command(busy);
+                }
                 return result;
             }
         }
