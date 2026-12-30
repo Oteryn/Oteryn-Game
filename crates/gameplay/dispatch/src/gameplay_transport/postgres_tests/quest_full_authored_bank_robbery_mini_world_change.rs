@@ -77,6 +77,25 @@ async fn journey(h: &Harness) -> TestResult {
     let native = active.native_gameplay().ok_or("native gameplay")?;
     activate_content(h, scope, activated.qualified_room()).await?;
     super::world_journey_day::publish(h, world, 1).await?;
+    let voices = {
+        use crate::content::{NpcDataCatalogue, npc_catalogue_preproduction_limits};
+        use crate::gameplay_transport::npc_talk::NpcTalkBook;
+        let catalogue = NpcDataCatalogue::load(
+            std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../content")),
+            std::ffi::OsStr::new("world"),
+            npc_catalogue_preproduction_limits(),
+        )
+        .map_err(debug)?;
+        let model = catalogue.service_model_for_project().map_err(debug)?;
+        let mut talk = NpcTalkBook::from_model(&model);
+        talk.bind_source_voices(&catalogue, &model, |text| {
+            crate::chat::ChatText::parse(text)
+                .ok()
+                .map(|text| text.as_str().to_owned())
+        })
+        .map_err(debug)?;
+        talk
+    };
     let fresh = prepare_current_session(h).await?;
     let generation = ScopeOwnershipGeneration::new(1).map_err(debug)?;
     let mut credits = 0u64;
@@ -217,6 +236,18 @@ async fn journey(h: &Harness) -> TestResult {
                 Ok(())
             };
             announced(true).await?;
+            let mut cycle = {
+                let runtime = owner.runtime.lock().await;
+                crate::gameplay_transport::npc_voice::NpcVoiceCycle::new(&runtime, &voices)
+            };
+            let alarm = match banker {
+                "oteryn:npc.naji" => Some(("Naji", "Those filthy bank robbers!")),
+                "oteryn:npc.rokyn" => Some(("Rokyn", "Those lousy treehuggers! By Durin's beard!")),
+                "oteryn:npc.eva" => Some(("Eva", "HELP! HELP! We've been robbed!!")),
+                "oteryn:npc.finarfin" => Some(("Finarfin", "Oh no! We have been robbed!")),
+                "oteryn:npc.suzy" => None,
+                _ => return Err("unexpected banker".into()),
+            };
 
             owner.clock_origin -= Duration::from_secs(2);
             let replies = &dialogue[&city.key];
@@ -256,6 +287,7 @@ async fn journey(h: &Harness) -> TestResult {
                 assert_cohort(&runtime, selected)?
             };
 
+            check_cries(&owner, &mut cycle, session, alarm, 0).await;
             let mut admitted = deps.admitted;
             owner.admit_progression_session(&mut admitted).await;
             assert!(owner.progression_binding(session).is_some());
@@ -307,6 +339,7 @@ async fn journey(h: &Harness) -> TestResult {
             .await?;
             assert_eq!(state, (3, 2));
             announced(false).await?;
+            check_cries(&owner, &mut cycle, session, alarm, 900).await;
             credits += 1;
             assert_rewards(h, credits).await?;
             owner.clock_origin -= Duration::from_secs(2);
@@ -556,4 +589,39 @@ async fn take_bag(
         ItemTransferOutcome::Committed(_)
     ));
     Ok(())
+}
+
+async fn check_cries(
+    owner: &super::ComposedFreshAdmission<'_, '_, '_>,
+    cycle: &mut crate::gameplay_transport::npc_voice::NpcVoiceCycle,
+    session: crate::foundation::GameSessionId,
+    alarm: Option<(&str, &str)>,
+    start: u64,
+) {
+    use oteryn_protocol_oteryn::chat::ChatLine;
+    for tick in start + 1..=start + 900 {
+        owner.emit_npc_voices(cycle, tick * 1_000_000).await;
+        for line in owner.states.chat.drain(session) {
+            if let ChatLine::Local {
+                speaker_name, text, ..
+            } = line
+            {
+                if let Some((name, expected)) = alarm {
+                    if text == expected {
+                        assert_eq!(speaker_name, name);
+                        assert_eq!(start, 0, "cry after recovery");
+                        owner.emit_npc_voices(cycle, tick * 1_000_000).await;
+                        assert!(owner.states.chat.drain(session).is_empty());
+                        return;
+                    }
+                } else {
+                    assert_ne!(text, "Those filthy bank robbers!");
+                }
+            }
+        }
+    }
+    assert!(
+        alarm.is_none() || start != 0,
+        "missing robbery cry {alarm:?}"
+    );
 }

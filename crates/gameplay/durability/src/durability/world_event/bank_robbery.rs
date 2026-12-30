@@ -779,6 +779,32 @@ impl DurabilityRoot {
         .await
     }
 
+    pub async fn bank_robbery_in_city(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        scope: RuntimeScopeRefV1,
+        generation: ScopeOwnershipGeneration,
+        epoch: u64,
+        city: &'static str,
+    ) -> Result<bool, DurabilityError> {
+        let recovery = authority
+            .record_for(self)
+            .map_err(|_| DurabilityError::Unavailable)?;
+        let node = node.clone();
+        self.run_look_in_turn(recovery, move |tx| {
+            Box::pin(async move {
+                if !observe_runtime_scope_fence(tx, scope, generation, &node).await? {
+                    return Ok(false);
+                }
+                Ok(observe_current(tx, scope.world_id())
+                    .await?
+                    .is_some_and(|o| o.epoch == epoch && o.city == city && o.phase.suspended()))
+            })
+        })
+        .await
+    }
+
     pub async fn bank_robbery_dialogue(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,
