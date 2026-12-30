@@ -1498,6 +1498,14 @@ pub(super) fn unhandled_confirmation<H: NpcHost>(
                     || !(callback.topic == 0 && callback.completes && callback.give.is_some()))
                 && (callback.topic == topic
                     || requested
+                    // An ownership reply can close a mount quote completely.
+                    // Its confirmation still belongs to the exchange at topic zero.
+                    || (topic == 0 && callback.mount.as_ref().is_some_and(|mount| {
+                        offers::load(admission).is_some_and(|rows| rows.iter().any(|offer| {
+                            offer.matches_npc(&context.2) && offer.next_topic == 0
+                                && offer.account_mount.as_ref().is_some_and(|rule| rule.owned && rule.key == *mount)
+                        }))
+                    }))
                     || (callback.npc == DIALOGUE.gnommander && crystal_keyword(&text, "yes"))
                     // The forge requires a specific offer before it accepts yes.
                     || callback.key == DIALOGUE.steel)

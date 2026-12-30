@@ -10,7 +10,7 @@
       "msg_contains": true,
       "topic": 0,
       "any_topic": true,
-      "next_topic": 7,
+      "next_topic": 0,
       "storage": [],
       "reply": [
         "You already have stampor mount."

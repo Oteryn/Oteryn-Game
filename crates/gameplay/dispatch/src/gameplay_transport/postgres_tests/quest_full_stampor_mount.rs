@@ -173,6 +173,13 @@ async fn play(
         owned.conversation.ok_or("owned Stampor")?.lines,
         ["You already have stampor mount."]
     );
+    assert_eq!(
+        owner
+            .states
+            .npc_conversations
+            .fixture_quest_topic(admitted.game_session_id)?,
+        0
+    );
     assert_eq!(talk(owner, admitted, npc, 108, "yes").await?, Rejected);
     assert_eq!(rewards(h, &row).await?, (1, 1, 1, 1));
     for input in &row.take {
@@ -245,6 +252,13 @@ async fn account_owner(
     assert_eq!(
         answer.conversation.ok_or("owned")?.lines,
         ["You already have stampor mount."]
+    );
+    assert_eq!(
+        owner
+            .states
+            .npc_conversations
+            .fixture_quest_topic(admitted.game_session_id)?,
+        0
     );
     for _ in 0..2 {
         assert_eq!(talk(owner, admitted, npc, 102, "yes").await?, Rejected);
