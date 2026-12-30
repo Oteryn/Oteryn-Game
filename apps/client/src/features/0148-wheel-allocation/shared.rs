@@ -431,6 +431,49 @@ mod regression_tests {
         Ok(())
     }
 
+    /// The preset asked for an empty vessel; saved again, it asks for the gem that lies there.
+    #[test]
+    fn wheel_bound_saved_preset_wants_the_gems_of_the_board() -> std::io::Result<()> {
+        let (link, _commands, outbox) = crate::play::play_channel();
+        link.use_shared_frontend();
+        let mut panel = locked_ring_panel();
+        panel.atelier_v2 = true;
+        let mut slots = vec![
+            atelier::v2::VesselSlotView {
+                quality: 0,
+                open: true,
+                gem: None,
+            };
+            12
+        ];
+        slots[6].gem = Some([8; 16]);
+        panel.vessel_board = Some(oteryn_client_ui::gem_atelier::VesselBoard {
+            slots,
+            wheel_revision: 2,
+            ..Default::default()
+        });
+        panel.preset_fields[0] = "Raid".into();
+        panel.preset_vessels = Some(vec![None; 12]);
+        assert_eq!(panel.preset_vessel_change(6), Some(None));
+        outbox.bevy_wheel_state(panel.clone());
+        let folder = tempfile::tempdir()?;
+        let path = folder.path().join("wheel.json");
+        let target = path.clone();
+        TEST_PATH.set(Some(Box::new(move || target)));
+        assert!(link.wheel_preset_bound(&panel, 0, ["Raid".into(), String::new()]));
+        assert!(saved(&path, "Raid").is_some());
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+        while !link.wheel_panel().preset_book.0.contains_key("Raid")
+            && std::time::Instant::now() < deadline
+        {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let panel = link.wheel_panel();
+        assert!(panel.preset_book.0.contains_key("Raid"));
+        assert_eq!(panel.preset_vessel_change(6), None);
+        Ok(())
+    }
+
     #[test]
     fn wheel_bound_saves_second_preset_during_write() -> std::io::Result<()> {
         let (link, _commands, outbox) = crate::play::play_channel();

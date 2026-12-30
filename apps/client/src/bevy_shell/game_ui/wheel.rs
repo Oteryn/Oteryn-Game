@@ -114,6 +114,14 @@ struct ShopFilter {
     modifier: Option<Modifier>,
 }
 
+/// OK or Apply waits for the server's preview of exactly these points and vessels.
+struct Saving {
+    points: [u16; 36],
+    vessels: [Option<Gem>; 4],
+    /// The window closes after the save.
+    close: bool,
+}
+
 #[derive(Resource, Default)]
 struct State {
     generation: u64,
@@ -132,8 +140,7 @@ struct State {
     shop: ShopFilter,
     dialog: Option<presets::Dialog>,
     review: Option<Entity>,
-    /// The points wait for the server's preview; then they are saved, and the window closes.
-    saving: Option<bool>,
+    saving: Option<Saving>,
     hold: Option<(WheelChange, Duration)>,
     /// The drawn gems, by quality.
     images: Vec<Handle<Image>>,
@@ -219,6 +226,53 @@ fn inside(mut entity: Option<Entity>, ancestor: Entity, parents: &Query<&ChildOf
     false
 }
 
+/// Whether a click that changes the wheel is taken now: nothing else is on its way, and OK or
+/// Apply does not wait for the points it saves.
+fn changeable(panel: &WheelPanel, state: &State) -> bool {
+    panel.ready()
+        && panel.gems.pending.is_none()
+        && panel.gems.review.is_none()
+        && state.saving.is_none()
+}
+
+/// Whether a click on a gem or a mod is taken now. The points also wait for no preview then: the
+/// server's prices are compared with the state that it just confirmed.
+fn gems_changeable(panel: &WheelPanel, state: &State) -> bool {
+    changeable(panel, state) && panel.diagram.pending.is_none()
+}
+
+/// What stays as it is while OK or Apply waits for the points it saves.
+fn alters(kind: &Kind) -> bool {
+    use presets::Action;
+    match kind {
+        Kind::Close
+        | Kind::Retry
+        | Kind::GiftStatus
+        | Kind::CopyCode
+        | Kind::Fold
+        | Kind::Information(_)
+        | Kind::Perk(_)
+        | Kind::Vessel(_)
+        | Kind::ChangeGem(_)
+        | Kind::Workshop(_)
+        | Kind::Preset(Action::Export | Action::Copy(_) | Action::Cancel) => false,
+        Kind::Ok
+        | Kind::Apply
+        | Kind::Reset
+        | Kind::Refresh
+        | Kind::PresetVessel(_)
+        | Kind::Reveal(_)
+        | Kind::Lock(..)
+        | Kind::Place(..)
+        | Kind::Remove(_)
+        | Kind::Destroy(_)
+        | Kind::Reshape(..)
+        | Kind::KeepReshape(_)
+        | Kind::Enhance(..)
+        | Kind::Preset(_) => true,
+    }
+}
+
 /// The link of the running game, while the player may act in the window.
 fn acting<'a>(owner: &'a HostOwner, state: &State) -> Option<&'a PlayLink> {
     let play = owner.play.as_ref()?;
@@ -257,6 +311,8 @@ fn project(
         state.dialog = None;
         state.review = None;
         state.seen = None;
+        state.saving = None;
+        state.hold = None;
     }
     let Some(link) = link.filter(|_| open) else {
         return;
@@ -306,24 +362,33 @@ fn project(
 
 /// OK and Apply right after the last click: the server's preview of the points comes first.
 fn save_when_ready(owner: &HostOwner, state: &mut State, link: &PlayLink) {
-    let Some(close) = state.saving else {
+    let Some(saving) = &state.saving else {
         return;
     };
+    let close = saving.close;
     let panel = link.wheel_panel();
+    let confirmed = panel.points == saving.points && panel.vessels == saving.vessels;
     let reading =
         panel.pending.is_some() || panel.diagram.pending.is_some() || diagram::needs_query(&panel);
-    if panel.dirty() && reading && panel.retry.is_none() && diagram::metadata(&panel).is_some() {
+    if panel.dirty()
+        && confirmed
+        && reading
+        && panel.retry.is_none()
+        && diagram::metadata(&panel).is_some()
+    {
         return;
     }
     state.saving = None;
     state.touched = true;
     if panel.dirty()
-        && (!diagram::current(&panel).is_some_and(|reply| reply.draft_valid)
+        && (!confirmed
+            || !diagram::current(&panel).is_some_and(|reply| reply.draft_valid)
             || acting(owner, state).is_none()
             || !link.wheel_control_bound(&panel, WheelControl::Save)
             || link.wheel_panel().pending.is_none())
     {
-        // The reason stands in the status line; the window stays open with the points.
+        // The reason stands in the status line; the window stays open with the points. Points
+        // that are not those the player confirmed wait for another OK.
         return;
     }
     if close {
@@ -438,6 +503,9 @@ fn perform(
     kind: Kind,
 ) {
     if kind == Kind::Close {
+        // Cancel also takes back an OK that still waits.
+        state.saving = None;
+        state.hold = None;
         if state.generation == owner.generation()
             && !owner.input_locked()
             && let Some(play) = &owner.play
@@ -450,13 +518,26 @@ fn perform(
     let Some(link) = acting(owner, state) else {
         return;
     };
+    if let Some(saving) = &mut state.saving
+        && alters(&kind)
+    {
+        saving.close |= kind == Kind::Ok;
+        return;
+    }
     let server = |action| {
         link.wheel_control_bound(&link.wheel_panel(), action);
     };
     match kind {
         Kind::Close | Kind::CopyCode => {}
-        Kind::Ok => state.saving = Some(true),
-        Kind::Apply => state.saving = Some(false),
+        Kind::Ok | Kind::Apply => {
+            let panel = link.wheel_panel();
+            state.hold = None;
+            state.saving = Some(Saving {
+                points: panel.points,
+                vessels: panel.vessels,
+                close: kind == Kind::Ok,
+            });
+        }
         Kind::Reset => server(WheelControl::Reset),
         Kind::Refresh => server(WheelControl::Refresh),
         Kind::Retry => server(WheelControl::Retry),
@@ -598,6 +679,7 @@ fn hold(
 
 fn step(owner: &HostOwner, state: &mut State, change: WheelChange) {
     if let Pick::Slice(slice) = state.pick
+        && state.saving.is_none()
         && let Some(link) = acting(owner, state)
     {
         link.wheel_points(slice, change);

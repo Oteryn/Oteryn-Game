@@ -24,6 +24,7 @@ use bevy::{
 };
 use oteryn_client_ui::boss_encounter::{BossEncounterPanel, Intent};
 use oteryn_client_ui_bevy as source;
+use std::collections::VecDeque;
 
 mod actions;
 mod controls;
@@ -120,14 +121,21 @@ struct State {
     notice: String,
     /// The bosses in the three lists and the selected one.
     rows: [(Vec<Row>, Option<usize>); 3],
-    /// An order that waits for the reply before it.
-    waiting: Option<Waiting>,
+    /// The orders that wait for the replies before them, in the player's order.
+    waiting: VecDeque<Waiting>,
+    /// The order that is being answered.
+    sent: Option<actions::Order>,
     removal: Option<Removal>,
     question: Option<Entity>,
     /// The cursor asked for last: a refused read is not repeated.
     asked_next: Option<u32>,
     /// The session whose restored window already asked for its catalogue.
     asked: Option<u64>,
+    /// Whether the boss list and the slots were there: a boss room takes them away.
+    loaded: bool,
+    slots_loaded: bool,
+    /// The boss of the Encounter page, which outlives the list.
+    chosen: Option<String>,
 }
 
 pub(super) fn install(app: &mut App) {

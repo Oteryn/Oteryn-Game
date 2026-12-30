@@ -103,7 +103,7 @@ fn offered(state: &State, panel: &Panel, role: Role) -> Vec<Stack> {
                     item.tier == 0
                         && item.maximum_tier > 0
                         && item.classification == donor.classification
-                        && item.definition_ref != donor.definition_ref
+                        && item.handle != donor.handle
                 }))
             })
             .unwrap_or_default(),

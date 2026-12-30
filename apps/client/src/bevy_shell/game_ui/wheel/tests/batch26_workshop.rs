@@ -194,7 +194,9 @@ fn ready(played: &mut Played, what: &str, kind: &Kind) -> TestResult {
                 .resource::<State>()
                 .seen
                 .as_ref()
-                .is_some_and(|panel| panel.ready() && panel.gems.pending.is_none())
+                .is_some_and(|panel| {
+                    panel.ready() && panel.gems.pending.is_none() && panel.diagram.pending.is_none()
+                })
     })
 }
 

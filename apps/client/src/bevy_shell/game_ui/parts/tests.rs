@@ -424,6 +424,65 @@ fn a_search_on_the_server_waits_until_the_typing_rests() -> TestResult {
     })
 }
 
+#[test]
+fn a_search_typed_behind_an_open_menu_arrives_after_it() -> TestResult {
+    scenario(|| {
+        let mut client = Client::new(SIZES[0], |_, _| Ok(()))?;
+        let (_, field) = window(&mut client, |commands, skins, panel| {
+            let field = search(commands, skins, panel, SearchSpec::default());
+            commands.entity(field).observe(heard::<String>);
+            field
+        });
+        client.click("the search field", |_| Some(field))?;
+        let menu = client
+            .app
+            .world_mut()
+            .spawn((GameModal, GlobalZIndex(300), Node::default()))
+            .id();
+        client
+            .app
+            .world_mut()
+            .entity_mut(field)
+            .insert(EditableText::new("fir"));
+        frames(&mut client, 3);
+        assert!(log(&client).is_empty(), "the window refuses it now");
+        client.app.world_mut().despawn(menu);
+        frames(&mut client, 3);
+        assert_eq!(log(&client), ["\"fir\""]);
+        Ok(())
+    })
+}
+
+/// `UISpinBox:onTextChange`: a deleted number means the smallest amount, never the old one.
+#[test]
+fn an_emptied_amount_field_means_the_minimum() -> TestResult {
+    scenario(|| {
+        let mut client = Client::new(SIZES[0], |_, _| Ok(()))?;
+        let (_, root) = window(&mut client, |commands, skins, panel| {
+            let spec = AmountSpec {
+                min: 1,
+                max: 1_000,
+                value: 7,
+                step: 1,
+                total: Arc::new(price),
+            };
+            let root = amount(commands, skins, panel, spec);
+            commands.entity(root).observe(heard::<u32>);
+            root
+        });
+        let field = (client.app.world().get::<Amount>(root))
+            .ok_or("amount")?
+            .field();
+        client.click("the number field", |_| Some(field))?;
+        press_key(&mut client, KeyCode::Backspace, Key::Backspace)?;
+        frames(&mut client, 3);
+        assert_eq!(field_text(&client, field)?, "", "the player may pause here");
+        assert_eq!(log(&client), ["1"]);
+        assert!(has_text(&mut client.app, "3 gold"));
+        Ok(())
+    })
+}
+
 fn price(amount: u32) -> String {
     format!("{} gold", u64::from(amount) * 3)
 }

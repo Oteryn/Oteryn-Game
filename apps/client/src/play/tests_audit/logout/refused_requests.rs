@@ -8,6 +8,9 @@ use std::time::Instant;
 mod confirmed_data;
 #[path = "refused_requests/driver.rs"]
 pub(in crate::play) mod driver;
+#[cfg(bevy_shell)]
+#[path = "refused_requests/dropped_reads.rs"]
+mod dropped_reads;
 #[path = "refused_requests/routes.rs"]
 mod routes;
 use driver::{Fixture, WINDOWS, Window, with_driver};

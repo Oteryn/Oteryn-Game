@@ -62,6 +62,12 @@ fn submit_panel(
                 })?;
                 panel.preset_fields[0] = panel.preset_fields[0].trim().into();
                 panel.preset_book = book;
+                // The preset now wants the gems that lie in the vessels.
+                panel.preset_vessels = panel
+                    .vessel_board
+                    .as_ref()
+                    .filter(|board| panel.atelier_v2 && matches!(board.slots.len(), 8 | 12))
+                    .map(|board| board.slots.iter().map(|slot| slot.gem).collect());
             }
             1 => {
                 let code = panel
@@ -232,6 +238,9 @@ fn submit_shared(
         let mut mailbox = lock(&shared);
         if success {
             mailbox.wheel.preset_book = write.snapshot.preset_book;
+            if write.action == 0 && mailbox.wheel.preset_fields[0] == field {
+                mailbox.wheel.preset_vessels = write.snapshot.preset_vessels;
+            }
         }
         mailbox.wheel.preset_feedback = write.snapshot.preset_feedback;
         if mailbox.wheel.preset_fields[0] == field {

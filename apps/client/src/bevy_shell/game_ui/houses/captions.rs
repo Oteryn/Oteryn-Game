@@ -98,6 +98,8 @@ pub(super) fn caption(en: &'static str) -> &'static str {
         "Door where you stand" => "Drzwi, przy których stoisz",
         "List:" => "Lista:",
         "Players on this list:" => "Gracze na liście:",
+        "Character IDs, one per line" => "Identyfikatory postaci, po jednym w wierszu",
+        "Enter one character ID per line" => "Wpisz w każdym wierszu jeden identyfikator postaci",
         "Guilds and ranks, one per line: @Guild or Rank@Guild" => {
             "Gildie i rangi, po jednej w wierszu: @Gildia lub Ranga@Gildia"
         }

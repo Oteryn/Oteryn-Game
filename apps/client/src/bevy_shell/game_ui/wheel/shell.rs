@@ -35,6 +35,8 @@ struct Funds {
 #[derive(PartialEq)]
 struct Buttons {
     changed: bool,
+    /// OK or Apply waits for the server.
+    saving: bool,
     reset: bool,
 }
 
@@ -372,9 +374,11 @@ impl Window {
             );
         });
         let holder = self.buttons.entity;
-        let editable = panel.ready() && diagram::metadata(panel).is_some_and(|r| r.eligible);
+        let editable =
+            changeable(panel, draw.state) && diagram::metadata(panel).is_some_and(|r| r.eligible);
         let next = Buttons {
             changed: panel.dirty(),
+            saving: draw.state.saving.is_some(),
             reset: editable && diagram::metadata(panel).is_some_and(|r| r.removal_permitted),
         };
         self.buttons.show(commands, next, |commands, shown| {
@@ -384,8 +388,8 @@ impl Window {
                 tr!("Close")
             };
             for (kind, caption, enabled) in [
-                (Kind::Ok, tr!("Ok"), shown.changed),
-                (Kind::Apply, tr!("Apply"), shown.changed),
+                (Kind::Ok, tr!("Ok"), shown.changed && !shown.saving),
+                (Kind::Apply, tr!("Apply"), shown.changed && !shown.saving),
                 (Kind::Reset, oteryn_client_ui::tr!("Reset"), shown.reset),
                 (Kind::Close, close, true),
             ] {

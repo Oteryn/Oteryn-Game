@@ -341,7 +341,7 @@ impl PlayLink {
                 let target_mode = if (*target == ObjectTarget::CurrentTarget
                     && mailbox
                         .battle
-                        .combat
+                        .shown()
                         .and_then(|combat| combat.target)
                         .is_none())
                     || (*target == ObjectTarget::CursorPosition
@@ -456,9 +456,11 @@ impl PlayLink {
         format!(
             "{}: server cooldown {} ms",
             entry.name,
-            mailbox
-                .spell_bar
-                .remaining_ms_at(spell, &entry.cooldown_groups, std::time::Instant::now())
+            mailbox.spell_bar.remaining_ms_at(
+                spell,
+                &entry.cooldown_groups,
+                std::time::Instant::now()
+            )
         )
     }
 }

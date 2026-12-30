@@ -3,7 +3,7 @@
 mod widgets;
 use super::{super::parts::Amount, state::limit, *};
 use crate::bevy_shell::pending_text::editing;
-use bevy::{ui::InteractionDisabled, ui_widgets::ValueChange};
+use bevy::{ecs::system::SystemParam, ui::InteractionDisabled, ui_widgets::ValueChange};
 use oteryn_client_ui::market::{details::DepotCount, market};
 use std::sync::Arc;
 pub(super) use widgets::{browse, personal};
@@ -28,6 +28,21 @@ pub(super) struct Price;
 enum Quantity {
     Accept(usize),
     Create,
+}
+/// The amount controls with the fields that are typed into.
+#[derive(SystemParam)]
+struct Amounts<'w, 's> {
+    controls: Query<'w, 's, (&'static Quantity, &'static Amount)>,
+    fields: Query<'w, 's, &'static EditableText>,
+}
+impl Amounts<'_, '_> {
+    /// Whether the player sees the amount that would be sent.
+    fn settled(&self, quantity: Quantity) -> bool {
+        self.controls
+            .iter()
+            .filter(|(kind, _)| **kind == quantity)
+            .all(|(_, amount)| amount.settled(&self.fields).is_some())
+    }
 }
 /// A line of the form that follows the typed price and the amount.
 #[derive(Clone, Copy, Component)]
@@ -151,6 +166,7 @@ fn activate(
     owner: NonSend<HostOwner>,
     mut state: ResMut<State>,
     mut pending: ResMut<Pending>,
+    amounts: Amounts,
     guard: ModalGuard,
 ) {
     let Ok(control) = controls.get(event.entity) else {
@@ -167,6 +183,10 @@ fn activate(
     match control.operation {
         // The price field can still hold keys on their way.
         Operation::Create => pending.0 = Some((event.entity, *control)),
+        // So can the amount; `finish` sends the offer once the amount has arrived.
+        Operation::Accept(side) if !amounts.settled(Quantity::Accept(side)) => {
+            pending.0 = Some((event.entity, *control));
+        }
         Operation::Accept(side) => {
             if let Some((row, amount)) = accepted(&state, &panel, side) {
                 play.link.market_accept_bound(&panel, &row, amount);
@@ -196,6 +216,7 @@ fn finish(
     mut pending: ResMut<Pending>,
     fields: Query<(Entity, &EditableText), With<Price>>,
     controls: Query<&Control>,
+    amounts: Amounts,
     guard: ModalGuard,
 ) {
     let Some((source, control)) = pending.0.take() else {
@@ -204,16 +225,27 @@ fn finish(
     let Some(panel) = current(&owner, &state, control.key) else {
         return;
     };
-    let (Ok((field, text)), Some(play)) = (fields.single(), &owner.play) else {
+    let Some(play) = &owner.play else {
         return;
     };
-    if !guard.allows(source)
-        || !guard.allows(field)
-        || !controls.get(source).is_ok_and(|c| c.key == control.key)
-    {
+    if !guard.allows(source) || !controls.get(source).is_ok_and(|c| c.key == control.key) {
         return;
     }
-    if editing(text) {
+    if let Operation::Accept(side) = control.operation {
+        if !amounts.settled(Quantity::Accept(side)) {
+            pending.0 = Some((source, control));
+        } else if let Some((row, amount)) = accepted(&state, &panel, side) {
+            play.link.market_accept_bound(&panel, &row, amount);
+        }
+        return;
+    }
+    let Ok((field, text)) = fields.single() else {
+        return;
+    };
+    if !guard.allows(field) {
+        return;
+    }
+    if editing(text) || !amounts.settled(Quantity::Create) {
         pending.0 = Some((source, control));
         return;
     }

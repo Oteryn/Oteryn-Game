@@ -276,7 +276,9 @@ impl PlayLink {
             return false;
         };
         let mut pairs: Vec<_> = panel.confirmed_missions().collect();
-        if !request_available(&mut mailbox, Instant::now()) {
+        // An earlier click can still wait after the answer. This one joins it, so that two clicks
+        // on one mission undo each other.
+        if !request_available(&mut mailbox, Instant::now()) || !mailbox.quest.wishes.is_empty() {
             mailbox.quest.request_busy = false;
             mailbox.quest.wish_turned(pair);
             return true;

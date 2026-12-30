@@ -235,7 +235,7 @@ pub(super) fn steps(panel: &WheelPanel, state: &State) -> Steps {
     if let Pick::Slice(index) = state.pick
         && let Some(node) = reply.nodes.get(index)
     {
-        let editable = panel.ready() && reply.eligible && panel.gems.review.is_none();
+        let editable = changeable(panel, state) && reply.eligible;
         let points = panel.points[index];
         next.shown = true;
         next.add = editable
@@ -284,7 +284,7 @@ pub(super) fn information(panel: &WheelPanel, state: &State) -> Information {
         presets: state.presets,
         slice,
         gift,
-        waiting: panel.pending.is_some(),
+        waiting: panel.pending.is_some() || state.saving.is_some(),
     }
 }
 

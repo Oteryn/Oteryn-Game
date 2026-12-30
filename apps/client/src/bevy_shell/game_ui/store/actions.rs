@@ -1,4 +1,21 @@
-use super::*;
+use super::{super::parts::Amount, *};
+use bevy::ecs::system::SystemParam;
+
+/// What the player typed into the open box.
+#[derive(SystemParam)]
+pub(super) struct Typed<'w, 's> {
+    pub fields: Query<'w, 's, (Entity, &'static Field, &'static EditableText)>,
+    amounts: Query<'w, 's, &'static Amount>,
+    texts: Query<'w, 's, &'static EditableText>,
+}
+impl Typed<'_, '_> {
+    /// Whether something typed has not reached the values yet; only a gift takes an amount.
+    fn waits(&self, kind: Kind) -> bool {
+        editing(&self.fields)
+            || matches!(kind, Kind::GiftControl(0))
+                && (self.amounts.iter()).any(|amount| amount.settled(&self.texts).is_none())
+    }
+}
 fn editing(fields: &Query<(Entity, &Field, &EditableText)>) -> bool {
     fields.iter().any(|(_, _, text)| {
         text.pending_paste.is_some()
@@ -13,14 +30,16 @@ pub(super) fn submit(
     state: &mut State,
     action: Action,
     entity: Entity,
-    fields: &Query<(Entity, &Field, &EditableText)>,
+    typed: &Typed,
 ) {
-    if editing(fields) {
+    // Another press takes the place of the one that waits.
+    state.pending = None;
+    if typed.waits(action.kind) {
         state.pending = Some((action, entity));
         return;
     }
     let mut values = state.fields.clone();
-    for (_, field, text) in fields {
+    for (_, field, text) in &typed.fields {
         values[field.0] = text.value().to_string();
     }
     perform(owner, state, action, values);
@@ -28,14 +47,14 @@ pub(super) fn submit(
 pub(super) fn finish(
     owner: NonSend<HostOwner>,
     mut state: ResMut<State>,
-    fields: Query<(Entity, &Field, &EditableText)>,
+    typed: Typed,
     guard: ModalGuard,
 ) {
     let Some((action, entity)) = state.pending.take() else {
         return;
     };
     if guard.allows(entity) {
-        submit(&owner, &mut state, action, entity, &fields);
+        submit(&owner, &mut state, action, entity, &typed);
     }
 }
 pub(super) fn perform(
@@ -236,6 +255,9 @@ pub(super) fn perform(
             true
         }
         Kind::GiftControl(0) => {
+            if state.dialog != Dialog::Transfer {
+                return false;
+            }
             let recipient = state.fields[RECIPIENT].trim().to_owned();
             // OTClient rounds the slider to 25 coins and ignores a gift it cannot make.
             let coins = u64::from((state.coins + 12) / 25 * 25);

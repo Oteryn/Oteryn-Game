@@ -234,7 +234,7 @@ fn details(panel: &WheelPanel, state: &State) -> Option<Details> {
         grade,
         effects: [0, 1, 2, 3].map(|grade| wording::effects(panel, modifier, grade)),
         cost,
-        ready: panel.ready() && panel.reshape_offer.is_none(),
+        ready: gems_changeable(panel, state) && panel.reshape_offer.is_none(),
     })
 }
 

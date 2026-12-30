@@ -122,11 +122,7 @@ pub(super) fn perform(owner: &HostOwner, state: &mut State, action: Action, sear
             }
             return changed;
         }
-        Kind::Search => {
-            // The search covers every category.
-            filter.search = search.into();
-            filter.category = None;
-        }
+        Kind::Search => search_for(play, &panel, &mut filter, search),
         Kind::ClearSearch => {
             filter.search.clear();
             state.search_epoch += 1;
@@ -145,12 +141,7 @@ pub(super) fn perform(owner: &HostOwner, state: &mut State, action: Action, sear
             filter.forge_class = None;
             filter.forge_tier = None;
             state.search_epoch += 1;
-            if let Some(hand) = panel
-                .hand_filter
-                .filter(|_| !weapons(filter.category.as_deref()))
-            {
-                play.link.market_toggle_hands(hand);
-            }
+            drop_hands(play, &panel, &filter);
             state.dirty = true;
         }
         Kind::Depot(only) => filter.depot_only = only,
@@ -165,6 +156,52 @@ pub(super) fn perform(owner: &HostOwner, state: &mut State, action: Action, sear
     }
     state.character_filter = None;
     look_up(play, state, &panel, filter)
+}
+
+/// The search covers every category.
+fn search_for(play: &ActivePlay, panel: &MarketPanel, filter: &mut Filter, search: &str) {
+    filter.search = search.into();
+    filter.category = None;
+    drop_hands(play, panel, filter);
+}
+
+/// The hand filter belongs to the weapon categories; without one its buttons are disabled.
+fn drop_hands(play: &ActivePlay, panel: &MarketPanel, filter: &Filter) {
+    if let Some(hand) = panel
+        .hand_filter
+        .filter(|_| !weapons(filter.category.as_deref()))
+    {
+        play.link.market_toggle_hands(hand);
+    }
+}
+
+/// The text of the search field. The field tells it once, so a text that cannot be asked for in
+/// this frame waits for the driver.
+pub(super) fn typed(owner: &HostOwner, state: &mut State, action: Action, search: &str) {
+    if perform(owner, state, action, search) {
+        return;
+    }
+    state.dirty = true;
+    let Some(play) = owner
+        .play
+        .as_ref()
+        .filter(|_| owner.generation() == action.key.generation)
+    else {
+        return;
+    };
+    let panel = play.link.market_panel();
+    if !panel.open || !panel.selected {
+        return;
+    }
+    let mut filter = state
+        .want
+        .clone()
+        .unwrap_or_else(|| panel.details.filter.clone());
+    search_for(play, &panel, &mut filter, search);
+    if filter.valid() {
+        state.asked_items = None;
+        state.want = Some(filter);
+    }
 }
 
 fn option_value(option: usize) -> Option<u8> {

@@ -262,13 +262,19 @@ impl PlayLink {
             return false;
         };
         let draft = m.wheel.named_build_code();
-        if let Err(reason) = m.wheel.load_named_build(&code) {
-            m.wheel.preset_feedback = reason.into();
-            return false;
+        let loaded = m.wheel.load_named_build(&code);
+        match loaded {
+            Ok(()) => {
+                m.wheel.diagram.reset_requested = false;
+                m.wheel.feedback = None;
+                m.wheel.preset_feedback.clear();
+            }
+            // The draft stays, and the player can rename, replace or delete the preset.
+            Err(reason) => {
+                m.wheel.preset_vessels = None;
+                m.wheel.preset_feedback = reason.into();
+            }
         }
-        m.wheel.diagram.reset_requested = false;
-        m.wheel.feedback = None;
-        m.wheel.preset_feedback.clear();
         if let Some(save) = save {
             m.wheel.preset_fields = [save, draft];
             super::super::view::presets::submit_named(&self.mailbox, m, 9, String::new());
@@ -276,6 +282,6 @@ impl PlayLink {
             m = lock(&self.mailbox);
         }
         m.wheel.preset_fields[0] = name.to_owned();
-        true
+        loaded.is_ok()
     }
 }

@@ -150,11 +150,7 @@ impl Mailbox {
                 let walk = &mut self.target_walk;
                 settle(&mut walk.pending, &mut walk.feedback, text);
             }
-            PlayCommand::ContainerView(_) => {
-                if self.containers.pending {
-                    self.containers.finish(Some(text));
-                }
-            }
+            PlayCommand::ContainerView(intent) => self.containers.dropped(intent, text),
             PlayCommand::WorldContext(_) => {
                 if std::mem::take(&mut self.world_context.pending) {
                     self.world_context.set_feedback(text.into(), Instant::now());

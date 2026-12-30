@@ -5,6 +5,11 @@ use super::*;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum Order {
     Request(Intent),
+    /// A way into or out of the room of the boss that was chosen at the click.
+    Room {
+        intent: Intent,
+        boss: String,
+    },
     /// The boss of the Encounter page.
     Pick(String),
     Equip {
@@ -12,6 +17,15 @@ pub(super) enum Order {
         boss: String,
     },
     Remove(Removal),
+}
+impl Order {
+    /// Two presses of these mean two steps; a second press of another button repeats the first.
+    fn steps(&self) -> bool {
+        matches!(
+            self,
+            Self::Request(Intent::HazardLower | Intent::HazardRaise)
+        )
+    }
 }
 /// The removal the player is asked about; another boss or price withdraws it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -49,18 +63,52 @@ pub(super) fn playing(owner: &HostOwner) -> Option<&ActivePlay> {
     })
 }
 
-/// Sends the order now, or keeps it while the boss list is being read. An order during any other
-/// request is dropped.
+/// The orders the player can give ahead of the replies.
+const ORDERS: usize = 8;
+
+/// Sends the order now, or keeps it until the requests before it are answered. A press that
+/// repeats an order on its way is dropped.
 pub(super) fn order(play: &ActivePlay, state: &mut State, order: Order) {
     let panel = play.link.boss_encounter_panel();
-    if state.waiting.is_none() && (!panel.pending || panel.pending_catalogue.is_some()) {
-        state.waiting = send(
-            play,
-            Waiting {
-                order,
-                refreshed: false,
-            },
-        );
+    let repeated = !order.steps()
+        && (state.waiting.iter().any(|waiting| waiting.order == order)
+            || panel.pending && state.sent.as_ref() == Some(&order));
+    if repeated || state.waiting.len() >= ORDERS {
+        return;
+    }
+    state.waiting.push_back(Waiting {
+        order,
+        refreshed: false,
+    });
+    if state.waiting.len() == 1 {
+        send_next(play, state);
+    }
+}
+
+/// The room buttons act on the boss the player sees or has just picked, not on a later one.
+fn room(play: &ActivePlay, state: &mut State, intent: Intent) {
+    let panel = play.link.boss_encounter_panel();
+    let picked = state.waiting.iter().rev().find_map(|waiting| {
+        if let Order::Pick(boss) = &waiting.order {
+            Some(boss.clone())
+        } else {
+            None
+        }
+    });
+    let boss = picked.unwrap_or_else(|| panel.fields[0].clone());
+    if !boss.is_empty() || !panel.pending {
+        order(play, state, Order::Room { intent, boss });
+    }
+}
+
+/// Sends the first order that waits, if nothing is in the way.
+fn send_next(play: &ActivePlay, state: &mut State) {
+    if let Some(waiting) = state.waiting.pop_front() {
+        let sent = waiting.order.clone();
+        match send(play, waiting) {
+            Some(waiting) => state.waiting.push_front(waiting),
+            None => state.sent = Some(sent),
+        }
     }
 }
 
@@ -85,6 +133,12 @@ fn send(play: &ActivePlay, mut waiting: Waiting) -> Option<Waiting> {
     }
     match waiting.order {
         Order::Request(intent) => link.boss_encounter_request(intent),
+        Order::Room { intent, boss } => {
+            if panel.fields[0] != boss {
+                link.boss_encounter_edit(0, boss);
+            }
+            link.boss_encounter_request(intent);
+        }
         Order::Pick(boss) => link.boss_encounter_edit(0, boss),
         Order::Equip { slot, boss } => {
             link.boss_encounter_edit(1, (slot + 1).to_string());
@@ -109,6 +163,10 @@ pub(super) fn advance(play: &ActivePlay, state: &mut State, owner: &HostOwner, s
     if !panel.selected {
         return;
     }
+    if !panel.pending {
+        state.sent = None;
+    }
+    recover(play, state, &panel, owner);
     // A window restored as visible was never opened, so it asks for its catalogue itself, once.
     // Another read in flight drops the request, so ask after its reply.
     if state.asked != Some(state.generation) && (panel.catalogue.is_some() || !panel.pending) {
@@ -117,15 +175,24 @@ pub(super) fn advance(play: &ActivePlay, state: &mut State, owner: &HostOwner, s
             link.boss_encounter_request(Intent::Catalogue);
         }
     }
-    // A first visit without any answer is asked for by the tab itself (`boss_slots_due`).
-    if slots_open && !owner.boss_slots_due && panel.slots.is_some() && state.waiting.is_none() {
-        state.waiting = Some(Waiting {
+    // A first visit without any answer is asked for by the tab itself (`boss_slots_due`), and
+    // the toolbar button has asked before the window opens.
+    let asking = panel.pending
+        && panel.pending_kind
+            == oteryn_client_runtime::boss_encounter::bosstiary_slots::COMMAND_TYPE_BOSSTIARY_SLOTS;
+    if slots_open
+        && !owner.boss_slots_due
+        && !asking
+        && panel.slots.is_some()
+        && state.waiting.is_empty()
+    {
+        state.waiting.push_back(Waiting {
             order: Order::Request(Intent::SlotsDetailed),
             refreshed: false,
         });
     }
-    if let Some(waiting) = state.waiting.take() {
-        state.waiting = send(play, waiting);
+    if !state.waiting.is_empty() {
+        send_next(play, state);
         return;
     }
     if owner.boss_slots_due {
@@ -136,6 +203,43 @@ pub(super) fn advance(play: &ActivePlay, state: &mut State, owner: &HostOwner, s
     if !panel.pending && next.is_some() && state.asked_next != next {
         state.asked_next = next;
         link.boss_encounter_request(Intent::CatalogueNext);
+    }
+}
+
+/// A boss room takes the lists away, and a new activity starts with an empty panel. The open
+/// window then reads them again and keeps its boss. A refused read is not repeated.
+fn recover(play: &ActivePlay, state: &mut State, panel: &BossEncounterPanel, owner: &HostOwner) {
+    let lost = panel.catalogue.is_none()
+        && !panel.pending
+        && state.asked == Some(state.generation)
+        && (state.loaded || panel.feedback.is_none());
+    if lost {
+        state.waiting.clear();
+        state.asked = None;
+        state.asked_next = None;
+        if panel.fields[0].is_empty()
+            && panel.tracker_target.is_none()
+            && let Some(boss) = state.chosen.take()
+        {
+            play.link.boss_encounter_edit(0, boss);
+        }
+    }
+    if panel.catalogue.is_some() || lost {
+        state.loaded = panel.catalogue.is_some();
+    }
+    if !panel.fields[0].is_empty() {
+        state.chosen = Some(panel.fields[0].clone());
+    }
+    let had_slots = std::mem::replace(&mut state.slots_loaded, panel.slots.is_some());
+    if had_slots
+        && panel.slots.is_none()
+        && owner.boss_tab == BossTab::Slots
+        && !owner.boss_slots_due
+    {
+        state.waiting.push_back(Waiting {
+            order: Order::Request(Intent::SlotsDetailed),
+            refreshed: false,
+        });
     }
 }
 
@@ -241,6 +345,9 @@ pub(super) fn activate(
         return;
     };
     match action.kind {
+        Kind::Request(intent @ (Intent::Enter | Intent::Defeated | Intent::Timeout)) => {
+            room(play, &mut state, intent);
+        }
         Kind::Request(intent) => order(play, &mut state, Order::Request(intent)),
         Kind::Difficulty => play.link.bosstiary_difficulty_open(),
         Kind::Page { forward } => {

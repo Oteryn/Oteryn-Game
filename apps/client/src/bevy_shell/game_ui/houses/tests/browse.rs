@@ -122,6 +122,8 @@ fn a_bid_goes_to_the_house_chosen_in_the_sorted_list() -> TestResult {
         for (size, price, text) in [
             (SIZES[0], 500, "You are currently holding the highest bid."),
             (SIZES[1], 2_000, "but another player holds the highest bid."),
+            // The later one of two equal limits does not lead (`house_auction.rs`).
+            (SIZES[0], 1_000, "Your bid was successful."),
         ] {
             let mut live = thais(size, &three())?;
             pick(&mut live, ORDER, "Sort by size")?;
@@ -142,11 +144,27 @@ fn a_bid_goes_to_the_house_chosen_in_the_sorted_list() -> TestResult {
             row.price = price;
             page(&mut live, id, &[row, auction(VILLAGE_3)])?;
             noticed(&mut live, text)?;
+            if price == 1_000 {
+                assert_eq!(reads(&mut live.client.app, NOTICE), text);
+            }
             live.reads("Your Limit:", window)?;
             // The answer brings the list back, by name.
             assert_eq!(chosen(&mut live.client.app, ORDER), "Sort by name");
             assert!(named(&mut live.client.app, BID).is_none());
         }
+        Ok(())
+    })
+}
+
+/// The three houses of Candia are in `content/houses`.
+#[test]
+fn the_houses_of_candia_can_be_asked_for() -> TestResult {
+    scenario(|| {
+        let mut live = opened(SIZES[0], Vec::new())?;
+        pick(&mut live, TOWNS, "Candia")?;
+        let (_, payload) = live.request(COMMAND_TYPE_HOUSE_QUERY)?;
+        let wanted = house::query(WORLD, "oteryn:content.area.city.candia", None)?;
+        assert_eq!(payload, wanted.payload);
         Ok(())
     })
 }

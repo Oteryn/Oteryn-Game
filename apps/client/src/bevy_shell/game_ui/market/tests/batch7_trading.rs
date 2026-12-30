@@ -16,17 +16,17 @@ use oteryn_client_runtime::{
 use oteryn_protocol_oteryn::depot::CAPABILITY_DEPOT_V1;
 
 const CAPABILITIES: [u32; 2] = [CAPABILITY_DEPOT_V1, market::CAPABILITY_MARKET_V1];
-const BLADE: u32 = 42;
+pub(super) const BLADE: u32 = 42;
 /// The Market has no key of its own; the player gave it this one.
 const MARKET_KEY: &str = "CTRL+SHIFT+F9";
 const BUY: u8 = 1;
-const SELL: u8 = 2;
+pub(super) const SELL: u8 = 2;
 /// The two offers a player can take: each is the second one of its list.
-const FROM_SELLER: [u8; 16] = offer_id(2);
+pub(super) const FROM_SELLER: [u8; 16] = offer_id(2);
 const TO_BUYER: [u8; 16] = offer_id(4);
 const PLACED: [u8; 16] = offer_id(5);
 
-const fn offer_id(first: u8) -> [u8; 16] {
+pub(super) const fn offer_id(first: u8) -> [u8; 16] {
     let mut id = [7; 16];
     id[0] = first;
     id[6] = 0x70;
@@ -34,7 +34,7 @@ const fn offer_id(first: u8) -> [u8; 16] {
     id
 }
 
-fn row(offer: [u8; 16], side: u8, amount: u32, price: u64) -> MarketRow {
+pub(super) fn row(offer: [u8; 16], side: u8, amount: u32, price: u64) -> MarketRow {
     MarketRow {
         offer,
         definition: BLADE,
@@ -47,7 +47,7 @@ fn row(offer: [u8; 16], side: u8, amount: u32, price: u64) -> MarketRow {
 }
 
 /// The book: sell offers from the cheapest, buy offers from the dearest.
-fn book(from_seller: u32, to_buyer: u32) -> Vec<MarketRow> {
+pub(super) fn book(from_seller: u32, to_buyer: u32) -> Vec<MarketRow> {
     vec![
         row(offer_id(1), SELL, 5, 750),
         row(FROM_SELLER, SELL, from_seller, 777),
@@ -56,20 +56,20 @@ fn book(from_seller: u32, to_buyer: u32) -> Vec<MarketRow> {
     ]
 }
 
-fn window(app: &mut App) -> Option<Entity> {
+pub(super) fn window(app: &mut App) -> Option<Entity> {
     named(app, "market.window")
 }
 
-fn press(live: &mut Live, name: &str) -> TestResult {
+pub(super) fn press(live: &mut Live, name: &str) -> TestResult {
     live.client.option_press(name, |app| named(app, name))
 }
 
-fn write(live: &mut Live, name: &str, text: &str) -> TestResult {
+pub(super) fn write(live: &mut Live, name: &str, text: &str) -> TestResult {
     live.client
         .option_type(name, |app| amount_field(app, name), text)
 }
 
-fn intent(action: u8) -> MarketRequest {
+pub(super) fn intent(action: u8) -> MarketRequest {
     MarketRequest {
         action,
         definition: 0,
@@ -82,7 +82,7 @@ fn intent(action: u8) -> MarketRequest {
 }
 
 /// The next command must be exactly this trade request.
-fn trade(live: &mut Live, expected: MarketRequest) -> TestResult<u64> {
+pub(super) fn trade(live: &mut Live, expected: MarketRequest) -> TestResult<u64> {
     let (id, payload) = live.request(market::COMMAND_TYPE_MARKET)?;
     let request = market::decode_request(&payload).map_err(|error| format!("{error:?}"))?;
     assert_eq!(request, expected);
@@ -91,7 +91,13 @@ fn trade(live: &mut Live, expected: MarketRequest) -> TestResult<u64> {
 
 /// Answers a trade request as `execute` of `dispatch-market` (`gameplay_transport/market.rs`);
 /// a refusal carries the action 0.
-fn settle(live: &mut Live, id: u64, action: u8, code: u8, offer: [u8; 16]) -> TestResult {
+pub(super) fn settle(
+    live: &mut Live,
+    id: u64,
+    action: u8,
+    code: u8,
+    offer: [u8; 16],
+) -> TestResult {
     let reply = market::encode_reply(&MarketReply {
         action,
         code,
@@ -104,7 +110,7 @@ fn settle(live: &mut Live, id: u64, action: u8, code: u8, offer: [u8; 16]) -> Te
 
 /// The next command must be this read; answers it as `project` of `dispatch-market`
 /// (`gameplay_transport/market/details.rs`).
-fn read(live: &mut Live, expected: &Query, reply: &Reply) -> TestResult {
+pub(super) fn read(live: &mut Live, expected: &Query, reply: &Reply) -> TestResult {
     let (id, payload) = live.request(details::COMMAND_TYPE_MARKET_DETAILS)?;
     let query = details::decode_query(&payload).map_err(|error| format!("{error:?}"))?;
     assert_eq!(&query, expected);
@@ -112,7 +118,7 @@ fn read(live: &mut Live, expected: &Query, reply: &Reply) -> TestResult {
     live.reply(id, CommandStatus::Accepted, &reply)
 }
 
-fn read_book(live: &mut Live, rows: Vec<MarketRow>) -> TestResult {
+pub(super) fn read_book(live: &mut Live, rows: Vec<MarketRow>) -> TestResult {
     let query = Query::Book {
         definition: BLADE,
         page: 0,
@@ -144,7 +150,7 @@ fn give_market_key(live: &mut Live) -> TestResult {
 }
 
 /// The Market, opened with the player's key, on the offers of the item. The depot holds five.
-fn offers(size: [u32; 2]) -> TestResult<Live> {
+pub(super) fn offers(size: [u32; 2]) -> TestResult<Live> {
     let mut live = Live::new(size, &CAPABILITIES, &[])?;
     live.client.wait("the Market of the session", |app| {
         Live::play(app).is_some_and(|play| play.link.market_panel().selected)

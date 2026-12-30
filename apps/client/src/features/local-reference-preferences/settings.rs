@@ -56,6 +56,8 @@ mod localization;
 mod map_defaults;
 #[path = "minimap_transfer.rs"]
 mod minimap_transfer;
+#[path = "moved_defaults.rs"]
+mod moved_defaults;
 #[path = "presentation.rs"]
 mod presentation;
 #[path = "profile_contexts.rs"]

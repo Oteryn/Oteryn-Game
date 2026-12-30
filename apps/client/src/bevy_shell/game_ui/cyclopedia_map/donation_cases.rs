@@ -86,6 +86,23 @@ fn cyclopedia_map_donate_pressed_before_a_map_update_is_sent_after_the_redraw() 
     })
 }
 
+/// Part of the character's gold is gone with the press, so only the approved amount may leave.
+#[test]
+fn a_waiting_donation_keeps_the_amount_that_was_approved() -> TestResult {
+    scenario(|| {
+        let mut client = tab(SIZES[0])?;
+        gold(&mut client, "500")?;
+        press(&mut client, Control::Explore(Intent::Query))?;
+        let query = operation(&mut client, 0, 0)?;
+        press(&mut client, DONATE)?;
+        gold(&mut client, "50000")?;
+        silent(&mut client, 5)?;
+        explore(&client, &query, &result(2, 0, Vec::new()))?;
+        operation(&mut client, 4, 500)?;
+        silent(&mut client, 5)
+    })
+}
+
 #[test]
 fn cyclopedia_map_keeps_the_typed_donation_across_a_window_redraw() -> TestResult {
     scenario(|| {

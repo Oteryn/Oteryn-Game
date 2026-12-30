@@ -226,9 +226,10 @@ pub(in crate::play) fn item_target(
 ) -> Option<oteryn_session::WorldSpatialEntity> {
     match mode {
         ItemUseMode::SelfActor => mailbox.bar_actions.own_actor,
+        // The target the player sees marked, also while the server still answers the attack.
         ItemUseMode::Target => mailbox
             .battle
-            .combat
+            .shown()
             .and_then(|combat| combat.target)
             .and_then(|target| {
                 mailbox

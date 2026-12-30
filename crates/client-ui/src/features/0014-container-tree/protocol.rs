@@ -4,10 +4,8 @@ pub fn request(panel: &mut ContainerPanel) -> Option<ContainerViewIntent> {
     panel.open_selected()
 }
 pub fn apply_result(panel: &mut ContainerPanel, outcome: Option<ContainerViewOutcome>) {
-    if outcome == Some(ContainerViewOutcome::Opened) {
-        panel.accept_focus();
-    } else {
-        panel.clear_focus();
-    }
-    panel.finish(Some(crate::localization::tr(feedback(outcome))));
+    panel.answered(
+        outcome == Some(ContainerViewOutcome::Opened),
+        Some(crate::localization::tr(feedback(outcome))),
+    );
 }

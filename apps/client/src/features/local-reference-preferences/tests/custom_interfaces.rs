@@ -379,13 +379,29 @@ fn closed_rune_requires_a_handle_before_arming_or_dispatching()
         assert!(commands.try_recv().is_err());
     }
     use oteryn_client_runtime::world_interaction::{Selection, Target};
-    let position = oteryn_session::ActorPosition { x: 100, y: 201, floor: 7 };
-    crate::play::mailbox::lock(&link.mailbox).bar_actions.cursor = Some((Target::Position(position), Selection { position, binding: None }));
-    let action = CustomAction::Object { definition: 901, sub_type: 0, target: ObjectTarget::CursorPosition };
+    let position = oteryn_session::ActorPosition {
+        x: 100,
+        y: 201,
+        floor: 7,
+    };
+    crate::play::mailbox::lock(&link.mailbox).bar_actions.cursor = Some((
+        Target::Position(position),
+        Selection {
+            position,
+            binding: None,
+        },
+    ));
+    let action = CustomAction::Object {
+        definition: 901,
+        sub_type: 0,
+        target: ObjectTarget::CursorPosition,
+    };
     assert!(link.custom_hotkey_action(&play, &action));
     // The item is used at once; the next click is an ordinary one.
     assert!(!play.use_with_click(oteryn_renderer::TileCoord::new(101, 200), &link));
-    assert!(matches!(commands.try_recv()?, crate::combat_input::PlayCommand::WorldContext(command) if matches!(command.action, oteryn_client_runtime::world_interaction::Action::UseDefinitionOn(reference) if reference.get() == 901)));
+    assert!(
+        matches!(commands.try_recv()?, crate::combat_input::PlayCommand::WorldContext(command) if matches!(command.action, oteryn_client_runtime::world_interaction::Action::UseDefinitionOn(reference) if reference.get() == 901))
+    );
     assert!(commands.try_recv().is_err());
     Ok(())
 }
@@ -482,11 +498,13 @@ fn a_map_click_after_a_targeted_shortcut_is_an_ordinary_click()
             play.primary_click(oteryn_renderer::TileCoord::new(98, 200), &link)?;
             assert_eq!(
                 play.inputs,
-                [crate::play::Input::TargetWalk(oteryn_session::ActorPosition {
-                    x: 98,
-                    y: 200,
-                    floor: play.floor,
-                })],
+                [crate::play::Input::TargetWalk(
+                    oteryn_session::ActorPosition {
+                        x: 98,
+                        y: 200,
+                        floor: play.floor,
+                    }
+                )],
                 "{mode:?}, custom={custom}"
             );
             assert!(matches!(commands.try_recv()?,
@@ -586,10 +604,7 @@ fn item_shortcuts_resolve_production_rune_definitions() -> Result<(), Box<dyn st
                 {
                     let mut mailbox = crate::play::mailbox::lock(&link.mailbox);
                     assert_eq!(mailbox.world_context.rune_targeting, rune);
-                    assert_eq!(
-                        mailbox.world_context.targeting_action(),
-                        Some(action)
-                    );
+                    assert_eq!(mailbox.world_context.targeting_action(), Some(action));
                     mailbox.world_context.clear_targeting();
                 }
                 assert!(commands.try_recv().is_err());
@@ -687,6 +702,58 @@ fn closed_field_rune_cursor_position_uses_tile_without_spell_catalog()
                 && command.target == Target::Position(position)
                 && command.selection == Some(selection))
         );
+    }
+    Ok(())
+}
+
+/// The mark moves with the click, so the rune does too, while the server still knows the last
+/// target.
+#[test]
+fn a_targeted_shortcut_uses_the_creature_that_was_just_attacked()
+-> Result<(), Box<dyn std::error::Error>> {
+    use crate::play::{BarAction, CustomAction, ItemUseMode, ObjectTarget};
+    use oteryn_client_runtime::world_interaction::Target;
+    let definition: std::num::NonZeroU32 = 900u32.try_into()?;
+    for custom in [false, true] {
+        let (link, mut commands, outbox) = play_channel();
+        let play = view()?;
+        outbox.targeting_initialize(true);
+        outbox.inventory_initialize(Some(Default::default()), false);
+        shortcut_targets(&link);
+        let clicked = {
+            let mut mailbox = crate::play::mailbox::lock(&link.mailbox);
+            let mut other = *mailbox.battle.rows.first().ok_or("no creature")?;
+            other.entity.identity = [3; 16];
+            mailbox.battle.rows.push(other);
+            mailbox
+                .battle
+                .sending(crate::combat_input::CombatCommand::Attack(other.entity));
+            other.entity
+        };
+        if custom {
+            assert!(link.custom_hotkey_action(
+                &play,
+                &CustomAction::Object {
+                    definition: definition.get(),
+                    sub_type: 0,
+                    target: ObjectTarget::CurrentTarget,
+                },
+            ));
+        } else {
+            assert!(link.assign_bar_action(
+                0,
+                BarAction::Use {
+                    definition,
+                    sub_type: None,
+                    mode: ItemUseMode::Target,
+                },
+            ));
+            link.cast_spell_slot(std::num::NonZeroU32::MIN);
+        }
+        let crate::combat_input::PlayCommand::WorldContext(command) = commands.try_recv()? else {
+            return Err("the shortcut used nothing".into());
+        };
+        assert_eq!(command.target, Target::Creature(clicked), "custom={custom}");
     }
     Ok(())
 }

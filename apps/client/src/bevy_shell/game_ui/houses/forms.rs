@@ -34,9 +34,14 @@ enum DatePart {
 }
 #[derive(Clone, Copy, Component, Debug)]
 struct Lists;
-/// The guilds and ranks of the open access list.
-#[derive(Clone, Copy, Component, Debug)]
-pub(super) struct Ranks;
+/// The two texts of the open access list.
+#[derive(Clone, Copy, Component, Debug, PartialEq, Eq)]
+pub(super) enum Editor {
+    /// The players, by their character IDs: the server names no list member.
+    Members,
+    /// The guilds and ranks.
+    Ranks,
+}
 
 fn title(act: Act) -> [&'static str; 2] {
     match act {
@@ -175,14 +180,19 @@ impl Build<'_, '_, '_> {
             .try_insert(TextColor(Color::srgb_u8(217, 82, 82)));
         text
     }
-    fn lists(&mut self, form: Entity, state: &HouseWindow) {
+    fn lists(&mut self, form: Entity, house: &House, state: &HouseWindow) {
         let row = self.line(form, "List:");
-        let names = ["Guest List", "Subowner List", "Door where you stand"];
+        let names: &[&'static str] = if house.mine {
+            &["Guest List", "Subowner List", "Door where you stand"]
+        } else {
+            // A subowner may change this one only.
+            &["Guest List"]
+        };
         let entity = combo(
             self.commands,
             self.skins,
             row,
-            names.map(|name| caption(name).to_owned()).to_vec(),
+            names.iter().map(|&name| caption(name).to_owned()).collect(),
             state.draft.list,
             180.,
         );
@@ -196,18 +206,27 @@ impl Build<'_, '_, '_> {
         let players = state.panel.fields[4].split_whitespace().count();
         let text = format!("{} {players}", caption("Players on this list:"));
         self.text(form, &text, TEXT, below(6.));
+        let hint = caption("Character IDs, one per line");
+        self.text(form, hint, LABEL, below(4.));
+        self.editor(form, Editor::Members, &state.panel.fields[4], 48.);
         if !state.panel.model.guild_acl_selected {
             return;
         }
         let hint = caption("Guilds and ranks, one per line: @Guild or Rank@Guild");
-        self.text(form, hint, LABEL, below(6.));
-        let mut editor = EditableText::new(state.panel.fields[7].replace("\r\n", "\n"));
+        self.text(form, hint, LABEL, below(4.));
+        self.editor(form, Editor::Ranks, &state.panel.fields[7], 64.);
+    }
+    fn editor(&mut self, form: Entity, kind: Editor, text: &str, height: f32) {
+        let mut editor = EditableText::new(text.replace("\r\n", "\n"));
         editor.allow_newlines = true;
         editor.max_characters = Some(8192);
-        editor.visible_lines = Some(6.);
+        editor.visible_lines = Some(height / 16.);
         self.commands.spawn((
-            Ranks,
-            Name::new("cyclopedia.houses.ranks"),
+            kind,
+            Name::new(match kind {
+                Editor::Members => "cyclopedia.houses.members",
+                Editor::Ranks => "cyclopedia.houses.ranks",
+            }),
             editor,
             TextInput,
             TabIndex(0),
@@ -218,7 +237,7 @@ impl Build<'_, '_, '_> {
             source::frame(self.skins.inset.clone(), [1.; 4]),
             Node {
                 width: percent(100.),
-                height: px(96.),
+                height: px(height),
                 flex_shrink: 0.,
                 padding: px(4.).all(),
                 overflow: Overflow::clip(),
@@ -271,7 +290,7 @@ pub(super) fn build(
             let row = build.line(form, "Transfer Price:");
             build.field(row, Field::Price, &draft.price, 100.);
         }
-        Act::Lists => build.lists(form, state),
+        Act::Lists => build.lists(form, house, state),
         _ => {
             for fact in house.transfer_facts() {
                 build.fact(form, &fact, 90.);
@@ -296,9 +315,7 @@ pub(super) fn build(
     if act != Act::Lists {
         build.button(foot, Act::Submit, act.button());
     } else if state.list_loaded {
-        if state.panel.model.guild_acl_selected {
-            build.button(foot, Act::Submit, Act::Submit.button());
-        }
+        build.button(foot, Act::Submit, Act::Submit.button());
         build.button(foot, Act::RemovePlayers, Act::RemovePlayers.button());
     }
     parts
@@ -355,7 +372,7 @@ pub(super) fn submit(
     owner: NonSend<HostOwner>,
     mut state: ResMut<HouseWindow>,
     guard: ModalGuard,
-    fields: Query<(Entity, &EditableText, Has<Ranks>)>,
+    fields: Query<(Entity, &EditableText, Option<&Editor>)>,
     parents: Query<&ChildOf>,
 ) {
     if state.asked.is_none()
@@ -412,18 +429,16 @@ pub(super) fn submit(
             )
         }
         (Act::Submit, Some(Act::Lists)) => {
-            let ranks = fields.iter().find(|field| field.2);
+            let text = |wanted: Editor| {
+                fields
+                    .iter()
+                    .find(|(.., kind)| *kind == Some(&wanted))
+                    .map(|(_, text, _)| text.value().to_string())
+            };
             if state.list_loaded
-                && let Some((_, ranks, _)) = ranks
+                && let Some(members) = text(Editor::Members)
             {
-                let text = ranks.value().to_string();
-                let door = state.draft.door.clone();
-                let selection = [16, 17, 19][state.draft.list.min(2)];
-                state.change(link, selection, |fields| {
-                    fields[5] = door;
-                    fields[7] = text;
-                });
-                state.saving(link);
+                state.save_list(link, &members, text(Editor::Ranks));
             }
             return;
         }
@@ -443,7 +458,75 @@ pub(super) fn submit(
     state.question = Some(ask(&mut commands, &skins, view.overlay, title, &question));
 }
 
+/// The character IDs of a list without repeated ones, or nothing when a line is none.
+fn members(text: &str) -> Option<Vec<String>> {
+    let mut members = Vec::new();
+    for word in text.split_whitespace() {
+        let id = word.replace('-', "").to_ascii_lowercase();
+        if id.len() != 32 || !id.chars().all(|letter| letter.is_ascii_hexdigit()) {
+            return None;
+        }
+        if !members.contains(&id) {
+            members.push(id);
+        }
+    }
+    Some(members)
+}
+fn rules(text: &str) -> Vec<&str> {
+    let lines = text.lines().map(str::trim);
+    lines.filter(|line| !line.is_empty()).collect()
+}
+
 impl HouseWindow {
+    /// Saves what the player changed in the open access list. The guest and subowner lists take
+    /// their players and their guilds in two commands, the second after the first one's answer.
+    fn save_list(&mut self, link: &crate::play::PlayLink, typed: &str, ranks: Option<String>) {
+        let Some(typed) = members(typed) else {
+            self.notice = caption("Enter one character ID per line").into();
+            return;
+        };
+        let changed = members(&self.loaded[0]).as_ref() != Some(&typed);
+        let typed = typed.join("\n");
+        let list = self.draft.list;
+        if list < 2
+            && !changed
+            && let Some(ranks) = ranks
+        {
+            self.save_ranks(link, list == 1, ranks);
+            return;
+        }
+        let selection = match (list, &ranks) {
+            (0, _) => 3,
+            (1, _) => 4,
+            (_, None) => 5,
+            (_, Some(_)) => 19,
+        };
+        let door = self.draft.door.clone();
+        let rest = ranks
+            .clone()
+            .filter(|ranks| list < 2 && rules(ranks) != rules(&self.loaded[1]));
+        self.change(link, selection, |fields| {
+            fields[4] = typed;
+            fields[5] = door;
+            if let Some(ranks) = ranks.filter(|_| list > 1) {
+                fields[7] = ranks;
+            }
+        });
+        self.saving(link);
+        self.ranks = rest
+            .filter(|_| matches!(self.sent, Some(Sent::Save(_))))
+            .map(|ranks| (list == 1, ranks));
+    }
+    pub(super) fn save_ranks(
+        &mut self,
+        link: &crate::play::PlayLink,
+        subowners: bool,
+        ranks: String,
+    ) {
+        let selection = 16 + usize::from(subowners);
+        self.change(link, selection, |fields| fields[7] = ranks);
+        self.saving(link);
+    }
     /// Prepares an ownership action with the terms its question names.
     fn sale(
         &mut self,

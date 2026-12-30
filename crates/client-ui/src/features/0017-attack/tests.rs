@@ -194,3 +194,45 @@ fn battle_rows_follow_the_own_actors_floor() {
 
 #[path = "tests/metadata.rs"]
 mod metadata;
+
+/// The state can arrive before the answer; an equal attack behind it keeps its own answer.
+#[test]
+fn an_attack_repeated_after_a_stop_stays_marked_until_its_own_answer() {
+    let target = EntityRef {
+        identity: [7; 16],
+        generation: 2,
+    };
+    let state = |target| {
+        Some(ActorCombatState {
+            target,
+            modes: FightModes::DEFAULT,
+            in_fight: false,
+        })
+    };
+    let marked = |panel: &BattlePanel| panel.shown().and_then(|state| state.target);
+    let mut panel = BattlePanel {
+        combat: state(None),
+        ..Default::default()
+    };
+    for command in [
+        CombatCommand::Attack(target),
+        CombatCommand::Stop,
+        CombatCommand::Attack(target),
+    ] {
+        panel.sending(command);
+    }
+    panel.take_state(state(Some(target)));
+    panel.answered(CombatCommand::Attack(target), true);
+    assert_eq!(marked(&panel), Some(target));
+    assert_eq!(
+        panel.sent,
+        [CombatCommand::Stop, CombatCommand::Attack(target)]
+    );
+    panel.answered(CombatCommand::Stop, true);
+    panel.take_state(state(None));
+    assert_eq!(marked(&panel), Some(target));
+    panel.answered(CombatCommand::Attack(target), true);
+    panel.take_state(state(Some(target)));
+    assert_eq!(marked(&panel), Some(target));
+    assert!(panel.sent.is_empty() && panel.applied.is_empty());
+}
