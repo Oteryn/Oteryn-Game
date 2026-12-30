@@ -152,7 +152,7 @@ fn escape(
     if !keys
         .as_ref()
         .is_some_and(|keys| keys.just_pressed(KeyCode::Escape))
-        || owner.modal_active()
+        || owner.input_locked()
         || !state.root.is_some_and(|root| guard.allows(root))
         || !state
             .seen
@@ -308,7 +308,7 @@ fn activate(
     let Some(play) = &owner.play else {
         return;
     };
-    if owner.modal_active()
+    if owner.input_locked()
         || action.generation != owner.generation()
         || action.panel != play.link.prey_panel()
         || !affordable(&action.panel, &action.kind)

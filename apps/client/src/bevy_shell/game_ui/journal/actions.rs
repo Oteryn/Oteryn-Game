@@ -22,7 +22,7 @@ pub(super) fn perform(
 ) -> bool {
     if owner.generation() != action.key.generation
         || state.key != Some(action.key)
-        || owner.modal_active()
+        || owner.input_locked()
     {
         return false;
     }

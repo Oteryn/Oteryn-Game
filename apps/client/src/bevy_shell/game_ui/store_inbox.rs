@@ -51,7 +51,7 @@ pub(super) fn install(app: &mut App) {
 }
 fn perform(owner: &HostOwner, state: &State, control: Control) {
     if owner.phase != Phase::Playing
-        || owner.modal_active()
+        || owner.input_locked()
         || control.generation != owner.generation()
         || control.revision != state.revision
     {

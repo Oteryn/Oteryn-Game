@@ -223,7 +223,7 @@ fn perform(owner: &HostOwner, state: &mut State, control: Control) {
     if control.generation != owner.generation()
         || control.revision != state.revision
         || owner.phase != Phase::Playing
-        || owner.modal_active()
+        || owner.input_locked()
     {
         return;
     }
@@ -231,6 +231,10 @@ fn perform(owner: &HostOwner, state: &mut State, control: Control) {
         return;
     };
     if play.link.daily_reward_panel() != *expected {
+        return;
+    }
+    // The question lies over the wall: nothing below it changes what OK confirms.
+    if state.asking && !matches!(control.kind, Kind::Spend | Kind::KeepToken | Kind::Close) {
         return;
     }
     match control.kind {

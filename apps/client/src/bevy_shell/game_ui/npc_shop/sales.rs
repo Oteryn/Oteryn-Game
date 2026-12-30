@@ -21,7 +21,7 @@ pub(super) fn advance(
     if state.sales.is_empty() {
         return;
     }
-    if owner.modal_active() || !link.npc_shop_is_open() || state.side != Some(NpcTradeSide::Sell) {
+    if owner.input_locked() || !link.npc_shop_is_open() || state.side != Some(NpcTradeSide::Sell) {
         state.sales.clear();
         return;
     }

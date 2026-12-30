@@ -20,6 +20,9 @@ impl Pending {
 }
 pub(super) struct Awaiting {
     entity: Entity,
+    /// Where the line went: a refused one never returns to the field of another tab.
+    tab: ConsoleTab,
+    channel: Option<ChannelTab>,
     generation: u64,
     send: crate::play::feature_0007_chat::input::ChatSubmission,
     submitted: String,
@@ -103,6 +106,8 @@ fn perform(
             state.history.sent(submitted.clone());
             state.awaiting.push(Awaiting {
                 entity: pending.entity,
+                tab: pending.tab,
+                channel: pending.channel.clone(),
                 generation: pending.generation,
                 send,
                 submitted,
@@ -189,7 +194,8 @@ pub(super) fn finish_history(
         state.awaiting.clear();
         return;
     };
-    let scope = play.link.chat_panel().scope;
+    let panel = play.link.chat_panel();
+    let scope = panel.scope;
     for awaiting in std::mem::take(&mut state.awaiting) {
         if awaiting.generation != owner.generation() {
             continue;
@@ -204,6 +210,9 @@ pub(super) fn finish_history(
         };
         if !accepted
             && state.drafts == awaiting.drafts
+            // The history of sent lines still has it.
+            && panel.console.tab == awaiting.tab
+            && panel.console.current == awaiting.channel
             && let Ok((Field::Message, mut text)) = fields.get_mut(awaiting.entity)
             && !editing(&text)
             && text.value() == awaiting.send.retained.as_str()

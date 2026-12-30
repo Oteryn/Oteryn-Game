@@ -9,7 +9,7 @@ use bevy::picking::{events::PointerClick, pointer::PointerButton};
 type Rows = Vec<(Item, Option<Action>)>;
 
 fn ready(owner: &HostOwner, generation: u64) -> Option<oteryn_client_ui::npc_shop::NpcShopPanel> {
-    if generation != owner.generation() || owner.modal_active() {
+    if generation != owner.generation() || owner.input_locked() {
         return None;
     }
     let play = owner.play.as_ref()?;

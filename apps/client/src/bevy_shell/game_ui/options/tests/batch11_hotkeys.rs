@@ -2,7 +2,10 @@
 use crate::{
     bevy_shell::{
         click_harness::{
-            Client, SIZES, TestResult, options_page::named, player_keys::button_captioned, scenario,
+            Client, SIZES, TestResult,
+            options_page::named,
+            player_keys::{PlayerKey, button_captioned},
+            scenario,
         },
         owner::HostOwner,
     },
@@ -262,7 +265,18 @@ fn each_hotkey_preset_keeps_its_own_keys() -> TestResult {
         assert_eq!(opened(&mut client, "F6")?, ONLY_STORE);
 
         open_keys(&mut client)?;
+        // `removePreset` asks first and Cancel keeps the preset.
         client.option_click("hotkeys.set.remove")?;
+        client.option_reads("Do you really want to delete the preset 'boss'?")?;
+        client.option_click("hotkeys.set.remove.cancel")?;
+        client.wait("the question gone", |app| {
+            named(app, "hotkeys.set.remove.ok").is_none()
+        })?;
+        client.close_options()?;
+        assert_eq!(preset(&client), "boss");
+        open_keys(&mut client)?;
+        client.option_click("hotkeys.set.remove")?;
+        client.option_click("hotkeys.set.remove.ok")?;
         client.wait("the preset removed", |app| {
             named(app, "hotkeys.set.boss").is_none()
         })?;
@@ -270,6 +284,62 @@ fn each_hotkey_preset_keeps_its_own_keys() -> TestResult {
         assert_eq!(preset(&client), "Default");
         assert_eq!(opened(&mut client, "F6")?, ONLY_MARKET);
         Ok(())
+    })
+}
+
+/// `Keybind.resetKeybindsToDefault(presetName)` touches the shown preset only.
+#[test]
+fn reset_keeps_the_keys_of_the_other_presets() -> TestResult {
+    scenario(|| {
+        let mut client = Client::new(SIZES[0], |_, _| Ok(()))?;
+        open_keys(&mut client)?;
+        give_key(&mut client, ("market", MARKET), "F6")?;
+        name_preset(&mut client, "hunt")?;
+        client.option_click("hotkeys.set.add")?;
+        client.option_reach("the copy", |app| named(app, "hotkeys.set.hunt"))?;
+        client.option_click("options.reset")?;
+        client.close_options()?;
+        assert_eq!(preset(&client), "hunt");
+        assert_ne!(opened(&mut client, "F6")?, ONLY_MARKET, "hunt was reset");
+        open_keys(&mut client)?;
+        client.option_click("hotkeys.set.Default")?;
+        client.close_options()?;
+        assert_eq!(preset(&client), "Default");
+        assert_eq!(opened(&mut client, "F6")?, ONLY_MARKET, "Default was not");
+        Ok(())
+    })
+}
+
+/// A window that a key opens beside the options answers its own buttons and Escape.
+#[test]
+fn windows_opened_by_a_key_beside_the_options_can_be_used_and_closed() -> TestResult {
+    scenario(|| {
+        let mut client = Client::new(SIZES[0], |_, _| Ok(()))?;
+        open_keys(&mut client)?;
+        give_key(&mut client, ("market", MARKET), "F6")?;
+        client.close_options()?;
+        client.open_options(&["options.page.Controls"])?;
+        for escape in [false, true] {
+            client.press_chord("F6")?;
+            assert!(client.link()?.market_panel().open);
+            client.wait("the Market", |app| button_captioned(app, "Close").is_some())?;
+            if escape {
+                client.player_key(PlayerKey::ESCAPE)?;
+            } else {
+                client.click("Close", |app| button_captioned(app, "Close"))?;
+            }
+            assert!(!client.link()?.market_panel().open, "escape: {escape}");
+            client.wait("the Market gone", |app| {
+                button_captioned(app, "Close").is_none()
+            })?;
+        }
+        client.press_chord("CTRL+Z")?;
+        assert!(client.link()?.player_report_panel().bug.open);
+        client.player_key(PlayerKey::ESCAPE)?;
+        assert!(!client.link()?.player_report_panel().bug.open);
+        // The options themselves stay open under both windows.
+        assert!(client.app.world().non_send::<HostOwner>().modal_active());
+        client.close_options()
     })
 }
 

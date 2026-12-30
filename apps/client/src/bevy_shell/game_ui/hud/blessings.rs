@@ -196,7 +196,7 @@ fn open_store(
     owner: NonSend<HostOwner>,
     widget: Res<super::EquipmentWidget>,
 ) {
-    if !widget.blessings || owner.modal_active() || !guard.allows(event.entity) {
+    if !widget.blessings || owner.input_locked() || !guard.allows(event.entity) {
         return;
     }
     if let Some(play) = &owner.play {
@@ -210,7 +210,7 @@ fn toggle_details(
     details: Query<Entity, With<Details>>,
     mut commands: Commands,
 ) {
-    if !owner.modal_active() && guard.allows(event.entity) {
+    if !owner.input_locked() && guard.allows(event.entity) {
         for entity in &details {
             commands
                 .entity(entity)
@@ -282,7 +282,7 @@ fn hover(
     panels: Query<(Entity, &Hovered), With<Panel>>,
     mut hover: ResMut<Hover>,
 ) {
-    hover.0 = !owner.modal_active()
+    hover.0 = !owner.input_locked()
         && panels
             .iter()
             .any(|(entity, hovered)| hovered.get() && guard.allows(entity));

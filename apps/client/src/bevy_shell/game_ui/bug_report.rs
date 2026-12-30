@@ -190,7 +190,7 @@ fn finish(
     let panel = play.link.player_report_panel();
     let ready = valid && panel.selected && !panel.pending && !panel.bug.fields[1].trim().is_empty();
     let mut sent = false;
-    if committed && !owner.modal_active() {
+    if committed && !owner.input_locked() {
         let requested = match action {
             Some(Kind::Category(category)) if panel.selected && !panel.pending => Some(category),
             Some(Kind::Review) if ready => Some(4),

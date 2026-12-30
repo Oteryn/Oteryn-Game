@@ -44,7 +44,7 @@ pub(super) struct Waiting {
 pub(super) fn playing(owner: &HostOwner) -> Option<&ActivePlay> {
     (owner.play.as_ref()).filter(|_| {
         owner.phase == Phase::Playing
-            && !owner.modal_active()
+            && !owner.input_locked()
             && owner.settings.preferences.panel_visible("bosstiary")
     })
 }

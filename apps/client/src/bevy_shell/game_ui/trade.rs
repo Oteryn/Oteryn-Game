@@ -147,7 +147,7 @@ fn activate(
         return;
     };
     if action.kind != Kind::Close
-        && (owner.modal_active() || play.view.gameplay_input_blocked(&play.link))
+        && (owner.input_locked() || play.view.gameplay_input_blocked(&play.link))
     {
         return;
     }

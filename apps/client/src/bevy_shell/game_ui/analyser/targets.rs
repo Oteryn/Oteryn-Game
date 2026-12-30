@@ -106,7 +106,7 @@ fn launch(
     };
     if !dialogs.is_empty()
         || owner.generation() != source.generation
-        || owner.modal_active()
+        || owner.input_locked()
         || !guard.allows(event.entity)
     {
         return;
@@ -287,7 +287,7 @@ fn update(
     }
     for (root, mut d) in &mut dialogs {
         let valid = owner.generation() == d.source.generation
-            && !owner.modal_active()
+            && !owner.input_locked()
             && owner
                 .play
                 .as_ref()

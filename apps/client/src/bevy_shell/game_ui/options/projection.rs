@@ -47,6 +47,7 @@ pub(super) fn project(
         state.advanced = true;
         state.page = Page::GeneralHotkeys;
         state.binding = None;
+        state.removing = None;
     }
     let draft = owner.preferences_draft();
     let visible = draft.is_some();
@@ -71,6 +72,7 @@ pub(super) fn project(
     let Some(draft) = draft else {
         state.generation = None;
         state.choice = None;
+        state.removing = None;
         *held = None;
         if focus
             .get()
@@ -118,6 +120,7 @@ pub(super) fn project(
                     state.binding,
                     state.search.as_str(),
                     help.as_ref(),
+                    state.removing.as_deref(),
                 ),
                 &skins,
                 &checks,

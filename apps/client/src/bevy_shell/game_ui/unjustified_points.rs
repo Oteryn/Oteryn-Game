@@ -56,7 +56,7 @@ fn observe(owner: NonSend<HostOwner>, time: Res<Time<Real>>, mut state: ResMut<S
         Some((old, at)) if old == generation => {
             if now.saturating_sub(at) >= std::time::Duration::from_secs(2)
                 && !panel.pending
-                && !owner.modal_active()
+                && !owner.input_locked()
                 && !play.view.gameplay_input_blocked(&play.link)
             {
                 play.link.party_skull_request(Intent::PvpStatus);
@@ -67,7 +67,7 @@ fn observe(owner: NonSend<HostOwner>, time: Res<Time<Real>>, mut state: ResMut<S
     }
 }
 pub(in crate::bevy_shell) fn open(owner: &HostOwner) {
-    if owner.modal_active() {
+    if owner.input_locked() {
         return;
     }
     if let Some(play) = &owner.play {
@@ -441,7 +441,7 @@ fn toggle_details(
     guard: ModalGuard,
     mut state: ResMut<State>,
 ) {
-    if !guard.allows(event.entity) || owner.phase != Phase::Playing || owner.modal_active() {
+    if !guard.allows(event.entity) || owner.phase != Phase::Playing || owner.input_locked() {
         return;
     }
     if toggles
@@ -462,7 +462,7 @@ fn activate(
     owner: NonSend<HostOwner>,
     guard: ModalGuard,
 ) {
-    if !guard.allows(event.entity) || owner.phase != Phase::Playing || owner.modal_active() {
+    if !guard.allows(event.entity) || owner.phase != Phase::Playing || owner.input_locked() {
         return;
     }
     let Ok(control) = controls.get(event.entity) else {

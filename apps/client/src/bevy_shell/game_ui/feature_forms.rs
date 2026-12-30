@@ -273,7 +273,7 @@ fn activate(
     if !guard.allows(event.entity)
         || control.generation != owner.generation()
         || shown.root != control.root
-        || owner.modal_active()
+        || owner.input_locked()
     {
         return;
     }
@@ -313,7 +313,7 @@ fn finish(
     };
     if shown.root != root
         || state.generation != Some(owner.generation())
-        || owner.modal_active()
+        || owner.input_locked()
         || !guard.allows(shown.root)
     {
         return;

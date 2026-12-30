@@ -175,7 +175,7 @@ pub(super) fn install(app: &mut App) {
         );
 }
 fn available(owner: &HostOwner) -> bool {
-    !owner.modal_active()
+    !owner.input_locked()
         && owner.play.as_ref().is_some_and(|play| {
             !play.view.gameplay_input_blocked(&play.link) && !play.link.server_modal_active()
         })

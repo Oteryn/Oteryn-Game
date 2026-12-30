@@ -486,13 +486,13 @@ pub(super) fn message_menu(
             menu_text("Copy Name", "Kopiuj nazwę").into(),
         ));
     }
-    // The selection can lie in another line than the clicked one.
-    let selection = [Some(event.entity), focus.get()]
-        .into_iter()
-        .flatten()
-        .filter_map(|entity| texts.get(entity).ok())
-        .find_map(|text| text.editor().selected_text().map(str::to_owned))
-        .filter(|text| !text.is_empty());
+    // The selection can span several lines, with or without the clicked one.
+    let lines = super::selection::text(&state.row_entities, |row| texts.get(row).ok());
+    let selection = lines.or_else(|| {
+        let text = texts.get(focus.get()?).ok()?;
+        text.editor().selected_text().map(str::to_owned)
+    });
+    let selection = selection.filter(|text| !text.is_empty());
     if selection.is_some() {
         actions.push((
             Some(MessageAction::CopySelection),

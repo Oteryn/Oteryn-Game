@@ -288,7 +288,9 @@ impl HostOwner {
         self.draft.is_some() || self.input_locked()
     }
     /// What takes the whole input. The open options are an ordinary window: the player walks
-    /// and uses hotkeys beside them, but no other owner dialog opens over the draft.
+    /// and uses hotkeys beside them, but no other owner dialog opens over the draft. A window
+    /// that a hotkey opens beside them asks this for its own controls; `ModalGuard` fences the
+    /// windows behind the options.
     pub fn input_locked(&self) -> bool {
         self.forget_intent.is_some()
             || self.login_dialog_visible()

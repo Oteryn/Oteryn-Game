@@ -377,11 +377,12 @@ fn checkbox(
 pub(super) fn page(
     commands: &mut Commands,
     parent: Entity,
-    (page, binding, search, help): (
+    (page, binding, search, help, removing): (
         Page,
         Option<&'static str>,
         &str,
         Option<&(crate::play::help::Topic, String)>,
+        Option<&str>,
     ),
     skins: &Skins,
     checks: &CheckSkins,
@@ -421,7 +422,7 @@ pub(super) fn page(
         crate::bevy_shell::diagnostics::options_section(commands, parent, skins);
     }
     if page.edits_hotkey_set() {
-        super::profiles::build(commands, parent, skins, draft);
+        super::profiles::build(commands, parent, skins, draft, removing);
     }
     if page.lists_bindings() {
         let action_bar = page == Page::ActionBarHotkeys;

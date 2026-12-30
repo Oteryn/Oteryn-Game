@@ -101,7 +101,7 @@ pub(super) fn install(app: &mut App) {
         );
 }
 fn perform(owner: &mut HostOwner, state: &mut State, action: Action, amount: &str) -> bool {
-    if action.generation != owner.generation() || owner.modal_active() {
+    if action.generation != owner.generation() || owner.input_locked() {
         return false;
     }
     let Some(play) = &owner.play else {

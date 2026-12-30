@@ -99,7 +99,7 @@ fn project(
 }
 fn perform(owner: &HostOwner, state: &State, control: Control, town: Option<u16>) {
     if owner.phase != Phase::Playing
-        || owner.modal_active()
+        || owner.input_locked()
         || control.generation != owner.generation()
         || control.generation != state.generation
         || control.revision != state.revision

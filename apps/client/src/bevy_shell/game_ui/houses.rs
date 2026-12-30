@@ -218,7 +218,7 @@ fn keyboard(
     let requested = owner.take_house_request();
     if requested
         && !state.open
-        && !owner.modal_active()
+        && !owner.input_locked()
         && !guard.locks_input()
         && focus.get().is_none_or(|entity| !editors.contains(entity))
         && owner
@@ -277,7 +277,7 @@ fn ready(owner: &HostOwner, state: &HouseWindow, guard: &ModalGuard, entity: Ent
         && state.view.is_some()
         && state.generation == Some(owner.generation())
         && owner.play.is_some()
-        && !owner.modal_active()
+        && !owner.input_locked()
         && guard.allows(entity)
 }
 

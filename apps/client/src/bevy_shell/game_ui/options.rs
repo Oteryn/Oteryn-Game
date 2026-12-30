@@ -53,6 +53,8 @@ struct OptionsState {
     binding: Option<&'static str>,
     /// The key pressed for the selected key binding.
     chord: Option<String>,
+    /// The hotkey preset whose removal waits for the player's answer.
+    removing: Option<String>,
     /// The help topic shown on the Help page.
     help_topic: Option<crate::play::help::Topic>,
 }
@@ -183,6 +185,7 @@ fn activate(
             state.choice = None;
             // A selection never follows to a page that does not list it.
             state.binding = None;
+            state.removing = None;
         }
         Control::Choice(id) => {
             state.choice = if state.choice == Some(id) {
@@ -233,8 +236,11 @@ fn reset_sections(
     }
     if page == Page::GeneralHotkeys {
         // The action bar keys have their own page and stay as they are, each in its own chat
-        // mode and key set. The two maps of the draft belong to the selected mode and set.
-        let stored = draft.hotkey_contexts.presets.values_mut().flat_map(|set| {
+        // mode, and so do the other key sets (`Keybind.resetKeybindsToDefault(presetName)`).
+        // The two maps of the draft belong to the selected mode and set.
+        let contexts = &mut draft.hotkey_contexts;
+        let selected = contexts.presets.get_mut(&contexts.selected);
+        let stored = selected.into_iter().flat_map(|set| {
             [&mut set.chat_on, &mut set.chat_off]
                 .into_iter()
                 .flat_map(|keys| [&mut keys.primary, &mut keys.secondary])

@@ -31,7 +31,7 @@ pub(in crate::bevy_shell) fn context(
 ) -> Option<Target> {
     let play = owner.play.as_ref()?;
     if owner.phase != Phase::Playing
-        || owner.modal_active()
+        || owner.input_locked()
         || play.view.gameplay_input_blocked(&play.link)
         || !play.link.player_report_panel().selected
     {
@@ -49,7 +49,7 @@ pub(in crate::bevy_shell) fn open(owner: &HostOwner, target: &Target) -> bool {
         return false;
     };
     if owner.phase != Phase::Playing
-        || owner.modal_active()
+        || owner.input_locked()
         || owner.generation() != target.generation
         || play.view.gameplay_input_blocked(&play.link)
         || play.view.party_context_entity(target.entity)
@@ -137,7 +137,7 @@ fn escape(
     if !keys
         .as_ref()
         .is_some_and(|keys| keys.just_pressed(KeyCode::Escape))
-        || owner.modal_active()
+        || owner.input_locked()
         || state.generation != owner.generation()
         || !state.root.is_some_and(|root| guard.allows(root))
     {
@@ -588,7 +588,7 @@ fn activate(
     owner: NonSend<HostOwner>,
     mut state: ResMut<State>,
 ) {
-    if !guard.allows(event.entity) || owner.modal_active() || owner.phase != Phase::Playing {
+    if !guard.allows(event.entity) || owner.input_locked() || owner.phase != Phase::Playing {
         return;
     }
     let Ok(control) = controls.get(event.entity) else {
@@ -647,7 +647,7 @@ fn sync(
         return;
     }
     if state.send.as_ref().is_some_and(|pending| {
-        owner.modal_active()
+        owner.input_locked()
             || owner.phase != Phase::Playing
             || !guard.allows(pending.control)
             || state.root != Some(pending.root)

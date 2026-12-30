@@ -421,7 +421,12 @@ impl Persistence {
 /// the player left it empty and changed nothing else.
 fn wide_layout(mut snapshot: SidebarWidgets, width: f32) -> SidebarWidgets {
     let first = snapshot.saved_revision.is_none() && snapshot.pristine(false);
-    let former = snapshot.pristine(true);
+    // A container that the player keeps in the second sidebar uses it too.
+    let former = snapshot.pristine(true)
+        && !snapshot
+            .entries
+            .iter()
+            .any(|entry| entry.dock == Dock::Extra);
     if width >= 1600. && (first || former) {
         snapshot.left = true;
         snapshot.extra = false;
@@ -456,6 +461,11 @@ fn a_saved_copy_of_the_former_wide_default_gets_the_left_sidebar() {
     };
     let shown = wide_layout(former.clone(), 1920.);
     assert_eq!((shown.left, shown.extra), (true, false));
+    // Also a container alone keeps it, or the container would open where nobody sees it.
+    let mut bag = former.clone();
+    bag.place(Widget::Container(0), Dock::Extra, None);
+    let shown = wide_layout(bag, 1920.);
+    assert_eq!((shown.left, shown.extra), (false, true));
     // A sidebar that the player uses stays.
     former.place(Widget::Skills, Dock::Extra, None);
     let shown = wide_layout(former, 1920.);

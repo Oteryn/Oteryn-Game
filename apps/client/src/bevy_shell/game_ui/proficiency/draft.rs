@@ -77,7 +77,7 @@ pub(super) fn resume(
     panel: Option<&WeaponProficiencyPanel>,
 ) {
     let blocked = owner.phase != Phase::Playing
-        || owner.modal_active()
+        || owner.input_locked()
         || owner
             .play
             .as_ref()

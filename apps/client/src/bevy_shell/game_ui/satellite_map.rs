@@ -126,7 +126,7 @@ fn project(
             ..State::at(play.view.satellite_player())
         };
     }
-    let foreground = !owner.modal_active() && state.panel.is_some_and(|panel| guard.allows(panel));
+    let foreground = !owner.input_locked() && state.panel.is_some_and(|panel| guard.allows(panel));
     if state.open && foreground && keys.just_pressed(KeyCode::Escape) {
         state.open = false;
     }

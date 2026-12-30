@@ -176,7 +176,7 @@ fn keyboard(
     guard: ModalGuard,
 ) {
     if owner.phase == Phase::Playing
-        && !owner.modal_active()
+        && !owner.input_locked()
         && let Some(play) = &owner.play
         && let Some(view) = &state.view
         && guard.allows(view.overlay)

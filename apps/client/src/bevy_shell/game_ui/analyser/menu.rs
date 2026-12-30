@@ -277,7 +277,7 @@ pub(super) fn show(
 ) {
     if event.button != bevy::picking::pointer::PointerButton::Secondary
         || !guard.allows(event.entity)
-        || owner.modal_active()
+        || owner.input_locked()
     {
         return;
     }
@@ -305,7 +305,7 @@ pub(super) fn toggle(
     scale: Option<Res<UiScale>>,
     mut commands: Commands,
 ) {
-    if !guard.allows(event.entity) || owner.modal_active() {
+    if !guard.allows(event.entity) || owner.input_locked() {
         return;
     }
     let Ok((button, at, size)) = trigger.get(event.entity) else {
@@ -434,7 +434,7 @@ pub(super) fn cleanup(
 ) {
     for (entity, menu) in &opened {
         if menu.closing
-            || owner.modal_active()
+            || owner.input_locked()
             || owner.play.is_none()
             || !headers
                 .get(menu.header)

@@ -63,7 +63,7 @@ pub(super) fn install(app: &mut App) {
         );
 }
 pub(super) fn open(owner: &mut HostOwner) {
-    if owner.modal_active() {
+    if owner.input_locked() {
         return;
     }
     if let Some(play) = &owner.play {
@@ -231,7 +231,7 @@ fn keyboard(
     mut state: ResMut<State>,
     guard: ModalGuard,
 ) {
-    if owner.modal_active() {
+    if owner.input_locked() {
         events.clear();
         return;
     }

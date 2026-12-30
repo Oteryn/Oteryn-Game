@@ -368,7 +368,7 @@ pub(super) fn submit(
     else {
         return;
     };
-    if !guard.allows(view.overlay) || owner.modal_active() {
+    if !guard.allows(view.overlay) || owner.input_locked() {
         state.act = None;
         return;
     }

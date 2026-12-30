@@ -9,7 +9,10 @@ pub(super) enum Action {
     Select(String),
     Add,
     Rename,
+    /// Asks first, as `removePreset` in `client_options/keybins.lua` does.
     Remove,
+    ConfirmRemove,
+    KeepPreset,
     Chat(bool),
     AutoSwitch(bool),
 }
@@ -19,6 +22,7 @@ pub(super) fn build(
     parent: Entity,
     skins: &Skins,
     draft: &crate::play::ReferencePreferences,
+    removing: Option<&str>,
 ) {
     let sets = &draft.hotkey_contexts;
 
@@ -78,6 +82,25 @@ pub(super) fn build(
     ] {
         let button = section::action(commands, bar, skins, caption, 73., id, false);
         commands.entity(button).try_insert(action).observe(activate);
+    }
+    if let Some(current) = removing {
+        let question = lfmt!(
+            "Do you really want to delete the preset '{current}'?",
+            current = current
+        );
+        section::label(commands, parent, skins, &question);
+        let bar = section::bar(commands, parent);
+        for (caption, action, id) in [
+            (tr!("Ok"), Action::ConfirmRemove, "hotkeys.set.remove.ok"),
+            (
+                tr!("Cancel"),
+                Action::KeepPreset,
+                "hotkeys.set.remove.cancel",
+            ),
+        ] {
+            let button = section::action(commands, bar, skins, caption, 73., id, false);
+            commands.entity(button).try_insert(action).observe(activate);
+        }
     }
     let bar = section::bar(commands, parent);
     commands.spawn((
@@ -152,6 +175,16 @@ pub(super) fn activate(
         .map(|field| field.value().to_string())
         .unwrap_or_default();
     let action = action.clone();
+    let asked = state.removing.take();
+    if matches!(action, Action::Remove | Action::KeepPreset) {
+        if matches!(action, Action::Remove) {
+            state.removing = owner
+                .preferences_draft()
+                .map(|draft| draft.hotkey_contexts.selected.clone());
+        }
+        state.revision = state.revision.wrapping_add(1);
+        return;
+    }
     section::try_edit(
         &mut owner,
         &mut state,
@@ -163,7 +196,11 @@ pub(super) fn activate(
                 Action::Select(name) => p.select_hotkey_profile(&name),
                 Action::Add => p.add_hotkey_profile(&name),
                 Action::Rename => p.rename_hotkey_profile(&selected, &name),
-                Action::Remove => p.remove_hotkey_profile(&selected),
+                Action::ConfirmRemove => match &asked {
+                    Some(name) => p.remove_hotkey_profile(name),
+                    None => Ok(()),
+                },
+                Action::Remove | Action::KeepPreset => Ok(()),
                 Action::Chat(chat_on) => p.select_hotkey_context(chat_on),
                 Action::AutoSwitch(enabled) => {
                     p.manual_hotkey_profile = !enabled;
@@ -236,8 +273,10 @@ mod tests {
             assert!(!stored.hotkey_contexts.chat_on);
             // Removing the last set is refused and leaves the draft as it was.
             let mut app = super::super::tests::app(Page::GeneralHotkeys, Some(path.clone()))?;
-            press(&mut app, Action::Remove);
-            press(&mut app, Action::Remove);
+            for _ in 0..2 {
+                press(&mut app, Action::Remove);
+                press(&mut app, Action::ConfirmRemove);
+            }
             let owner = app.world().non_send::<HostOwner>();
             assert_eq!(
                 owner

@@ -156,7 +156,7 @@ pub(super) fn donate(
         state.donate = None;
         return;
     };
-    if !guard.allows(view.amount) || owner.modal_active() {
+    if !guard.allows(view.amount) || owner.input_locked() {
         state.donate = None;
         return;
     }

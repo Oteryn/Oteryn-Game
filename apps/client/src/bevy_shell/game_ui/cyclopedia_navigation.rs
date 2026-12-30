@@ -151,7 +151,7 @@ fn activate(
     let Some(play) = &owner.play else { return };
     if owner.phase != Phase::Playing
         || owner.generation() != button.generation
-        || owner.modal_active()
+        || owner.input_locked()
         || play.view.gameplay_input_blocked(&play.link)
         || !guard.allows(event.entity)
     {

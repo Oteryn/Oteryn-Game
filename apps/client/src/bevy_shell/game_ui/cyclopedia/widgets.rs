@@ -652,7 +652,7 @@ fn activate_achievement(
     if !guard.allows(event.entity)
         || control.window.generation != owner.generation()
         || control.window.serial != state.serial
-        || owner.modal_active()
+        || owner.input_locked()
         || state.tab != Tab::Character(CharacterTab::Achievements)
         || state.tab != state.displayed_tab
     {

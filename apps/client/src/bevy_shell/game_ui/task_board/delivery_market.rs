@@ -54,7 +54,7 @@ fn delivery_market(
 ) {
     if event.button != PointerButton::Secondary
         || !guard.allows(event.entity)
-        || owner.modal_active()
+        || owner.input_locked()
         || state.tab != Tab::Weekly
     {
         return;

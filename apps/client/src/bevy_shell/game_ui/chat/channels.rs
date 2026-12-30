@@ -264,7 +264,7 @@ fn confirm(
     mut fields: Query<(Entity, &Field, &mut EditableText)>,
 ) {
     if !guard.allows(event.entity)
-        || owner.modal_active()
+        || owner.input_locked()
         || state.generation != Some(owner.generation())
     {
         return;
@@ -290,7 +290,7 @@ fn choose(
 ) {
     if event.button != bevy::picking::pointer::PointerButton::Primary
         || !guard.allows(event.entity)
-        || owner.modal_active()
+        || owner.input_locked()
     {
         return;
     }
@@ -335,7 +335,7 @@ fn navigate(
         keys.clear();
         return;
     };
-    if owner.modal_active() || !panels.single().is_ok_and(|entity| guard.allows(entity)) {
+    if owner.input_locked() || !panels.single().is_ok_and(|entity| guard.allows(entity)) {
         keys.clear();
         return;
     }
@@ -401,7 +401,7 @@ fn project(
     };
     let snapshot = play.link.chat_panel();
     let dialog = &snapshot.console.dialog;
-    let visible = dialog.open && !owner.modal_active();
+    let visible = dialog.open && !owner.input_locked();
     let opening = visible && (!held.open || held.generation != Some(owner.generation()));
     for mut panel in &mut panels {
         let display = if visible {

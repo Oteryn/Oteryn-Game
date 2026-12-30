@@ -268,7 +268,7 @@ fn inside(mut entity: Option<Entity>, ancestor: Entity, parents: &Query<&ChildOf
 fn acting<'a>(owner: &'a HostOwner, state: &State) -> Option<&'a PlayLink> {
     let play = owner.play.as_ref()?;
     (state.generation == owner.generation()
-        && !owner.modal_active()
+        && !owner.input_locked()
         && !play.view.gameplay_input_blocked(&play.link))
     .then_some(&play.link)
 }
@@ -442,7 +442,7 @@ fn perform(owner: &HostOwner, state: &mut State, kind: Kind) -> bool {
     state.touched = true;
     if kind == Kind::Close {
         return state.generation == owner.generation()
-            && !owner.modal_active()
+            && !owner.input_locked()
             && owner.play.as_ref().is_some_and(|play| {
                 play.link
                     .forge_dispatch_bound(&play.link.item_forge_panel(), Intent::Close)

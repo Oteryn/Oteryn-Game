@@ -389,7 +389,7 @@ fn activate(
     mut state: ResMut<State>,
     guard: ModalGuard,
 ) {
-    if !guard.allows(event.entity) || owner.modal_active() {
+    if !guard.allows(event.entity) || owner.input_locked() {
         return;
     }
     let Ok(action) = actions.get(event.entity) else {
@@ -405,11 +405,13 @@ fn activate(
     if !panel.open || state.seen.as_ref() != Some(&panel) {
         return;
     }
-    if !matches!(action.kind, Kind::ConfirmShop(_)) {
-        state.shop_selection = None;
-    }
-    if !matches!(action.kind, Kind::ConfirmDeliver) {
-        state.delivery = None;
+    // One question at a time: another button answers the open one with No, so Enter always
+    // belongs to the question that the player sees.
+    if !matches!(
+        action.kind,
+        Kind::ConfirmShop(_) | Kind::ConfirmDeliver | Kind::ConfirmReroll | Kind::ConfirmExtra(_)
+    ) {
+        state.refuse();
     }
     match action.kind {
         Kind::Deliver(slot) if state.tab == Tab::Weekly => {
@@ -524,7 +526,7 @@ fn keyboard(
         if event.state == bevy::input::ButtonState::Pressed
             && !event.repeat
             && event.key_code == KeyCode::Escape
-            && !owner.modal_active()
+            && !owner.input_locked()
         {
             if let Ok((root, dialog)) = results.single()
                 && guard.allows(root)

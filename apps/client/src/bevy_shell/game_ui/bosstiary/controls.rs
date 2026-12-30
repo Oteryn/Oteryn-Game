@@ -41,7 +41,7 @@ fn change_tab(
         && guard.allows(event.entity)
         && owner.generation() == button.0
         && owner.phase == Phase::Playing
-        && !owner.modal_active()
+        && !owner.input_locked()
         && owner.settings.preferences.panel_visible("bosstiary")
         && owner.boss_tab != button.1
     {

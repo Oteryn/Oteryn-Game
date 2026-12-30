@@ -225,7 +225,7 @@ fn project(
     };
     play.link.apply_committed_riding();
     if keys.just_pressed(KeyCode::Escape)
-        && !owner.modal_active()
+        && !owner.input_locked()
         && windows.iter().any(|entity| guard.allows(entity))
     {
         cancel(&play.link);

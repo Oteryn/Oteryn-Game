@@ -129,7 +129,7 @@ fn perform(owner: &HostOwner, state: &State, control: &Control) {
     let Some((key, expected)) = &state.snapshot else {
         return;
     };
-    if control.key != *key || key.generation != owner.generation() || owner.modal_active() {
+    if control.key != *key || key.generation != owner.generation() || owner.input_locked() {
         return;
     }
     let Some(play) = &owner.play else {

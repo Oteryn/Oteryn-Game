@@ -55,7 +55,7 @@ pub(super) fn current(owner: &HostOwner, state: &State, key: Key) -> Option<Mark
     (state.key == Some(key)
         && key.generation == owner.generation()
         && owner.phase == crate::bevy_shell::owner::Phase::Playing
-        && !owner.modal_active()
+        && !owner.input_locked()
         && !play.view.gameplay_input_blocked(&play.link)
         && panel.open
         && panel.selected

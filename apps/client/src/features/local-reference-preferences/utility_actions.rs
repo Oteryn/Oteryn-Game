@@ -182,10 +182,21 @@ impl ReferencePreferences {
 
     /// Every utility action gets its default first key back, unless another action holds it.
     pub fn restore_utility_keys(&mut self) {
+        let own: Vec<_> = self
+            .custom_hotkeys
+            .iter()
+            .filter(|(_, action)| matches!(action, CustomAction::Utility { .. }))
+            .map(|(chord, action)| (chord.clone(), action.clone()))
+            .collect();
         self.custom_hotkeys
             .retain(|_, action| !matches!(action, CustomAction::Utility { .. }));
         for (chord, action) in super::default_custom_hotkeys() {
-            let _ = self.assign_custom_hotkey(&chord, action);
+            // Another hotkey preset may use the default key; the action then keeps its own key.
+            if self.assign_custom_hotkey(&chord, action.clone()).is_err() {
+                for (chord, _) in own.iter().filter(|(_, known)| *known == action) {
+                    let _ = self.assign_custom_hotkey(chord, action.clone());
+                }
+            }
         }
     }
 
