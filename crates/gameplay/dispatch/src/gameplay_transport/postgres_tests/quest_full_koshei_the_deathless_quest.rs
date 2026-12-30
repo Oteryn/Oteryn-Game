@@ -863,11 +863,15 @@ async fn play(
             .2
             .is_none()
     );
-    let remaining:i64 = sqlx::query_scalar(
+    assert_eq!(taunts(), 0, "fresh remains cannot trigger the expiry taunt");
+    let remaining: i64 = sqlx::query_scalar(
         "SELECT greatest(0,expires_at_unix_ms-floor(extract(epoch FROM clock_timestamp())*1000)::bigint)
          FROM game_spell_field_temporal_schedules
          WHERE item_instance_id=encode($1,'hex')::uuid AND source_stage=1 AND source_ordinal=0"
-    ).bind(expired.as_slice()).fetch_one(&h.pool).await?;
+    )
+    .bind(expired.as_slice())
+    .fetch_one(&h.pool)
+    .await?;
     tokio::time::sleep(std::time::Duration::from_millis(
         u64::try_from(remaining)? + 1,
     ))
