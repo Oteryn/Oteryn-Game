@@ -1431,7 +1431,9 @@ fn completion_catalogue(
     claim: &str,
 ) -> TestResult<Option<std::sync::Arc<oteryn_gameplay_quests::quest::QuestStateCatalogue>>> {
     use oteryn_gameplay_quests::quest::{completion_sets, loader};
-    if completion_sets::mint_transition_for_claim(claim)?.is_none() {
+    if completion_sets::mint_transition_for_claim(claim)?.is_none()
+        && oteryn_gameplay_quests::quest::native_kills::claim_counter(claim)?.is_none()
+    {
         return Ok(None);
     }
     let state = loader::load_embedded_quest_state("content-1").map_err(debug)?;
@@ -2117,6 +2119,9 @@ fn scenario(
                 owner.admit_quest_session(&admitted).await;
             }
             deps.initialize(&owner).await;
+            if !cold_replay {
+                super::nightmare_teddy_hunt::qualify(&owner, &admitted, chest.claim).await?;
+            }
             let commands = if cold_replay {
                 vec![(1, &target)]
             } else {

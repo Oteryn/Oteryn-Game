@@ -486,6 +486,7 @@ async fn play(h: &Harness) -> TestResult {
         !completed().await?,
         "the hunt alone cannot complete the journey"
     );
+    super::nightmare_teddy_hunt::qualify(&owner, &admitted, &chest.claim).await?;
     seat(&owner, &admitted, east(drawer)).await?;
     let ordinal = pinned::ordinal(
         world.base().tile(x, y, floor).ok_or("drawers")?,

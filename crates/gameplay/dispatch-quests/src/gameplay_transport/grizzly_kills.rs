@@ -193,7 +193,7 @@ pub fn freeze_at(
                     death_source = NativeDeathSource::PositionedParty {
                         source: Arc::clone(&native_source),
                         position: (at.x, at.y, at.floor),
-                        hunt_at: hunt_at.filter(|_| spike.is_some()),
+                        hunt_at: hunt_at.filter(|_| hunt),
                         spawn_cohort: None,
                         reset_spawn: None,
                     };

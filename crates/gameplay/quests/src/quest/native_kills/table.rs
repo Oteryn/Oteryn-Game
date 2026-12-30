@@ -28,6 +28,8 @@ struct Row {
     gate: String,
     maximum: i64,
     #[serde(default)]
+    unlock_claim: Option<String>,
+    #[serde(default)]
     authored_stage: bool,
     #[serde(default)]
     death_area: Option<DeathArea>,
@@ -45,6 +47,7 @@ struct Row {
 
 /// The validated rows, each list in the order of the files and their rows.
 pub(super) struct Table {
+    pub(super) claims: Vec<(&'static str, &'static str)>,
     pub(super) counters: Vec<Counter>,
     pub(super) fugue: Vec<Counter>,
     pub(super) great_dragon_hunt: Vec<Counter>,
@@ -57,6 +60,7 @@ pub(super) struct Table {
 impl Table {
     const fn empty() -> Self {
         Self {
+            claims: Vec::new(),
             counters: Vec::new(),
             fugue: Vec::new(),
             great_dragon_hunt: Vec::new(),
@@ -112,6 +116,20 @@ impl Table {
         }
         // Counters live as long as the process: each row is kept once.
         let transition = leak(row.transition);
+        if let Some(claim) = row.unlock_claim {
+            if row.kind != Kind::Counter
+                || row.authored_stage
+                || row.organisms_task
+                || row.death_area.is_none()
+                || row.track == row.gate
+                || !claim.starts_with("oteryn:reward-claim.")
+                || !valid_quest_key(&claim)
+                || self.claims.iter().any(|(key, _)| *key == claim)
+            {
+                return Err("invalid or duplicate kill-gated reward claim".into());
+            }
+            self.claims.push((leak(claim), transition));
+        }
         if let Some([minimum, maximum]) = row.settles_from {
             self.settles_from.push((transition, minimum, maximum));
         }

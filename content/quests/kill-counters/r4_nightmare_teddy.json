@@ -1,0 +1,21 @@
+{
+  "schema": 1,
+  "rows": [
+    {
+      "kind": "counter",
+      "transition": "oteryn:quest-transition/native-kills/nightmare-teddy",
+      "creature": "oteryn:creature.terrorsleep",
+      "quest": "oteryn:quest.nightmare_teddy_quest",
+      "track": "oteryn:quest-progress/nightmare-teddy/participations",
+      "gate": "oteryn:quest-progress/nightmare-teddy/phase",
+      "maximum": 6,
+      "credits_party": true,
+      "unlock_claim": "oteryn:reward-claim.kv.nightmare_teddy_quest",
+      "death_area": {
+        "minimum": [33444, 32605, 11],
+        "maximum": [33456, 32616, 11]
+      },
+      "note": "https://tibia.fandom.com/wiki/Nightmare_Teddy_Quest/Spoiler requires six participations. Islet bounds enclose drawer 6305 and all eight Terrorsleep origins in native-kill-goals.json, nightmare-isles. Crystal 201189f8 data-global/startup/tables/chest.lua:2877-2885."
+    }
+  ]
+}
