@@ -310,6 +310,8 @@ case "$NODE_BOOT_WORLD_PROFILE" in
   # Real Thais/town outskirts and the default-start and seller regions.
   town) WORLD_REGIONS="$(<"$GAME_SOURCE/tools/qualification/node_boot/town-regions.txt")" ;;
   quests) WORLD_REGIONS='125,121;126,124;126,125;126,126;126,127;127,123;127,125;127,126;127,127;128,122;128,125;128,126;128,128;129,123;129,124;129,126;129,127;130,126;132,125;133,123;133,124' ;;
+  # The published world, whose digest admits the rows bound to the whole bundle.
+  full) WORLD_REGIONS=full ;;
   *) blocked invalid_world_profile ;;
 esac
 # Extend only the indexed W11 run with its published contacts and boss cells.
@@ -363,7 +365,7 @@ if [[ "$NODE_BOOT_WORLD_PROFILE" == town && ( -z "$node_boot_groups" \
 fi
 # The NPC sweep uses authored placement cells in addition to the normal profile.
 # Retain the town entry and existing qualification facts in the same bundle.
-if [[ "$NODE_BOOT_WORLD" == 1 && ",${node_boot_groups}," == *,npc_sweep,* ]]; then
+if [[ "$NODE_BOOT_WORLD_PROFILE" != full && "$NODE_BOOT_WORLD" == 1 && ",${node_boot_groups}," == *,npc_sweep,* ]]; then
   WORLD_REGIONS="$(python3 - "$GAME_SOURCE" "$WORLD_REGIONS" "${OTERYN_E2E_NPC_SWEEP_BATCH:-0:3}" <<'PY_NPC_REGIONS'
 import json
 import re

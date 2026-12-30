@@ -552,13 +552,18 @@ if [[ "$NODE_BOOT_WORLD" == 1 ]]; then
   evidence "world_profile=$NODE_BOOT_WORLD_PROFILE regions=$WORLD_REGIONS"
   compile_world=compile-regions
   if [[ "$NODE_BOOT_WORLD_PROFILE" == town ]]; then compile_world=compile-town-qualification; fi
-  "${WORLD_COMPILER[@]}" "$compile_world" "$GAME_SOURCE" "$GAME_SOURCE/content/world/pins/oteryn.identity.json" "$WORK/world.otwb" "$WORLD_REGIONS" > "$WORK/world-compile.json"
+  compile_scope=$WORLD_REGIONS
+  if [[ "$NODE_BOOT_WORLD_PROFILE" == full ]]; then compile_world=compile compile_scope=non-production; fi
+  "${WORLD_COMPILER[@]}" "$compile_world" "$GAME_SOURCE" "$GAME_SOURCE/content/world/pins/oteryn.identity.json" "$WORK/world.otwb" "$compile_scope" > "$WORK/world-compile.json"
   PIN="$WORK/world.json"
-  python3 - "$GAME_SOURCE/content/world/pins/oteryn.json" "$WORK/world-compile.json" "$PIN" <<'PY_REGION_PIN'
+  python3 - "$GAME_SOURCE/content/world/pins/oteryn.json" "$WORK/world-compile.json" "$PIN" "$NODE_BOOT_WORLD_PROFILE" <<'PY_REGION_PIN'
 import json, sys
 pin = json.load(open(sys.argv[1]))
+compiled = json.load(open(sys.argv[2]))["digest"]
+if sys.argv[4] == "full" and compiled != pin["digest"]:
+    sys.exit(f"the whole bundle {compiled} is not the published {pin['digest']}")
 pin["schema"] = "OTERYN_QUALIFICATION_WORLD/v1"
-pin["digest"] = json.load(open(sys.argv[2]))["digest"]
+pin["digest"] = compiled
 pin["entry_start"] = {"x": 32369, "y": 32238, "floor": -7}
 with open(sys.argv[3], "w") as output:
     json.dump(pin, output, sort_keys=True)
