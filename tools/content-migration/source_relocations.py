@@ -123,7 +123,7 @@ RELOCATIONS = {
         "86d294671104ff928bc6070e4fab19b68c2f1598fbddbf9e0496ee37eee33197",
     ): (
         "content/world/placements/index.json",
-        "68afa6101e46c9cc57b057079641675d6351a2a3e8ef761b31bb73cc1edd969f",
+        "dcff89a9d766f33139dae986005ff5254750b8e92145a65669cfbe0aede4394f",
     ),
     # Train 5 admits the exact appearance-only Cradle arena ground witness.
     (
