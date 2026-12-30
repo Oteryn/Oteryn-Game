@@ -66,6 +66,9 @@ pub(super) fn objects() -> TestResult<Vec<(Position, u16)>> {
             c.selector.appearance.ok_or("appearance")?,
         );
     }
+    for (p, appearance) in super::grimvale_board::board()?.cells() {
+        cells.insert((p.x, p.y, p.floor), appearance);
+    }
     for o in oteryn_gameplay_quests::quest::death_objectives::load()
         .map_err(debug)?
         .iter()
@@ -308,6 +311,10 @@ pub(super) async fn exercise(
     passage(owner, a, callback(&rows, "feroxa-passage")?).await?;
     assert_eq!(value(owner, a, TRACK).await?, 4);
     for (i, name) in ["edron", "cormaya"].iter().enumerate() {
+        if *name == "cormaya" {
+            let back = callback(&rows, "survey-edron")?.teleport.ok_or("approach")?;
+            super::grimvale_board::board()?.play(owner, a, back).await?;
+        }
         passage(owner, a, callback(&rows, &format!("survey-{name}"))?).await?;
         assert_eq!(
             value(owner, a, &track("sites")).await?,

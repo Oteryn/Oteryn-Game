@@ -485,9 +485,17 @@ impl CallbackStates {
     }
 
     fn readset_matches(&self, entries: impl IntoIterator<Item = (u64, u64)>) -> bool {
+        self.bounded_readset_matches(entries, 8)
+    }
+
+    fn bounded_readset_matches(
+        &self,
+        entries: impl IntoIterator<Item = (u64, u64)>,
+        limit: usize,
+    ) -> bool {
         let mut keys = BTreeSet::new();
         for (key, revision) in entries {
-            if keys.len() == 8
+            if keys.len() == limit
                 || !keys.insert(key)
                 || revision == u64::MAX
                 || self.hidden.contains(&key)
@@ -614,8 +622,11 @@ impl CallbackStates {
             }
             QuestCallbackProjection::ReadsetTransforms { entries, reset } => {
                 if entries.iter().any(|(key, _, _)| *key == owner)
-                    || !self
-                        .readset_matches(entries.iter().map(|(key, revision, _)| (*key, *revision)))
+                    // A column puzzle fences all 5 × 5 cells, including unchanged ones.
+                    || !self.bounded_readset_matches(
+                        entries.iter().map(|(key, revision, _)| (*key, *revision)),
+                        25,
+                    )
                 {
                     return false;
                 }
