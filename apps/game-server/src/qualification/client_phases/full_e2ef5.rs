@@ -4197,7 +4197,8 @@ async fn challenge(
             || retry.actor_vitals_delta.is_some()
             || client
                 .actor_vitals()
-                .is_none_or(|v| v.mana != before.mana || v.soul != before.soul)
+                // Regeneration may add some between the two reads; a cost would take it away.
+                .is_none_or(|v| v.mana < before.mana || v.soul < before.soul)
         {
             return Err(
                 format!("C17d immediate retry not resource-free CoolingDown: {retry:?}").into(),
