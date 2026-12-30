@@ -25,6 +25,7 @@ mod batch32_right_click;
 mod batch34_goods;
 mod batch34_talk;
 mod batch35_choice;
+mod batch36_window;
 mod menus;
 
 const NPC: EntityRef = EntityRef {
@@ -194,7 +195,7 @@ fn buying_twenty_five_of_the_third_item_sends_that_item_amount_and_price() -> Te
                 world
                     .query::<&Text>()
                     .iter(world)
-                    .any(|text| text.0.starts_with("25 items; 250 gold"))
+                    .any(|text| text.0 == "250")
             })?;
             assert_eq!(
                 trade(&mut client)?,
@@ -336,7 +337,7 @@ fn the_talk_with_an_npc_is_in_the_npcs_tab_and_over_its_head() -> TestResult {
             client.choose("Talk")?;
             assert_eq!(said_to_npc(&mut client)?, "hi");
             conversation(&client.outbox, 1, "Hello! Ask me about my {job}.")?;
-            // The answer is over the head of the NPC and opens the tab, and no window.
+            // The answer is over the head of the NPC and opens the tab and the window.
             client.wait("the words over the NPC", |app| {
                 let world = app.world_mut();
                 world
@@ -347,8 +348,10 @@ fn the_talk_with_an_npc_is_in_the_npcs_tab_and_over_its_head() -> TestResult {
                             && colour.0 == Color::srgb_u8(95, 247, 247)
                     })
             })?;
-            let world = client.app.world_mut();
-            assert_eq!(world.query::<&Panel>().iter(world).count(), 0);
+            client.wait("the window of the talk", |app| {
+                let world = app.world_mut();
+                world.query::<&Panel>().iter(world).count() == 1
+            })?;
             let console = client.link()?.chat_panel().console;
             assert_eq!(console.current, Some(ChannelTab::Npc));
             client.type_text(&[

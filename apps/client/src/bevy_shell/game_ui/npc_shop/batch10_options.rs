@@ -66,7 +66,7 @@ fn open_shop(size: [u32; 2]) -> TestResult<Live> {
 }
 
 fn price(client: &mut Client, gold: u32) -> TestResult {
-    let wanted = format!("1 items; {gold} gold");
+    let wanted = gold.to_string();
     client.wait(&wanted, |app| {
         let label = app
             .world()
@@ -75,7 +75,7 @@ fn price(client: &mut Client, gold: u32) -> TestResult {
             .map(|widgets| widgets.price);
         label
             .and_then(|label| app.world().get::<Text>(label))
-            .is_some_and(|text| text.0.starts_with(&wanted))
+            .is_some_and(|text| text.0 == wanted)
     })
 }
 

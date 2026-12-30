@@ -31,8 +31,13 @@ fn talk(
     true
 }
 
-/// Asking for the trade window that the player closed opens it again; other talk does not.
+/// Asking for the trade window that the player closed opens it again; other talk does not, and
+/// a farewell closes it.
 fn reopen_window(mailbox: &mut Mailbox, said: &str) {
+    if said.trim().eq_ignore_ascii_case("bye") {
+        mailbox.npc_dialog_dismissed = true;
+        return;
+    }
     if said.trim().eq_ignore_ascii_case("trade") || !mailbox.npc_shop.open {
         mailbox.npc_dialog_dismissed = false;
     }

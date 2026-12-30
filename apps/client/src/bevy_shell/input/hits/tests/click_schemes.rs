@@ -313,3 +313,33 @@ fn a_right_click_greets_a_near_npc_only_with_the_option() -> TestResult {
     }
     Ok(())
 }
+
+/// A left click talks to an NPC in reach at once. Out of reach it says so, and nobody walks.
+#[test]
+fn a_left_click_greets_a_near_npc_and_does_not_walk_to_a_far_one() -> TestResult {
+    for preset in [MouseScheme::Regular, MouseScheme::LeftSmart] {
+        for (prepare, tile, near) in [
+            (near_npc as Prepare, (103, 100), true),
+            (far_npc as Prepare, (104, 100), false),
+        ] {
+            let mut f = fixture_with(1., false, false, prepare)?;
+            let none = ModifiersState::empty();
+            let (commands, menu) = click_in(&mut f, preset, none, MouseButton::Left, tile)?;
+            let said = matches!(
+                commands.as_slice(),
+                [PlayCommand::NpcTalk(talk)] if talk.text == "hi"
+            );
+            assert_eq!((said, menu), (near, false), "{preset:?}: {commands:?}");
+            assert!(near || commands.is_empty(), "{preset:?}: {commands:?}");
+            let owner = f.app.world().non_send::<HostOwner>();
+            let notices = owner
+                .play
+                .as_ref()
+                .ok_or("play")?
+                .link
+                .take_window_notices();
+            assert_eq!(notices.is_empty(), near, "{preset:?}");
+        }
+    }
+    Ok(())
+}

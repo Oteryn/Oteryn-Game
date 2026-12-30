@@ -94,13 +94,13 @@ fn zoom_150_scales_rows_icons_and_the_minimum() -> TestResult {
     assert_eq!(node(row)?.min_height, px(52.5));
     assert_eq!((node(icon)?.width, node(icon)?.height), (px(48.), px(48.)));
     let window = node(root)?;
-    assert_eq!((window.min_width, window.min_height), (px(630.), px(525.)));
-    assert_eq!(window.width, px(900.));
+    assert_eq!((window.min_width, window.min_height), (px(595.5), px(591.)));
+    assert_eq!(window.width, px(895.5));
     let mut npc = layout("npc")?;
     npc.set_zoom(9., screen);
     assert_eq!(npc.zoom, MAX_ZOOM);
     npc.reset_zoom(screen);
-    assert_eq!((npc.zoom, npc.min()), (1., Vec2::new(420., 350.)));
+    assert_eq!((npc.zoom, npc.min()), (1., Vec2::new(397., 394.)));
     Ok(())
 }
 

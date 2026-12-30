@@ -89,6 +89,10 @@ impl Mailbox {
                 let continues = self.dialogue.open
                     && !self.dialogue.lines.is_empty()
                     && self.dialogue.target == target;
+                if target.is_some() && !self.dialogue.open {
+                    // A greeting that was said aloud: a new talk shows its window.
+                    self.npc_dialog_dismissed = false;
+                }
                 self.dialogue.apply(delta.value.clone());
                 let speaker = self.npc_speaker(target.or(asked));
                 let console = &mut self.chat.console;

@@ -539,6 +539,13 @@ impl HostOwner {
                 context = Some(tile);
                 break;
             }
+            if scheme == MouseScheme::Regular
+                && !aiming
+                && !play.view.gameplay_input_blocked(&play.link)
+                && play.view.npc_click(tile, &play.link)
+            {
+                continue;
+            }
             if let Err(error) = play.view.primary_click(tile, &play.link) {
                 self.status = format!("Scene input failed: {error}");
             }

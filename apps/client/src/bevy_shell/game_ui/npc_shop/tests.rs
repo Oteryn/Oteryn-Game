@@ -263,12 +263,13 @@ fn npc_shop_actual_activate_emits_exact_retained_trade_and_pending_blocks_repeat
         .ok_or("play")?
         .link
         .bevy_item_details_selected(true);
-    let inspect = app
-        .world_mut()
-        .query::<(Entity, &Action)>()
-        .iter(app.world())
-        .find_map(|(e, a)| matches!(a.kind, Kind::Cyclopedia).then_some(e))
-        .ok_or("cyclopedia")?;
+    // The entry of the menu that a right click on the goods opens.
+    let state = app.world().resource::<State>();
+    let inspect = Action {
+        generation: state.generation.ok_or("generation")?,
+        kind: Kind::InspectAt(state.selection.ok_or("selection")?),
+    };
+    let inspect = app.world_mut().spawn(inspect).observe(activate).id();
     app.world_mut().trigger(Activate { entity: inspect });
     let inspected = app
         .world()
@@ -582,8 +583,8 @@ fn npc_shop_explains_backpack_purchase_contract_limit() -> Result {
             widgets::build(&mut commands, &skins, 1, false);
         });
     app.update();
-    assert!(app.world_mut().query::<&Text>().iter(app.world()).any(|text|
-        text.0 == "Buy in backpacks: unavailable from this server. Purchases use your existing backpack."));
+    assert!(app.world_mut().query::<&HoverText>().iter(app.world()).any(|text|
+        text.0.ends_with("Buy in backpacks: unavailable from this server. Purchases use your existing backpack.")));
     Ok(())
 }
 
@@ -606,10 +607,9 @@ fn npc_dialog_uses_global_geometry() -> Result {
         .iter(app.world())
         .find_map(|(name, node)| (name.as_str() == "npc-shop.dialog").then(|| node.clone()))
         .ok_or("npc dialog")?;
-    // NpcDialog.qml: width 600, resizable from a 350px minimum height.
     assert_eq!(
         (dialog.width, dialog.height, dialog.min_height),
-        (px(600.), Val::Auto, px(350.))
+        (px(597.), Val::Auto, px(394.))
     );
     let trade = app
         .world_mut()
@@ -617,7 +617,7 @@ fn npc_dialog_uses_global_geometry() -> Result {
         .iter(app.world())
         .find_map(|(name, node)| (name.as_str() == "npc-shop.trade").then_some(node.width))
         .ok_or("trade addon")?;
-    assert_eq!(trade, px(180.));
+    assert_eq!(trade, px(177.));
     assert!(
         !app.world_mut()
             .query::<&Text>()
@@ -906,9 +906,9 @@ fn inspected_purchase(pays_with_coins: bool) -> Result {
     assert!(commands.try_recv().is_err());
     assert!(
         app.world_mut()
-            .query::<&Text>()
+            .query::<&HoverText>()
             .iter(app.world())
-            .any(|text| text.contains("12.60 oz") && text.contains("9.00 oz"))
+            .any(|text| text.0.contains("12.60 oz") && text.0.contains("9.00 oz"))
     );
     if pays_with_coins {
         let coin = oteryn_session::ItemEntry {

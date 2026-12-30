@@ -1,5 +1,8 @@
 use super::*;
-use crate::bevy_shell::window_drag::DraggableDialog;
+use crate::bevy_shell::{
+    ui::window_layout::{Scaled, window},
+    window_drag::DraggableDialog,
+};
 use bevy::{
     input_focus::tab_navigation::{TabGroup, TabIndex},
     picking::Pickable,
@@ -11,21 +14,26 @@ pub(super) struct Widgets {
     pub rows: Entity,
     pub status: Entity,
     pub price: Entity,
+    pub price_row: Entity,
     pub amount: amount::Widgets,
     pub balance: Entity,
     pub trade_caption: Entity,
     pub trade: Entity,
-    pub shop_controls: Entity,
+    /// Where the picture of the chosen goods stands.
+    pub chosen: Entity,
+    pub sell_all: Entity,
     pub conversation: conversation::Widgets,
+    pub frame: frame::Widgets,
 }
+/// The appearance of a gold coin.
+const GOLD_COIN: u16 = 3031;
 pub(super) fn build(
     commands: &mut Commands,
     skin: &Skins,
     generation: u64,
     options_selected: bool,
 ) -> Widgets {
-    // NpcDialog.qml: width600/minHeight350; NpcTrade.qml: addonWidth180 and35px offer rows.
-    // The transcript and optional trade addon share this one retained NPC dialog.
+    // The talk and the trade share this one retained window; the trade widens it.
     let panel = commands
         .spawn((
             Panel,
@@ -37,218 +45,317 @@ pub(super) fn build(
             },
             GlobalZIndex(60),
             crate::bevy_shell::game_ui::install::dialog_frame(skin.frame.clone()),
-            crate::bevy_shell::ui::window_layout::window(
+            window(
                 "npc",
                 Node {
                     position_type: PositionType::Absolute,
-                    right: px(20.),
+                    left: px(20.),
                     top: px(60.),
-
                     max_width: percent(96.),
                     max_height: percent(90.),
                     padding: UiRect {
                         top: px(29.),
+                        bottom: px(12.),
                         ..px(16.).all()
                     },
                     flex_direction: FlexDirection::Column,
-                    row_gap: px(5.),
                     ..default()
                 },
             ),
         ))
         .id();
-    source::dialog_caption(commands, panel, "NPC", skin.font.clone());
     let content = commands
-        .spawn(Node {
-            width: percent(100.),
-            min_height: px(0.),
-            flex_grow: 1.,
-            column_gap: px(10.),
-            ..default()
-        })
-        .id();
-    commands.entity(panel).add_child(content);
-    let details = commands
-        .spawn(Node {
-            flex_grow: 1.,
-            min_width: px(0.),
-            flex_direction: FlexDirection::Column,
-            row_gap: px(5.),
-            ..default()
-        })
-        .id();
-    commands.entity(content).add_child(details);
-    let details_scroll = commands
         .spawn((
+            Node {
+                width: percent(100.),
+                min_height: px(0.),
+                flex_grow: 1.,
+                ..default()
+            },
+            ChildOf(panel),
+        ))
+        .id();
+    let details = commands
+        .spawn((
+            Node {
+                flex_grow: 1.,
+                flex_basis: px(0.),
+                min_width: px(0.),
+                flex_direction: FlexDirection::Column,
+                row_gap: px(7.),
+                ..default()
+            },
+            ChildOf(content),
+        ))
+        .id();
+    let talk = commands
+        .spawn((
+            Name::new("npc-shop.talk"),
             ScrollArea,
             source::frame(skin.inset.clone(), [1.; 4]),
             Node {
                 width: percent(100.),
                 min_height: px(0.),
                 flex_grow: 1.,
+                flex_basis: px(0.),
                 padding: px(5.).all(),
                 overflow: Overflow::scroll_y(),
                 flex_direction: FlexDirection::Column,
                 ..default()
             },
+            ChildOf(details),
         ))
         .id();
-    commands.entity(details).add_child(details_scroll);
-    let conversation = conversation::build(commands, skin, details, details_scroll, generation);
-    let status = label(commands, skin, details_scroll, "");
-    commands.entity(status).try_insert((
-        TextLayout::default(),
-        Node {
-            width: percent(100.),
-            ..default()
-        },
-    ));
-    let shop_controls = commands
-        .spawn(Node {
-            flex_direction: FlexDirection::Column,
-            row_gap: px(5.),
-            ..default()
-        })
-        .id();
-    commands.entity(details).add_child(shop_controls);
-    if !options_selected {
-        label(
-            commands,
-            skin,
-            shop_controls,
-            "Buy in backpacks: unavailable from this server. Purchases use your existing backpack.",
-        );
-    }
-    action(
-        commands,
-        skin,
-        shop_controls,
-        generation,
-        Kind::OpenBackpack,
-        "Open backpack",
-        130.,
-    );
+    let status = label(commands, skin, details, "");
+    commands.entity(status).try_insert(Node {
+        width: percent(100.),
+        flex_shrink: 0.,
+        display: Display::None,
+        ..default()
+    });
+    let conversation = conversation::build(commands, skin, (panel, details, talk), generation);
+    // The line between the talk and the trade goes with the trade.
     let trade = commands
         .spawn((
+            Node {
+                margin: UiRect::left(px(11.)),
+                padding: UiRect::left(px(10.)),
+                border: UiRect::left(px(2.)),
+                flex_shrink: 0.,
+                display: Display::None,
+                ..default()
+            },
+            BorderColor::all(Color::srgb_u8(40, 40, 40)),
+            ChildOf(content),
+        ))
+        .id();
+    let goods = commands
+        .spawn((
             Name::new("npc-shop.trade"),
-            crate::bevy_shell::ui::window_layout::Scaled {
-                width: Some(180.),
+            Scaled {
+                width: Some(frame::TRADE),
                 ..default()
             },
             Node {
-                width: px(180.),
-                min_width: px(150.),
+                width: px(frame::TRADE),
                 flex_shrink: 0.,
                 flex_direction: FlexDirection::Column,
-                row_gap: px(5.),
+                row_gap: px(6.),
                 min_height: px(0.),
                 ..default()
             },
+            ChildOf(trade),
         ))
         .id();
-    commands.entity(content).add_child(trade);
-    let tabs = row(commands, trade);
-    action(
+    let top = row(commands, goods);
+    let currency = column(commands, top, Val::Auto);
+    label(
         commands,
         skin,
-        tabs,
-        generation,
-        Kind::Side(NpcTradeSide::Buy),
-        "Buy",
-        83.,
+        currency,
+        context_caption("Currency:", "Waluta:"),
     );
-    action(
+    label(
         commands,
         skin,
-        tabs,
-        generation,
-        Kind::Side(NpcTradeSide::Sell),
-        "Sell",
-        83.,
+        currency,
+        context_caption("Gold Coin", "Złota moneta"),
     );
+    let coin = slot(commands, skin, top);
+    artwork(commands, skin, coin, Some(GOLD_COIN), 100);
+    let sides = column(commands, top, px(43.));
+    for (side, caption) in [(NpcTradeSide::Buy, "Buy"), (NpcTradeSide::Sell, "Sell")] {
+        let kind = Kind::Side(side);
+        let button = action(commands, skin, sides, generation, kind, caption, 43.);
+        height(commands, button, 17.);
+    }
     let rows = commands
         .spawn((
+            Name::new("npc-shop.goods"),
             ScrollArea,
             source::frame(skin.inset.clone(), [1.; 4]),
             Node {
                 width: percent(100.),
                 min_height: px(60.),
                 flex_grow: 1.,
+                flex_basis: px(0.),
                 flex_direction: FlexDirection::Column,
                 overflow: Overflow::scroll_y(),
                 ..default()
             },
+            ChildOf(goods),
         ))
         .id();
-    commands.entity(trade).add_child(rows);
-    let options = action(
+    let search = row(commands, goods);
+    let (words, editor) = field(commands, skin, search, (Field::Search, "", 80), 20.);
+    let hint = context_caption("Type to search", "Wpisz, by szukać");
+    frame::hint(commands, skin, words, editor, hint);
+    let clear = action(
         commands,
         skin,
-        trade,
+        search,
         generation,
-        Kind::Options,
-        crate::bevy_shell::gameplay_dialogs::popup::context_caption("Options", "Opcje"),
-        83.,
+        Kind::ClearSearch,
+        "×",
+        20.,
     );
     commands
-        .entity(options)
-        .try_insert(Name::new("npc-shop.options"))
-        .observe(menu::options);
-    label(commands, skin, trade, "Search");
-    field(commands, skin, trade, Field::Search, "", 80);
-    label(commands, skin, trade, "Amount");
-    field(commands, skin, trade, Field::Amount, "1", 10);
-    let amount = amount::build(commands, skin, trade);
-    label(commands, skin, trade, "Price");
-    let price = label(commands, skin, trade, "");
-    label(commands, skin, trade, "Gold");
-    let balance = label(commands, skin, trade, "Unknown");
-    let actions = row(commands, trade);
-    let trade_button = action(commands, skin, actions, generation, Kind::Trade, "", 82.);
-    let trade_caption = commands
-        .spawn((source::button_caption("Buy", skin.font.clone()),))
-        .id();
-    commands.entity(trade_button).add_child(trade_caption);
-    action(commands, skin, actions, generation, Kind::Look, "Look", 82.);
-    action(
+        .entity(clear)
+        .try_insert(Name::new("npc-shop.clear-search"));
+    let bottom = row(commands, goods);
+    let numbers = column(commands, bottom, Val::Auto);
+    let amount = amount::build(commands, skin, numbers);
+    let line = row(commands, numbers);
+    label(commands, skin, line, context_caption("Amount:", "Ilość:"));
+    field(commands, skin, line, (Field::Amount, "1", 10), 16.);
+    let price_row = value_row(commands, numbers);
+    commands.entity(price_row).try_insert((
+        Name::new("npc-shop.price"),
+        HoverText(String::new()),
+        Pickable::default(),
+    ));
+    label(
         commands,
         skin,
-        trade,
+        price_row,
+        context_caption("Price:", "Cena:"),
+    );
+    let price = label(commands, skin, price_row, "");
+    let line = value_row(commands, numbers);
+    label(commands, skin, line, context_caption("Gold:", "Złoto:"));
+    let balance = label(commands, skin, line, "Unknown");
+    let orders = column(commands, bottom, px(43.));
+    commands
+        .entity(orders)
+        .entry::<Node>()
+        .and_modify(|mut node| {
+            node.align_items = AlignItems::End;
+            node.row_gap = px(6.);
+        });
+    // The picture of the chosen goods answers a click with their description.
+    let look = action(commands, skin, orders, generation, Kind::Look, "", 34.);
+    height(commands, look, 34.);
+    commands.entity(look).try_insert((
+        Name::new("npc-shop.look"),
+        HoverText(context_caption("Look", "Obejrzyj").into()),
+    ));
+    let chosen = commands
+        .spawn((Node::default(), Pickable::IGNORE, ChildOf(look)))
+        .id();
+    let trade_button = action(commands, skin, orders, generation, Kind::Trade, "", 43.);
+    let trade_caption = commands
+        .spawn((
+            source::button_caption("Buy", skin.font.clone()),
+            ChildOf(trade_button),
+        ))
+        .id();
+    let sell_all = action(
+        commands,
+        skin,
+        goods,
         generation,
         Kind::SellAll,
         "Sell all",
-        100.,
+        frame::TRADE,
     );
-    action(
-        commands,
-        skin,
-        trade,
-        generation,
-        Kind::Cyclopedia,
-        "Cyclopedia",
-        100.,
-    );
-    let footer = row(commands, panel);
-    action(
-        commands,
-        skin,
-        footer,
-        generation,
-        Kind::Close,
-        "Close",
-        60.,
-    );
+    commands
+        .entity(sell_all)
+        .entry::<Node>()
+        .and_modify(|mut node| node.width = percent(100.));
+    let frame = frame::build(commands, skin, panel, generation, options_selected);
     Widgets {
         rows,
         status,
         price,
+        price_row,
         amount,
         balance,
         trade_caption,
         trade,
-        shop_controls,
+        chosen,
+        sell_all,
         conversation,
+        frame,
     }
+}
+fn height(commands: &mut Commands, button: Entity, height: f32) {
+    commands
+        .entity(button)
+        .entry::<Node>()
+        .and_modify(move |mut node| node.height = px(height));
+}
+/// A column of `width`, or of the room that is left.
+fn column(commands: &mut Commands, parent: Entity, width: Val) -> Entity {
+    let rest = width == Val::Auto;
+    commands
+        .spawn((
+            Node {
+                width: if rest { px(0.) } else { width },
+                flex_grow: if rest { 1. } else { 0. },
+                flex_shrink: 0.,
+                flex_direction: FlexDirection::Column,
+                row_gap: px(2.),
+                ..default()
+            },
+            ChildOf(parent),
+        ))
+        .id()
+}
+/// A caption at the left and its value at the right.
+fn value_row(commands: &mut Commands, parent: Entity) -> Entity {
+    let row = row(commands, parent);
+    commands
+        .entity(row)
+        .entry::<Node>()
+        .and_modify(|mut node| node.justify_content = JustifyContent::SpaceBetween);
+    row
+}
+fn slot(commands: &mut Commands, skin: &Skins, parent: Entity) -> Entity {
+    commands
+        .spawn((
+            source::frame(skin.inset.clone(), [1.; 4]),
+            Node {
+                width: px(34.),
+                height: px(34.),
+                flex_shrink: 0.,
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
+                ..default()
+            },
+            Pickable::IGNORE,
+            ChildOf(parent),
+        ))
+        .id()
+}
+/// The picture of `count` goods, or a question mark while the server has not shown them.
+pub(super) fn artwork(
+    commands: &mut Commands,
+    skin: &Skins,
+    parent: Entity,
+    appearance: Option<u16>,
+    count: u32,
+) {
+    let Some(appearance) = appearance else {
+        label(commands, skin, parent, "?");
+        return;
+    };
+    commands.spawn((
+        super::super::projection::ItemArtwork {
+            key: (appearance, count, 0),
+            show_count: false,
+        },
+        ImageNode {
+            color: Color::NONE,
+            ..default()
+        },
+        Node {
+            width: px(32.),
+            height: px(32.),
+            ..default()
+        },
+        Pickable::IGNORE,
+        ChildOf(parent),
+    ));
 }
 // The list's own context: where it stands, what it lists and what is chosen.
 #[allow(clippy::too_many_arguments)]
@@ -272,7 +379,7 @@ pub(super) fn rows(
                 },
                 TabIndex(0),
                 Name::new("npc-shop.offer"),
-                crate::bevy_shell::ui::window_layout::Scaled {
+                Scaled {
                     min_height: Some(35.),
                     ..default()
                 },
@@ -303,7 +410,7 @@ pub(super) fn rows(
                 } else {
                     "Item appearance unavailable"
                 }),
-                crate::bevy_shell::ui::window_layout::Scaled::square(32.),
+                Scaled::square(32.),
                 Node {
                     width: px(32.),
                     height: px(32.),
@@ -315,26 +422,7 @@ pub(super) fn rows(
                 Pickable::IGNORE,
             ))
             .id();
-        if let Some(appearance) = picture {
-            commands.entity(icon).with_child((
-                super::super::projection::ItemArtwork {
-                    key: (*appearance, quote.count, 0),
-                    show_count: false,
-                },
-                ImageNode {
-                    color: Color::NONE,
-                    ..default()
-                },
-                Node {
-                    width: px(32.),
-                    height: px(32.),
-                    ..default()
-                },
-                Pickable::IGNORE,
-            ));
-        } else {
-            label(commands, skin, icon, "?");
-        }
+        artwork(commands, skin, icon, picture.copied(), quote.count);
         commands.entity(button).add_child(icon);
         let caption = commands
             .spawn((
@@ -391,7 +479,7 @@ fn label(commands: &mut Commands, skin: &Skins, parent: Entity, text: &str) -> E
     commands.entity(parent).add_child(label);
     label
 }
-fn action(
+pub(super) fn action(
     commands: &mut Commands,
     skin: &Skins,
     parent: Entity,
@@ -427,17 +515,17 @@ fn field(
     commands: &mut Commands,
     skin: &Skins,
     parent: Entity,
-    field: Field,
-    value: &str,
-    limit: usize,
-) {
+    (field, value, limit): (Field, &str, usize),
+    height: f32,
+) -> (Entity, Entity) {
     let frame = commands
         .spawn((
             source::frame(skin.inset.clone(), [1.; 4]),
             Node {
-                width: percent(100.),
-                height: px(24.),
-                flex_shrink: 0.,
+                flex_grow: 1.,
+                flex_basis: px(0.),
+                min_width: px(0.),
+                height: px(height),
                 ..default()
             },
         ))
@@ -456,14 +544,15 @@ fn field(
             TabIndex(0),
             Node {
                 width: percent(100.),
-                height: px(24.),
-                padding: px(3.).all(),
+                height: px(height),
+                padding: UiRect::axes(px(4.), px((height - 14.) / 2.)),
                 ..default()
             },
         ))
         .id();
     commands.entity(frame).add_child(editor);
     commands.entity(parent).add_child(frame);
+    (frame, editor)
 }
 
 // Carried counts affect captions, search results and the only-owned filter.

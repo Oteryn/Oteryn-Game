@@ -129,7 +129,7 @@ impl LiveShop {
     }
 
     /// The price with the fee of the shopping bags.
-    fn purchase_price(&self, quote: Quote, amount: u32) -> u64 {
+    pub fn purchase_price(&self, quote: Quote, amount: u32) -> u64 {
         (u64::from(quote.price) * u64::from(amount))
             .saturating_add(self.purchase_bags(quote, amount) * NPC_SHOPPING_BAG_PRICE)
     }

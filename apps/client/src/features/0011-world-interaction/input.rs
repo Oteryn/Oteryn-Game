@@ -435,7 +435,8 @@ impl PlayView {
         if self.npc_at(tile).is_some() {
             let own = self.own();
             let near = own.x.abs_diff(tile.x).max(own.y.abs_diff(tile.y)) <= 3;
-            return (smart && near).then_some(PointerAction::Talk);
+            let talks = scheme != crate::play::MouseScheme::Classic;
+            return (talks && near).then_some(PointerAction::Talk);
         }
         if let Some((target, _)) = self.attack_target(tile, link) {
             // The other schemes only select a player with this click.
@@ -476,14 +477,27 @@ impl PlayView {
         {
             return true;
         }
-        if self.greet_click(tile, link) {
-            return true;
-        }
-        if scheme == crate::play::MouseScheme::Classic && self.npc_at(tile).is_some() {
-            // Too far to talk to, and nobody attacks an NPC.
+        // Nobody attacks an NPC.
+        if self.npc_click(tile, link) {
             return true;
         }
         self.attack_toggle_click(tile, link) || self.item_click(tile, link, scheme)
+    }
+
+    /// A click on the NPC of `tile` greets it, or tells the player that it is too far away. The
+    /// character stays where it is.
+    #[cfg(bevy_shell)]
+    pub(crate) fn npc_click(&self, tile: TileCoord, link: &PlayLink) -> bool {
+        if self.npc_at(tile).is_none() {
+            return false;
+        }
+        let own = self.own();
+        if own.x.abs_diff(tile.x).max(own.y.abs_diff(tile.y)) > 3 {
+            link.system_notice(tr!("Move closer to the NPC").into());
+        } else {
+            self.greet_click(tile, link);
+        }
+        true
     }
 
     /// Greets the NPC on `tile` when it is near enough to hear it.

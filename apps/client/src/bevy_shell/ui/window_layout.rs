@@ -108,7 +108,7 @@ pub(in crate::bevy_shell) const WINDOWS: &[(&str, Geometry)] = &[
     ("module.containers", geometry(176., None, [176., 38.])),
     ("module.skills", geometry(176., None, [176., 38.])),
     ("module.vip", geometry(176., None, [176., 38.])),
-    ("npc", geometry(600., None, [420., 350.])),
+    ("npc", geometry(597., None, [397., 394.])),
     ("options", geometry(685., Some(534.), [560., 420.])),
     ("outfit", panel(otui::OUTFIT, [717., 360.])),
     ("prey", panel(otui::PREY, [600., 300.])),

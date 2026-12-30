@@ -46,6 +46,8 @@ fn the_options_menu_orders_the_offers_and_checks_the_options_of_the_side() -> Te
                 "Sort by Weight",
                 "-",
                 "Ignore Capacity",
+                "-",
+                "Open backpack",
             ]
         );
         client.choose("Sort by Price")?;
@@ -53,10 +55,7 @@ fn the_options_menu_orders_the_offers_and_checks_the_options_of_the_side() -> Te
         open(&mut client)?;
         client.choose("Ignore Capacity")?;
         open(&mut client)?;
-        assert_eq!(
-            client.menu_rows().last().map(String::as_str),
-            Some("Ignore Capacity [x]")
-        );
+        assert_eq!(client.menu_rows()[4], "Ignore Capacity [x]");
         // Escape closes the menu and not the trade window.
         client.key(KeyCode::Escape, Key::Escape, ButtonState::Pressed)?;
         client.wait("no menu", |app| {
@@ -70,8 +69,8 @@ fn the_options_menu_orders_the_offers_and_checks_the_options_of_the_side() -> Te
         })?;
         open(&mut client)?;
         assert_eq!(
-            client.menu_rows().last().map(String::as_str),
-            Some("Only owned")
+            client.menu_rows()[4..],
+            ["Only owned", "-", "Open backpack"]
         );
         Ok(())
     })
@@ -91,7 +90,21 @@ fn a_right_click_on_an_offer_looks_at_and_inspects_it_without_selecting_it() -> 
             client.wait("the menu of the torch", |app| {
                 control(app, |kind| matches!(kind, Kind::LookAt(_))).is_some()
             })?;
-            assert_eq!(client.menu_rows(), ["Look", "Inspect"]);
+            assert_eq!(
+                client.menu_rows(),
+                [
+                    "Look",
+                    "Inspect",
+                    "-",
+                    "Sort by Name",
+                    "Sort by Price",
+                    "Sort by Weight",
+                    "-",
+                    "Ignore Capacity",
+                    "-",
+                    "Open backpack",
+                ]
+            );
             let chosen = client.app.world().resource::<State>().selection;
             assert_eq!(
                 chosen.map(|quote| quote.item),

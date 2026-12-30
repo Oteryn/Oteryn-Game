@@ -1,8 +1,9 @@
 //! Source-shaped NPC trade controls over retained, server-issued quotes.
-//! NpcDialog.qml is a floating dialog: opening this panel does not stop world movement.
+//! The window floats: opening it does not stop world movement.
 use super::{
-    super::{owner::HostOwner, ui::Skins},
+    super::{gameplay_dialogs::popup::context_caption, owner::HostOwner, ui::Skins},
     modal::ModalGuard,
+    parts::HoverText,
 };
 use bevy::{input_focus::InputFocus, prelude::*, text::EditableText, ui_widgets::Activate};
 use oteryn_client_ui::npc_shop::{LiveShop, NpcTradeSide, Quote};
@@ -11,6 +12,7 @@ mod amount;
 #[cfg(test)]
 mod batch10_options;
 mod conversation;
+mod frame;
 mod goods;
 mod menu;
 #[cfg(test)]
@@ -43,7 +45,7 @@ enum Kind {
     Options,
     Trade,
     Look,
-    Cyclopedia,
+    ClearSearch,
     SellAll,
     Close,
     IgnoreCapacity,
@@ -102,7 +104,11 @@ impl State {
 pub(super) fn install(app: &mut App) {
     conversation::install(app);
     app.init_resource::<State>()
-        .add_systems(Update, (project, conversation::project).chain())
+        .init_resource::<frame::Portrait>()
+        .add_systems(
+            Update,
+            (project, conversation::project, frame::project, frame::hints).chain(),
+        )
         .add_systems(
             PostUpdate,
             submission::finish.after(bevy::text::EditableTextSystems),
@@ -135,6 +141,10 @@ fn perform(owner: &mut HostOwner, state: &mut State, action: Action, amount: &st
             state.side = Some(side);
             state.selection = None;
             state.moved = false;
+            state.query.clear();
+            true
+        }
+        Kind::ClearSearch => {
             state.query.clear();
             true
         }
@@ -186,15 +196,8 @@ fn perform(owner: &mut HostOwner, state: &mut State, action: Action, amount: &st
             state.feedback.clear();
             true
         }
-        Kind::Cyclopedia | Kind::InspectAt(_) => {
-            let quote = match action.kind {
-                Kind::InspectAt(quote) => Some(quote),
-                _ => state.selection,
-            };
-            let Some(quote) = quote.filter(|q| panel.live.quotes().contains(q)) else {
-                return false;
-            };
-            play.link.item_catalogue_show(quote.item)
+        Kind::InspectAt(quote) => {
+            panel.live.quotes().contains(&quote) && play.link.item_catalogue_show(quote.item)
         }
         Kind::OpenBackpack => play.link.npc_shop_open_backpack(),
         Kind::SellAll => {
@@ -276,7 +279,9 @@ fn activate(
         return;
     }
     state.pending = None;
-    if perform(&mut owner, &mut state, *action, "1") && matches!(action.kind, Kind::Side(_)) {
+    if perform(&mut owner, &mut state, *action, "1")
+        && matches!(action.kind, Kind::Side(_) | Kind::ClearSearch)
+    {
         for (_, field, mut text) in &mut editors {
             if matches!(field, Field::Search) {
                 text.pending_edits.clear();
@@ -318,7 +323,7 @@ fn project(
     mut text: Query<&mut Text, Without<goods::Line>>,
     mut lines: Query<(&goods::Line, &mut Text, &mut TextColor)>,
     controls: Query<(Entity, &Action)>,
-    mut quantity: amount::Projection,
+    (mut quantity, mut hovers): (amount::Projection, Query<&mut HoverText>),
 ) {
     let current = owner
         .play
@@ -333,14 +338,6 @@ fn project(
         return;
     };
     let panel = play.link.npc_shop_panel();
-    if !panel.live.selected && !panel.selected && !play.link.npc_window_is_open() {
-        for panel in &panels {
-            clear_focus(panel, &mut focus, &ancestry);
-            commands.entity(panel).despawn();
-        }
-        *state = State::default();
-        return;
-    }
     let generation = owner.generation();
     let fresh = state.generation != Some(generation);
     if fresh {
@@ -444,6 +441,7 @@ fn project(
     }
     let replacing_rows = changed_rows.is_some();
     if let Some(rows) = changed_rows {
+        let pictures = goods::pictures(&panel.live, &play.link, &rows);
         commands.entity(widgets.rows).despawn_children();
         widgets::rows(
             &mut commands,
@@ -452,9 +450,20 @@ fn project(
             generation,
             &rows,
             &panel.live,
-            &goods::pictures(&panel.live, &play.link, &rows),
+            &pictures,
             state.selection,
         );
+        commands.entity(widgets.chosen).despawn_children();
+        if let Some(quote) = state.selection {
+            let appearance = pictures.get(&quote.item).copied();
+            widgets::artwork(
+                &mut commands,
+                &skins,
+                widgets.chosen,
+                appearance,
+                quote.count,
+            );
+        }
         state.lines = Some(goods::shown(&panel.live));
         state.rendered = Some(RenderedOffers {
             sell_items: quotes
@@ -497,7 +506,6 @@ fn project(
         let supported = match action.kind {
             Kind::Close => true,
             _ if panel.pending || panel.live.pending || state.pending.is_some() => false,
-            Kind::Cyclopedia => state.selection.is_some() && play.link.inspection_panel().selected,
             Kind::InspectAt(_) => play.link.inspection_panel().selected,
             Kind::Look => panel.selected && state.selection.is_some(),
             Kind::LookAt(_) => panel.selected,
@@ -549,7 +557,11 @@ fn project(
             }
         }
     }
-    let mut status = if !play.link.npc_shop_is_open() {
+    let selling = state.side == Some(NpcTradeSide::Sell);
+    quantity.show(widgets.sell_all, selling);
+    let mut status = if !state.conversation.feedback().is_empty() {
+        state.conversation.feedback().to_owned()
+    } else if !play.link.npc_shop_is_open() {
         String::new()
     } else if !state.feedback.is_empty() {
         state.feedback.clone()
@@ -570,71 +582,68 @@ fn project(
         status
     } else if !panel.live.feedback.is_empty() {
         panel.live.feedback.clone()
-    } else if panel.live.window.open.is_none() {
-        "No open shop. Talk to an NPC and ask for trade.".into()
     } else {
-        "Select goods, then use Look to request their details.".into()
+        String::new()
+    };
+    let mut add = |line: &str| {
+        if !status.is_empty() {
+            status.push('\n');
+        }
+        status.push_str(line);
     };
     if play.link.npc_shop_is_open()
         && let Some(purchase) = panel.live.purchase_text()
     {
-        status.push('\n');
-        status.push_str(&purchase);
+        add(&purchase);
     }
     if play.link.npc_shop_is_open() && state.sale_unchosen() && state.selection.is_some() {
-        status.push('\n');
-        status.push_str(tr!("Choose the goods to sell."));
+        add(tr!("Choose the goods to sell."));
     }
-    if let Ok(mut caption) = text.get_mut(widgets.status) {
-        caption.0 = status;
-    }
-    let price = state
+    quantity.show(widgets.status, !status.is_empty());
+    let mut write = |entity, value: String| {
+        if let Ok(mut caption) = text.get_mut(entity)
+            && caption.0 != value
+        {
+            caption.0 = value;
+        }
+    };
+    write(widgets.status, status);
+    let amount = oteryn_client_ui::npc_shop::parse_amount(&amount);
+    let (price, mut about) = match (state.selection, amount) {
+        (Some(quote), Some(amount)) => (
+            panel.live.purchase_price(quote, amount).to_string(),
+            panel.live.total(quote, amount),
+        ),
+        (Some(_), None) => (
+            "-".into(),
+            "Enter an amount within the offer limit".to_owned(),
+        ),
+        (None, _) => ("0".into(), "Select goods".to_owned()),
+    };
+    write(widgets.price, price);
+    let weight = state
         .selection
-        .and_then(|quote| {
-            oteryn_client_ui::npc_shop::parse_amount(&amount)
-                .map(|amount| panel.live.total(quote, amount))
-        })
-        .unwrap_or_else(|| {
-            if state.selection.is_some() {
-                "Enter an amount within the offer limit"
-            } else {
-                "Select goods"
-            }
-            .into()
-        });
-    if let Ok(mut caption) = text.get_mut(widgets.price) {
-        caption.0 = price;
-        if let Some(weight) = state.selection.and_then(|q| {
-            panel
-                .live
-                .total_weight(q, oteryn_client_ui::npc_shop::parse_amount(&amount)?)
-        }) {
-            caption.0.push_str(&format!(
-                " · Weight {}.{:02} oz",
-                weight / 100,
-                weight % 100
-            ));
-        }
-        if let Some(free) = panel.live.free_capacity {
-            caption
-                .0
-                .push_str(&format!(" · Free {}.{:02} oz", free / 100, free % 100));
-        }
+        .zip(amount)
+        .and_then(|(quote, amount)| panel.live.total_weight(quote, amount));
+    if let Some(weight) = weight {
+        about.push_str(&format!("\nWeight {}.{:02} oz", weight / 100, weight % 100));
+    }
+    if let Some(free) = panel.live.free_capacity {
+        about.push_str(&format!("\nFree {}.{:02} oz", free / 100, free % 100));
+    }
+    if let Ok(mut hover) = hovers.get_mut(widgets.price_row)
+        && hover.0 != about
+    {
+        hover.0 = about;
     }
     let balance = goods::funds(&panel.live)
         .map(|funds| funds.to_string())
         .unwrap_or_else(|| "Unknown".into());
-    if let Ok(mut caption) = text.get_mut(widgets.balance) {
-        caption.0 = balance;
-    }
-    if let Ok(mut caption) = text.get_mut(widgets.trade_caption) {
-        caption.0 = if state.side == Some(NpcTradeSide::Sell) {
-            "Sell"
-        } else {
-            "Buy"
-        }
-        .into();
-    }
+    write(widgets.balance, balance);
+    write(
+        widgets.trade_caption,
+        if selling { "Sell" } else { "Buy" }.into(),
+    );
 }
 fn clear_focus(panel: Entity, focus: &mut InputFocus, ancestry: &Query<&ChildOf>) {
     let mut current = focus.get();

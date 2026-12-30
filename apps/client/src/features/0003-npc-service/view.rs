@@ -15,16 +15,13 @@ impl PlayView {
 }
 #[cfg(bevy_shell)]
 impl PlayLink {
-    /// The NPC lines that arrived after the first `seen` ones, and how many arrived in all.
-    pub(crate) fn npc_replies_after(&self, seen: u64) -> (u64, Vec<String>) {
+    /// The lines of both sides that came after the first `seen` ones, and how many came in all.
+    pub(crate) fn npc_talk_after(&self, seen: u64) -> (u64, Vec<oteryn_client_ui::chat::NpcEntry>) {
         let mailbox = lock(&self.mailbox);
-        let (serial, lines) = mailbox.chat.console.npc_replies();
-        let new = usize::try_from(serial.saturating_sub(seen)).unwrap_or(usize::MAX);
-        let kept = lines[lines.len().saturating_sub(new)..].to_vec();
-        (serial, kept)
-    }
-    pub(crate) fn own_actor(&self) -> Option<[u8; 16]> {
-        lock(&self.mailbox).own_actor_identity
+        let console = &mailbox.chat.console;
+        let fresh = usize::try_from(console.npc_entries.wrapping_sub(seen)).unwrap_or(usize::MAX);
+        let old = console.npc_log.len().saturating_sub(fresh);
+        (console.npc_entries, console.npc_log[old..].to_vec())
     }
 }
 impl PlayLink {

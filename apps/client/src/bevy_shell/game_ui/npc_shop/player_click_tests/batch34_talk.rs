@@ -1,4 +1,4 @@
-//! The conversation as `npc_dialog.lua` shows it.
+//! The words of the conversation.
 use super::*;
 use bevy::text::{ComputedTextBlock, TextLayoutInfo};
 
@@ -19,7 +19,7 @@ fn read(app: &App) -> String {
 }
 
 /// The window pixel in the middle of a word of the conversation.
-fn word(app: &App, wanted: &str) -> Option<Vec2> {
+pub(super) fn word(app: &App, wanted: &str) -> Option<Vec2> {
     let world = app.world();
     let transcript = world.resource::<State>().widgets?.conversation.transcript;
     let (span, _) = spans(app).into_iter().find(|(_, text)| text == wanted)?;
@@ -51,7 +51,7 @@ fn the_conversation_names_both_sides_and_its_keywords_are_said_by_a_click() -> T
                 )
             })?;
             conversation(&client.outbox, 1, "Hello! Ask me about my {job}.")?;
-            // Plain talk has no window; the trade opens it with the conversation in it.
+            // The trade stands beside the talk.
             shop(&client.outbox, &[("Mace", MACE, NpcTradeSide::Buy, 20)])?;
             let mut previous = None;
             client.wait("the greeting laid out", |app| {
@@ -60,25 +60,21 @@ fn the_conversation_names_both_sides_and_its_keywords_are_said_by_a_click() -> T
             })?;
             let greeting = read(&client.app);
             assert!(
-                greeting.ends_with("talking to Norma\nNorma says: Hello! Ask me about my job."),
+                greeting.ends_with("Talking to Norma\nNorma says: Hello! Ask me about my job."),
                 "{greeting}"
             );
-            {
-                use crate::bevy_shell::game_ui::market::tests::window_sizes::{place, texts_fit};
-                let app = &mut client.app;
-                let keywords = place(app, "npc.keywords")?;
-                let input = place(app, "npc.input")?;
-                let words = place(app, "npc.words")?;
-                for (what, found, wanted) in [
-                    ("the buttons' height", keywords.height(), 35.),
-                    ("below the buttons", input.min.y - keywords.max.y, 5.),
-                    ("the line's height", input.height(), 16.),
-                    ("the chat mode", input.max.x - words.max.x, 66.),
-                ] {
-                    assert!((found - wanted).abs() <= 1., "{what}: {found}");
-                }
-                texts_fit(app, "npc.input")?;
+            let keywords = client.part("npc.keywords")?;
+            let input = client.part("npc.input")?;
+            let words = client.part("npc.words")?;
+            for (what, found, wanted) in [
+                ("the buttons' height", keywords.height(), 35.),
+                ("below the buttons", input.min.y - keywords.max.y, 6.),
+                ("the line's height", input.height(), 16.),
+                ("the chat mode", input.max.x - words.max.x, 66.),
+            ] {
+                assert!((found - wanted).abs() <= 1., "{what}: {found}");
             }
+            client.texts_fit("npc.input")?;
             client.drain();
             client.player_click_at(previous.ok_or("the keyword has no place")?)?;
             assert_eq!(said_to_npc(&mut client)?, "job");

@@ -97,13 +97,14 @@ pub(super) fn preferred_repair_target(mailbox: &Mailbox, selected: &str) -> Opti
 
 #[cfg(bevy_shell)]
 impl PlayLink {
-    /// The NPC window is for trade and for repairs; plain talk is in the NPCs tab.
+    /// The NPC window shows the talk from the first answer on, and the trade.
     pub(crate) fn npc_window_is_open(&self) -> bool {
         if self.npc_shop_is_open() {
             return true;
         }
         let mailbox = lock(&self.mailbox);
-        mailbox.properties.timed_item.selected && offered_repair(&mailbox).is_some()
+        let dialogue = &mailbox.dialogue;
+        !mailbox.npc_dialog_dismissed && dialogue.selected && !dialogue.lines.is_empty()
     }
 
     pub(crate) fn timed_item_repair_available(&self, target: EntityRef) -> bool {

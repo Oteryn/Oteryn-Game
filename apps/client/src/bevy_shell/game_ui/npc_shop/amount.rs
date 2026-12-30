@@ -22,14 +22,13 @@ pub(super) fn build(commands: &mut Commands, skin: &Skins, parent: Entity) -> Wi
             width: percent(100.),
             flex_shrink: 0.,
             align_items: AlignItems::Center,
-            column_gap: px(2.),
             ..default()
         })
         .id();
     let steps = [false, true].map(|up| {
         let button = commands
             .spawn((
-                source::button(skin.buttons.clone(), 20.),
+                source::button(skin.buttons.clone(), 12.),
                 Step(up),
                 crate::bevy_shell::local_art::controls::STEPS[usize::from(up)],
                 Name::new(if up {
@@ -41,6 +40,10 @@ pub(super) fn build(commands: &mut Commands, skin: &Skins, parent: Entity) -> Wi
             ))
             .observe(step)
             .id();
+        commands
+            .entity(button)
+            .entry::<Node>()
+            .and_modify(|mut node| node.height = px(12.));
         commands
             .entity(button)
             .entry::<bevy::a11y::AccessibilityNode>()
@@ -71,7 +74,7 @@ pub(super) fn build(commands: &mut Commands, skin: &Skins, parent: Entity) -> Wi
             source::frame(skin.inset.clone(), [1.; 4]),
             Node {
                 flex_grow: 1.,
-                height: px(16.),
+                height: px(12.),
                 ..default()
             },
         ))
@@ -201,6 +204,11 @@ pub(super) struct Projection<'w, 's> {
 }
 
 impl Projection<'_, '_> {
+    pub(super) fn show(&mut self, part: Entity, shows: bool) {
+        if let Ok(mut node) = self.nodes.get_mut(part) {
+            frame::show(&mut node, shows);
+        }
+    }
     pub(super) fn update(
         &mut self,
         commands: &mut Commands,

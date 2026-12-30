@@ -4,8 +4,11 @@ use bevy::input::keyboard::KeyboardInput;
 use oteryn_client_ui::npc_dialogue::DialoguePanel;
 use oteryn_session::EntityRef;
 mod history;
+mod menu;
 mod submission;
 mod widgets;
+#[cfg(test)]
+pub(super) use menu::Copied;
 pub(super) use widgets::{Widgets, build};
 #[derive(Component)]
 pub(super) struct Message(pub u64);
@@ -19,8 +22,6 @@ pub(super) struct Control {
 #[derive(Clone)]
 pub(super) enum Kind {
     ChatMode,
-    Send,
-    Trade,
     Repair,
     Keyword(String),
 }
@@ -29,11 +30,24 @@ pub(super) struct Ui {
     generation: Option<u64>,
     target: Option<EntityRef>,
     field: Option<Entity>,
-    keywords: Vec<String>,
+    /// The words of the row of pictures.
+    signs: Vec<&'static str>,
+    /// What the NPC of this conversation offers, from its keywords and its trade.
+    services: std::collections::BTreeSet<widgets::Service>,
     lines: Vec<String>,
     feedback: String,
     pending: Option<submission::Pending>,
     history: history::History,
+}
+impl Ui {
+    /// Why the last words were not said.
+    pub(super) fn feedback(&self) -> &str {
+        &self.feedback
+    }
+    #[cfg(test)]
+    pub(super) fn lines(&self) -> &[String] {
+        &self.lines
+    }
 }
 pub(super) fn install(app: &mut App) {
     app.add_message::<KeyboardInput>()
@@ -120,21 +134,18 @@ fn activate(
                 play.link.chat_console_mode();
             }
         }
-        Kind::Send => submission::request(&owner, &mut state, event.entity, widgets.message, actor),
         Kind::Repair => {
             if let Some(play) = &owner.play {
                 play.link.timed_item_open_repair(actor, &control.lines);
             }
         }
-        Kind::Trade | Kind::Keyword(_) => {
-            let text = match &control.kind {
-                Kind::Trade => "trade",
-                Kind::Keyword(word) if panel.keywords().contains(&word.as_str()) => word,
-                _ => return,
-            };
+        Kind::Keyword(word) => {
+            if !state.conversation.signs.contains(&word.as_str()) {
+                return;
+            }
             state.pending = None;
             state.conversation.pending = None;
-            if history::say(&owner, &mut state, actor, &control.lines, text)
+            if history::say(&owner, &mut state, actor, &control.lines, word)
                 && let Ok(mut editor) = fields.get_mut(widgets.message)
             {
                 set_text(&mut editor, "");
@@ -202,28 +213,21 @@ pub(super) fn project(
     };
     let dialogue = play.link.npc_dialogue_panel();
     let shop_visible = play.link.npc_shop_is_open();
-    for region in [root.trade, root.shop_controls] {
-        if let Ok(mut node) = nodes.get_mut(region) {
-            let display = if shop_visible {
-                Display::Flex
-            } else {
-                Display::None
-            };
-            if node.display != display {
-                node.display = display;
-            }
-        }
+    if let Ok(mut node) = nodes.get_mut(root.trade) {
+        frame::show(&mut node, shop_visible);
     }
     let widgets = root.conversation;
     use oteryn_client_ui::chat::ComposerMode;
     let mode = play.link.npc_chat_mode();
     let enabled = mode != ComposerMode::Off;
-    for e in [widgets.message, widgets.send] {
-        if enabled {
-            commands.entity(e).remove::<bevy::ui::InteractionDisabled>();
-        } else {
-            commands.entity(e).try_insert(bevy::ui::InteractionDisabled);
-        }
+    if enabled {
+        commands
+            .entity(widgets.message)
+            .remove::<bevy::ui::InteractionDisabled>();
+    } else {
+        commands
+            .entity(widgets.message)
+            .try_insert(bevy::ui::InteractionDisabled);
     }
     if !enabled && focus.get() == Some(widgets.message) {
         focus.clear();
@@ -243,28 +247,13 @@ pub(super) fn project(
     }
     let visible = dialogue.selected && dialogue.visible();
     if let Ok(mut node) = nodes.get_mut(widgets.controls) {
-        let display = if visible && dialogue.target.is_some() {
-            Display::Flex
-        } else {
-            Display::None
-        };
-        if node.display != display {
-            node.display = display;
-        }
+        frame::show(&mut node, visible && dialogue.target.is_some());
     }
     if let Ok(mut node) = nodes.get_mut(widgets.repair) {
-        let display = if visible
-            && dialogue
-                .target
-                .is_some_and(|target| play.link.timed_item_repair_available(target))
-        {
-            Display::Flex
-        } else {
-            Display::None
-        };
-        if node.display != display {
-            node.display = display;
-        }
+        let offered = dialogue
+            .target
+            .is_some_and(|target| play.link.timed_item_repair_available(target));
+        frame::show(&mut node, visible && offered);
     }
     let generation = owner.generation();
     let changed = state.conversation.generation != Some(generation)
@@ -293,8 +282,6 @@ pub(super) fn project(
     if context_changed {
         state.conversation.lines.clone_from(&dialogue.lines);
         for (entity, kind) in [
-            (widgets.send, Kind::Send),
-            (widgets.trade, Kind::Trade),
             (widgets.repair, Kind::Repair),
             (widgets.chat_mode, Kind::ChatMode),
         ] {
@@ -306,12 +293,17 @@ pub(super) fn project(
             });
         }
     }
-    let words: Vec<String> = if visible {
-        dialogue.keywords().into_iter().map(str::to_owned).collect()
+    let signs = if visible && dialogue.target.is_some() {
+        let services = &mut state.conversation.services;
+        services.extend(widgets::services(&dialogue.keywords()));
+        if shop_visible {
+            services.insert(widgets::Service::Trade);
+        }
+        widgets::signs(services)
     } else {
         Vec::new()
     };
-    if context_changed || words != state.conversation.keywords {
+    if context_changed || signs != state.conversation.signs {
         commands.entity(widgets.keywords).despawn_children();
         if let Some(actor) = dialogue.target {
             widgets::keywords(
@@ -320,11 +312,11 @@ pub(super) fn project(
                 widgets.keywords,
                 generation,
                 actor,
-                &words,
+                &signs,
                 &dialogue.lines,
             );
         }
-        state.conversation.keywords = words;
+        state.conversation.signs = signs;
     }
     if visible
         && state
@@ -343,9 +335,7 @@ pub(super) fn project(
                 .try_insert(bevy::ui::ScrollPosition(Vec2::new(0., 1_000_000.)));
         }
     }
-    let progress = if !state.conversation.feedback.is_empty() {
-        state.conversation.feedback.as_str()
-    } else if state.conversation.pending.is_some() {
+    let progress = if state.conversation.pending.is_some() {
         "Waiting for text input…"
     } else if dialogue.pending {
         "Waiting for NPC…"

@@ -10,7 +10,6 @@ use std::sync::{Arc, Mutex};
 type Fixture = (
     App,
     Entity,
-    Entity,
     tokio::sync::mpsc::UnboundedReceiver<PlayCommand>,
     crate::play::Outbox,
 );
@@ -55,7 +54,7 @@ fn editor_app() -> std::result::Result<Fixture, Box<dyn std::error::Error>> {
         .ok_or("message")?
         .queue_edit(bevy::text::TextEdit::Insert("hell".into()));
     app.update();
-    Ok((app, widgets.message, widgets.send, commands, outbox))
+    Ok((app, widgets.message, commands, outbox))
 }
 fn test_font(mut skins: ResMut<Skins>, mut fonts: ResMut<Assets<Font>>) {
     skins.font = fonts.add(Font::from_bytes(
@@ -68,12 +67,12 @@ fn test_font(mut skins: ResMut<Skins>, mut fonts: ResMut<Assets<Font>>) {
 }
 #[test]
 fn same_frame_typing_and_send_uses_completed_message_and_actual_actor() -> Result {
-    let (mut app, editor, send, mut commands, _) = editor_app()?;
+    let (mut app, editor, mut commands, _) = editor_app()?;
     app.world_mut()
         .get_mut::<EditableText>(editor)
         .ok_or("message")?
         .queue_edit(bevy::text::TextEdit::Insert("o".into()));
-    app.world_mut().trigger(Activate { entity: send });
+    enter(&mut app, editor);
     assert!(commands.try_recv().is_err());
     app.update();
     let PlayCommand::NpcTalk(intent) = commands.try_recv()? else {
@@ -94,11 +93,7 @@ fn same_frame_typing_and_send_uses_completed_message_and_actual_actor() -> Resul
 }
 #[test]
 fn pending_clipboard_enter_waits_then_sends_once_without_retargeting_actor() -> Result {
-    use bevy::input::{
-        ButtonState,
-        keyboard::{Key, KeyboardInput},
-    };
-    let (mut app, editor, _, mut commands, _) = editor_app()?;
+    let (mut app, editor, mut commands, _) = editor_app()?;
     app.world_mut()
         .get_mut::<EditableText>(editor)
         .ok_or("message")?
@@ -111,14 +106,7 @@ fn pending_clipboard_enter_waits_then_sends_once_without_retargeting_actor() -> 
         .pending_paste = Some(bevy::clipboard::ClipboardRead::Pending(Arc::clone(
         &clipboard,
     )));
-    app.world_mut().write_message(KeyboardInput {
-        key_code: KeyCode::Enter,
-        logical_key: Key::Enter,
-        state: ButtonState::Pressed,
-        text: None,
-        repeat: false,
-        window: Entity::PLACEHOLDER,
-    });
+    enter(&mut app, editor);
     app.update();
     assert!(commands.try_recv().is_err());
     *clipboard.lock().map_err(|_| "clipboard lock")? = Some(Ok("hello from clipboard".into()));
@@ -135,7 +123,7 @@ fn pending_clipboard_enter_waits_then_sends_once_without_retargeting_actor() -> 
 #[test]
 fn pending_message_cancels_on_actor_reply_generation_modal_or_close_changes() -> Result {
     for scope in 0..5 {
-        let (mut app, editor, send, mut commands, outbox) = editor_app()?;
+        let (mut app, editor, mut commands, outbox) = editor_app()?;
         let clipboard = Arc::new(Mutex::new(None));
         app.world_mut()
             .get_mut::<EditableText>(editor)
@@ -143,7 +131,7 @@ fn pending_message_cancels_on_actor_reply_generation_modal_or_close_changes() ->
             .pending_paste = Some(bevy::clipboard::ClipboardRead::Pending(Arc::clone(
             &clipboard,
         )));
-        app.world_mut().trigger(Activate { entity: send });
+        enter(&mut app, editor);
         app.update();
         assert!(commands.try_recv().is_err());
         match scope {
@@ -199,7 +187,7 @@ fn pending_message_cancels_on_actor_reply_generation_modal_or_close_changes() ->
 }
 #[test]
 fn old_keyword_button_cannot_answer_a_new_server_reply_or_higher_modal() -> Result {
-    let (mut app, _, _, mut commands, outbox) = editor_app()?;
+    let (mut app, _, mut commands, outbox) = editor_app()?;
     let keyword = app
         .world_mut()
         .query::<(Entity, &conversation::Control)>()
@@ -236,7 +224,7 @@ fn native_refusal_dialogue_reaches_the_transcript()
     use crate::bevy_shell::game_ui::refusal_tests::{Error, play, run, wait_for};
     run(|| {
         oteryn_client_runtime::ClientRuntime::new()?.block_on(async {
-            let (mut app, _, send, commands, outbox) =
+            let (mut app, editor, commands, outbox) =
                 editor_app().map_err(|error| error.to_string())?;
             let conversation =
                 npc_service::encode_npc_conversation(&npc_service::NpcConversation {
@@ -267,7 +255,7 @@ fn native_refusal_dialogue_reaches_the_transcript()
                 )],
             )
             .await?;
-            app.world_mut().trigger(Activate { entity: send });
+            enter(&mut app, editor);
             app.update();
             let owner = app.world().non_send::<HostOwner>();
             let link = &owner.play.as_ref().ok_or("play")?.link;

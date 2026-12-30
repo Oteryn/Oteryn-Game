@@ -1,5 +1,5 @@
 use super::*;
-use crate::bevy_shell::{game_ui::parts::HoverText, local_art::controls::Sign};
+use crate::bevy_shell::{local_art::controls::Sign, ui::window_layout::ContentMenu};
 use bevy::{
     input_focus::tab_navigation::TabIndex,
     text::TextCursorStyle,
@@ -12,57 +12,80 @@ pub(in crate::bevy_shell::game_ui::npc_shop) struct Widgets {
     pub message: Entity,
     pub controls: Entity,
     pub progress: Entity,
-    pub send: Entity,
-    pub trade: Entity,
     pub repair: Entity,
     pub chat_mode: Entity,
 }
 pub(in crate::bevy_shell::game_ui::npc_shop) fn build(
     commands: &mut Commands,
     skin: &Skins,
-    parent: Entity,
-    transcript_parent: Entity,
+    (panel, parent, transcript_parent): (Entity, Entity, Entity),
     generation: u64,
 ) -> Widgets {
     let transcript = commands
         .spawn(source::text("", source::font(skin.font.clone(), false)))
         .try_insert((
             Pickable::default(),
+            ContentMenu,
             TextLayout::default(),
             Node {
                 width: percent(100.),
+                // A short talk stands at the bottom of the list.
+                margin: UiRect::top(auto()),
+                flex_shrink: 0.,
                 ..default()
             },
         ))
         .observe(history::click)
+        .observe(menu::open)
         .id();
     commands.entity(transcript_parent).add_child(transcript);
     let controls = commands
         .spawn(Node {
             width: percent(100.),
             flex_direction: FlexDirection::Column,
-            row_gap: px(5.),
+            row_gap: px(6.),
+            flex_shrink: 0.,
             ..default()
         })
         .id();
     commands.entity(parent).add_child(controls);
-    // NpcDialog.qml's keywordButtonSize is32+3; actual words replace unavailable button images.
-    let keywords = commands
+    let row = commands
         .spawn((
             Name::new("npc.keywords"),
             ScrollArea,
             Node {
                 width: percent(100.),
                 height: px(35.),
-                margin: UiRect::top(px(2.)),
                 column_gap: px(5.),
                 overflow: Overflow::scroll_x(),
                 flex_shrink: 0.,
                 ..default()
             },
+            ChildOf(controls),
         ))
         .id();
-    commands.entity(controls).add_child(keywords);
+    let keywords = commands
+        .spawn((
+            Node {
+                column_gap: px(5.),
+                flex_shrink: 0.,
+                ..default()
+            },
+            ChildOf(row),
+        ))
+        .id();
+    let repair = word_button(
+        commands,
+        skin,
+        row,
+        Control {
+            generation,
+            target: None,
+            kind: Kind::Repair,
+            lines: Vec::new(),
+        },
+        "Repair…",
+    );
     // The words and the chat mode share one line at the bottom, as in the original.
     let input = commands
         .spawn((
@@ -112,52 +135,12 @@ pub(in crate::bevy_shell::game_ui::npc_shop) fn build(
         ))
         .id();
     commands.entity(frame).add_child(message);
-    let actions = commands
-        .spawn(Node {
-            column_gap: px(5.),
-            flex_shrink: 0.,
-            ..default()
-        })
-        .id();
-    commands.entity(controls).add_child(actions);
-    let send = button(
+    frame::hint(
         commands,
         skin,
-        actions,
-        Control {
-            generation,
-            target: None,
-            kind: Kind::Send,
-            lines: Vec::new(),
-        },
-        "Send",
-        70.,
-    );
-    let trade = button(
-        commands,
-        skin,
-        actions,
-        Control {
-            generation,
-            target: None,
-            kind: Kind::Trade,
-            lines: Vec::new(),
-        },
-        "Trade",
-        70.,
-    );
-    let repair = button(
-        commands,
-        skin,
-        actions,
-        Control {
-            generation,
-            target: None,
-            kind: Kind::Repair,
-            lines: Vec::new(),
-        },
-        "Repair…",
-        70.,
+        frame,
+        message,
+        context_caption("Type a message…", "Napisz wiadomość…"),
     );
     let chat_mode = button(
         commands,
@@ -176,10 +159,19 @@ pub(in crate::bevy_shell::game_ui::npc_shop) fn build(
         .entity(chat_mode)
         .entry::<Node>()
         .and_modify(|mut node| node.height = px(16.));
+    // Beside the name, where the window has nothing else.
     let progress = commands
         .spawn(source::text("", source::font(skin.font.clone(), false)))
+        .try_insert((
+            Node {
+                position_type: PositionType::Absolute,
+                left: px(180.),
+                top: px(3.),
+                ..default()
+            },
+            ChildOf(panel),
+        ))
         .id();
-    commands.entity(parent).add_child(progress);
     Widgets {
         transcript,
         keywords,
@@ -187,22 +179,62 @@ pub(in crate::bevy_shell::game_ui::npc_shop) fn build(
         controls,
         progress,
         chat_mode,
-        send,
-        trade,
         repair,
     }
 }
-/// The picture of a word every NPC understands. The strip's ten cells show, in this order, an anchor,
-/// three bags of goods, the balance, coins going in and out, yes, no and a waving hand.
+/// What an NPC offers beyond the talk, in the order of its pictures.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum Service {
+    Trade,
+    Potions,
+    Equipment,
+    Sail,
+    Bank,
+}
+pub(super) fn services(words: &[&str]) -> Vec<Service> {
+    words
+        .iter()
+        .filter_map(|word| {
+            let word = word.trim().to_ascii_lowercase();
+            Some(match word.as_str() {
+                "trade" => Service::Trade,
+                "potions" => Service::Potions,
+                "equipment" => Service::Equipment,
+                "sail" => Service::Sail,
+                "balance" => Service::Bank,
+                word if word.starts_with("deposit") || word.starts_with("withdraw") => {
+                    Service::Bank
+                }
+                _ => return None,
+            })
+        })
+        .collect()
+}
+/// The words of the row: those every NPC understands, then those of its services.
+pub(super) fn signs(services: &std::collections::BTreeSet<Service>) -> Vec<&'static str> {
+    let mut words = vec!["yes", "no", "bye"];
+    for service in services {
+        words.extend_from_slice(match service {
+            Service::Trade => &["trade"],
+            Service::Potions => &["potions"],
+            Service::Equipment => &["equipment"],
+            Service::Sail => &["sail"],
+            Service::Bank => &["withdraw", "deposit all", "balance"],
+        });
+    }
+    words
+}
+/// The picture of a word. The strip's ten cells show, in this order, an anchor, three bags of
+/// goods, the balance, coins going in and out, yes, no and a waving hand.
 fn sign(word: &str) -> Option<Sign> {
-    let cell = match word.trim().to_ascii_lowercase().as_str() {
+    let cell = match word {
         "sail" => 0,
         "trade" => 1,
         "potions" => 2,
         "equipment" => 3,
         "balance" => 4,
         "deposit all" => 5,
-        "withdraw all" => 6,
+        "withdraw" => 6,
         "yes" => 7,
         "no" => 8,
         "bye" => 9,
@@ -220,38 +252,43 @@ pub(super) fn keywords(
     parent: Entity,
     generation: u64,
     actor: EntityRef,
-    words: &[String],
+    words: &[&'static str],
     lines: &[String],
 ) {
     for word in words {
-        let entity = button(
-            commands,
-            skin,
-            parent,
-            Control {
-                generation,
-                target: Some(actor),
-                kind: Kind::Keyword(word.clone()),
-                lines: lines.to_vec(),
-            },
-            word,
-            100.,
-        );
-        commands.entity(entity).try_insert(Node {
-            width: px(100.),
-            height: px(35.),
-            flex_shrink: 0.,
-            overflow: Overflow::clip(),
-            align_items: AlignItems::Center,
-            justify_content: JustifyContent::Center,
-            ..default()
-        });
+        let control = Control {
+            generation,
+            target: Some(actor),
+            kind: Kind::Keyword((*word).to_owned()),
+            lines: lines.to_vec(),
+        };
+        let entity = word_button(commands, skin, parent, control, word);
         if let Some(sign) = sign(word) {
             commands
                 .entity(entity)
-                .try_insert((sign, HoverText(word.clone())));
+                .try_insert((sign, HoverText((*word).to_owned())));
         }
     }
+}
+/// A button of the row as wide as its word; a picture makes it a square.
+fn word_button(
+    commands: &mut Commands,
+    skin: &Skins,
+    parent: Entity,
+    control: Control,
+    word: &str,
+) -> Entity {
+    let entity = button(commands, skin, parent, control, word, 35.);
+    commands.entity(entity).try_insert(Node {
+        min_width: px(35.),
+        height: px(35.),
+        padding: UiRect::horizontal(px(5.)),
+        flex_shrink: 0.,
+        align_items: AlignItems::Center,
+        justify_content: JustifyContent::Center,
+        ..default()
+    });
+    entity
 }
 fn button(
     commands: &mut Commands,
@@ -292,14 +329,13 @@ mod tests {
                 identity: [9; 16],
                 generation: 2,
             };
-            let words = ["quest", "yes", "Bye"].map(str::to_owned);
             keywords(
                 &mut app.world_mut().commands(),
                 &skins,
                 row,
                 1,
                 actor,
-                &words,
+                &["quest", "yes", "bye"],
                 &[],
             );
             app.world_mut().flush();
@@ -323,10 +359,10 @@ mod tests {
                 if present {
                     (vec![Rect::new(x, 0., x + 32., 32.)], Some(px(35.)))
                 } else {
-                    (Vec::new(), Some(px(100.)))
+                    (Vec::new(), Some(auto()))
                 }
             };
-            let word = (Vec::new(), Some(px(100.)));
+            let word = (Vec::new(), Some(auto()));
             assert_eq!(seen, [word, cell(224.), cell(288.)]);
         }
         Ok(())

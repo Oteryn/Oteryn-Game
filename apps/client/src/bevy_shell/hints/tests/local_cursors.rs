@@ -103,7 +103,7 @@ fn a_missing_or_wrong_cursor_keeps_the_drawn_one() -> TestResult {
 }
 
 #[test]
-fn only_a_near_npc_of_the_left_click_scheme_offers_a_talk() -> TestResult {
+fn only_a_near_npc_offers_a_talk_where_a_left_click_greets_it() -> TestResult {
     let (link, _commands, _outbox) = play_channel();
     let own = oteryn_renderer::TileCoord::new(100, 100);
     let npc = |x| oteryn_session::WorldSpatialEntity {
@@ -127,9 +127,10 @@ fn only_a_near_npc_of_the_left_click_scheme_offers_a_talk() -> TestResult {
     };
     for (x, scheme, action) in [
         (102, MouseScheme::LeftSmart, Some(PointerAction::Talk)),
-        (102, MouseScheme::Regular, None),
+        (102, MouseScheme::Regular, Some(PointerAction::Talk)),
         (102, MouseScheme::Classic, None),
         (104, MouseScheme::LeftSmart, None),
+        (104, MouseScheme::Regular, None),
     ] {
         let view = PlayView::new(own, 0, &[])?.with_entities(vec![npc(x)])?;
         let tile = oteryn_renderer::TileCoord::new(x, 100);

@@ -27,6 +27,24 @@ pub(super) fn transcript_text(world: &World, transcript: Entity) -> String {
         .map(|span| span.0.as_str())
         .collect()
 }
+/// Presses Enter in the text field.
+pub(super) fn enter(app: &mut App, field: Entity) {
+    use bevy::input::{
+        ButtonState,
+        keyboard::{Key, KeyboardInput},
+    };
+    app.world_mut()
+        .resource_mut::<InputFocus>()
+        .set(field, bevy::input_focus::FocusCause::Navigated);
+    app.world_mut().write_message(KeyboardInput {
+        key_code: KeyCode::Enter,
+        logical_key: Key::Enter,
+        state: ButtonState::Pressed,
+        text: None,
+        repeat: false,
+        window: Entity::PLACEHOLDER,
+    });
+}
 #[test]
 fn normalized_npc_shortcut_reaches_current_floor_actor_and_respects_blocked_modal() -> Result {
     use oteryn_input_actions::{ButtonState, KeyCode, Modifier, Modifiers, NormalizedInputEvent};
@@ -90,7 +108,7 @@ fn normalized_npc_shortcut_reaches_current_floor_actor_and_respects_blocked_moda
     Ok(())
 }
 #[test]
-fn a_conversation_joins_the_npc_window_that_the_shop_opens() -> Result {
+fn the_trade_opens_in_the_window_of_the_conversation() -> Result {
     let (host, mut commands, outbox) = fixture()?;
     outbox.bevy_npc_dialogue_supported();
     host.play.as_ref().ok_or("play")?.link.npc_shop_close();
@@ -117,16 +135,6 @@ fn a_conversation_joins_the_npc_window_that_the_shop_opens() -> Result {
     super::super::super::modal::install(&mut app);
     install(&mut app);
     app.update();
-    assert_eq!(
-        app.world_mut()
-            .query_filtered::<Entity, With<Panel>>()
-            .iter(app.world())
-            .count(),
-        0,
-        "OTClient has no window for plain talk"
-    );
-    publish(&outbox, 8, 12);
-    app.update();
     let panel = app
         .world_mut()
         .query_filtered::<Entity, With<Panel>>()
@@ -137,12 +145,22 @@ fn a_conversation_joins_the_npc_window_that_the_shop_opens() -> Result {
             .get::<Node>(widgets.trade)
             .ok_or("trade region")?
             .display,
+        Display::None,
+        "plain talk shows no goods"
+    );
+    publish(&outbox, 8, 12);
+    app.update();
+    assert_eq!(
+        app.world()
+            .get::<Node>(widgets.trade)
+            .ok_or("trade region")?
+            .display,
         Display::Flex
     );
     // The keyword is shown without its braces, below the header of the conversation.
     let transcript = transcript_text(app.world(), widgets.conversation.transcript);
     let (header, words) = transcript.split_once('\n').ok_or("header")?;
-    assert!(header.ends_with("talking to NPC"), "{header}");
+    assert!(header.ends_with("Talking to NPC"), "{header}");
     assert_eq!(words, "NPC says: Welcome. Ask for trade.");
     let mode = app
         .world_mut()
@@ -182,9 +200,7 @@ fn a_conversation_joins_the_npc_window_that_the_shop_opens() -> Result {
     app.world_mut()
         .entity_mut(widgets.conversation.message)
         .insert(EditableText::new("hi"));
-    app.world_mut().trigger(Activate {
-        entity: widgets.conversation.send,
-    });
+    enter(&mut app, widgets.conversation.message);
     app.update();
     assert!(commands.try_recv().is_err());
     app.world_mut().trigger(Activate { entity: mode });

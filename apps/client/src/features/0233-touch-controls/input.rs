@@ -152,6 +152,8 @@ impl PlayView {
                     if self.loot_click(link, tile, false, None, scheme)
                         || scheme == crate::play::MouseScheme::LeftSmart
                             && self.direct_click(tile, link, scheme)
+                        || scheme == crate::play::MouseScheme::Regular
+                            && self.npc_click(tile, link)
                     {
                         return Ok(());
                     }
