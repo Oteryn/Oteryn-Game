@@ -663,6 +663,8 @@ fn task_scenario() -> TestResult {
             0
         );
         seed(&h, None, &[(quest::POINTS_STORAGE, 10)]).await?;
+        let copy = state(&h, &authority).await?;
+        assert_eq!(copy.xp_obligations().len(), 1);
         let promotion = committed(
             apply(
                 &h,
@@ -694,7 +696,7 @@ fn task_scenario() -> TestResult {
         // owner consumes the durable obligation, independent of the earlier response.
         let rebuilt = CharacterRevisionSequencer::new();
         let mut copy = state(&h, &authority).await?;
-        assert_eq!(copy.xp_obligations().len(), 1);
+        assert_eq!(copy.xp_obligations().len(), 2);
         assert!(
             !crate::durability::quest_state::request_pending_quest_experience(
                 &rebuilt,
@@ -711,7 +713,7 @@ fn task_scenario() -> TestResult {
         let (xp, receipts, pending): (i64, i64, i64) = sqlx::query_as(
             "SELECT total_experience,(SELECT count(*) FROM game_character_xp_receipts),(SELECT count(*) FROM game_character_quest_xp_obligations) FROM game_character_progression_state")
             .fetch_one(&h.pool).await?;
-        assert_eq!((xp, receipts, pending), (800, 1, 0));
+        assert_eq!((xp, receipts, pending), (800 + 5_000, 2, 0));
         let replay = h
             .root
             .reconcile_character_grizzly_transition(

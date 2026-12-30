@@ -1,0 +1,10 @@
+{
+  "sources": [
+    "https://tibia.fandom.com/wiki/Killing_in_the_Name_of..._Quest/Spoiler",
+    "https://github.com/zimbadev/crystalserver/blob/201189f8/data-global/npc/grizzly_adams.lua#L742-L768"
+  ],
+  "rewards": {
+    "0": { "achievement": "Huntsman", "experience": 5000 },
+    "7": { "achievement": "Elite Hunter" }
+  }
+}

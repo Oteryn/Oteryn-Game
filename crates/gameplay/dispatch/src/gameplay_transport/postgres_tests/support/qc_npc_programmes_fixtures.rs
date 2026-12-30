@@ -272,7 +272,14 @@ async fn exercise_conversation(
                 assert_eq!(quantity(h, input).await?, 0);
                 let minted = quantity(h, output).await?;
                 if word == "soul orb" {
-                    assert!(matches!(minted, 200 | 300 | 400));
+                    assert_eq!(minted, 6);
+                    let accepted = wire.next - 1;
+                    assert_eq!(
+                        wire.exchange(accepted, "yes", false).await?,
+                        Some((NpcIntentDisposition::Ok, vec![]))
+                    );
+                    assert_eq!(quantity(h, input).await?, 0);
+                    assert_eq!(quantity(h, output).await?, minted);
                 } else {
                     assert_eq!(minted, 1);
                 }

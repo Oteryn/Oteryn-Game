@@ -1,0 +1,16 @@
+[
+  {
+    "quest": "oteryn:quest.golden_outfits_quest",
+    "target": 31510,
+    "transitions": [
+      "oteryn:quest-reward/l10-golden-base",
+      "oteryn:quest-reward/questpc7-commission-golden-base-emperor_kruzak",
+      "oteryn:quest-reward/questpc7-commission-golden-base-queen_eloise",
+      "oteryn:quest-reward/questpc7-golden-base"
+    ],
+    "sources": [
+      "https://tibia.fandom.com/wiki/Golden_Outfits_Quest/Spoiler",
+      "https://github.com/zimbadev/crystalserver/blob/201189f8/data-global/npc/king_tibianus.lua"
+    ]
+  }
+]

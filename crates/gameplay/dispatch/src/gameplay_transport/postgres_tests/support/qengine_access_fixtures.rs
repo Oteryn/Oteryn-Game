@@ -728,6 +728,8 @@ async fn wardrobe(
         completes: false,
         required_receipts: vec![],
         experience: None,
+        exchange_all_stack_size: None,
+        experience_per_level: false,
         per_occurrence_mint: false,
         map_mark: None,
         npc_area: None,

@@ -22,6 +22,7 @@ mod clock_refresh;
 mod clock_refresh_tests;
 mod colours_peer;
 mod corpse;
+mod experience;
 mod inventory;
 mod published_markers;
 mod questpc7_registry_bounds;
@@ -758,6 +759,9 @@ pub struct RewardCallback {
     pub outfits: Vec<OutfitReward>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub exact_take: bool,
+    /// Exchange all carried units at the authored rate, splitting output into bounded stacks.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exchange_all_stack_size: Option<std::num::NonZeroU16>,
     pub achievement: Option<String>,
     /// Award the achievement when this hand-in completes the account-owned pair.
     #[serde(default, skip_serializing_if = "is_false")]
@@ -766,6 +770,8 @@ pub struct RewardCallback {
     pub achievement_progress: Vec<AchievementProgress>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub experience: Option<i64>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub experience_per_level: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub magic_effects: Vec<super::npc_magic::Cue>,
     pub reply: Vec<String>,
@@ -2265,6 +2271,18 @@ fn validate_document_with_capacity(
                     // The PostgreSQL occurrence receipt requires an item-only mint.
                     || c.achievement.is_some()
                     || !c.achievement_progress.is_empty()))
+            || (c.exchange_all_stack_size.is_some()
+                && (!c.exact_take
+                    || !matches!(&c.take[..], [input] if input.count == 1 && input.fluid_subtype.is_none())
+                    || !c.give.as_ref().is_some_and(|g| {
+                        g.count > 0
+                            && g.contents.is_empty()
+                            && g.additional.is_empty()
+                            && g.backpack_outputs.is_empty()
+                            && g.key_number.is_none()
+                            && g.text.is_none()
+                    })))
+            || (c.experience_per_level && c.experience.is_none())
             || c.experience
                 .is_some_and(|amount| !(1..=super::QUESTGATE0_RL_05).contains(&amount))
         {
@@ -2665,7 +2683,6 @@ fn validate_document_with_capacity(
                 .any(|key| key == &c.quest || !slug(key, FACTS.quest_prefix, b"._", 128))
             || (c.achievement_requires_full_outfit
                 && (c.achievement.is_none()
-                    || !c.addon_only
                     || c.outfit.as_ref().is_none_or(|reward| {
                         !matches!(reward.addons, 1 | 2)
                             || reward.sex.is_some()
@@ -2949,6 +2966,18 @@ fn value_plan(callback: &RewardCallback) -> Result<Vec<u8>, String> {
         callback.experience,
     ))
     .map_err(|e| e.to_string())?;
+    let legacy = if let Some(size) = callback.exchange_all_stack_size {
+        serde_json::to_vec(&("oteryn:quest-exchange-all-v1", legacy, size))
+            .map_err(|e| e.to_string())?
+    } else {
+        legacy
+    };
+    let legacy = if callback.experience_per_level {
+        serde_json::to_vec(&("oteryn:quest-experience-per-level-v1", legacy))
+            .map_err(|e| e.to_string())?
+    } else {
+        legacy
+    };
     let current =
         if callback.state_ops.is_empty() && callback.fee.is_none() && !callback.requires_premium {
             legacy

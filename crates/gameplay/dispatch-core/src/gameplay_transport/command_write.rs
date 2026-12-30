@@ -350,6 +350,7 @@ pub async fn stall_commit<F: std::future::Future>(
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct EventSources<'a> {
+    pub heading: &'a str,
     pub empty: &'a str,
     pub boards: [&'a str; 2],
     pub memorial: (u16, u16),

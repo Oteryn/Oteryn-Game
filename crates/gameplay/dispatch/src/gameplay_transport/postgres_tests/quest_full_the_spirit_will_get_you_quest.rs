@@ -64,6 +64,7 @@ async fn exercise(h: &Harness) -> TestResult {
         )?;
     let generation = controller.active().ok_or("active generation")?;
     let native = generation.native_gameplay().ok_or("native policies")?;
+    let (initial_xp, expected_xp) = super::l6_spirit_fixtures::initial_experience(h, native).await?;
     let world = super::l6_spirit_fixtures::world(native)?;
     let cells = world
         .movement_cells(activated.qualified_room().movement_cells())
@@ -233,6 +234,7 @@ async fn exercise(h: &Harness) -> TestResult {
             .any(|line| line.contains("Will you help me?")),
         "{request:?}"
     );
+    let experience = super::rottin_rewards_fixtures::experience;
     assert_eq!(stage(h, track).await?.unwrap_or(0), 0);
     let accepted = talk(&mut owner, &admitted, npc, 9002, "yes").await?;
     assert!(accepted.iter().any(|line| line.contains("pleaze hurry")));
@@ -250,6 +252,7 @@ async fn exercise(h: &Harness) -> TestResult {
     assert_eq!(stage(h, track).await?, Some(1));
 
     let sources = oteryn_gameplay_quests::quest::world_callbacks::load()?;
+    assert_eq!(experience(h).await?, initial_xp);
     let paper = finish.present[0]
         .item
         .strip_prefix("oteryn:item.tibia.i")
@@ -298,6 +301,7 @@ async fn exercise(h: &Harness) -> TestResult {
         "{confession:?}"
     );
     assert_eq!(stage(h, track).await?, Some(2));
+    assert_eq!(experience(h).await?, expected_xp);
     for (id, word, item) in [(9020, "cape", "old cape"), (9030, "hat", "sedge hat")] {
         talk(&mut owner, &admitted, npc, id, "bye").await?;
         talk(&mut owner, &admitted, npc, id + 1, "hi").await?;
@@ -318,6 +322,7 @@ async fn exercise(h: &Harness) -> TestResult {
     let receipts:i64=sqlx::query_scalar("SELECT count(*) FROM game_character_quest_receipts WHERE quest_key=$1 AND transition_key=$2")
                 .bind(&finish.quest).bind(&finish.key).fetch_one(&h.pool).await?;
     assert_eq!(receipts, 1);
+    assert_eq!(experience(h).await?, expected_xp);
     assert_eq!(carried(h, paper).await?, i64::from(finish.present[0].count));
     let grants: i64 =
         sqlx::query_scalar("SELECT count(*) FROM game_account_appearance_unlock_receipts")

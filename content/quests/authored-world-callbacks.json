@@ -6079,6 +6079,7 @@
       "premium_required": false,
       "completes": true,
       "effects": {
+        "belt_fallback": true,
         "item_reward": {
           "item": "oteryn:item.tibia.i2920",
           "count": 1,

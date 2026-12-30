@@ -10,18 +10,15 @@
       "msg_contains": true,
       "topic": 0,
       "any_topic": true,
-      "next_topic": 7,
+      "next_topic": 0,
       "storage": [],
-      "requires": [
-        {
-          "track": "oteryn:quest-progress/stampor/received",
-          "minimum": 1,
-          "maximum": 1
-        }
-      ],
       "reply": [
         "You already have stampor mount."
-      ]
+      ],
+      "account_mount": {
+        "key": "oteryn:content.mount.stampor_mount",
+        "owned": true
+      }
     },
     {
       "npc": "oteryn:npc.chondur",

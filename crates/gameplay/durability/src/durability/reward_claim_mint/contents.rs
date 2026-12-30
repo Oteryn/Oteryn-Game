@@ -7,6 +7,8 @@ use super::super::item_transfer::{ItemWeightLookup, read_derived_transfer_capaci
 use super::*;
 use serde_json::{Value, json};
 
+mod capacity;
+
 pub(super) fn weight_pin_matches(
     request: &RewardClaimMintRequest,
     weights: &dyn ItemWeightLookup,
@@ -251,7 +253,7 @@ pub(super) async fn check_capacity(
         Err(LoopError::Database(error)) => return Err(error.into()),
     };
     let total = carried
-        .checked_add(incoming)
+        .checked_add(capacity::required(&request.claim.production_key, incoming)?)
         .ok_or(DurabilityError::InvalidStoredState)?;
     if total > read_derived_transfer_capacity_centi_oz(tx, character, weights).await? {
         return Ok(Err(RewardClaimMintError::Refused(

@@ -12,16 +12,13 @@
       "any_topic": true,
       "next_topic": 7,
       "storage": [],
-      "requires": [
-        {
-          "track": "oteryn:quest-progress/stampor/received",
-          "minimum": -1,
-          "maximum": 0
-        }
-      ],
       "reply": [
         "You did bring all the items I requested, child. Good. Shall I travel to the spirit realm and try finding a stampor companion for you?"
-      ]
+      ],
+      "account_mount": {
+        "key": "oteryn:content.mount.stampor_mount",
+        "owned": false
+      }
     }
   ]
 }
