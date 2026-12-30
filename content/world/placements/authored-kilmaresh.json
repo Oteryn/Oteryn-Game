@@ -4,7 +4,7 @@
   "quest": {
     "key": "oteryn:quest.kilmaresh_quest",
     "path": "content/quests/definitions/quests-00100-00199.json",
-    "sha256": "8b3c469bf9215068c9ad82e8b67ae213117b0cec1e0b0bd823701f02092b7055"
+    "sha256": "dfff733ef1cfcfcfb8c4c17c9459aef402c7766fbb34c6b869b874fe080b67da"
   },
   "sources": [
     "https://www.tibiawiki.com.br/wiki/Kilmaresh_Quest",
