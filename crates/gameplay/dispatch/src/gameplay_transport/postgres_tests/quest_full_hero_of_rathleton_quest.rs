@@ -88,6 +88,22 @@ async fn opening(
         .await?;
         Ok::<std::collections::BTreeMap<_, _>, sqlx::Error>(tracks.into_iter().collect())
     };
+    use super::full_world_support::journey_quest_line;
+    use oteryn_gameplay_quests::quest::{
+        loader::load_embedded_quest_state, log::loader::load_embedded_quest_log,
+    };
+    let lowered = load_embedded_quest_state("content-1").map_err(debug)?;
+    let journal = load_embedded_quest_log(&lowered)?.content;
+    owner.quest_log_content = Some(
+        crate::gameplay_transport::quest_log::QuestLogLines::new(journal)
+            .ok_or("journal bounds")?,
+    );
+    assert!(
+        journey_quest_line(owner, player, &access.quest)
+            .await?
+            .1
+            .is_none()
+    );
     let before = state().await?;
     assert!(
         unique_eligible([access], &before, None).is_none(),
@@ -120,6 +136,10 @@ async fn opening(
             "Pipe opens the quest door without the alternate investigation"
         );
     }
+    let (_, line) = journey_quest_line(owner, player, &access.quest).await?;
+    let line = line.ok_or("Pipe must start the journal")?;
+    assert!(!line.completed);
+    assert_eq!(line.missions[0].text, "A voice in the darkness");
     talk(owner, player, pipe, 11, "bye").await?;
     for (i, (npc, hint)) in [
         (second, "Defeating that beast"),
@@ -139,5 +159,9 @@ async fn opening(
         assert_eq!(talk(owner, player, npc, command, "hi").await?, greeting);
         talk(owner, player, npc, command + 2, "bye").await?;
     }
+    assert_eq!(
+        journey_quest_line(owner, player, &access.quest).await?.1,
+        Some(line)
+    );
     Ok(())
 }
