@@ -383,7 +383,8 @@
       "failure_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/dreamers_challenge_quest/movement_tower.lua:1-29",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:4441-4444"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:4441-4444",
+        "https://tibia.fandom.com/wiki/Dreamer%27s_Challenge_Quest/Spoiler#Rank_Title_and_Reward_for_each_mission"
       ],
       "requires_world_admission": true,
       "item_on_target": {
@@ -442,7 +443,8 @@
       "failure_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/dreamers_challenge_quest/movement_tower.lua:1-29",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:4445-4448"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:4445-4448",
+        "https://tibia.fandom.com/wiki/Dreamer%27s_Challenge_Quest/Spoiler#Rank_Title_and_Reward_for_each_mission"
       ],
       "requires_world_admission": true,
       "item_on_target": {
@@ -501,7 +503,8 @@
       "failure_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/dreamers_challenge_quest/movement_tower.lua:1-29",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:4449-4452"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:4449-4452",
+        "https://tibia.fandom.com/wiki/Dreamer%27s_Challenge_Quest/Spoiler#Rank_Title_and_Reward_for_each_mission"
       ],
       "requires_world_admission": true,
       "item_on_target": {
@@ -560,7 +563,8 @@
       "failure_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/dreamers_challenge_quest/movement_tower.lua:1-29",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:4453-4456"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:4453-4456",
+        "https://tibia.fandom.com/wiki/Dreamer%27s_Challenge_Quest/Spoiler#Rank_Title_and_Reward_for_each_mission"
       ],
       "requires_world_admission": true,
       "item_on_target": {
@@ -619,7 +623,8 @@
       "failure_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/dreamers_challenge_quest/movement_tower.lua:1-29",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:4457-4460"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:4457-4460",
+        "https://tibia.fandom.com/wiki/Dreamer%27s_Challenge_Quest/Spoiler#Rank_Title_and_Reward_for_each_mission"
       ],
       "requires_world_admission": true,
       "item_on_target": {
@@ -678,7 +683,8 @@
       "failure_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/dreamers_challenge_quest/movement_tower.lua:1-29",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:4461-4464"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:4461-4464",
+        "https://tibia.fandom.com/wiki/Dreamer%27s_Challenge_Quest/Spoiler#Rank_Title_and_Reward_for_each_mission"
       ],
       "requires_world_admission": true,
       "item_on_target": {
@@ -737,7 +743,8 @@
       "failure_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/dreamers_challenge_quest/movement_tower.lua:8-29",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm",
+        "https://tibia.fandom.com/wiki/Dreamer%27s_Challenge_Quest/Spoiler#Rank_Title_and_Reward_for_each_mission"
       ],
       "requires_world_admission": true,
       "item_on_target": {
@@ -796,7 +803,8 @@
       "failure_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/dreamers_challenge_quest/movement_tower.lua:8-29",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm",
+        "https://tibia.fandom.com/wiki/Dreamer%27s_Challenge_Quest/Spoiler#Rank_Title_and_Reward_for_each_mission"
       ],
       "requires_world_admission": true,
       "item_on_target": {
@@ -855,7 +863,8 @@
       "failure_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/dreamers_challenge_quest/movement_tower.lua:8-29",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm",
+        "https://tibia.fandom.com/wiki/Dreamer%27s_Challenge_Quest/Spoiler#Rank_Title_and_Reward_for_each_mission"
       ],
       "requires_world_admission": true,
       "item_on_target": {
