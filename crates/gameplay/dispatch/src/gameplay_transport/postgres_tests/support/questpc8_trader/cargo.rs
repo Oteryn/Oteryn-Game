@@ -134,7 +134,7 @@ pub(super) async fn invalidate(
     mail(owner, a, h).await?;
     for count in 1..=2 {
         if count == 2 {
-            prepare_item(owner, a, 25718, 1, 222).await?;
+            supply_scroll(h).await?;
             let actor = a.runtime_actor.ok_or("actor")?;
             let fence = owner
                 .current_quest_fence(a.game_session_id)
@@ -175,5 +175,36 @@ pub(super) async fn invalidate(
         let mut next = a.continuity.next_command_id;
         say(owner, a, miraia, &mut next, &["scarab cheese", "yes"]).await?;
     }
+    Ok(())
+}
+
+// Scrolls come from daily delivery, outside the quest mint catalogue.
+// Use the external-item fixture from temple_scroll with the existing backpack.
+async fn supply_scroll(h: &Harness) -> TestResult {
+    use crate::durability::item_use::temple_scroll::{
+        TEMPLE_SCROLL_KEY, TEMPLE_SCROLL_LIFETIME_MS,
+    };
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    let item = crate::durability::item_fee_burn::test_support::item(
+        171,
+        TEMPLE_SCROLL_KEY,
+        "definition-r1",
+        1,
+    );
+    sqlx::raw_sql(sqlx::AssertSqlSafe(item))
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("INSERT INTO game_item_container_entries(character_id,parent_item_instance_id,item_instance_id,world_id,placement_ordinal,placed_transaction_id)
+        SELECT s.character_id,s.item_instance_id,encode($2,'hex')::uuid,s.world_id,
+            1+coalesce((SELECT max(e.placement_ordinal) FROM game_item_container_entries e WHERE e.parent_item_instance_id=s.item_instance_id),0),
+            encode($3,'hex')::uuid FROM game_item_container_slots s WHERE s.character_id=encode($1,'hex')::uuid")
+        .bind(id(41).as_slice()).bind(id(171).as_slice()).bind(id(249).as_slice()).execute(&mut *tx).await?;
+    sqlx::query("INSERT INTO game_spell_item_temporal_schedules(item_instance_id,source_transaction_id,source_ordinal,duration_millis,expires_at_unix_ms,definition_family,definition_production_key,definition_revision,content_digest)
+        VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,$3,floor(extract(epoch FROM clock_timestamp())*1000)::bigint+$3,'Item',$4,'definition-r1',sha256(convert_to($4||'|definition-r1','UTF8')))")
+        .bind(id(171).as_slice()).bind(id(176).as_slice()).bind(TEMPLE_SCROLL_LIFETIME_MS).bind(TEMPLE_SCROLL_KEY).execute(&mut *tx).await?;
+    tx.commit().await?;
     Ok(())
 }
