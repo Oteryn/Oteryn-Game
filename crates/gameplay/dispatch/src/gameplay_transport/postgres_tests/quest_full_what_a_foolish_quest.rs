@@ -1,4 +1,4 @@
-//! Bozo through the Jester Staff reward. One Premium character, real quest state. Travel, NPC staging, combat targets,
+//! Bozo through collecting Quara ink. One Premium character, real quest state. Travel, NPC staging, combat targets,
 //! purchased tools, cloth, wine, flour, cash and sewing materials are fixture inputs.
 use super::fixture::{Harness, debug, id, run};
 use super::quest_world_callbacks_fixtures::{input_item, local, wire};
@@ -787,6 +787,31 @@ async fn exercise(
     verify!(25,895=>1);
     super::grizzly_npc_fixtures::wire::talk(owner, a, bozo, &[(report, "yes")]).await?;
     verify!(25,895=>1);
+    // Mission nine opens at level 40. Award experience, never quest progress.
+    super::qengine_outfit_stories_fixtures::earn_level(owner, a, owner.character, 40).await?;
+    mission!(26);
+    verify!(26,135=>1);
+    let stalker = "oteryn:creature.stalker";
+    move_to!(SLIME);
+    super::questpc7_goblin_fixtures::stalker_death(owner, a, stalker, SLIME, 730).await?;
+    let blood = corpse(h, stalker).await?;
+    selected_pair(h, owner, a, 135, blood, 731).await?;
+    verify!(26,125=>1,135=>0);
+    mission!(27, "yes");
+    verify!(27,125=>0,135=>1);
+    move_to!(SLIME);
+    let flask = instance(h, 135).await?;
+    pair_use(owner, a, flask, blood, 732, UseDisposition::Rejected).await?;
+    verify!(27,135=>1,126=>0);
+    let scout = "oteryn:creature.quara_constrictor_scout";
+    super::questpc7_goblin_fixtures::stalker_death(owner, a, scout, SLIME, 733).await?;
+    let body = corpse(h, scout).await?;
+    pair_use(owner, a, flask, body, 734, UseDisposition::Committed).await?;
+    verify!(27,135=>0,126=>1);
+    pair_use(owner, a, flask, body, 734, UseDisposition::Committed).await?;
+    verify!(27,135=>0,126=>1);
+    mission!(28, "yes");
+    verify!(28,126=>0);
     journal(owner, a).await?;
 
     Ok(())
@@ -907,6 +932,22 @@ async fn selected_pair(
     command: u64,
 ) -> TestResult {
     let tool = instance(h, source).await?;
+    pair_use(owner, a, tool, target, command, UseDisposition::Committed).await
+}
+
+async fn corpse(h: &Harness, race: &str) -> TestResult<[u8; 16]> {
+    let bytes:Vec<u8>=sqlx::query_scalar("SELECT uuid_send(item_instance_id) FROM game_corpse_source_races JOIN game_item_ground_locations USING(item_instance_id) WHERE race_key=$1 LIMIT 1").bind(race).fetch_one(&h.pool).await?;
+    bytes.try_into().map_err(|_| "corpse identity".into())
+}
+
+async fn pair_use(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    a: &AdmittedSession,
+    tool: [u8; 16],
+    target: [u8; 16],
+    command: u64,
+    expected: UseDisposition,
+) -> TestResult {
     let outcome = owner
         .use_quest_tool(
             a.runtime_actor.ok_or("actor")?,
@@ -926,7 +967,7 @@ async fn selected_pair(
         .await
         .map_err(|()| "tool USE")?
         .ok_or("tool dispatch")?;
-    assert_eq!(outcome.disposition, UseDisposition::Committed);
+    assert_eq!(outcome.disposition, expected, "pair use {command}");
     Ok(())
 }
 
