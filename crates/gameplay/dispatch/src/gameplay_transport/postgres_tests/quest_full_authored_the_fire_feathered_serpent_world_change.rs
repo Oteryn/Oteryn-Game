@@ -230,15 +230,54 @@ async fn play(h: &Harness) -> TestResult {
         }
         Ok(())
     };
+    let dialogue: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../../content/npcs/fire-feathered.json"
+    ))?;
+    let [actor, guide] = install_positions(
+        &owner,
+        &admitted,
+        [
+            dialogue["npc"].as_str().ok_or("Guardian")?,
+            "oteryn:npc.guide_jonathan",
+        ],
+        [npc, Position { x: x + 1, ..npc }],
+    )
+    .await?;
+    let question = "Sea Serpent";
+    let asleep = "The Fire-Feathered Serpent is fast asleep.";
+    super::classic_quests_fixtures::talk_expecting(
+        &mut owner,
+        &admitted,
+        guide,
+        90,
+        question,
+        oteryn_protocol_oteryn::npc_service::NpcIntentDisposition::NoConversation,
+    )
+    .await?;
+    talk(&mut owner, &admitted, guide, 91, "hi").await?;
+    assert_eq!(
+        talk(&mut owner, &admitted, guide, 92, question).await?,
+        [asleep]
+    );
     hunt(1..middle, 1, 0).await?;
     assert_eq!(state().await?["stage"], 1);
     hunt(middle..middle + 1, 1, 0).await?;
     assert_eq!(state().await?["stage"], 2);
+    assert_eq!(
+        talk(&mut owner, &admitted, guide, 93, question).await?,
+        ["The Fire-Feathered Serpent dreams and the earth is bleeding lava."]
+    );
     hunt(middle + 1..awake, 2, 0).await?;
     assert_eq!(state().await?["stage"], 2);
     hunt(awake..awake + 1, 2, 0).await?;
     assert_eq!(state().await?["stage"], 3);
     assert_eq!(state().await?["condition"], false);
+    assert_eq!(
+        talk(&mut owner, &admitted, guide, 94, question).await?,
+        [
+            "The Fire-Feathered Serpent is awake. Renegade Quara control the sunken regions of Oramond."
+        ]
+    );
     for c in &orbs {
         assert!(
             owner
@@ -252,16 +291,6 @@ async fn play(h: &Harness) -> TestResult {
         );
     }
 
-    let dialogue: serde_json::Value = serde_json::from_str(include_str!(
-        "../../../../../../content/npcs/fire-feathered.json"
-    ))?;
-    let [actor] = install_positions(
-        &owner,
-        &admitted,
-        [dialogue["npc"].as_str().ok_or("Guardian")?],
-        [npc],
-    )
-    .await?;
     let topic = dialogue["help"][0].as_str().ok_or("orb topic")?;
     let instructions = dialogue["instructions"].as_str().ok_or("instructions")?;
     let read = || {
@@ -372,6 +401,11 @@ async fn play(h: &Harness) -> TestResult {
     assert_eq!(pending["stage"], 3);
     assert_eq!(pending["counts"][1], reset - 1);
     hunt(awake + reset..awake + reset + 1, 3, 1).await?;
+    talk(&mut owner, &admitted, guide, 106, "hi").await?;
+    assert_eq!(
+        talk(&mut owner, &admitted, guide, 107, question).await?,
+        [asleep]
+    );
     let sleeping = state().await?;
     assert_eq!(sleeping["stage"], 1);
     assert_eq!(sleeping["condition"], false);
