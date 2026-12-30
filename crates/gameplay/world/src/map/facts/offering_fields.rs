@@ -16,7 +16,8 @@ impl BundleFacts {
     ) -> Option<OfferingFields<'_>> {
         let mut facts = self.movement_item_facts(appearance)?;
         if facts.pickupable
-            || !crate::content::npc_catalogue::walk_terrain::damaging_field(u32::from(appearance))
+            || crate::content::npc_catalogue::walk_terrain::damaging_field(u32::from(appearance))
+                != Some(true)
         {
             return None;
         }
