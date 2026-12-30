@@ -527,6 +527,7 @@ impl<H: CombatHost> CombatOwner<'_, '_, '_, '_, H> {
                         &tick.provenance,
                     )
                     || oteryn_gameplay_dispatch_core::gameplay_transport::quest_tool_use::corpse_transform::is_corpse_damage(&tick.provenance)
+                    || oteryn_gameplay_dispatch_core::gameplay_transport::actor_spell::npc_hazard::is_greeting_damage(&tick.provenance)
                     || oteryn_gameplay_dispatch_core::gameplay_transport::encounter_phases::ward_waves::is_curse(&tick.provenance))
             {
                 next = stage_hit(&next, amount)

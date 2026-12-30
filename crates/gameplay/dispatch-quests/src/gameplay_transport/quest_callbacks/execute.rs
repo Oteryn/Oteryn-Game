@@ -2984,6 +2984,16 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                     context = context.with_phosphorus(selection.clone());
                 }
             }
+            if callback.effects.floor_reward_at_actor {
+                let Some(position) = native(expected.position()) else {
+                    return refused();
+                };
+                context = context.with_floor_reward_position(Position {
+                    x: position.x,
+                    y: position.y,
+                    floor: position.floor,
+                });
+            }
             if callback
                 .effects
                 .scene
@@ -3855,6 +3865,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             let personal_use_preserves_object = (shared_until_save
                 || skinning.is_some()
                 || callback.has_item_reward()
+                || callback.effects.floor_reward_at_actor
                 || callback.effects.transient_spawn.is_some()
                 || timira_personal_source
                 || EFFECTS.observations.contains(&callback.key.as_str())

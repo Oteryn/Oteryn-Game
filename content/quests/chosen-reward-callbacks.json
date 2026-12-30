@@ -1115,6 +1115,98 @@
       "weekday": "Thursday"
     },
     {
+      "key": "oteryn:quest-reward/chosen/trader/buy-sword-expensive",
+      "quest": "oteryn:quest.the_travelling_trader_quest",
+      "npc": "oteryn:npc.uzgod",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 78,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/chosen/travelling-trader/stage",
+          "minimum": 9,
+          "maximum": 9,
+          "set": 9,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/chosen/travelling-trader/sword-retry",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i7385",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Ah, that's how me like me customers. Ok, me do this... <pling pling> ... another fine swing of the hammer here and there... <ploing>... here you have it!"
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/The_Travelling_Trader_Quest/Spoiler",
+        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/uzgod.lua#L82-L141"
+      ],
+      "fee": {
+        "gold": 1000,
+        "include_bank": true
+      },
+      "requires_premium": true,
+      "per_occurrence_mint": true
+    },
+    {
+      "key": "oteryn:quest-reward/chosen/trader/buy-sword-cheap",
+      "quest": "oteryn:quest.the_travelling_trader_quest",
+      "npc": "oteryn:npc.uzgod",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 79,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/chosen/travelling-trader/stage",
+          "minimum": 9,
+          "maximum": 9,
+          "set": 9,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/chosen/travelling-trader/sword-retry",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i7385",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Ah, that's how me like me customers. Ok, me do this... <pling pling> ... another fine swing of the hammer here and there... <ploing>... here you have it!"
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/The_Travelling_Trader_Quest/Spoiler",
+        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/uzgod.lua#L82-L141"
+      ],
+      "fee": {
+        "gold": 300,
+        "include_bank": true
+      },
+      "requires_premium": true,
+      "per_occurrence_mint": true
+    },
+    {
       "key": "oteryn:quest-reward/chosen/trader/buy-sword",
       "quest": "oteryn:quest.the_travelling_trader_quest",
       "npc": "oteryn:npc.uzgod",
@@ -1129,6 +1221,13 @@
           "minimum": 9,
           "maximum": 9,
           "set": 10
+        },
+        {
+          "track": "oteryn:quest-progress/chosen/travelling-trader/sword-retry",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
         }
       ],
       "take": [
@@ -1156,6 +1255,50 @@
         "include_bank": true
       },
       "requires_premium": true
+    },
+    {
+      "key": "oteryn:quest-reward/chosen/trader/sword-retry",
+      "quest": "oteryn:quest.the_travelling_trader_quest",
+      "npc": "oteryn:npc.rashid",
+      "keywords": [
+        "sword"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/chosen/travelling-trader/stage",
+          "minimum": 9,
+          "maximum": 9,
+          "set": 9,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/chosen/travelling-trader/sword-retry",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 0
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i7385",
+          "count": 1
+        }
+      ],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Of course, it has to be cheap. Don't come back with anything more expensive than 400 gold. ...",
+        "And the quality must not suffer, of course!"
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/The_Travelling_Trader_Quest/Spoiler",
+        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/rashid.lua#L61-L227"
+      ],
+      "requires_premium": true,
+      "weekday": "Friday"
     },
     {
       "key": "oteryn:quest-reward/chosen/trader/sword",

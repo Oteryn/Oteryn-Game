@@ -30,6 +30,8 @@ pub struct QuestWorldToolContext {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(in crate::durability) timira_group: Option<([u8; 16], u64)>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) floor_reward_position: Option<super::Position>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub(in crate::durability) phosphorus: Option<super::phosphorus_world::PhosphorusSelection>,
 }
 
@@ -66,12 +68,18 @@ impl From<QuestWorldContext> for QuestWorldToolContext {
             selected_tool: None,
             survey: None,
             timira_group: None,
+            floor_reward_position: None,
             phosphorus: None,
             scene_inputs: Vec::new(),
         }
     }
 }
 impl QuestWorldToolContext {
+    pub fn with_floor_reward_position(mut self, position: super::Position) -> Self {
+        self.floor_reward_position = Some(position);
+        self
+    }
+
     pub fn with_survey(mut self, survey: SurveyUse) -> Self {
         self.survey = Some(survey);
         self
@@ -183,6 +191,7 @@ impl QuestWorldContext {
             world: self,
             paid_arrivals: Vec::new(),
             timira_group: None,
+            floor_reward_position: None,
             phosphorus: None,
             scene_inputs: Vec::new(),
             selected_tool: Some(SelectedQuestTool {
@@ -231,6 +240,7 @@ impl QuestWorldContext {
             world: self,
             paid_arrivals: Vec::new(),
             timira_group: None,
+            floor_reward_position: None,
             phosphorus: None,
             scene_inputs: Vec::new(),
             selected_tool: Some(SelectedQuestTool {
@@ -277,6 +287,7 @@ impl QuestWorldContext {
             world: self,
             paid_arrivals: Vec::new(),
             timira_group: None,
+            floor_reward_position: None,
             phosphorus: None,
             scene_inputs: Vec::new(),
             selected_tool: Some(SelectedQuestTool {

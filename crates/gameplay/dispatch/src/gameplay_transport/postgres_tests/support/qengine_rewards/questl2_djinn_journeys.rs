@@ -9,6 +9,9 @@ use oteryn_protocol_oteryn::npc_service::NpcTradeSide;
 
 use oteryn_protocol_oteryn::world_object::UseDisposition;
 
+#[path = "efreet_greeting.rs"]
+mod efreet_greeting;
+
 const ROOT: &str = "oteryn:quest-progress/quest/u7_4/djinn_war/";
 
 pub(super) async fn exercise(
@@ -216,6 +219,7 @@ pub(super) async fn exercise(
     assert_eq!(track(h, other, "start").await?, 0, "exclusive faction");
     assert_eq!(track(h, faction, "start").await?, 1);
     if efreet {
+        efreet_greeting::exercise(owner, admitted, npcs[0]).await?;
         act!(faction, "supplies", NpcIntentDisposition::Ok);
         act!(faction, "thief-report", NpcIntentDisposition::Ok);
         assert_eq!(quantity(h, 3035).await?, 6, "600 gold source payment");
@@ -233,6 +237,26 @@ pub(super) async fn exercise(
         )
         .await?;
         assert_eq!(quantity(h, 3233).await?, 1);
+        let tile = super::super::l6_paradox_native_fixtures::at(owner, admitted).await?;
+        assert_eq!(
+            super::super::m39_bone_journey_fixtures::carried(h, 3233).await?,
+            0,
+            "the tear appears under the player"
+        );
+        act!(faction, "tear-return", NpcIntentDisposition::Rejected);
+        super::super::l6_world_pickups_fixtures::pickup_at(
+            owner,
+            admitted,
+            tile,
+            "oteryn:item.tibia.i3233",
+            1,
+            false,
+        )
+        .await?;
+        assert_eq!(
+            super::super::m39_bone_journey_fixtures::carried(h, 3233).await?,
+            1
+        );
         act!(faction, "tear-return", NpcIntentDisposition::Ok);
         assert_eq!(quantity(h, 3233).await?, 0);
     } else {
