@@ -1502,8 +1502,7 @@ async fn consume_inputs(
             if callback.effects.offering_accepts_splash
                 && let Some(subtype) = callback.effects.offering_fluid_subtype
                 && let Some(digest) = context.map_revision.strip_prefix("sha256:")
-            {
-                if elemental_gate::consume_splash(
+                && elemental_gate::consume_splash(
                     tx,
                     world_id.as_bytes(),
                     channel_id.as_bytes(),
@@ -1512,9 +1511,8 @@ async fn consume_inputs(
                     subtype,
                 )
                 .await?
-                {
-                    continue;
-                }
+            {
+                continue;
             }
             return Ok(false);
         };

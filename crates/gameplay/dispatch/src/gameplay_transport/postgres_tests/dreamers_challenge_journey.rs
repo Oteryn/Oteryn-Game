@@ -313,7 +313,7 @@ async fn exercise_journey(h: &Harness, fail_exit_fence: bool, board_replay: bool
             .refresh_quest_session(journey.admitted.game_session_id, false)
             .await;
         journey.mission = 3;
-        return journey.board().await;
+        return Box::pin(journey.board()).await;
     }
 
     // Equipment from outside the quest. The essence supply stays on the floor until MOVE.
@@ -545,7 +545,7 @@ impl Journey<'_, '_, '_> {
             book,
             "Book of the Lost Heroes\nAskuro\nMantar\nIldoni\nMaxmof\nXemodo\nOxanti"
         );
-        self.board().await
+        Box::pin(self.board()).await
     }
 
     async fn board(&mut self) -> TestResult {

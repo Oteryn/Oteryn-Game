@@ -218,53 +218,57 @@ pub(super) async fn check(h: &Harness, expected: i64) -> TestResult {
 
 macro_rules! dream_room {
     ($player:ident,$h:expr) => {{
-        use super::dreamer_room_fixtures as room;
-        let h = $h;
-        $player.arrived(pos(32874, 32275, 14)).await?;
-        room::forms(&$player.owner, false, false)?;
-        room::supplies(h, &$player.owner, &$player.admitted).await?;
-        $player.drop_item(pos(32881, 32267, 14), 3052, 1).await?;
-        $player.walk(pos(32881, 32273, 14), 1).await?;
-        $player.drop_item(pos(32881, 32273, 14), 6299, 1).await?;
-        $player.use_item(pos(32873, 32263, 14), 2772, None).await?;
-        room::forms(&$player.owner, true, false)?;
-        $player.walk(pos(32878, 32270, 14), 1).await?;
-        room::pour(h, &$player.owner, &$player.admitted).await?;
-        room::forms(&$player.owner, true, false)?;
-        $player.walk(pos(32881, 32271, 14), 0).await?;
-        $player.tick(Duration::from_millis(450))?;
-        let (denied, _) = $player
-            .owner
-            .paced_step(
-                $player.admitted.runtime_actor.ok_or("actor")?,
-                $player.admitted.game_session_id,
-                StepDirection::North,
-            )
-            .await;
-        assert_ne!(
-            denied.disposition,
-            StepDisposition::Moved,
-            "no entry without fire"
-        );
-        room::check(h, 0).await?;
-        $player.walk(pos(32884, 32270, 14), 1).await?;
-        $player.tick(Duration::from_millis(450))?;
-        room::fire(h, &$player.owner, &$player.admitted).await?;
-        room::forms(&$player.owner, true, true)?;
-        $player.walk(pos(32881, 32271, 14), 0).await?;
-        $player.tick(Duration::from_millis(450))?;
-        let (entered, _) = $player
-            .owner
-            .paced_step(
-                $player.admitted.runtime_actor.ok_or("actor")?,
-                $player.admitted.game_session_id,
-                StepDirection::North,
-            )
-            .await;
-        assert_eq!(entered.disposition, StepDisposition::Moved);
-        $player.arrived(pos(32920, 32296, 13)).await?;
-        room::forms(&$player.owner, false, false)?;
-        room::check(h, 3).await?;
+        Box::pin(async {
+            use super::dreamer_room_fixtures as room;
+            let h = $h;
+            $player.arrived(pos(32874, 32275, 14)).await?;
+            room::forms(&$player.owner, false, false)?;
+            room::supplies(h, &$player.owner, &$player.admitted).await?;
+            $player.drop_item(pos(32881, 32267, 14), 3052, 1).await?;
+            $player.walk(pos(32881, 32273, 14), 1).await?;
+            $player.drop_item(pos(32881, 32273, 14), 6299, 1).await?;
+            $player.use_item(pos(32873, 32263, 14), 2772, None).await?;
+            room::forms(&$player.owner, true, false)?;
+            $player.walk(pos(32878, 32270, 14), 1).await?;
+            room::pour(h, &$player.owner, &$player.admitted).await?;
+            room::forms(&$player.owner, true, false)?;
+            $player.walk(pos(32881, 32271, 14), 0).await?;
+            $player.tick(Duration::from_millis(450))?;
+            let (denied, _) = $player
+                .owner
+                .paced_step(
+                    $player.admitted.runtime_actor.ok_or("actor")?,
+                    $player.admitted.game_session_id,
+                    StepDirection::North,
+                )
+                .await;
+            assert_ne!(
+                denied.disposition,
+                StepDisposition::Moved,
+                "no entry without fire"
+            );
+            room::check(h, 0).await?;
+            $player.walk(pos(32884, 32270, 14), 1).await?;
+            $player.tick(Duration::from_millis(450))?;
+            room::fire(h, &$player.owner, &$player.admitted).await?;
+            room::forms(&$player.owner, true, true)?;
+            $player.walk(pos(32881, 32271, 14), 0).await?;
+            $player.tick(Duration::from_millis(450))?;
+            let (entered, _) = $player
+                .owner
+                .paced_step(
+                    $player.admitted.runtime_actor.ok_or("actor")?,
+                    $player.admitted.game_session_id,
+                    StepDirection::North,
+                )
+                .await;
+            assert_eq!(entered.disposition, StepDisposition::Moved);
+            $player.arrived(pos(32920, 32296, 13)).await?;
+            room::forms(&$player.owner, false, false)?;
+            room::check(h, 3).await?;
+            super::TestResult::Ok(())
+        })
+        .await?;
     }};
 }
 pub(super) use dream_room;
