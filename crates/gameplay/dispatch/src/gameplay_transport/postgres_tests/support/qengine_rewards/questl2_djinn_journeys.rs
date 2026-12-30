@@ -9,6 +9,9 @@ use oteryn_protocol_oteryn::npc_service::NpcTradeSide;
 
 use oteryn_protocol_oteryn::world_object::UseDisposition;
 
+#[path = "efreet_greeting.rs"]
+mod efreet_greeting;
+
 const ROOT: &str = "oteryn:quest-progress/quest/u7_4/djinn_war/";
 
 pub(super) async fn exercise(
@@ -216,6 +219,7 @@ pub(super) async fn exercise(
     assert_eq!(track(h, other, "start").await?, 0, "exclusive faction");
     assert_eq!(track(h, faction, "start").await?, 1);
     if efreet {
+        efreet_greeting::exercise(owner, admitted, npcs[0]).await?;
         act!(faction, "supplies", NpcIntentDisposition::Ok);
         act!(faction, "thief-report", NpcIntentDisposition::Ok);
         assert_eq!(quantity(h, 3035).await?, 6, "600 gold source payment");
