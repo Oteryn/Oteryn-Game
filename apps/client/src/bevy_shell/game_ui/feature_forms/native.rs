@@ -14,6 +14,7 @@ use std::collections::BTreeMap;
 mod boss_difficulty;
 mod captions;
 mod cast;
+mod channels;
 mod cooldowns;
 mod effects;
 mod exiva;
@@ -80,6 +81,9 @@ pub(super) fn window(title: &str) -> Option<&'static Window> {
         ("Timed items", &items::TIMED),
         ("Cast settings", &cast::SETTINGS),
         ("Live cast chat", &cast::CHAT),
+        (tr!("Private channels"), &channels::PRIVATE),
+        (tr!("Public Channels"), &channels::PUBLIC),
+        (tr!("Party Chat"), &channels::PARTY),
     ]
     .into_iter()
     .find_map(|(known, window)| (known == title).then_some(window))

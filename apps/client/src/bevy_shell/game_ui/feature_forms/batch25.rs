@@ -28,6 +28,7 @@ mod batch32_rotation;
 mod batch34_status;
 mod boss_difficulty;
 mod boss_rewards;
+mod channels;
 mod cooldowns;
 mod effects;
 mod every_form;
