@@ -225,6 +225,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 return false;
             };
             if runtime.read_actor_position(actor) != Ok(expected)
+                || (action == Action::Tread && !vintage::clear_for_treading(&runtime))
                 || states.is_dead(actor)
                 || !states.spell_idle(&runtime, actor, session)
                 || !self.states.player_trades.physical_service(session)

@@ -1,5 +1,7 @@
 //! Annual Autumn Vintage bindings for the shared production owner.
 mod participation;
+mod pests;
+pub use pests::clear_for_treading;
 mod supplies;
 use super::production::{Action as ProductionAction, Phase, Production, Rules, Supply};
 use super::*;
@@ -56,6 +58,7 @@ struct Vintage {
     vat_x: [u16; 2],
     vat_y: [u16; 2],
     vat_appearances: Vec<u16>,
+    pest: &'static str,
     sugar: oteryn_gameplay_quests::quest::world_callbacks::ItemOnTarget,
     water: oteryn_gameplay_quests::quest::world_callbacks::ItemOnTarget,
     month: i32,

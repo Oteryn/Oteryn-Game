@@ -86,7 +86,15 @@ pub(super) async fn apply<H: NpcHost>(
     };
     let Order::Work(action) = order else {
         return match world_status().await {
-            Ok(Some(state)) => reply(status(state)),
+            Ok(Some(mut state)) => {
+                if state.batch.phase == Phase::Treading {
+                    let runtime = admission.runtime.lock().await;
+                    if !crate::durability::world_event::vintage::clear_for_treading(&runtime) {
+                        state.batch.phase = Phase::Interrupted(Supply::Pests);
+                    }
+                }
+                reply(status(state))
+            }
             Ok(None) => reply(LINES.vintage_closed.into()),
             Err(_) => rejected(),
         };

@@ -532,6 +532,50 @@ pub(super) async fn exercise(
         .await?,
         2
     );
+    // A live swarm blocks treading until the last individual is cleared.
+    let mut pests = Vec::new();
+    {
+        let mut runtime = owner.runtime.lock().await;
+        let species = "oteryn:creature.berrypest";
+        let hp = runtime
+            .companion_policy(species)
+            .map_err(debug)?
+            .maximum_health;
+        for x in [32578, 32579] {
+            let pest = runtime
+                .admit_encounter_actor(
+                    species,
+                    hp,
+                    crate::foundation::MovementLocalPosition {
+                        x,
+                        y: 31570,
+                        floor: 8,
+                    },
+                )
+                .map_err(debug)?;
+            runtime
+                .install_creature_policy(pest, species)
+                .map_err(debug)?;
+            pests.push(pest);
+        }
+    }
+    for direction in [StepDirection::South, StepDirection::North] {
+        let command = admitted.continuity.next_command_id;
+        step(owner, admitted, command, direction).await?;
+        assert_eq!(state().await?.0.batch.treads, 4);
+        owner
+            .runtime
+            .lock()
+            .await
+            .remove_encounter_actor(pests.pop().ok_or("missing pest")?)
+            .map_err(debug)?;
+        owner
+            .refresh_quest_session(admitted.game_session_id, false)
+            .await;
+    }
+    let command = admitted.continuity.next_command_id;
+    step(owner, admitted, command, StepDirection::South).await?;
+    assert_eq!(state().await?.0.batch.treads, 5);
     Ok(())
 }
 

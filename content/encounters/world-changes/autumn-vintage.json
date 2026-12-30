@@ -66,6 +66,7 @@
     31585
   ],
   "vat_appearances": [12257, 12258],
+  "pest": "oteryn:creature.berrypest",
   "sugar": {"item": "oteryn:item.tibia.i12275", "count": 1, "selected_instance": true},
   "water": {"item": "oteryn:item.tibia.i2873", "count": 1, "selected_instance": true, "reusable": true, "source_fluid_subtype": 1},
   "month": 10,
