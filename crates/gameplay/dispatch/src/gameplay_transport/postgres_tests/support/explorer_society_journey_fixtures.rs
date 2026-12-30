@@ -693,7 +693,7 @@ pub(super) async fn exercise(
         .premium_coordinator
         .take()
         .ok_or("Premium coordinator")?;
-    let result = conversation(owner, session, angus, &["hi", "join", "yes", "yes"]).await;
+    let result = conversation(owner, session, angus, &["hi", "join", "yes"]).await;
     owner.premium_coordinator = Some(premium);
     assert_eq!(result?, NpcIntentDisposition::Rejected);
     state(h, 0, None, &[]).await?;
@@ -816,10 +816,22 @@ pub(super) async fn exercise(
     tool_use(owner, session, 4872, Some(SECOND_ICE)).await?;
     state(h, 7, Some((ice, 7)), &[4837, 4872]).await?;
     relocate(owner, session, angus_side).await?;
+    // Wednesday is an independent quest prerequisite. The Explorer sample is earned above.
+    super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
+        h, owner, session, &[("oteryn:quest-progress/chosen/travelling-trader/stage".into(), 7)], 223,
+    ).await?;
+    owner.refresh_quest_session(session.game_session_id, false).await;
+    let ice_report = session.continuity.next_command_id + 1;
     assert_eq!(
         talk(owner, session, angus, "ice delivery").await?,
         NpcIntentDisposition::Ok
     );
+    let again = wire(owner, session, ice_report, 7, talk_payload(angus, "ice delivery")?).await?;
+    assert_eq!(decode_npc_intent_result(&again).map_err(debug)?, NpcIntentDisposition::Ok);
+    let awards: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM game_account_achievements WHERE achievement_key='oteryn:achievement/just_in_time'",
+    ).fetch_one(&h.pool).await?;
+    assert_eq!(awards, 1);
     state(h, 8, Some((ice, 8)), &[4872]).await?;
     assert_eq!(
         talk(owner, session, angus, "butterfly hunt").await?,

@@ -766,13 +766,22 @@
               "outfit": null,
               "achievement": null,
               "reply": [
-                "Your Folda ice sample is accepted."
+                "Just in time. Sadly not much ice is left over but it will do. Thank you again."
               ],
               "failure_reply": [
                 "If your sample melted, say \"ice sample melted\" to try again."
               ],
               "sources": [
-                "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/angus.lua"
+                "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/angus.lua",
+                "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler",
+                "https://tibia.fandom.com/wiki/Just_in_Time"
+              ],
+              "requires": [
+                {
+                  "track": "oteryn:quest-progress/chosen/travelling-trader/stage",
+                  "minimum": -1,
+                  "maximum": 6
+                }
               ]
             },
             "alternatives": [
@@ -815,13 +824,22 @@
                 "outfit": null,
                 "achievement": null,
                 "reply": [
-                  "Your Folda ice sample is accepted."
+                  "Just in time. Sadly not much ice is left over but it will do. Thank you again."
                 ],
                 "failure_reply": [
                   "If your sample melted, say \"ice sample melted\" to try again."
                 ],
                 "sources": [
-                  "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/mortimer.lua"
+                  "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/mortimer.lua",
+                  "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler",
+                  "https://tibia.fandom.com/wiki/Just_in_Time"
+                ],
+                "requires": [
+                  {
+                    "track": "oteryn:quest-progress/chosen/travelling-trader/stage",
+                    "minimum": -1,
+                    "maximum": 6
+                  }
                 ]
               },
               {
@@ -858,13 +876,22 @@
                 "outfit": null,
                 "achievement": null,
                 "reply": [
-                  "Try collecting another ice sample."
+                  "Just in time. Sadly not much ice is left over but it will do. Thank you again."
                 ],
                 "failure_reply": [
                   "If your sample melted, say \"ice sample melted\" to try again."
                 ],
                 "sources": [
-                  "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/angus.lua"
+                  "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/angus.lua",
+                  "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler",
+                  "https://tibia.fandom.com/wiki/Just_in_Time"
+                ],
+                "requires": [
+                  {
+                    "track": "oteryn:quest-progress/chosen/travelling-trader/stage",
+                    "minimum": -1,
+                    "maximum": 6
+                  }
                 ]
               },
               {
@@ -901,13 +928,240 @@
                 "outfit": null,
                 "achievement": null,
                 "reply": [
-                  "Try collecting another ice sample."
+                  "Just in time. Sadly not much ice is left over but it will do. Thank you again."
                 ],
                 "failure_reply": [
                   "If your sample melted, say \"ice sample melted\" to try again."
                 ],
                 "sources": [
-                  "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/mortimer.lua"
+                  "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/mortimer.lua",
+                  "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler",
+                  "https://tibia.fandom.com/wiki/Just_in_Time"
+                ],
+                "requires": [
+                  {
+                    "track": "oteryn:quest-progress/chosen/travelling-trader/stage",
+                    "minimum": -1,
+                    "maximum": 6
+                  }
+                ]
+              },
+              {
+                "key": "oteryn:quest-reward/explorer-society/return-ice-angus-just-in-time",
+                "quest": "oteryn:quest.the_explorer_society_quest",
+                "npc": "oteryn:npc.angus",
+                "keywords": [
+                  "ice delivery"
+                ],
+                "topic": 0,
+                "next_topic": 0,
+                "storage": [
+                  {
+                    "track": "oteryn:quest-progress/quest/u7_6/explorer_society/field_course",
+                    "minimum": 7,
+                    "maximum": 7,
+                    "set": 8
+                  },
+                  {
+                    "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_ice_delivery",
+                    "minimum": 7,
+                    "maximum": 7,
+                    "set": 8
+                  },
+                  {
+                    "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
+                    "minimum": 1,
+                    "maximum": 7,
+                    "set": 8
+                  }
+                ],
+                "take": [
+                  {
+                    "item": "oteryn:item.tibia.i4837",
+                    "count": 1
+                  }
+                ],
+                "give": null,
+                "outfit": null,
+                "achievement": "oteryn:achievement/just_in_time",
+                "reply": [
+                  "Just in time. Sadly not much ice is left over but it will do. Thank you again."
+                ],
+                "failure_reply": [
+                  "If your sample melted, say \"ice sample melted\" to try again."
+                ],
+                "sources": [
+                  "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/angus.lua",
+                  "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler",
+                  "https://tibia.fandom.com/wiki/Just_in_Time"
+                ],
+                "requires": [
+                  {
+                    "track": "oteryn:quest-progress/chosen/travelling-trader/stage",
+                    "minimum": 7,
+                    "maximum": 13
+                  }
+                ]
+              },
+              {
+                "key": "oteryn:quest-reward/explorer-society/return-ice-mortimer-just-in-time",
+                "quest": "oteryn:quest.the_explorer_society_quest",
+                "npc": "oteryn:npc.mortimer",
+                "keywords": [
+                  "ice delivery"
+                ],
+                "topic": 0,
+                "next_topic": 0,
+                "storage": [
+                  {
+                    "track": "oteryn:quest-progress/quest/u7_6/explorer_society/field_course",
+                    "minimum": 7,
+                    "maximum": 7,
+                    "set": 8
+                  },
+                  {
+                    "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_ice_delivery",
+                    "minimum": 7,
+                    "maximum": 7,
+                    "set": 8
+                  },
+                  {
+                    "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
+                    "minimum": 1,
+                    "maximum": 7,
+                    "set": 8
+                  }
+                ],
+                "take": [
+                  {
+                    "item": "oteryn:item.tibia.i4837",
+                    "count": 1
+                  }
+                ],
+                "give": null,
+                "outfit": null,
+                "achievement": "oteryn:achievement/just_in_time",
+                "reply": [
+                  "Just in time. Sadly not much ice is left over but it will do. Thank you again."
+                ],
+                "failure_reply": [
+                  "If your sample melted, say \"ice sample melted\" to try again."
+                ],
+                "sources": [
+                  "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/mortimer.lua",
+                  "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler",
+                  "https://tibia.fandom.com/wiki/Just_in_Time"
+                ],
+                "requires": [
+                  {
+                    "track": "oteryn:quest-progress/chosen/travelling-trader/stage",
+                    "minimum": 7,
+                    "maximum": 13
+                  }
+                ]
+              },
+              {
+                "key": "oteryn:quest-reward/explorer-society/retry-ice-angus-just-in-time",
+                "quest": "oteryn:quest.the_explorer_society_quest",
+                "npc": "oteryn:npc.angus",
+                "keywords": [
+                  "ice sample melted"
+                ],
+                "topic": 0,
+                "next_topic": 0,
+                "storage": [
+                  {
+                    "track": "oteryn:quest-progress/quest/u7_6/explorer_society/field_course",
+                    "minimum": 7,
+                    "maximum": 7,
+                    "set": 6
+                  },
+                  {
+                    "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_ice_delivery",
+                    "minimum": 7,
+                    "maximum": 7,
+                    "set": 6
+                  },
+                  {
+                    "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
+                    "minimum": 1,
+                    "maximum": 7,
+                    "set": 6
+                  }
+                ],
+                "take": [],
+                "give": null,
+                "outfit": null,
+                "achievement": "oteryn:achievement/just_in_time",
+                "reply": [
+                  "Just in time. Sadly not much ice is left over but it will do. Thank you again."
+                ],
+                "failure_reply": [
+                  "If your sample melted, say \"ice sample melted\" to try again."
+                ],
+                "sources": [
+                  "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/angus.lua",
+                  "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler",
+                  "https://tibia.fandom.com/wiki/Just_in_Time"
+                ],
+                "requires": [
+                  {
+                    "track": "oteryn:quest-progress/chosen/travelling-trader/stage",
+                    "minimum": 7,
+                    "maximum": 13
+                  }
+                ]
+              },
+              {
+                "key": "oteryn:quest-reward/explorer-society/retry-ice-mortimer-just-in-time",
+                "quest": "oteryn:quest.the_explorer_society_quest",
+                "npc": "oteryn:npc.mortimer",
+                "keywords": [
+                  "ice sample melted"
+                ],
+                "topic": 0,
+                "next_topic": 0,
+                "storage": [
+                  {
+                    "track": "oteryn:quest-progress/quest/u7_6/explorer_society/field_course",
+                    "minimum": 7,
+                    "maximum": 7,
+                    "set": 6
+                  },
+                  {
+                    "track": "oteryn:quest-progress/quest/u7_6/explorer_society/the_ice_delivery",
+                    "minimum": 7,
+                    "maximum": 7,
+                    "set": 6
+                  },
+                  {
+                    "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
+                    "minimum": 1,
+                    "maximum": 7,
+                    "set": 6
+                  }
+                ],
+                "take": [],
+                "give": null,
+                "outfit": null,
+                "achievement": "oteryn:achievement/just_in_time",
+                "reply": [
+                  "Just in time. Sadly not much ice is left over but it will do. Thank you again."
+                ],
+                "failure_reply": [
+                  "If your sample melted, say \"ice sample melted\" to try again."
+                ],
+                "sources": [
+                  "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/mortimer.lua",
+                  "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler",
+                  "https://tibia.fandom.com/wiki/Just_in_Time"
+                ],
+                "requires": [
+                  {
+                    "track": "oteryn:quest-progress/chosen/travelling-trader/stage",
+                    "minimum": 7,
+                    "maximum": 13
+                  }
                 ]
               }
             ]
