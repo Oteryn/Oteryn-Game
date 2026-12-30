@@ -6,6 +6,8 @@ use super::super::item_loop_move::{LoopError, carried_weight};
 use super::super::item_transfer::{ItemWeightLookup, read_derived_transfer_capacity_centi_oz};
 use super::*;
 use serde_json::{Value, json};
+#[path = "contents_minimum.rs"]
+mod minimum;
 
 pub(super) fn weight_pin_matches(
     request: &RewardClaimMintRequest,
@@ -251,7 +253,7 @@ pub(super) async fn check_capacity(
         Err(LoopError::Database(error)) => return Err(error.into()),
     };
     let total = carried
-        .checked_add(incoming)
+        .checked_add(minimum::required(&request.claim.production_key, incoming))
         .ok_or(DurabilityError::InvalidStoredState)?;
     if total > read_derived_transfer_capacity_centi_oz(tx, character, weights).await? {
         return Ok(Err(RewardClaimMintError::Refused(

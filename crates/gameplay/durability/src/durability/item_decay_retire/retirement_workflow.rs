@@ -507,6 +507,13 @@ impl DurabilityRoot {
                                 CASE WHEN player THEN game_corpse_retirement_deadline(item) \
                                      ELSE materialized_at+lasts END AS deadline, \
                                 definition_family, definition_production_key, definition_revision_ref, \
+                                CASE WHEN source=$8 THEN \
+                                  (definition_production_key<>$8 OR EXISTS ( \
+                                    SELECT 1 FROM game_spell_field_temporal_schedules s \
+                                    WHERE s.item_instance_id=item AND s.source_stage=1 AND s.source_ordinal=0 \
+                                      AND s.expires_at_unix_ms<=floor(extract(epoch FROM statement_timestamp())*1000)::bigint)) \
+                                  AND NOT EXISTS (SELECT 1 FROM game_quest_corpse_samples sample WHERE sample.corpse_item=item) \
+                                ELSE false END AS unsealed_visit, \
                                 NOT player AND definition_production_key<>'oteryn:item.tibia.i4378' \
                                   AND NOT (source='oteryn:item.tibia.i7535' \
                                            AND definition_production_key='oteryn:item.tibia.i7540') AS counted, \
@@ -524,10 +531,12 @@ impl DurabilityRoot {
                     .bind(scope_kind(scope))
                     .bind(scope.instance_id().map(|id| id.to_vec()))
                     .bind(item.map(|id| id.to_vec()))
+                    .bind(oteryn_gameplay_content::content::visit_spawn::REMAINS)
                     // Decoded before they are collected: a raw row keeps its share of the root's
                     // wire budget.
                     .map(|row| -> std::result::Result<_, DurabilityError> {
                         let corpse = CorpseDecayDeadline {
+                            unsealed_visit: row.try_get("unsealed_visit")?,
                             corpse_item_instance_id: uuid_text(row.try_get("item_instance_id")?)?,
                             definition: super::super::item_mint::TypedDefinitionRef {
                                 family: row.try_get("definition_family")?,

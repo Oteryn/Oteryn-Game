@@ -11,6 +11,16 @@
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/costello.lua:63-93"
       ]
+    },
+    {
+      "key": "oteryn:quest-progress/quest/u7_24/the_white_raven_monastery/diary_acknowledged",
+      "quest": "oteryn:quest.the_white_raven_monastery_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/costello.lua:63-93"
+      ]
     }
   ],
   "rules": [
@@ -95,6 +105,45 @@
       ],
       "inventory_failure_reply": [
         "Uhm, as you wish."
+      ]
+    },
+    {
+      "quest": "oteryn:quest.the_white_raven_monastery_quest",
+      "npc": "oteryn:npc.costello",
+      "trigger": "say",
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u7_24/the_white_raven_monastery/diary",
+          "op": "eq",
+          "value": 2
+        },
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/quest/u7_24/the_white_raven_monastery/diary_acknowledged",
+          "op": "eq",
+          "value": 0
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/costello.lua:63-93"
+      ],
+      "key": "oteryn:quest-npc/the_white_raven_monastery_quest/costello/diary-thanks",
+      "keywords": [
+        "diary"
+      ],
+      "exclude_keywords": [
+        "fugio"
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/quest/u7_24/the_white_raven_monastery/diary_acknowledged",
+          "value": 1
+        }
+      ],
+      "reply": [
+        "You have done our order a great favour by giving this diary to me!"
       ],
       "completes": true
     }

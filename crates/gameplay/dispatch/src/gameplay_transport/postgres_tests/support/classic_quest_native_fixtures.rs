@@ -1348,7 +1348,7 @@ async fn crystal_wand(
     walk_to(owner, admitted, CRYSTAL_WAND_PARCHMENT, 1).await?;
     assert_eq!(
         use_object(owner, admitted, CRYSTAL_WAND_PARCHMENT, 1).await?,
-        UseDisposition::Committed
+        UseDisposition::Rejected
     );
     let parchment: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM game_character_quest_receipts
@@ -1356,7 +1356,7 @@ async fn crystal_wand(
     )
     .fetch_one(&h.pool)
     .await?;
-    assert_eq!(parchment, 1);
+    assert_eq!(parchment, 0);
     assert!(!completed(owner, admitted, QUEST).await?);
     for (x, finishes) in [(32479, false), (32481, true)] {
         let chest = p(x, 31611, 15);
@@ -1364,7 +1364,15 @@ async fn crystal_wand(
         reward(owner, admitted, chest, 1).await?;
         assert_eq!(completed(owner, admitted, QUEST).await?, finishes);
     }
-    assert_minted(h, &["oteryn:item.tibia.i11609", "oteryn:item.tibia.i3068"]).await
+    let children: Vec<(String, i64)> = sqlx::query_as(
+        "SELECT i.definition_production_key, i.quantity FROM game_item_nested_entries e
+         JOIN game_item_instances i USING(item_instance_id)
+         JOIN game_reward_claim_mint_receipts r ON r.item_instance_id=e.parent_item_instance_id
+         WHERE r.claim_production_key='oteryn:reward-claim.kv.crystalwand2'
+         ORDER BY e.placement_ordinal LIMIT 3",
+    ).fetch_all(&h.pool).await?;
+    assert_eq!(children, [("oteryn:item.tibia.i11609".into(), 1), ("oteryn:item.tibia.i2835".into(), 1)]);
+    assert_minted(h, &["oteryn:item.tibia.i2853", "oteryn:item.tibia.i3068"]).await
 }
 
 async fn quest_tracks(h: &Harness, quest: &str) -> TestResult<Vec<(String, i64)>> {

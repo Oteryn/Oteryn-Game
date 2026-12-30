@@ -174,7 +174,7 @@ async fn play(j: &mut Journey<'_, '_, '_>) -> TestResult {
         .await?;
     assert_eq!(
         j.inventory().await?,
-        [("oteryn:item.tibia.i3212".to_owned(), 1)]
+        [("oteryn:item.tibia.i2854".to_owned(), 1)]
     );
     assert_journal(
         j,
@@ -187,7 +187,22 @@ async fn play(j: &mut Journey<'_, '_, '_>) -> TestResult {
     .await?;
 
     j.seat(costello_contact).await?;
+    j.check_monks_pack(false).await?;
     assert_eq!(j.talk(costello, &["hi", "diary", "yes"]).await?, Accepted);
+    j.check_monks_pack(true).await?;
+    assert_journal(
+        j,
+        false,
+        &[
+            ("Access to the Isle of Kings", true),
+            ("The Investigation", true),
+        ],
+    )
+    .await?;
+    let claims = j.claim_keys().await?;
+    j.reconnect().await?;
+    assert_eq!(j.talk(costello, &["hi", "diary"]).await?, Accepted);
+    assert_eq!(j.claim_keys().await?, claims);
     assert_completed(j).await?;
     j.reconnect().await?;
     assert_eq!(j.position().await?, costello_contact);
@@ -221,6 +236,7 @@ async fn assert_journal(
 }
 
 async fn assert_completed(j: &Journey<'_, '_, '_>) -> TestResult {
+    j.check_monks_pack(true).await?;
     assert_journal(
         j,
         true,
@@ -232,7 +248,10 @@ async fn assert_completed(j: &Journey<'_, '_, '_>) -> TestResult {
     .await?;
     assert_eq!(
         j.inventory().await?,
-        [("oteryn:item.tibia.i3214".to_owned(), 1)]
+        [
+            ("oteryn:item.tibia.i2854".to_owned(), 1),
+            ("oteryn:item.tibia.i3214".to_owned(), 1)
+        ]
     );
     use sha2::{Digest, Sha256};
     let hash: [u8; 32] = Sha256::digest(HAND_IN).into();
@@ -256,6 +275,7 @@ async fn assert_completed(j: &Journey<'_, '_, '_>) -> TestResult {
         tracks,
         [
             ("diary".into(), 2),
+            ("diary_acknowledged".into(), 1),
             ("diary_retrieved".into(), 1),
             ("door".into(), 1),
             ("passage".into(), 2),

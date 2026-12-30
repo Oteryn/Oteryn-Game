@@ -7,6 +7,7 @@
 //! placements that did not bind and the records left out, so the caller can gate boot on it.
 
 mod native_state;
+mod unresolved_carriers;
 
 use crate::content::{
     ContentError, DefinitionFamily, DefinitionRevisionRef, PlacementKey, ProductionKey,
@@ -28,29 +29,13 @@ struct KeyPosition {
 
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-struct MedusaChest {
-    claim: String,
-    items: [u16; 3],
-    appearance: u16,
-    position: KeyPosition,
-    unique_id: u64,
-    container: u16,
-    text_length: usize,
-    text_digest: String,
-    line: u32,
-    capacity: u16,
-    storage: String,
-}
-
-#[derive(serde::Deserialize)]
-#[serde(deny_unknown_fields)]
 struct RewardKeys {
-    medusa: MedusaChest,
+    unresolved_carriers: Vec<unresolved_carriers::Rule>,
     annihilator_ids: [u64; 4],
     annihilator_achievement: String,
     annihilator_storage: String,
-    child_text_id: u64,
-    written_texts: [(u64, String, String); 13],
+    child_text_ids: Vec<u64>,
+    written_texts: Vec<(u64, String, String)>,
     container_keys: Vec<String>,
     binding: String,
     unique_id: u64,
@@ -76,10 +61,11 @@ fn loads_reward_keys() {
             .all(|pair| pair[0].0 < pair[1].0)
     );
     assert!(
-        REWARD_KEYS
-            .written_texts
-            .iter()
-            .any(|row| row.0 == REWARD_KEYS.child_text_id)
+        !REWARD_KEYS.child_text_ids.is_empty()
+            && REWARD_KEYS
+                .child_text_ids
+                .iter()
+                .all(|uid| REWARD_KEYS.written_texts.iter().any(|row| row.0 == *uid))
     );
     assert!(
         REWARD_KEYS
@@ -499,9 +485,9 @@ fn candidate(
         return native_authored::candidate(definition, admitted);
     }
     let key_variant = definition.contains_key("definition_profile");
-    let medusa = crystal_medusa_reconciliation(definition);
+    let omit_text = unresolved_carriers::omit_text(definition);
     let reconciled = native_state::reconciled(definition);
-    let native_contents = native_container_placements(definition);
+    let native_contents = native_container_placements(definition, omit_text, reconciled);
     if definition.contains_key("native_contents") && native_contents.is_none() {
         return Ok(Err(LeftOut::UnencodedField));
     }
@@ -539,11 +525,11 @@ fn candidate(
     }
     for (index, placement) in placements.iter().enumerate() {
         let parsed_placement = match native_contents {
-            Some(recipes) if medusa => {
+            Some(recipes) if omit_text => {
                 let mut native = placement.clone();
                 native["reward"]
                     .as_object_mut()
-                    .ok_or(ClaimsError("Medusa reward is malformed"))?
+                    .ok_or(ClaimsError("reconciled reward is malformed"))?
                     .remove("written_text");
                 candidate_container_placement(&native, &recipes[index])?
             }
@@ -623,68 +609,15 @@ fn key_number(binding: &str) -> Option<u16> {
     digits.parse::<u16>().ok().filter(|number| *number != 0)
 }
 
-/// The source DATA packet is immutable evidence. Only the additional authored
-/// native projection admits a filled container; missing source or Item facts
-/// still refuse the entire claim (no partial rewards).
-fn crystal_medusa_reconciliation(definition: &serde_json::Map<String, Value>) -> bool {
-    let chest = &REWARD_KEYS.medusa;
-    if definition
-        .get("identity")
-        .and_then(|value| value.get("key"))
-        .and_then(Value::as_str)
-        != Some(chest.claim.as_str())
-    {
-        return false;
-    }
-    // Crystal201189f chest.lua:2017-2024 and handler:42-49: the fox text
-    // belongs to6179/book2815. Canary47dfd handler:40-47,119-123 attaches it
-    // to all Medusa children. Only this complete, exact Crystal projection
-    // resolves that SOURCE-only conflict; no other hold or carrier is erased.
-    let item = |number: u16| {
-        serde_json::json!({"family":"Item",
-        "key":format!("oteryn:item.tibia.i{number}"),"revision":"definition-r1"})
-    };
-    let contents: Vec<_> = chest
-        .items
-        .into_iter()
-        .map(|number| serde_json::json!({"item":item(number),"count":1}))
-        .collect();
-    let Some(projection) = definition.get("native_contents") else {
-        return false;
-    };
-    projection.get("source_difference").and_then(Value::as_str)
-        == Some("CRYSTAL_MEDUSA_WITHOUT_CANARY_TEXT")
-        && definition.get("readiness").and_then(Value::as_str) == Some("waiting_data")
-        && definition.get("data_holds")
-            == Some(&serde_json::json!([
-            {"category":"source","code":"SOURCE_WRITTEN_TEXT_CARRIER_UNRESOLVED","placement_index":0}]))
-        && definition
-            .get("source_variant")
-            .and_then(|value| value.get("source_data"))
-            == Some(&serde_json::json!({"status":"WAITING_SOURCE","missing":[
-                {"code":"SOURCE_WRITTEN_TEXT_CARRIER_UNRESOLVED","placement_index":0}]}))
-        && definition.get("placements")
-            == Some(&serde_json::json!([{
-            "appearance_tibia_id":chest.appearance,"source_binding":{
-                "project_position":chest.position,
-                "legacy_unique_ids":[{"server":"canary","unique_id":chest.unique_id},
-                                     {"server":"crystalserver","unique_id":chest.unique_id}]},
-            "reward":{"container":item(chest.container),"items":contents,"written_text":{
-                "item":null,"text_ref":{"length":chest.text_length,"placeholders":[],
-                    "sha256":chest.text_digest}}}}]))
-        && projection.get("placements")
-            == Some(&serde_json::json!([{
-            "unique_id":chest.unique_id,"line":chest.line,"root":item(chest.container),"capacity":chest.capacity,"contents":contents,
-            "completion":{"kind":"storage","key":chest.storage}}]))
-}
-
-fn native_container_placements(definition: &serde_json::Map<String, Value>) -> Option<&Vec<Value>> {
-    let medusa = crystal_medusa_reconciliation(definition);
-    let reconciled = native_state::reconciled(definition);
+fn native_container_placements(
+    definition: &serde_json::Map<String, Value>,
+    omit_text: bool,
+    reconciled: bool,
+) -> Option<&Vec<Value>> {
     if !reconciled
         && (definition.get("definition_profile")?.as_str()? != "authored_variant_v1"
             || definition.get("native_admission")?.as_str()? != "WAITING_IMPLEMENTATION"
-            || (!medusa
+            || (!omit_text
                 && (definition.get("readiness")?.as_str()? != "waiting_implementation"
                     || !definition.get("data_holds")?.as_array()?.is_empty()
                     || definition
@@ -709,7 +642,7 @@ fn native_container_placements(definition: &serde_json::Map<String, Value>) -> O
     ) || projection.get("schema")?.as_str()? != "OTERYN_NATIVE_CONTAINER_REWARD/v1"
         || projection.get("revision")?.as_str()? != "201189f871d23597b82caf88fd611454a2ddefb8"
         || projection.get("source_sha256")?.as_str()? != CONTAINER_NATIVE_SOURCE_SHA256
-        || (projection.get("source_difference").is_some() && !medusa && !reconciled)
+        || (projection.get("source_difference").is_some() && !omit_text && !reconciled)
     {
         return None;
     }
@@ -978,7 +911,9 @@ fn candidate_container_placement(
                     return Ok(None);
                 };
                 if child.count != 1
-                    || result.crystal_unique_id != Some(REWARD_KEYS.child_text_id)
+                    || !result
+                        .crystal_unique_id
+                        .is_some_and(|uid| REWARD_KEYS.child_text_ids.contains(&uid))
                     || !authored_text_matches(
                         body,
                         reward.get("written_text"),
@@ -1934,6 +1869,31 @@ mod container_tests {
             "callback cannot bypass the pinned body proof"
         );
         Ok(())
+    }
+
+    #[test]
+    fn nested_letter_is_bound_to_its_own_account_and_carrier() {
+        let mut source = authored("kv.ironhelmet").expect("account source");
+        let decode = |source: &Value| {
+            candidate(source.as_object().expect("definition"), &|_| true).expect("decoded")
+        };
+        let parsed = decode(&source).expect("reward bag");
+        let children = &parsed.placements[0].contents;
+        let letter = children
+            .last()
+            .expect("letter")
+            .text
+            .as_deref()
+            .expect("account");
+        assert!(letter.starts_with("Dear Muriel!") && letter.ends_with("Arcian"));
+        let recipe = &mut source["native_contents"]["placements"][0]["contents"];
+        let last = children.len() - 1;
+        recipe[0]["text"] = recipe[last]
+            .as_object_mut()
+            .expect("letter")
+            .remove("text")
+            .expect("account");
+        assert!(decode(&source).is_err(), "wrong carrier");
     }
 
     #[test]

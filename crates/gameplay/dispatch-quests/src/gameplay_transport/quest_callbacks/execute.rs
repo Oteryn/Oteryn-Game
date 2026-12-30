@@ -282,6 +282,16 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         >,
         stage_refused: Option<&mut bool>,
     ) -> UseDisposition {
+        let visit = callback.key == oteryn_gameplay_content::content::visit_spawn::ENTRY;
+        if visit {
+            let Some(current) = fence else { return refused() };
+            drop(guards.take());
+            let carried = self.carries_visit_item(current).await;
+            *guards = Some(self.lock_callback_guards().await);
+            if !carried {
+                return refused();
+            }
+        }
         let Some((runtime, states)) = guards.as_mut() else {
             return refused();
         };
@@ -2413,6 +2423,12 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         }
         let deploy = callback.effects.encounter_deployment.is_some();
         if durable && callback.effects.encounter.is_some() && !shared_offering && !deploy {
+            if visit
+                && (self.states.quest_callbacks.native_visit_occupied(runtime)
+                    || !super::encounter::visit::admit(runtime, actor, callback))
+            {
+                return refused();
+            }
             let preflight = self.execute_quest_encounter(
                 runtime,
                 states,

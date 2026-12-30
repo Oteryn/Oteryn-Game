@@ -43,6 +43,11 @@ fn r4_c02_iron_helmet_quest_source_claims_refuse_and_replay() -> TestResult {
                 floor,
             };
             let world = super::source_world_crop::world(minimum, maximum, start, native)?;
+            super::quest_container_chests_fixtures::check_minimum_capacity(
+                case,
+                &activation,
+                &world,
+            )?;
             catalogue_scenario_on_retained_map(case, &activation, &world)?;
         }
         println!(

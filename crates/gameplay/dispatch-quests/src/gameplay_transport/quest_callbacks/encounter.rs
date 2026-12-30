@@ -44,6 +44,7 @@ pub mod mimar;
 pub mod moonsnow;
 pub mod occupied;
 pub mod thalassara_access;
+pub(crate) mod visit;
 
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -2459,6 +2460,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 },
                 defeated: Vec::new(),
             };
+            visits.remember_native(&visit);
             if let Some((deadline, timer)) = room_return {
                 // A hunter can enter again before the old return fires.
                 visits.returns.cancel_where(|pending| {

@@ -425,7 +425,13 @@ impl Journey<'_, '_, '_> {
             self.owner.logout_session(old).await,
             LogoutReply::Result(LogoutResult::Accepted)
         );
-        let session = super::full_world_support::relogin(self.h).await?;
+        let successor = if old.game_session_id.as_bytes() == &id(110) {
+            id(111)
+        } else {
+            id(110)
+        };
+        let session =
+            super::full_world_support::relogin_as(self.h, id(41), id(40), successor).await?;
         assert_ne!(session, old.game_session_id);
         let current = store.current_session(session).await?;
         assert_eq!(
@@ -486,6 +492,33 @@ impl Journey<'_, '_, '_> {
             .chat
             .admit(session, "Quest witness", self.owner.owner_now());
         self.owner.states.chat.set_npc_service(session);
+        Ok(())
+    }
+}
+
+impl Journey<'_, '_, '_> {
+    pub(super) async fn check_monks_pack(&self, handed_in: bool) -> TestResult {
+        let children: Vec<(String, bool)> = sqlx::query_as(
+            "SELECT i.definition_production_key, coalesce(t.text = r.contents_plan->2->>'text'
+                       AND t.writer_character_id IS NULL AND t.text_revision=1 AND t.text LIKE '%THEY ARE COMING', false)
+             FROM game_reward_claim_mint_receipts r
+             JOIN game_item_nested_entries e ON e.parent_item_instance_id=r.item_instance_id
+             JOIN game_item_instances i ON i.item_instance_id=e.item_instance_id
+             LEFT JOIN game_item_texts t ON t.item_instance_id=i.item_instance_id
+             WHERE r.claim_production_key='oteryn:quest-callback/white-raven-monks-diary'
+             AND i.lifecycle=1 AND i.quantity=1 ORDER BY e.placement_ordinal"
+        ).fetch_all(&self.h.pool).await?;
+        let mut expected = vec![(19148, false), (3123, false), (3212, true), (8275, false)];
+        if handed_in {
+            expected.remove(2);
+        }
+        assert_eq!(
+            children,
+            expected
+                .into_iter()
+                .map(|(id, written)| (format!("oteryn:item.tibia.i{id}"), written))
+                .collect::<Vec<_>>()
+        );
         Ok(())
     }
 }

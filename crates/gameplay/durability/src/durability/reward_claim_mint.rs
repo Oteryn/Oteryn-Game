@@ -118,6 +118,7 @@ mod additional;
 mod arena;
 mod backpack_outputs;
 pub mod boss_reward;
+pub(super) mod bundled_letters;
 mod cake;
 pub use cake::BRUTUS;
 mod charges;
@@ -603,8 +604,9 @@ impl DurabilityRoot {
                             request.claim.production_key = key;
                         }
                     }
+                    let changed = bundled_letters::omit_delivered(&mut tx, fence.character_id, &mut request).await?;
                     let intent_binding =
-                        if whisper_moss::is_replacement(&request.claim.production_key) {
+                        if changed || whisper_moss::is_replacement(&request.claim.production_key) {
                             match intent_binding(&request, fence.character_id) {
                                 Ok(binding) => binding,
                                 Err(error) => return Ok(Err(error)),

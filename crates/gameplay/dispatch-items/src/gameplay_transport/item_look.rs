@@ -142,6 +142,11 @@ pub fn is_readable_document(
 ) -> bool {
     // Stamping keeps the letter's inscription even when the stamped profile omits a read limit.
     definition.production_key == oteryn_gameplay_items::mail::STAMPED_LETTER_KEY
+        || (definition.family == "Item"
+            && LOOK_ITEMS.readable_documents.contains(&(
+                definition.production_key.as_str(),
+                definition.revision_ref.as_str(),
+            )))
         || generation
             .and_then(ActiveGeneration::native_gameplay)
             .and_then(|native| native.item_policy(&definition.production_key, &definition.revision_ref))
@@ -159,6 +164,7 @@ pub fn is_readable_document(
 pub struct ItemLookContent {
     #[serde(rename = "source")]
     pub _source: &'static str,
+    pub readable_documents: Vec<(&'static str, &'static str)>,
     pub inscribed_items: [&'static str; 3],
     // Item, difficulty and the period after the inscription.
     pub arena_goblets: [(&'static str, &'static str, &'static str); 3],

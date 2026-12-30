@@ -1,0 +1,6 @@
+{
+  "source": "crystal:201189f8:data-global/startup/tables/chest.lua:1895-1903",
+  "minimum_free_centi_oz": {
+    "oteryn:reward-claim.kv.ironhelmet": 16200
+  }
+}
