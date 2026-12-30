@@ -125,7 +125,6 @@ const REVIEWED: &[(&str, &str, usize)] = &[
     ("item_craft/elemental_energy.rs", INSTANCES, 1),
     ("item_craft/harvest.rs", INSTANCES, 1),
     ("item_craft/marriage.rs", INSTANCES, 2),
-    ("item_craft/skinning.rs", INSTANCES, 1),
     ("item_fee_burn.rs", INSTANCES, 2),
     ("item_loop_move/altar_arrival.rs", INSTANCES, 1),
     ("item_loop_move/dreamer_ring.rs", INSTANCES, 1),
@@ -191,7 +190,7 @@ const REVIEWED: &[(&str, &str, usize)] = &[
     ("task_board/state.rs", BOARDS, 1),
     // Only the once-per-second proof read finds these.
     ("bazaar/items.rs", TIERS, 1),
-    ("bazaar/items.rs", INSTANCES, 4),
+    ("bazaar/items.rs", INSTANCES, 1),
     // The entries of a corpse or of a new container. In a worn quiver only the proof read
     // would find them.
     ("item_decay_retire.rs", NESTED, 1),
