@@ -92,6 +92,15 @@ async fn install_world(
         gate.bounds = (x - 1, 31421, x + 2, 31423);
         Ok(gate)
     };
+    let mut station = crop!(
+        Position {
+            x: 32699,
+            y: 31492,
+            floor: -11
+        },
+        "z11-x127-y123"
+    );
+    station.bounds = (32689, 31490, 32719, 31498);
     let map = native_scene_with_appearances(
         native,
         vec![
@@ -102,13 +111,24 @@ async fn install_world(
             crop!(lair, "z14-x127-y122"),
             gates(32569)?,
             gates(32600)?,
+            station,
+            crop!(
+                Position {
+                    x: 32687,
+                    y: 31470,
+                    floor: -13
+                },
+                "z13-x127-y122"
+            ),
             tunnel,
             cave,
             boss,
             north,
         ],
         &[],
-        &[1272, 1608, 1613, 1624, 1949, 5815],
+        &[
+            1272, 1608, 1613, 1624, 1949, 5815, 7132, 7813, 7921, 9120, 9126,
+        ],
     )?;
     let start = local(entry);
     let (_, activated) = super::death_ml_loss_composed_fixtures::production_generation_with_pin(
@@ -267,6 +287,129 @@ async fn opening(
     super::l6_native_signs_fixtures::relocate(owner, actor, a.game_session_id, at).await?;
     step(owner, a, direction).await?;
     assert_eq!(stage(&discovery.storage[0].track).await?, 1);
+    Ok(())
+}
+
+async fn crane(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    a: &mut AdmittedSession,
+) -> TestResult {
+    use super::classic_quest_native_fixtures::{use_object, use_tool};
+    use super::l6_native_signs_fixtures::relocate;
+    use UseDisposition::{Committed, Rejected};
+    let actor = a.runtime_actor.ok_or("actor")?;
+    let at = |x, y| Position { x, y, floor: -11 };
+    let wagon = at(32692, 31495);
+    let lever = at(32693, 31495);
+    let oven = at(32699, 31494);
+    let fence = owner
+        .current_quest_fence(a.game_session_id)
+        .await
+        .map_err(debug)?
+        .ok_or("fence")?;
+    for (id, tool) in [(520, 3457), (521, 5467)] {
+        input_item(
+            owner,
+            fence.item_fence(),
+            &Offering {
+                position: oven,
+                item: format!("oteryn:item.tibia.i{tool}"),
+                count: 1,
+            },
+            id,
+            true,
+        )
+        .await?;
+    }
+    owner.admit_quest_session(a).await;
+    relocate(owner, actor, a.game_session_id, at(32692, 31496)).await?;
+    assert_eq!(
+        use_object(owner, a, wagon, 1).await?,
+        Rejected,
+        "bare track"
+    );
+    assert_eq!(
+        use_object(owner, a, lever, 1).await?,
+        Rejected,
+        "cold engine"
+    );
+    relocate(owner, actor, a.game_session_id, at(32699, 31493)).await?;
+    assert_eq!(
+        use_tool(owner, a, 5467, oven, 1, 0).await?,
+        Rejected,
+        "no fuel"
+    );
+    for x in [32699, 32702, 32705, 32708, 32711, 32714] {
+        relocate(owner, actor, a.game_session_id, at(x, 31491)).await?;
+        let ordinal = if x == 32699 { 2 } else { 1 };
+        assert_eq!(
+            use_object(owner, a, at(x, 31492), ordinal).await?,
+            Committed,
+            "outbound {x}"
+        );
+        assert_eq!(
+            use_object(owner, a, at(x, 31492), ordinal).await?,
+            Rejected,
+            "vacated {x}"
+        );
+    }
+    relocate(owner, actor, a.game_session_id, at(32716, 31492)).await?;
+    owner.clock_origin -= std::time::Duration::from_secs(2);
+    assert_eq!(
+        use_tool(owner, a, 3457, at(32717, 31492), 1, 0).await?,
+        Committed,
+        "load"
+    );
+    for x in [32717, 32715, 32712, 32709, 32706, 32703, 32700] {
+        relocate(owner, actor, a.game_session_id, at(x.min(32716), 31491)).await?;
+        assert_eq!(
+            use_object(owner, a, at(x, 31492), 1).await?,
+            Committed,
+            "return {x}"
+        );
+    }
+    relocate(owner, actor, a.game_session_id, at(32699, 31493)).await?;
+    owner.clock_origin -= std::time::Duration::from_secs(2);
+    assert_eq!(
+        use_tool(owner, a, 3457, at(32699, 31492), 2, 0).await?,
+        Committed,
+        "unload"
+    );
+    owner.clock_origin -= std::time::Duration::from_secs(2);
+    assert_eq!(
+        use_tool(owner, a, 5467, oven, 1, 0).await?,
+        Committed,
+        "ignite"
+    );
+    for ready in [false, true] {
+        relocate(owner, actor, a.game_session_id, at(32699, 31496)).await?;
+        step(owner, a, StepDirection::North).await?;
+        assert_eq!(
+            super::l6_paradox_native_fixtures::at(owner, a).await?,
+            at(32699, 31495)
+        );
+        step(owner, a, StepDirection::South).await?;
+        relocate(owner, actor, a.game_session_id, at(32692, 31496)).await?;
+        assert_eq!(
+            use_object(owner, a, lever, 1).await?,
+            if ready { Committed } else { Rejected },
+            "pressure"
+        );
+    }
+    assert_eq!(
+        use_object(owner, a, lever, 1).await?,
+        Rejected,
+        "cannot duplicate wagon"
+    );
+    assert_eq!(use_object(owner, a, wagon, 1).await?, Committed);
+    assert_eq!(
+        super::l6_paradox_native_fixtures::at(owner, a).await?,
+        Position {
+            x: 32687,
+            y: 31470,
+            floor: -13
+        }
+    );
     Ok(())
 }
 
@@ -463,6 +606,7 @@ async fn lair(
     if can_enter {
         tunnel_repair(owner, a, h).await?;
         tavern_gates(owner, a).await?;
+        crane(owner, a).await?;
     }
     eprintln!(
         "POSTGRES_BEREGAR Fenrock and wagon discovery committed, chamber eligible={can_enter}"
