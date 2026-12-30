@@ -213,6 +213,13 @@ async fn play(h: &Harness) -> TestResult {
     progress(&owner, &admitted, h, 1).await?;
     walk(&mut owner, &mut admitted, h, &[North, North], 1).await?;
     assert_at(&owner, &admitted, cell(33151, 32862, -7)).await?;
+    let cursor = owner
+        .bundle_map()
+        .ok_or("tower map")?
+        .facts
+        .movement_effects_since(0)
+        .last()
+        .map_or(0, |cue| cue.0);
     use_object(
         &mut owner,
         &mut admitted,
@@ -222,6 +229,14 @@ async fn play(h: &Harness) -> TestResult {
     )
     .await?;
     progress(&owner, &admitted, h, 1).await?;
+    assert!(
+        owner
+            .bundle_map()
+            .ok_or("tower map")?
+            .facts
+            .movement_effects_since(cursor)
+            .is_empty()
+    );
     let torch_wall = cell(33151, 32866, -8);
     assert!(!hidden_placement(&owner, torch_wall, 1)?);
     use_object(
@@ -234,6 +249,28 @@ async fn play(h: &Harness) -> TestResult {
     .await?;
     assert!(hidden_placement(&owner, torch_wall, 1)?);
     progress(&owner, &admitted, h, 2).await?;
+
+    use_object(
+        &mut owner,
+        &mut admitted,
+        cell(33151, 32861, -7),
+        2,
+        UseDisposition::Committed,
+    )
+    .await?;
+    assert!(hidden_placement(&owner, torch_wall, 1)?);
+    progress(&owner, &admitted, h, 2).await?;
+
+    let effects: Vec<_> = owner
+        .bundle_map()
+        .ok_or("tower map")?
+        .facts
+        .movement_effects_since(cursor)
+        .into_iter()
+        .map(|(_, at, effect)| (at, effect))
+        .collect();
+    let player = cell(33151, 32862, -7);
+    assert_eq!(effects, [(player, 14), (player, 3)]);
 
     // Return portal, library door, then two retained floors of stairs and passages.
     walk(

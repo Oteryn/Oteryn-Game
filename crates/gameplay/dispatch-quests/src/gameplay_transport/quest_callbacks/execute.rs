@@ -1468,6 +1468,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             Ok(projection) => projection,
             Err(result) => return result,
         };
+        let passage_effect = super::passage_feedback::select(map, &callback.key, &passages);
         let projection_target = if remove_source_with_presence
             || matches!(
                 callback.key.as_str(),
@@ -4021,6 +4022,11 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             );
         }
         if fresh_effects && publish_owner_effects {
+            if let Some(effect) = passage_effect
+                && let Some(at) = native(expected.position())
+            {
+                map.facts.emit_movement_effect(at, effect);
+            }
             if let Some(condition) = &condition {
                 // Source condition admission can decline without rolling back the quest.
                 let _ = crate::gameplay_transport::quest_callbacks::condition::publish(
