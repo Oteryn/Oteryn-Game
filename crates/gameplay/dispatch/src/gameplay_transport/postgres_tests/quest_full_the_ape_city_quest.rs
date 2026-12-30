@@ -276,6 +276,11 @@ async fn scenario(admin: String) -> TestResult {
     owner.movement_cells = (&cells).into();
     owner.premium_coordinator = Some(&premium);
     let lowered = load_embedded_quest_state("content-1").map_err(debug)?;
+    let journal = oteryn_gameplay_quests::quest::log::loader::load_embedded_quest_log(&lowered)?;
+    owner.quest_log_content = Some(
+        crate::gameplay_transport::quest_log::QuestLogLines::new(journal.content)
+            .ok_or("journal")?,
+    );
     owner.quest_catalogue = Some(Arc::new(lowered.catalogue().clone()));
     let fence = owner
         .current_quest_fence(admitted.game_session_id)
@@ -903,6 +908,19 @@ impl Journey<'_, '_, '_, '_> {
             "{replay:?}"
         );
         self.rewards(&entry.quest).await?;
-        self.shop(true).await
+        self.shop(true).await?;
+        let description = super::quest_world_callbacks_fixtures::native_journal_description(
+            self.owner,
+            *self.admitted,
+            "The Ape City Quest",
+            "Hairycles' Missions",
+            true,
+        )
+        .await?;
+        assert!(
+            description.contains("You successfully destroyed the monument of the snake god."),
+            "{description}"
+        );
+        Ok(())
     }
 }
