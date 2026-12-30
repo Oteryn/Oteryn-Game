@@ -6,6 +6,8 @@
   "report": "oteryn:quest-reward/last-creep/report",
   "reward_prefix": "oteryn:quest-reward/last-creep/",
   "period_seconds": 14400,
+  "notice_seconds": 900,
+  "notice_text": "The darashian journey will begin in 15 minutes!",
   "play_seconds": 600,
   "premium_entry": true,
   "respawn_rate": 125,

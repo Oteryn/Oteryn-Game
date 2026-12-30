@@ -13,6 +13,8 @@ super::const_facts::facts!(include_str!("../../../../../content/quests/last-cree
     report: Key,
     reward_prefix: Key,
     period_seconds: i64,
+    notice_seconds: i64,
+    notice_text: Key,
     play_seconds: i64,
     premium_entry: bool,
     respawn_rate: i32,
@@ -61,6 +63,8 @@ const REWARD_PREFIX: &str = DATA.reward_prefix;
 pub struct CompetitiveTrial {
     pub key: &'static str,
     pub period_seconds: i64,
+    pub notice_seconds: i64,
+    pub notice_text: &'static str,
     pub play_seconds: i64,
     /// Relative spawn rate in percent.
     pub respawn_rate: i32,
@@ -94,6 +98,8 @@ impl CompetitiveTrial {
 pub const TRIAL: CompetitiveTrial = CompetitiveTrial {
     key: QUEST,
     period_seconds: DATA.period_seconds,
+    notice_seconds: DATA.notice_seconds,
+    notice_text: DATA.notice_text,
     play_seconds: DATA.play_seconds,
     respawn_rate: DATA.respawn_rate,
     first_day: DATA.first_day,
