@@ -65,3 +65,32 @@ fn grave_danger_last_distinct_grave_promotes_once() -> Result<(), String> {
     }
     Ok(())
 }
+
+#[test]
+fn grave_danger_survey_cannot_advance_after_jack() -> Result<(), String> {
+    let loaded = loader::load_embedded_quest_state("content-1").map_err(|e| format!("{e:?}"))?;
+    let catalogue = loaded.catalogue();
+    let mut tracks = BTreeMap::new();
+    commit(catalogue, &mut tracks, START)?;
+    assert!(
+        commit(
+            catalogue,
+            &mut tracks,
+            "oteryn:quest-callback/questpc7-grave-entry"
+        )
+        .is_err()
+    );
+    for index in 0..12 {
+        let key = format!("oteryn:quest-callback/questpc7-grave-survey-{index}");
+        let transition = catalogue.transition(&key).ok_or(&key)?;
+        for effect in &transition.effects {
+            if effect.track != QUESTLINE
+                && let crate::quest::QuestComparison::Between(minimum, _) = effect.from
+            {
+                tracks.insert(effect.track.clone(), minimum);
+            }
+        }
+        assert!(commit(catalogue, &mut tracks, &key).is_err(), "{key}");
+    }
+    Ok(())
+}

@@ -8478,6 +8478,13 @@
           "minimum": -1,
           "maximum": -1,
           "set": 0
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_20/grave_danger/questline",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
         }
       ],
       "minimum_level": null,
@@ -8534,6 +8541,13 @@
           "minimum": 0,
           "maximum": 0,
           "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_20/grave_danger/questline",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
         }
       ],
       "minimum_level": null,
@@ -8653,6 +8667,13 @@
           "minimum": 2,
           "maximum": 2,
           "set": 3
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_20/grave_danger/questline",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
         }
       ],
       "minimum_level": null,
@@ -8709,6 +8730,13 @@
           "minimum": 3,
           "maximum": 3,
           "set": 4
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_20/grave_danger/questline",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
         }
       ],
       "minimum_level": null,
@@ -8765,6 +8793,13 @@
           "minimum": 4,
           "maximum": 4,
           "set": 5
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_20/grave_danger/questline",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
         }
       ],
       "minimum_level": null,
@@ -8947,6 +8982,13 @@
           "minimum": 7,
           "maximum": 7,
           "set": 8
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_20/grave_danger/questline",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
         }
       ],
       "minimum_level": null,
@@ -9003,6 +9045,13 @@
           "minimum": 8,
           "maximum": 8,
           "set": 9
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_20/grave_danger/questline",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
         }
       ],
       "minimum_level": null,
@@ -9059,6 +9108,13 @@
           "minimum": 9,
           "maximum": 9,
           "set": 10
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_20/grave_danger/questline",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
         }
       ],
       "minimum_level": null,
@@ -9115,6 +9171,13 @@
           "minimum": 10,
           "maximum": 10,
           "set": 11
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_20/grave_danger/questline",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
         }
       ],
       "minimum_level": null,
@@ -9183,6 +9246,13 @@
           "minimum": -1,
           "maximum": -1,
           "set": 0
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u12_20/grave_danger/questline",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
+          "preserve": true
         }
       ],
       "minimum_level": null,
