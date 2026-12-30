@@ -79,7 +79,7 @@ class QuestNativeBindingPreflightTest(unittest.TestCase):
             summary["target_association_statuses"],
         )
         self.assertEqual(25, summary["consumer_seam_statuses"]["EXISTING_DECLARED_ENCOUNTER_OUTCOME"])
-        self.assertEqual(657, summary["reward_intents"])
+        self.assertEqual(658, summary["reward_intents"])
 
     def test_playability_never_inferred_from_source_or_identity(self):
         self.assertEqual(0, self.report["summary"]["playable_verified"])
