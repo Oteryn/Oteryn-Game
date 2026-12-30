@@ -192,15 +192,11 @@ fn cast_settings_reject_invalid_values_without_reaching_the_session() -> TestRes
             .with(Modifier::Shift),
     )?;
     assert!(form_open(&app, "Cast settings")?);
-    for (field, mut text) in app
-        .world_mut()
-        .query::<(&Field, &mut EditableText)>()
-        .iter_mut(app.world_mut())
-    {
-        if field.0 == 2 {
-            *text = EditableText::new("maybe");
-        }
-    }
+    app.update();
+    // The password is a check box; a value it cannot give is refused all the same.
+    app.world_mut()
+        .resource_mut::<native::State>()
+        .draft(2, "maybe");
     while commands.try_recv().is_ok() {}
     click(&mut app, Some(0))?;
     assert!(commands.try_recv().is_err());

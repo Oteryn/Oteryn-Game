@@ -13,6 +13,7 @@ use std::collections::BTreeMap;
 
 mod boss_difficulty;
 mod captions;
+mod cast;
 mod cooldowns;
 mod effects;
 mod exiva;
@@ -77,6 +78,8 @@ pub(super) fn window(title: &str) -> Option<&'static Window> {
         ("Writing and mail", &items::MAIL),
         ("Training", &items::TRAINING),
         ("Timed items", &items::TIMED),
+        ("Cast settings", &cast::SETTINGS),
+        ("Live cast chat", &cast::CHAT),
     ]
     .into_iter()
     .find_map(|(known, window)| (known == title).then_some(window))

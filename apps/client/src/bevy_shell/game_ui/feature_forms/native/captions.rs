@@ -13,6 +13,8 @@ pub(in super::super) fn title(source: &str) -> &str {
         "Writing and mail" => tr!("Writing and mail"),
         "Training" => tr!("Training"),
         "Timed items" => tr!("Timed items"),
+        "Cast settings" => tr!("Cast settings"),
+        "Live cast chat" => tr!("Live cast chat"),
         _ => source.split(" — ").next().unwrap_or(source),
     }
 }
@@ -71,6 +73,8 @@ pub(super) fn caption(label: &'static str) -> &'static str {
         "Share publicly" => "Pokaż wszystkim",
         "Block invitations" => "Blokuj zaproszenia",
         "Unblock invitations" => "Odblokuj zaproszenia",
+        // The cast; the catalogue has "allow the visible ones".
+        "Allow shown" => "Pokazuj mnie",
         // Training.
         "Compare skills" => "Porównaj umiejętności",
         "Train Magic" => "Trenuj magię",
