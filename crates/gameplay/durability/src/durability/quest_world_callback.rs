@@ -509,8 +509,13 @@ pub(super) async fn consume_reward_inputs(
                 WHERE p.item_instance_id=i.item_instance_id
                   AND p.definition_production_key=i.definition_production_key
                   AND p.expires_at_unix_ms>floor(extract(epoch FROM statement_timestamp())*1000)::bigint))
+        AND (i.definition_production_key<>$6 OR (
+             NOT EXISTS(SELECT 1 FROM game_mail_operations m WHERE m.timed_cargo @> ARRAY[i.item_instance_id])
+             AND NOT EXISTS(SELECT 1 FROM game_temple_scroll_uses u
+                 WHERE u.temple=$7 AND u.timed_cargo @> ARRAY[i.item_instance_id])))
         ORDER BY i.item_instance_id LIMIT 501 FOR UPDATE OF i")
-        .bind(fence.character_id.as_bytes().as_slice()).bind(fence.runtime_scope.world_id().as_bytes().as_slice()).bind(&keys).bind(fish_id).bind(QUEST_ITEMS.timed_reward).bind(QUEST_ITEMS.timed_trade).fetch_all(&mut **tx).await?;
+        .bind(fence.character_id.as_bytes().as_slice()).bind(fence.runtime_scope.world_id().as_bytes().as_slice()).bind(&keys).bind(fish_id).bind(QUEST_ITEMS.timed_reward).bind(QUEST_ITEMS.timed_trade)
+        .bind(QUEST_ITEMS.restricted_trade_temple.as_slice()).fetch_all(&mut **tx).await?;
     let selected_source = if let Some(use_) = carried_use {
         let selected = sqlx::types::Uuid::from_bytes(use_.source).to_string();
         let Some(row) = rows.iter().find(|row| {
@@ -2204,6 +2209,7 @@ pub use ground_stack::fixture_matches as fixture_ground_stack_matches;
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(in crate::durability) struct QuestItems {
+    restricted_trade_temple: [i32; 3],
     pub(in crate::durability) timed_trade: &'static str,
     pub(in crate::durability) soul_orb: &'static str,
     carrot: &'static str,

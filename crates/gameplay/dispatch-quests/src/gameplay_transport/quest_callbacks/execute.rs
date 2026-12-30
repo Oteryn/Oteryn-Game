@@ -2873,6 +2873,16 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                     context = context.with_phosphorus(selection.clone());
                 }
             }
+            if callback.effects.floor_reward_at_actor {
+                let Some(position) = native(expected.position()) else {
+                    return refused();
+                };
+                context = context.with_floor_reward_position(Position {
+                    x: position.x,
+                    y: position.y,
+                    floor: position.floor,
+                });
+            }
             let context = context.with_paid_arrivals(paid_arrivals);
             let reward_weights = self
                 .active_generation
@@ -3697,6 +3707,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 || oteryn_gameplay_quests::quest::world_callbacks::timira_water::is_sparkle_callback(callback);
             let personal_use_preserves_object = (skinning.is_some()
                 || callback.has_item_reward()
+                || callback.effects.floor_reward_at_actor
                 || callback.effects.transient_spawn.is_some()
                 || timira_personal_source
                 || EFFECTS.observations.contains(&callback.key.as_str())

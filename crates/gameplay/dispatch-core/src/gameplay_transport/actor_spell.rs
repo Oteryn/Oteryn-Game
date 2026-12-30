@@ -53,6 +53,7 @@ pub mod house_transfer;
 pub mod native_combat_cast;
 pub mod non_player_field_contact;
 pub mod novelty_item_owner;
+pub mod npc_hazard;
 pub mod owner_commit;
 pub mod parameter_cast;
 pub mod rotten_blood;
@@ -3072,6 +3073,7 @@ impl ChannelSpellStates {
                         &tick.provenance,
                     ) && !super::quest_tool_use::corpse_transform::is_corpse_damage(&tick.provenance)
                     && !super::encounter_phases::is_curse(&tick.provenance)
+                    && !npc_hazard::is_greeting_damage(&tick.provenance)
                     && (tick.provenance.source_kind != ConditionSourceKind::Creature
                         || !tick
                             .provenance

@@ -83,6 +83,7 @@ type CustomCase = for<'a> fn(
 
 #[derive(Clone, Copy)]
 struct NpcCase {
+    crop: Option<[Position; 2]>,
     play: CustomCase,
     level: Option<u32>,
     premium: bool,
@@ -102,14 +103,25 @@ pub(crate) fn quest_npc_scenario(
     capacity: usize,
     play: CustomCase,
 ) -> TestResult {
-    let case = NpcCase { play, level, premium, capacity };
+    let case = NpcCase { crop: None, play, level, premium, capacity };
     scenario_case("conditional-quest-greetings", trigger, false, None, Some(case))
+}
+
+#[allow(dead_code, reason = "only retained-region cases use this fixture")]
+pub(crate) fn premium_crop_scenario(
+    start: Position,
+    bounds: [Position; 2],
+    level: u32,
+    play: CustomCase,
+) -> TestResult {
+    let case = NpcCase { crop: Some(bounds), play, level: Some(level), premium: true, capacity: 16 };
+    scenario_case("conditional-quest-greetings", start, false, None, Some(case))
 }
 
 #[allow(dead_code, reason = "used only on the shard mounting acquisition_routes")]
 pub(crate) fn after_brainstealer(play: CustomCase) -> TestResult {
     use super::super::too_hot_finale_fixtures::{NAME, START};
-    let case = NpcCase { play, level: None, premium: false, capacity: 16 };
+    let case = NpcCase { crop: None, play, level: None, premium: false, capacity: 16 };
     scenario_case(NAME, START, false, None, Some(case))
 }
 
@@ -392,7 +404,8 @@ fn scenario_case(
     let spike_pad = name.starts_with("spike/transform-");
     use super::super::cartography_101_fixtures as cartography_case;
     let cartography = name == cartography_case::NAME;
-    let native_crop = crystal_journey
+    let crop = custom.and_then(|case| case.crop);
+    let native_crop = crop.is_some() || crystal_journey
         || venore_journey
         || beregar_journey
         || cartography
@@ -479,7 +492,9 @@ fn scenario_case(
         || paradox_journey
         || demon_access;
     let erayo = name == super::super::assassin_erayo_fixtures::NAME;
-    let start = if let Some(dive) = retained_dive {
+    let start = if crop.is_some() {
+        trigger
+    } else if let Some(dive) = retained_dive {
         dive.start
     } else if crystal_journey {
         crystal_warlord::START
@@ -2608,7 +2623,12 @@ fn scenario_case(
             tx.commit().await?;
         }
 
-        let world = if beregar_journey {
+        let world = if let Some([min, max]) = crop {
+            let tile = |p: Position| crate::map::overlay::TilePos { x: p.x, y: p.y, floor: p.floor };
+            super::super::source_world_crop::compiled_region(
+                tile(min), tile(max), tile(start), generation.native_gameplay().ok_or("native policies")?,
+            )?
+        } else if beregar_journey {
             beregar_railway::world(
                 generation
                     .native_gameplay()

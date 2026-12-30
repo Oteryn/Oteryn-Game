@@ -1826,10 +1826,9 @@ async fn apply_loop_move_with_source_policy<C: ItemLoopContent>(
         )
         .await?
     };
-    // A fragile quest item still passes the ordinary Ground target checks.
-    // The drop receipt retires it atomically without publishing an intact floor item.
+    // Validate the destination before retiring a fragile item, even within the same bag.
     let shatters = matches!(source, SourceKind::Main | SourceKind::Nested { .. })
-        && matches!(target, Target::Ground(_))
+        && matches!(target, Target::Ground(_) | Target::Container { .. })
         && quantity == 1
         && height == 0
         && definition.family == "Item"

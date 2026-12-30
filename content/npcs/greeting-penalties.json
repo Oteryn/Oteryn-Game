@@ -1,0 +1,15 @@
+[
+  {
+    "npc": "oteryn:npc.baa_leal",
+    "greetings": ["hi", "hello", "hail"],
+    "reply": "Shove off, little one! Humans are not welcome here, |PLAYERNAME|!",
+    "condition": "environment.soulfire",
+    "damage": 10,
+    "ticks": 150,
+    "interval_ms": 5000,
+    "sources": [
+      "https://tibia.fandom.com/wiki/The_Djinn_War_-_Efreet_Faction/Spoiler",
+      "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/baa_leal.lua#L54-L65"
+    ]
+  }
+]

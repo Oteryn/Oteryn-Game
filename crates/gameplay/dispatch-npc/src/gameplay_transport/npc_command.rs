@@ -240,6 +240,7 @@ pub use dialogue_snapshot::UnissuedTalkRefusal;
 mod endgame;
 mod fire_feathered;
 mod greeting_encounter;
+mod greeting_penalty;
 mod grizzly;
 mod grizzly_shop;
 mod guild_bank;
@@ -507,6 +508,10 @@ pub async fn npc_bank_talk<H: NpcHost>(
         if !eligible {
             return rejected();
         }
+    }
+    if greeting_penalty::matches(admission, &runtime, actor, command, &intent).is_some() {
+        drop(runtime);
+        return greeting_penalty::apply(admission, actor, command, &intent).await;
     }
     let mut ordinary = conversations.talk_admitted(
         admission.host.chat(),
