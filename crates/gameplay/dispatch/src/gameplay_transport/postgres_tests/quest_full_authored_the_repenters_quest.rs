@@ -143,7 +143,7 @@ async fn scenario(h: &Harness) -> TestResult {
         pin,
         crate::content::qualify_native_entry_room(world_id).map_err(debug)?,
         crate::spell::cast::v1_spell_book().map_err(debug)?,
-        9,
+        10, // player, two NPCs, six magic actors and the cave spawn
     )?;
     {
         let mut runtime = deps.runtime.lock().await;
