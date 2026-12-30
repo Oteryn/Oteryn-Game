@@ -19,11 +19,11 @@ fn efreet_premium_entrance_uses_the_published_doors() -> TestResult {
         "efreet-entrance",
         256 << 20,
         move || {
-            premium_crop_scenario(p(33051, 32622, 6), bounds, 29, |owner, a, _| {
-                Box::pin(cross(owner, a, false))
+            premium_crop_scenario(p(33051, 32622, 6), bounds, 29, |owner, a, h| {
+                Box::pin(cross(owner, a, h, false))
             })?;
-            premium_crop_scenario(p(33051, 32622, 6), bounds, 30, |owner, a, _| {
-                Box::pin(cross(owner, a, true))
+            premium_crop_scenario(p(33051, 32622, 6), bounds, 30, |owner, a, h| {
+                Box::pin(cross(owner, a, h, true))
             })
         },
     )
@@ -32,8 +32,10 @@ fn efreet_premium_entrance_uses_the_published_doors() -> TestResult {
 async fn cross(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     a: &mut AdmittedSession,
+    h: &super::fixture::Harness,
     allowed: bool,
 ) -> TestResult {
+    super::fresh_session_fixtures::publish_open_world_policy(h).await?;
     let outside = p(33051, 32622, 6);
     assert_eq!(at(owner, a).await?, outside);
     for y in [32622, 32623] {
