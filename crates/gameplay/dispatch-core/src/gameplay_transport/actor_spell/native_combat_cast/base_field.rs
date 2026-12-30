@@ -71,15 +71,57 @@ impl<'a> BaseField<'a> {
             return None;
         }
         // Only original, unmodified placements are eligible.
-        self.map.facts.stage_fenced_scene(
-            self.key,
-            0,
-            self.entry,
-            Some(&QuestCallbackProjection::Scene {
-                mutations: Vec::new(),
-                remove_self: true,
-                source_reset: None,
-            }),
-        )
+        reserve(&self.map.facts, self.key, self.entry)
     }
+}
+
+fn reserve(
+    map: &crate::map::facts::BundleFacts,
+    key: u64,
+    entry: EntryFacts,
+) -> Option<PreparedSceneClose> {
+    map.stage_fenced_scene(
+        key,
+        0,
+        entry,
+        Some(&QuestCallbackProjection::Scene {
+            mutations: Vec::new(),
+            remove_self: true,
+            source_reset: None,
+        }),
+    )
+}
+
+#[cfg(test)]
+#[test]
+fn competing_field_casts_release_or_publish_one_placement() -> Result<(), &'static str> {
+    use crate::map::view::{MapFacts, placement_key};
+    use oteryn_protocol_oteryn::world_map::MapDefinition;
+    let map = crate::map::facts::BundleFacts::default();
+    let pos = TilePos {
+        x: 8,
+        y: 8,
+        floor: -7,
+    };
+    let key = placement_key(pos, 1).ok_or("field")?;
+    let entry = EntryFacts {
+        definition: MapDefinition::Item(std::num::NonZeroU32::MIN),
+        terrain_kind: None,
+        appearance_id: 2123,
+        blocks_projectile: false,
+        pickupable: false,
+        bound: false,
+        count: 1,
+        sub_type: 0,
+    };
+    let prepare = || reserve(&map, key, entry);
+    let pending = prepare().ok_or("first caster")?;
+    assert!(prepare().is_none());
+    assert!(!map.base_hidden(key));
+    drop(pending);
+    assert!(!map.base_hidden(key));
+    prepare().ok_or("second caster")?.publish();
+    assert!(map.base_hidden(key));
+    assert!(prepare().is_none());
+    Ok(())
 }
