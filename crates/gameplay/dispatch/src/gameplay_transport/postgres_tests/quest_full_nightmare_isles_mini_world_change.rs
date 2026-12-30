@@ -486,7 +486,44 @@ async fn play(h: &Harness) -> TestResult {
         !completed().await?,
         "the hunt alone cannot complete the journey"
     );
-    super::nightmare_teddy_hunt::qualify(&owner, &admitted, &chest.claim).await?;
+    // Continue with the islet spawns. The diary has already used source ids
+    // 1 through goal.count, which cannot be reused after actor retirement.
+    let hunt = oteryn_gameplay_quests::quest::native_kills::claim_counter(&chest.claim)?
+        .ok_or("Teddy hunt")?;
+    for (index, spawn) in goal
+        .origins
+        .iter()
+        .enumerate()
+        .filter(|(_, p)| p.creature == hunt.creature)
+        .take(usize::try_from(hunt.maximum)?)
+    {
+        let spot = Position {
+            x: spawn.x,
+            y: spawn.y,
+            floor: -i8::try_from(spawn.floor)?,
+        };
+        seat(&owner, &admitted, east(spot)).await?;
+        let target = kills::capture_origin(
+            &owner,
+            &admitted,
+            &spawn.creature,
+            local(spot),
+            u16::try_from(index + 1)?,
+            true,
+        )
+        .await?;
+        super::creature_death_fixtures::drain_deaths(&owner, &admitted, &[]).await?;
+        owner
+            .runtime
+            .lock()
+            .await
+            .remove_test_actor(target)
+            .map_err(debug)?;
+    }
+    assert_eq!(
+        super::engworldchg_journals_fixtures::value(h, &hunt.track).await?,
+        hunt.maximum
+    );
     seat(&owner, &admitted, east(drawer)).await?;
     let ordinal = pinned::ordinal(
         world.base().tile(x, y, floor).ok_or("drawers")?,
