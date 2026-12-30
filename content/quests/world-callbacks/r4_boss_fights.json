@@ -3965,6 +3965,8 @@
       "success_message": null,
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/actions_ragiaz.lua:1-59",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/creaturescripts_death_dragon.lua:1-23",
+        "tibiawiki-fandom:Ferumbras' Ascension Quest/Spoiler:2026-08-29:Fighting Ragiaz",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/ferumbras_ascension/creaturescripts_bosses_kill.lua:1-150",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/lever.lua:498",
         "content/world/placements/region-z13-x130-y126.b3:1#(33455,32356,13)",
@@ -4120,6 +4122,36 @@
                   "item": 22761
                 },
                 "rules": [
+                  {
+                    "when": {
+                      "death": {
+                        "creature": "oteryn:creature.death_dragon"
+                      }
+                    },
+                    "delay_ms": 1000,
+                    "only_if": [
+                      {
+                        "alive": {
+                          "creature": "oteryn:creature.ragiaz"
+                        }
+                      }
+                    ],
+                    "actions": [
+                      {
+                        "spawn": {
+                          "creature": "oteryn:creature.death_dragon",
+                          "at": "here",
+                          "at_most": 4
+                        }
+                      },
+                      {
+                        "say": {
+                          "creature": "oteryn:creature.ragiaz",
+                          "text": "Ragiaz power revives his minion!"
+                        }
+                      }
+                    ]
+                  },
                   {
                     "when": {
                       "death": {
