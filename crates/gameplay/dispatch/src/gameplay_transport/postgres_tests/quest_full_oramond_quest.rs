@@ -48,8 +48,13 @@ fn journey(recipes: bool) -> TestResult {
         return Ok(());
     }
     let start = Instant::now();
+    let case = if recipes {
+        "oramond-recipes"
+    } else {
+        "oramond-votes"
+    };
     let result = super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(
-        "oramond-votes",
+        case,
         256 << 20,
         move || {
             run(async move |admin| {
@@ -71,7 +76,7 @@ fn journey(recipes: bool) -> TestResult {
         },
     );
     eprintln!(
-        "POSTGRES_CASE_COMPLETED oramond-votes duration={:?} success={}",
+        "POSTGRES_CASE_COMPLETED {case} duration={:?} success={}",
         start.elapsed(),
         result.is_ok()
     );
@@ -143,6 +148,7 @@ async fn scenario(h: &Harness, recipes: bool) -> TestResult {
         )
     {
         min.floor = min.floor.min(pos.floor);
+        max.floor = max.floor.max(pos.floor);
         min.x = min.x.min(pos.x - 1);
         min.y = min.y.min(pos.y - 1);
         max.x = max.x.max(pos.x + 1);
