@@ -135,7 +135,7 @@ fn world(
         native,
         vec![
             first,
-            crop!("region-z01-x129-y126.b3", site("age-cloth")?.position, 1, 1),
+            crop!("region-z01-x129-y126.b3", site("age-cloth")?.position, 2, 1),
             crop!("region-z07-x127-y127.b3", BUSH, 1, 1),
             crop!(
                 "region-z07-x126-y124.b3",
