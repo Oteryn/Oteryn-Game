@@ -273,14 +273,20 @@ async fn pull_boss_lever(
     };
     let at = lever.selector.position.ok_or("lever")?;
     let appearance = lever.selector.appearance.ok_or("lever appearance")?;
+    // A committed pull changes the lever graphic and revision. Replay the original hit.
+    let replay = (boss == "count_vlarkorth")
+        .then(|| super::questpc7_hoist_story_fixtures::target(owner, at, appearance))
+        .transpose()?;
     assert_eq!(
         use_at(owner, a, at, appearance).await?,
         UseDisposition::Committed
     );
     let actor = ritual_actor(owner, boss).await?;
-    if boss == "count_vlarkorth" {
+    if let Some(payload) = replay {
+        let id = a.continuity.next_command_id;
+        let reply = super::quest_world_callbacks_fixtures::wire(owner, a, id, 2, payload).await?;
         assert_ne!(
-            use_at(owner, a, at, appearance).await?,
+            oteryn_protocol_oteryn::world_object::decode_use_result(&reply).map_err(debug)?,
             UseDisposition::Committed
         );
         assert_eq!(ritual_actor(owner, boss).await?, actor);
