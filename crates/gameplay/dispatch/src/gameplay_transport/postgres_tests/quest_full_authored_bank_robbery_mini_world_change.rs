@@ -51,6 +51,11 @@ async fn journey(h: &Harness) -> TestResult {
         "../../../../../../content/npcs/bank-robbery.json"
     ))?;
     assert_eq!(profile["city_count"], cities.len());
+    assert_eq!(
+        profile["greetings"],
+        serde_json::json!(["hi", "hello", "hail"])
+    );
+    assert_eq!(profile["confirmation"], "yes");
     assert_eq!(profile["interval_ms"], 3_600_000);
     assert_eq!(
         profile["payout_item"],
@@ -324,9 +329,10 @@ async fn journey(h: &Harness) -> TestResult {
             .map_err(|error| format!("pick up the robbery bag: {error}"))?;
 
             owner.clock_origin -= Duration::from_secs(2);
-            let prompt = talk(&owner, &deps, npc, base + 6, "hi").await?;
+            let word = profile["greetings"][i % 3].as_str().ok_or("greeting")?;
+            let prompt = talk(&owner, &deps, npc, base + 6, word).await?;
             assert_eq!(line(&prompt), replies["recognition"]);
-            let paid = talk(&owner, &deps, npc, base + 7, "yes").await?;
+            let paid = talk(&owner, &deps, npc, base + 7, "YeS").await?;
             assert!(paid.inventory_changed, "{}", line(&paid));
             assert_eq!(line(&paid), replies["paid"]);
             let state: (i16, i16) = sqlx::query_as(

@@ -22,12 +22,26 @@ oteryn_gameplay_domain::content_profile!(include_str!("../../../../../../content
     board_line: Key,
     towncryer: Key,
     towncryer_line: Key,
+    greetings: [Key; 3],
+    confirmation: Key,
     interval_ms: i64,
     city_count: usize,
     payout_item: Key,
     payout_count: u32,
     milestones: [(i64, Key); 2],
 );
+
+pub fn is_greeting(text: &str) -> bool {
+    PROFILE
+        .greetings
+        .iter()
+        .any(|word| text.trim_matches(' ').eq_ignore_ascii_case(word))
+}
+
+pub fn is_confirmation(text: &str) -> bool {
+    text.trim_matches(' ')
+        .eq_ignore_ascii_case(PROFILE.confirmation)
+}
 
 /// Reserved carrier wave number for the robbery's one normal-map cohort.
 pub const RAID_WAVE: u16 = u16::MAX;
@@ -918,7 +932,7 @@ impl DurabilityRoot {
         if command.game_session_id() != fence.game_session_id
             || bag.fence != fence
             || bag.conversation != conversation
-            || !text.trim_matches(' ').eq_ignore_ascii_case("yes")
+            || !is_confirmation(&text)
         {
             return Ok(None);
         }

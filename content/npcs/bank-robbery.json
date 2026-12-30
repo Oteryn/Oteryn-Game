@@ -3,6 +3,8 @@
   "board_line": "Several banks in major coastal towns are being robbed! The thieves are still on the loose!",
   "towncryer": "oteryn:npc.towncryer",
   "towncryer_line": "Hear ye! Hear ye! Stand and deliver! That's what they shout, robbing banks in main's coastal towns and then hide out. Catch the thieves and make us proud, bring back the gold to please the crowd!",
+  "greetings": ["hi", "hello", "hail"],
+  "confirmation": "yes",
   "interval_ms": 3600000,
   "city_count": 4,
   "payout_item": "oteryn:item.tibia.i3035",
