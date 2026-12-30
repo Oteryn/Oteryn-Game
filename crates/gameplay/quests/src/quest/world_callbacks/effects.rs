@@ -1118,6 +1118,9 @@ impl EncounterDeployment {
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct VisitTimeout {
+    /// Only the death of this member of the admitted formation opens the exit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub victory_index: Option<usize>,
     pub seconds: u32,
     pub exit: Position,
 }
@@ -3232,6 +3235,9 @@ pub(super) fn valid(callback: &Callback) -> bool {
                     || callback.trigger != Trigger::StepIn
                     || !callback.return_on_failure
                     || !callback.has_repeating_clock()
+                    || timeout.victory_index.is_some_and(|index| {
+                        index >= encounter.monsters.len() || encounter.phase.is_some()
+                    })
                     || !(1..=3_600).contains(&timeout.seconds)
                     || !pos(timeout.exit)
                     || in_room(timeout.exit)

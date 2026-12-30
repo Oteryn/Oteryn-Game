@@ -52,7 +52,7 @@ fn scorpion_exit_requires_current_boss_death_postgres() -> TestResult {
                         .matches_live_creature_identity(actor, spawn.creature.as_bytes())
                 );
             }
-            let exit = callback("secret-library/scorpion-exit")?;
+            let exit = callback("secret-library-darashia-challenge-return")?;
             let start = beside(exit.selector.position.ok_or("exit tile")?);
             for spawn in [&adds[0], boss] {
                 j.seat(start).await?;
