@@ -1,4 +1,5 @@
 use super::*;
+use crate::bevy_shell::game_ui::parts::{self, LocalPicture};
 use crate::bevy_shell::window_drag::DraggableDialog;
 use bevy::{
     input_focus::tab_navigation::{TabGroup, TabIndex},
@@ -300,6 +301,7 @@ fn scroll(commands: &mut Commands, parent: Entity, grow: bool, role: u32) -> Ent
     commands.entity(parent).add_child(scroll);
     scroll
 }
+const DONE: LocalPicture = LocalPicture::whole("images/icon-yes.png", 12, 9);
 pub(super) fn rows(
     commands: &mut Commands,
     skin: &Skins,
@@ -337,6 +339,9 @@ pub(super) fn rows(
             .id();
         if row.selected {
             commands.entity(button).try_insert(Checked);
+        }
+        if row.completed {
+            parts::icon(commands, skin, button, DONE, 12.);
         }
         let label = commands
             .spawn(source::text(
@@ -436,4 +441,43 @@ fn field(
     commands.entity(frame).add_child(entity);
     commands.entity(parent).add_child(frame);
     entity
+}
+
+#[cfg(test)]
+mod picture_tests {
+    use super::*;
+    use crate::bevy_shell::local_art::tests::{TestResult, cells, window_app, write};
+
+    #[test]
+    fn a_completed_quest_shows_the_players_check_mark() -> TestResult {
+        for present in [true, false] {
+            let folder = tempfile::tempdir()?;
+            if present {
+                write(folder.path(), DONE.art)?;
+            }
+            let (mut app, skins) = window_app(folder.path());
+            parts::draw_pictures(&mut app);
+            let list = app.world_mut().spawn(Node::default()).id();
+            let quests = [true, false].map(|completed| model::Row {
+                id: model::RowId::Quest(u32::from(completed)),
+                label: "Quest".to_owned(),
+                completed,
+                selected: false,
+            });
+            let key = Key {
+                generation: 1,
+                tab: Tab::Quests,
+            };
+            rows(&mut app.world_mut().commands(), &skins, list, key, &quests);
+            app.world_mut().flush();
+            app.update();
+            let children = app.world().get::<Children>(list).ok_or("no rows")?;
+            let marks: Vec<_> = children
+                .iter()
+                .map(|row| cells(&app, row, DONE.art).len())
+                .collect();
+            assert_eq!(marks, [usize::from(present), 0]);
+        }
+        Ok(())
+    }
 }

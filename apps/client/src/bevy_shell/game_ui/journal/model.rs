@@ -4,6 +4,7 @@ use oteryn_client_ui::quest_log::{self, QuestPanel};
 pub(super) struct Row {
     pub id: RowId,
     pub label: String,
+    pub completed: bool,
     pub selected: bool,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -44,6 +45,7 @@ pub(super) fn quests(panel: &QuestPanel, hide_completed: bool) -> Projection {
                     ""
                 }
             ),
+            completed: entry.completed,
             selected: line.is_some_and(|line| line.quest_index == entry.quest_index),
         })
         .collect();
@@ -77,6 +79,7 @@ pub(super) fn quests(panel: &QuestPanel, hide_completed: bool) -> Projection {
                             ""
                         }
                     ),
+                    completed: mission.done,
                     selected: panel.mission == Some(mission.mission_index),
                 })
                 .collect()
