@@ -2329,7 +2329,6 @@ pub(super) fn valid(callback: &Callback) -> bool {
                 .native
                 .as_ref()
                 .is_some_and(|site| effects.requires_form == Some(site.appearance))
-            && callback.item_on_target.is_none()
             && effects.reset_after_ms.is_some()
             && effects.transform.is_none()
             && effects.scene.is_none()

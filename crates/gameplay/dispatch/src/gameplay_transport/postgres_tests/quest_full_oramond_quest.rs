@@ -252,6 +252,7 @@ async fn scenario(h: &Harness, recipes: bool) -> TestResult {
         ("oteryn:item.tibia.i21761", 1),
         ("oteryn:item.tibia.i21816", 2),
         ("oteryn:item.tibia.i21819", 16),
+        ("oteryn:item.tibia.i3455", 1),
     ];
     super::item_look_fixtures::seed_main_backpack(h, if recipes { &ingredients } else { &[] })
         .await?;
@@ -391,6 +392,43 @@ async fn scenario(h: &Harness, recipes: bool) -> TestResult {
         );
         assert_eq!(instance(h, 21873).await?, cloth);
         assert_eq!(carried(h, 21873).await?, 1);
+        // Fandom Oramond Quest/Spoiler, Feeding the Worms and Fill the Irrigation Funnels.
+        let fungus = sites("oteryn:quest-callback/oramond/edible-fungus-")?
+            .into_iter()
+            .find(|site| approach_cell(o, site.position).is_some())
+            .ok_or("fungus")?;
+        let hoe = instance(h, 3455).await?;
+        approach(o, a, fungus.position).await?;
+        assert_ne!(
+            use_object(o, a, fungus.position, fungus.ordinal).await?,
+            UseDisposition::Committed
+        );
+        assert_eq!(
+            use_tool(o, a, 3455, fungus.position, fungus.ordinal, 0).await?,
+            UseDisposition::Committed
+        );
+        assert_ne!(
+            use_tool(o, a, 3455, fungus.position, fungus.ordinal, 0).await?,
+            UseDisposition::Committed
+        );
+        assert_eq!(instance(h, 3455).await?, hoe);
+        assert_eq!(carried(h, 21837).await?, 1);
+        let water = sites("oteryn:quest-callback/oramond/water-distiller-")?
+            .into_iter()
+            .find(|site| approach_cell(o, site.position).is_some())
+            .ok_or("distiller")?;
+        approach(o, a, water.position).await?;
+        assert_eq!(
+            use_object(o, a, water.position, water.ordinal).await?,
+            UseDisposition::Committed
+        );
+        let distilled = instance(h, 21838).await?;
+        assert_ne!(
+            use_object(o, a, water.position, water.ordinal).await?,
+            UseDisposition::Committed
+        );
+        assert_eq!(instance(h, 21838).await?, distilled);
+        assert_eq!(carried(h, 21838).await?, 1);
         let mut picked = 0;
         for flower in sites("oteryn:quest-callback/oramond/moss-floret-")? {
             if approach_cell(o, flower.position).is_none() {

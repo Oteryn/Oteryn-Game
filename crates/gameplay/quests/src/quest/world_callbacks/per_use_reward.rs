@@ -45,7 +45,19 @@ pub(super) fn admitted(callback: &Callback) -> bool {
         && !callback.opening_only
         && callback.native_rule.is_none()
         && callback.offerings.is_empty()
-        && (callback.item_on_target.is_none() || pie_confiscation)
+        && (callback.item_on_target.is_none()
+            || pie_confiscation
+            || (effects.remove_until_reset
+                && callback.selector.native.is_some()
+                && callback.item_on_target.as_ref().is_some_and(|tool| {
+                    tool.selected_instance
+                        && tool.reusable
+                        && tool.count == 1
+                        && tool.ingredients.is_empty()
+                        && tool.replacement.is_none()
+                        && tool.target_replacement.is_none()
+                        && !tool.target_remove
+                })))
         && callback.experience.is_none()
         && callback.monk_reward.is_none()
         && effects.item_reward.is_some()
