@@ -666,10 +666,11 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 optional_pvp,
             );
         }
-        if callback
-            .effects
-            .source_appearance
-            .is_some_and(|id| id != after.appearance_id)
+        if (callback.effects.remove_until_reset && map.facts.base_hidden(key))
+            || callback
+                .effects
+                .source_appearance
+                .is_some_and(|id| id != after.appearance_id)
             || (!skinning_already_projected && !source_is_ready(callback, after.appearance_id))
         {
             return UseDisposition::NothingToUse;
@@ -1130,10 +1131,11 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 *source_reset = Some((due, restore));
             } else {
                 projection = Some(
-                    if callback
-                        .item_on_target
-                        .as_ref()
-                        .is_some_and(|tool| tool.target_remove)
+                    if callback.effects.remove_until_reset
+                        || callback
+                            .item_on_target
+                            .as_ref()
+                            .is_some_and(|tool| tool.target_remove)
                     {
                         crate::map::facts::QuestCallbackProjection::TimedRemoval { due, restore }
                     } else {

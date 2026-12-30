@@ -2,6 +2,656 @@
   "schema": 1,
   "callbacks": [
     {
+      "key": "oteryn:quest-callback/oramond/crimson-crest-33399-31988",
+      "quest": "oteryn:quest.oramond_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33399,
+            "y": 31988,
+            "floor": -12
+          },
+          "ordinal": 2,
+          "appearance": 21806
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/oramond/crimson-crest-picked",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "requires_world_admission": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:43073,43152",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Mutated_Glooth_Plague",
+        "content/world/placements/region-z12-x130-y124.b3:1"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/oramond/crimson-crest-picked": 0
+      },
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i21768",
+          "count": 1,
+          "contents": [],
+          "additional": []
+        },
+        "item_reward_per_use": true,
+        "remove_until_reset": true,
+        "reset_after_ms": 300000,
+        "requires_form": 21806
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/oramond/crimson-crest-33403-31973",
+      "quest": "oteryn:quest.oramond_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33403,
+            "y": 31973,
+            "floor": -12
+          },
+          "ordinal": 3,
+          "appearance": 21806
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/oramond/crimson-crest-picked",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "requires_world_admission": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:43073,43152",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Mutated_Glooth_Plague",
+        "content/world/placements/region-z12-x130-y124.b3:1"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/oramond/crimson-crest-picked": 0
+      },
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i21768",
+          "count": 1,
+          "contents": [],
+          "additional": []
+        },
+        "item_reward_per_use": true,
+        "remove_until_reset": true,
+        "reset_after_ms": 300000,
+        "requires_form": 21806
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/oramond/crimson-crest-33472-31996",
+      "quest": "oteryn:quest.oramond_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33472,
+            "y": 31996,
+            "floor": -12
+          },
+          "ordinal": 2,
+          "appearance": 21806
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/oramond/crimson-crest-picked",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "requires_world_admission": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:43073,43152",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Mutated_Glooth_Plague",
+        "content/world/placements/region-z12-x130-y124.b3:1"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/oramond/crimson-crest-picked": 0
+      },
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i21768",
+          "count": 1,
+          "contents": [],
+          "additional": []
+        },
+        "item_reward_per_use": true,
+        "remove_until_reset": true,
+        "reset_after_ms": 300000,
+        "requires_form": 21806
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/oramond/crimson-crest-33475-31999",
+      "quest": "oteryn:quest.oramond_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33475,
+            "y": 31999,
+            "floor": -12
+          },
+          "ordinal": 2,
+          "appearance": 21806
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/oramond/crimson-crest-picked",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "requires_world_admission": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:43073,43152",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Mutated_Glooth_Plague",
+        "content/world/placements/region-z12-x130-y124.b3:1"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/oramond/crimson-crest-picked": 0
+      },
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i21768",
+          "count": 1,
+          "contents": [],
+          "additional": []
+        },
+        "item_reward_per_use": true,
+        "remove_until_reset": true,
+        "reset_after_ms": 300000,
+        "requires_form": 21806
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/oramond/crimson-crest-33505-31895",
+      "quest": "oteryn:quest.oramond_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33505,
+            "y": 31895,
+            "floor": -12
+          },
+          "ordinal": 2,
+          "appearance": 21806
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/oramond/crimson-crest-picked",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "requires_world_admission": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:43073,43152",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Mutated_Glooth_Plague",
+        "content/world/placements/region-z12-x130-y124.b3:1"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/oramond/crimson-crest-picked": 0
+      },
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i21768",
+          "count": 1,
+          "contents": [],
+          "additional": []
+        },
+        "item_reward_per_use": true,
+        "remove_until_reset": true,
+        "reset_after_ms": 300000,
+        "requires_form": 21806
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/oramond/crimson-crest-33536-31900",
+      "quest": "oteryn:quest.oramond_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33536,
+            "y": 31900,
+            "floor": -12
+          },
+          "ordinal": 2,
+          "appearance": 21806
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/oramond/crimson-crest-picked",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "requires_world_admission": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:43073,43152",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Mutated_Glooth_Plague",
+        "content/world/placements/region-z12-x131-y124.b3:1"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/oramond/crimson-crest-picked": 0
+      },
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i21768",
+          "count": 1,
+          "contents": [],
+          "additional": []
+        },
+        "item_reward_per_use": true,
+        "remove_until_reset": true,
+        "reset_after_ms": 300000,
+        "requires_form": 21806
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/oramond/crimson-crest-33538-31900",
+      "quest": "oteryn:quest.oramond_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33538,
+            "y": 31900,
+            "floor": -12
+          },
+          "ordinal": 2,
+          "appearance": 21806
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/oramond/crimson-crest-picked",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "requires_world_admission": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:43073,43152",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Mutated_Glooth_Plague",
+        "content/world/placements/region-z12-x131-y124.b3:1"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/oramond/crimson-crest-picked": 0
+      },
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i21768",
+          "count": 1,
+          "contents": [],
+          "additional": []
+        },
+        "item_reward_per_use": true,
+        "remove_until_reset": true,
+        "reset_after_ms": 300000,
+        "requires_form": 21806
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/oramond/crimson-crest-33685-31881",
+      "quest": "oteryn:quest.oramond_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33685,
+            "y": 31881,
+            "floor": -12
+          },
+          "ordinal": 2,
+          "appearance": 21806
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/oramond/crimson-crest-picked",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "requires_world_admission": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:43073,43152",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Mutated_Glooth_Plague",
+        "content/world/placements/region-z12-x131-y124.b3:1"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/oramond/crimson-crest-picked": 0
+      },
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i21768",
+          "count": 1,
+          "contents": [],
+          "additional": []
+        },
+        "item_reward_per_use": true,
+        "remove_until_reset": true,
+        "reset_after_ms": 300000,
+        "requires_form": 21806
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/oramond/crimson-crest-33687-31881",
+      "quest": "oteryn:quest.oramond_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33687,
+            "y": 31881,
+            "floor": -12
+          },
+          "ordinal": 3,
+          "appearance": 21806
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/oramond/crimson-crest-picked",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "requires_world_admission": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:43073,43152",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Mutated_Glooth_Plague",
+        "content/world/placements/region-z12-x131-y124.b3:1"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/oramond/crimson-crest-picked": 0
+      },
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i21768",
+          "count": 1,
+          "contents": [],
+          "additional": []
+        },
+        "item_reward_per_use": true,
+        "remove_until_reset": true,
+        "reset_after_ms": 300000,
+        "requires_form": 21806
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/oramond/crimson-crest-33714-31909",
+      "quest": "oteryn:quest.oramond_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33714,
+            "y": 31909,
+            "floor": -12
+          },
+          "ordinal": 2,
+          "appearance": 21806
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/oramond/crimson-crest-picked",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "requires_world_admission": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:43073,43152",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Mutated_Glooth_Plague",
+        "content/world/placements/region-z12-x131-y124.b3:1"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/oramond/crimson-crest-picked": 0
+      },
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i21768",
+          "count": 1,
+          "contents": [],
+          "additional": []
+        },
+        "item_reward_per_use": true,
+        "remove_until_reset": true,
+        "reset_after_ms": 300000,
+        "requires_form": 21806
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/oramond/crimson-crest-33715-31858",
+      "quest": "oteryn:quest.oramond_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33715,
+            "y": 31858,
+            "floor": -12
+          },
+          "ordinal": 2,
+          "appearance": 21806
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/oramond/crimson-crest-picked",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "requires_world_admission": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:43073,43152",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Mutated_Glooth_Plague",
+        "content/world/placements/region-z12-x131-y124.b3:1"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/oramond/crimson-crest-picked": 0
+      },
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i21768",
+          "count": 1,
+          "contents": [],
+          "additional": []
+        },
+        "item_reward_per_use": true,
+        "remove_until_reset": true,
+        "reset_after_ms": 300000,
+        "requires_form": 21806
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/oramond/crimson-crest-33715-31874",
+      "quest": "oteryn:quest.oramond_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33715,
+            "y": 31874,
+            "floor": -12
+          },
+          "ordinal": 2,
+          "appearance": 21806
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/oramond/crimson-crest-picked",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "requires_world_admission": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:43073,43152",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Mutated_Glooth_Plague",
+        "content/world/placements/region-z12-x131-y124.b3:1"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/oramond/crimson-crest-picked": 0
+      },
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i21768",
+          "count": 1,
+          "contents": [],
+          "additional": []
+        },
+        "item_reward_per_use": true,
+        "remove_until_reset": true,
+        "reset_after_ms": 300000,
+        "requires_form": 21806
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/oramond/crimson-crest-33719-31875",
+      "quest": "oteryn:quest.oramond_quest",
+      "trigger": "use",
+      "selector": {
+        "native": {
+          "position": {
+            "x": 33719,
+            "y": 31875,
+            "floor": -12
+          },
+          "ordinal": 2,
+          "appearance": 21806
+        }
+      },
+      "reversible": false,
+      "passages": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/oramond/crimson-crest-picked",
+          "minimum": 0,
+          "maximum": 2147483646,
+          "set": 1,
+          "increment": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "requires_world_admission": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:43073,43152",
+        "https://tibia.fandom.com/wiki/Oramond_Quest/Spoiler#The_Mutated_Glooth_Plague",
+        "content/world/placements/region-z12-x131-y124.b3:1"
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/oramond/crimson-crest-picked": 0
+      },
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i21768",
+          "count": 1,
+          "contents": [],
+          "additional": []
+        },
+        "item_reward_per_use": true,
+        "remove_until_reset": true,
+        "reset_after_ms": 300000,
+        "requires_form": 21806
+      }
+    },
+    {
       "key": "oteryn:quest-callback/oramond/indicator-gauge",
       "quest": "oteryn:quest.oramond_quest",
       "trigger": "use",

@@ -580,6 +580,9 @@ pub struct CallbackEffects {
     /// One of two mutually exclusive effects for an exact live tool target.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub random_outcome: Option<RandomOutcome>,
+    /// Hide the native harvest until its original placement is restored.
+    #[serde(default, skip_serializing_if = "super::is_false")]
+    pub remove_until_reset: bool,
     /// Restore the exact source revision after a transform or selected-tool removal.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reset_after_ms: Option<u32>,
@@ -2319,6 +2322,23 @@ pub(super) fn valid(callback: &Callback) -> bool {
     }) {
         return false;
     }
+    if effects.remove_until_reset
+        && !(super::per_use_reward::admitted(callback)
+            && callback
+                .selector
+                .native
+                .as_ref()
+                .is_some_and(|site| effects.requires_form == Some(site.appearance))
+            && callback.item_on_target.is_none()
+            && effects.reset_after_ms.is_some()
+            && effects.transform.is_none()
+            && effects.scene.is_none()
+            && callback.teleport.is_none()
+            && callback.lever.is_none()
+            && callback.passages.is_empty())
+    {
+        return false;
+    }
     if (effects.item_reward_per_use && !super::per_use_reward::admitted(callback))
         || (effects.item_reward_cooldown.is_some()
             && !super::per_use_reward::admitted_cooldown(callback))
@@ -2552,6 +2572,7 @@ pub(super) fn valid(callback: &Callback) -> bool {
             !(1..=3_600_000).contains(&delay)
                 || callback.actor_kind != ActorKind::Player
                 || (effects.transform.is_none()
+                    && !effects.remove_until_reset
                     && callback.lever.is_none()
                     && !callback.item_on_target.as_ref().is_some_and(|tool| {
                         tool.target_replacement.is_some()

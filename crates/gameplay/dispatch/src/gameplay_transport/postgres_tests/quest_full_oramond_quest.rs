@@ -292,6 +292,22 @@ async fn scenario(h: &Harness, recipes: bool) -> TestResult {
         );
         assert_eq!(instance(h, 21757).await?, found);
         assert_eq!(carried(h, 21757).await?, 1);
+        let mushroom = sites("oteryn:quest-callback/oramond/crimson-crest-")?
+            .into_iter()
+            .find(|site| approach_cell(o, site.position).is_some())
+            .ok_or("crimson crest")?;
+        approach(o, a, mushroom.position).await?;
+        assert_eq!(
+            use_object(o, a, mushroom.position, mushroom.ordinal).await?,
+            UseDisposition::Committed
+        );
+        let harvested = instance(h, 21768).await?;
+        assert_ne!(
+            use_object(o, a, mushroom.position, mushroom.ordinal).await?,
+            UseDisposition::Committed
+        );
+        assert_eq!(instance(h, 21768).await?, harvested);
+        assert_eq!(carried(h, 21768).await?, 1);
         return carried_recipes(o, a, h).await;
     }
     let [chavis, doubleday, jacob, barnabas] = install(
