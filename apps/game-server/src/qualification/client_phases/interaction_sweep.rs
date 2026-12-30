@@ -105,7 +105,7 @@ impl Entry {
                 &["bind", "walk", "open", "text"]
             }
             Self::Interaction(..) | Self::Claim => &["bind", "walk", "use", "effect", "reset"],
-            Self::Look(_) => &["bind", "look"],
+            Self::Look(_) => &["bind", "look", "browse"],
             Self::Shrine(_) => &[
                 "bind",
                 "walk",
@@ -2182,6 +2182,14 @@ pub(super) async fn run(
                         )
                         .await?;
                         rows.pass(&looked);
+                        let browsed = look_sweep::browse_around(
+                            session(&mut client, clients).await?,
+                            world,
+                            items,
+                            viewpoint,
+                        )
+                        .await?;
+                        rows.pass(&browsed);
                         Ok(())
                     }
                     Entry::Document(document) => {

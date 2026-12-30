@@ -13,8 +13,10 @@
 //! One shared session serves the whole sweep and restores low health using the classed build. A creature that cannot be killed within the bound
 //! gets `kill FAIL cause=deadline`; the sweep releases the target and moves on.
 //!
-//! Rows per species: `CS.<key>.spawn|kill|xp|corpse|loot|full`. `spawn` carries the node answer, or
-//! the rejected token with cause=precondition. A FAIL row makes `run` return Err, which `journeys`
+//! Rows per species: `CS.<key>.spawn|look|follow|battle_look|kill|xp|corpse|corpse_look|loot|full`.
+//! `battle_look` is SKIPPED when the first blow already killed the creature.
+//! `spawn` carries the node answer, or the rejected token with cause=precondition. A FAIL row makes
+//! `run` return Err, which `journeys`
 //! propagates with `?`, so the node-boot stage exits non-zero.
 //! XP oracle: the authored `experience` through the server's own
 //! `crates/gameplay/characters/src/hunting_experience.rs:13 hunting_experience` (called from
@@ -37,7 +39,7 @@ use std::collections::BTreeSet;
 
 const BATCH_VARIABLE: &str = "OTERYN_E2E_CREATURE_BATCH";
 const BATCH_DEFAULT: (usize, usize) = (0, 3);
-const STEPS: [&str; 7] = [
+const STEPS: [&str; 9] = [
     "spawn",
     "look",
     "kill",
@@ -45,6 +47,8 @@ const STEPS: [&str; 7] = [
     "corpse",
     "corpse_look",
     "loot",
+    "follow",
+    "battle_look",
 ];
 const HUNTER_LEVEL: u32 = 1000;
 const HUNTER_WEAPON: u32 = full_row_p11::WEAPON_ID;
@@ -898,6 +902,110 @@ fn boss_bonus_rolls(occurrence: [u8; 16]) -> u8 {
     2 + u8::from(draw % 101 < 50)
 }
 
+/// Follow as the context menu sends it: the server takes the creature as the followed target and
+/// lets it go again on Stop.
+async fn follow_and_stop(
+    client: &mut DevClientSession,
+    target: oteryn_dev_client::EntityRef,
+) -> TestResult {
+    const ACCEPTED: u8 = 1;
+    const NO_PATH_NOW: u8 = 2;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        let answer = target_walk(client, target_move::TargetMoveIntent::Follow(target)).await?;
+        if answer == ACCEPTED {
+            break;
+        }
+        // The path search has a shared budget; only a lasting refusal is an answer.
+        if answer != NO_PATH_NOW || tokio::time::Instant::now() >= deadline {
+            return Err(format!("follow answered {answer}").into());
+        }
+        client.service_liveness(Duration::from_millis(250)).await?;
+        client.take_events();
+    }
+    let followed = expect_followed(client, Some(target)).await;
+    let stopped = target_walk(client, target_move::TargetMoveIntent::Stop).await?;
+    followed?;
+    if stopped != ACCEPTED {
+        return Err(format!("stop answered {stopped}").into());
+    }
+    expect_followed(client, None).await
+}
+
+/// The disposition of one walk command: 1 accepted, 2 no path, 3 refused.
+async fn target_walk(
+    client: &mut DevClientSession,
+    intent: target_move::TargetMoveIntent,
+) -> TestResult<u8> {
+    let payload = target_move::encode_target_move_intent(intent)
+        .map_err(|error| format!("target move encode:{error:?}"))?;
+    let reply = character_prep::command_unless_busy(
+        client,
+        target_move::CAPABILITY_TARGET_MOVE_V1,
+        target_move::COMMAND_TYPE_TARGET_MOVE_INTENT,
+        &payload,
+    )
+    .await?;
+    match reply.payload.as_slice() {
+        &[8, answer] => Ok(answer),
+        _ => Err(format!("target move answer {reply:?}").into()),
+    }
+}
+
+/// The server's own answer to "whom do I follow". A step in progress can hide it for a moment.
+async fn expect_followed(
+    client: &mut DevClientSession,
+    expected: Option<oteryn_dev_client::EntityRef>,
+) -> TestResult {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
+    loop {
+        let reply = character_prep::command_unless_busy(
+            client,
+            oteryn_protocol_oteryn::actor_spell::CAPABILITY_ACTOR_LIVE_STATE_V1,
+            target_move::COMMAND_TYPE_FOLLOW_STATE,
+            &[],
+        )
+        .await?;
+        let followed = attack::decode_attack_target_intent(&reply.payload)
+            .map_err(|error| format!("follow state:{error:?}"))?;
+        if reply.status == CommandStatus::Accepted && followed == expected {
+            return Ok(());
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Err(format!(
+                "follow state expected {expected:?}, got {followed:?}/{:?}",
+                reply.status
+            )
+            .into());
+        }
+        client.service_liveness(Duration::from_millis(100)).await?;
+        client.take_events();
+    }
+}
+
+/// LOOK at the attacked creature. `false` when it died before the answer.
+async fn battle_look(
+    client: &mut DevClientSession,
+    target: oteryn_dev_client::EntityRef,
+    inspection: &str,
+) -> TestResult<bool> {
+    let Err(error) = look_sweep::creature(client, target, inspection).await else {
+        return Ok(true);
+    };
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(1);
+    while tokio::time::Instant::now() < deadline {
+        client.service_liveness(Duration::from_millis(50)).await?;
+        client.take_events();
+        let there = client
+            .world_entities()
+            .is_some_and(|entities| entities.get(&target).is_some());
+        if !there && error.to_string().starts_with("look-refused") {
+            return Ok(false);
+        }
+    }
+    Err(error)
+}
+
 async fn hunt(
     clients: &SeamClients<'_>,
     world: &BundleWorld,
@@ -992,6 +1100,12 @@ async fn hunt(
         Err(error) => rows.fail("look", "look", &error.to_string()),
     }
 
+    // Follow comes before the attack: it would take the attack target away.
+    match follow_and_stop(client, target.entity).await {
+        Ok(()) => rows.pass("follow", "state-names-the-creature;stopped"),
+        Err(error) => rows.fail("follow", "follow", &error.to_string()),
+    }
+
     // Kill: attack in chase mode until that exact entity is gone, with damage observed.
     let modes = attack::FightModes {
         chase: attack::ChaseMode::Chase,
@@ -1050,6 +1164,17 @@ async fn hunt(
         ));
     }
     let combat_started = tokio::time::Instant::now();
+    match battle_look(client, target.entity, &definition.inspection).await {
+        Ok(true) => rows.pass("battle_look", &definition.inspection),
+        // The first blow can kill: there was nothing left to look at, which proves nothing.
+        Ok(false) => rows.emit(
+            "battle_look",
+            "SKIPPED",
+            "died-before-the-look",
+            Some("no-target"),
+        ),
+        Err(error) => rows.fail("battle_look", "look", &error.to_string()),
+    }
     let kill_deadline = combat_started + Duration::from_secs(KILL_SECONDS);
     let gone = loop {
         client

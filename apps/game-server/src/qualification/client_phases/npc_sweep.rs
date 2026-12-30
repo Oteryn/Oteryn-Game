@@ -1079,6 +1079,8 @@ impl Fixture<'_> {
             Err(error) => {
                 rows.emit("placement", "placement_or_fixture", Err(error));
                 rows.emit("look", "blocked", Err("blocked-by-placement".into()));
+                rows.emit("attack", "blocked", Err("blocked-by-placement".into()));
+                rows.emit("push", "blocked", Err("blocked-by-placement".into()));
                 rows.emit("premium", "blocked", Err("blocked-by-placement".into()));
                 for (step, _) in steps {
                     rows.emit(step, "blocked", Err("blocked-by-placement".into()));
@@ -1093,6 +1095,18 @@ impl Fixture<'_> {
         })
         .await;
         rows.emit("look", "look", looked);
+        let attacked = within_step(async {
+            let client = self.client.as_mut().ok_or("NPC fixture client missing")?;
+            attack_refused(client, actor).await
+        })
+        .await;
+        rows.emit("attack", "attack", attacked);
+        let pushed = within_step(async {
+            let client = self.client.as_mut().ok_or("NPC fixture client missing")?;
+            push_refused(client, self.world, actor).await
+        })
+        .await;
+        rows.emit("push", "push", pushed);
         let premium = within_step(async {
             let client = self.client.as_mut().ok_or("NPC fixture client missing")?;
             current_premium(client).await
@@ -1289,6 +1303,64 @@ impl Action<'_> {
             Self::Service(_) => "service",
         }
     }
+}
+
+/// An NPC is no creature for combat: the server names that reason (NPC-BEHAVIOUR-0 and ATTACK-0
+/// decisions), and the character has no target afterwards.
+async fn attack_refused(client: &mut DevClientSession, actor: EntityRef) -> TestResult {
+    use oteryn_protocol_oteryn::attack::AttackIntentDisposition;
+
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        let answer = client.session_mut().attack_target(Some(&actor)).await?;
+        // A busy owner decided nothing.
+        if answer.retryable && tokio::time::Instant::now() < deadline {
+            client.service_liveness(Duration::from_millis(250)).await?;
+            continue;
+        }
+        if answer.disposition == AttackIntentDisposition::TargetNotACreature {
+            return Ok(());
+        }
+        // An accepted attack must not follow the character into the dialogue steps.
+        if answer.disposition == AttackIntentDisposition::Ok {
+            client.session_mut().attack_target(None).await?;
+        }
+        return Err(format!(
+            "attack on an NPC expected TargetNotACreature, got {:?}/{:?}",
+            answer.status, answer.disposition
+        )
+        .into());
+    }
+}
+
+/// A player pushes no NPC, not even onto a free tile (Canary `game.cpp:1878`).
+async fn push_refused(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+    actor: EntityRef,
+) -> TestResult {
+    let position = client
+        .world_entities()
+        .and_then(|entities| entities.get(&actor))
+        .map(|npc| npc.position)
+        .ok_or("the NPC left the screen before the push")?;
+    let from = tile(position)?;
+    let own = tile(client.world_spatial().actor_position)?;
+    let occupied = visible_blocking_tiles(client);
+    let beside = |free: bool| {
+        full_row_a19::around(from).find(|to| {
+            *to != own && (!free || full_row_a19::plain(world, *to) && !occupied.contains(to))
+        })
+    };
+    // An NPC behind its counter can have no free neighbour; the answer is the same there.
+    let to = beside(true)
+        .or_else(|| beside(false))
+        .ok_or("the NPC has no neighbour tile")?;
+    let answer = full_row_a19::push(client, actor, to).await?;
+    if answer != full_row_a19::NOT_ENOUGH_ROOM {
+        return Err(format!("push of an NPC to {to:?} answered {answer}").into());
+    }
+    Ok(())
 }
 
 async fn current_premium(client: &mut DevClientSession) -> TestResult {

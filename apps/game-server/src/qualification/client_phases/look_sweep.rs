@@ -1,13 +1,16 @@
 //! LOOK as a player uses it: the text of every visible creature, NPC, corpse, map object and
 //! ground tile. A refusal ("target unavailable" in the client) is never a PASS. The expected
-//! names come from the authored content, never from the served text.
+//! names come from the authored content, never from the served text. Browse Field is checked at the
+//! same viewpoints on the tiles in reach.
 
 use super::*;
 use crate::map::view::MapFacts;
 use oteryn_dev_client::DevClientSession;
 use oteryn_protocol_oteryn::item_look as look;
+use oteryn_protocol_oteryn::item_view::{ItemEntry, WorldTilePosition};
 use oteryn_protocol_oteryn::world_map::{MapDefinition, MapItem, MapOrigin};
 use oteryn_protocol_oteryn::world_object::WorldObjectTarget;
+use oteryn_protocol_oteryn::{browse_field, container_tree as tree};
 use serde_json::Value;
 use std::num::NonZeroU32;
 
@@ -57,19 +60,83 @@ pub(super) async fn creature(
     Ok(())
 }
 
+/// Browse Field as a player uses it: the window of the tile opens, and closes again. The entries
+/// it listed are the answer; a refusal is an error that names it.
+pub(super) async fn browse(
+    client: &mut DevClientSession,
+    at: WorldTilePosition,
+) -> TestResult<Vec<ItemEntry>> {
+    let payload =
+        browse_field::encode_browse_field_intent(&browse_field::BrowseFieldIntent::Open {
+            position: at,
+        })
+        .map_err(|error| format!("browse-encode: {error:?}"))?;
+    let reply = character_prep::command_unless_busy(
+        client,
+        browse_field::CAPABILITY_BROWSE_FIELD_V1,
+        browse_field::COMMAND_TYPE_BROWSE_FIELD_INTENT,
+        &payload,
+    )
+    .await?;
+    let outcome = tree::decode_container_view_result(&reply.payload)
+        .map_err(|error| format!("browse-refused: {:?} {error:?}", reply.status))?;
+    if reply.status != CommandStatus::Accepted || outcome != tree::ContainerViewOutcome::Opened {
+        return Err(format!("browse-refused: {:?} {outcome:?}", reply.status).into());
+    }
+    let view = character_prep::await_state(client, "browsed tile's window", |client, _| {
+        browsed(client, at)
+    })
+    .await?;
+    let closed = client
+        .session_mut()
+        .container_view(tree::ContainerViewIntent::Close {
+            view_id: view.view_id,
+        })
+        .await?;
+    if closed != Some(tree::ContainerViewOutcome::Closed) {
+        return Err(format!("browse-close: {closed:?}").into());
+    }
+    character_prep::await_state(client, "browsed tile's window closed", |client, _| {
+        browsed(client, at).is_none().then_some(())
+    })
+    .await?;
+    Ok(view.entries)
+}
+
+fn browsed(client: &mut DevClientSession, at: WorldTilePosition) -> Option<tree::ContainerView> {
+    client
+        .session_mut()
+        .container_views()?
+        .views
+        .iter()
+        .find(|view| view.browse.is_some_and(|page| page.position == at))
+        .cloned()
+}
+
 fn known_name(semantics: &Value) -> Option<&str> {
     semantics["presentation"]["value"]["name"]["value"]
         .as_str()
         .filter(|name| !name.trim().is_empty())
 }
 
-/// The authored name of every Item key; a definition without one is absent.
+/// What the content says about the Items, by key.
+#[derive(Default)]
+struct Authored {
+    /// A definition without a name is absent.
+    names: BTreeMap<String, String>,
+    movable: std::collections::BTreeSet<String>,
+}
+
 fn names() -> TestResult<&'static BTreeMap<String, String>> {
-    static NAMES: std::sync::OnceLock<Result<BTreeMap<String, String>, String>> =
-        std::sync::OnceLock::new();
-    let read = || -> TestResult<BTreeMap<String, String>> {
+    Ok(&authored()?.names)
+}
+
+fn authored() -> TestResult<&'static Authored> {
+    static AUTHORED: std::sync::OnceLock<Result<Authored, String>> = std::sync::OnceLock::new();
+    let read = || -> TestResult<Authored> {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../content/items/definitions");
-        let mut names = BTreeMap::new();
+        let mut authored = Authored::default();
+        let mut immovable = std::collections::BTreeSet::new();
         for file in std::fs::read_dir(root)? {
             let path = file?.path();
             let name = path.file_name().and_then(std::ffi::OsStr::to_str);
@@ -96,17 +163,31 @@ fn names() -> TestResult<&'static BTreeMap<String, String>> {
                         &record["definition"]["semantics"],
                     )
                 };
-                if let (Some(key), Some(name)) = (key.as_str(), known_name(semantics)) {
-                    names.insert(key.to_owned(), name.to_owned());
+                let Some(key) = key.as_str() else {
+                    continue;
+                };
+                if let Some(name) = known_name(semantics) {
+                    authored.names.insert(key.to_owned(), name.to_owned());
+                }
+                match semantics["physical"]["value"]["movable"]["value"].as_bool() {
+                    Some(true) => {
+                        authored.movable.insert(key.to_owned());
+                    }
+                    Some(false) => {
+                        immovable.insert(key.to_owned());
+                    }
+                    None => {}
                 }
             }
         }
-        if names.is_empty() {
-            return Err("no authored item names".into());
+        // Where two sources disagree there is no expected value.
+        authored.movable.retain(|key| !immovable.contains(key));
+        if authored.names.is_empty() || authored.movable.is_empty() {
+            return Err("no authored item names or movable items".into());
         }
-        Ok(names)
+        Ok(authored)
     };
-    NAMES
+    AUTHORED
         .get_or_init(|| read().map_err(|error| error.to_string()))
         .as_ref()
         .map_err(|error| format!("look-names: {error}").into())
@@ -170,6 +251,15 @@ fn around(at: TilePos) -> impl Iterator<Item = TilePos> {
     })
 }
 
+/// The entries of a full tile that the map view sends, with their ordinals: the lowest and the
+/// nine topmost.
+fn published<T>(entries: Vec<T>) -> impl Iterator<Item = (u8, T)> {
+    let kept: Vec<usize> = crate::map::view::cut_indices(entries.len()).0.collect();
+    (0_u8..=u8::MAX)
+        .zip(entries)
+        .filter(move |(ordinal, _)| kept.contains(&usize::from(*ordinal)))
+}
+
 /// A set of standing tiles from which every kind of map entry (Item or terrain) is on screen
 /// once. A kind that has no standing tile near any kept occurrence is reported, never dropped.
 pub(super) fn viewpoints(bytes: &[u8], world: &BundleWorld) -> TestResult<Vec<Viewpoint>> {
@@ -181,9 +271,8 @@ pub(super) fn viewpoints(bytes: &[u8], world: &BundleWorld) -> TestResult<Vec<Vi
                 y: tile.y,
                 floor: sector.floor,
             };
-            // Only the first ten entries of a tile are published.
-            let shown = tile.items.iter().filter(|item| item.depth == 0).take(10);
-            for (ordinal, item) in (0_u8..).zip(shown) {
+            let entries = tile.items.iter().filter(|item| item.depth == 0).collect();
+            for (ordinal, item) in published(entries) {
                 if let Some(palette) = manifest.palette.get(item.palette as usize) {
                     let kept = placed.entry(palette.id).or_default();
                     // Spread the kept occurrences: neighbours share their lack of a standing tile.
@@ -221,13 +310,13 @@ pub(super) fn viewpoints(bytes: &[u8], world: &BundleWorld) -> TestResult<Vec<Vi
             let Some(tile) = world.base().tile(tile_at.x, tile_at.y, tile_at.floor) else {
                 continue;
             };
-            let top = tile
+            let entries = tile
                 .ids()
                 .iter()
                 .zip(tile.depths())
                 .filter(|(_, depth)| **depth == 0)
-                .take(10);
-            for (ordinal, (shown, _)) in (0_u8..).zip(top) {
+                .collect();
+            for (ordinal, (shown, _)) in published(entries) {
                 if seen.insert(*shown) {
                     shows.push((tile_at, ordinal, *shown));
                 }
@@ -376,6 +465,104 @@ pub(super) async fn look_around(
     Ok(format!("looked:{looked};planned:{planned}"))
 }
 
+/// Browse Field on every tile in reach of the viewpoint that was planned for a kind: it opens, and
+/// lists each movable Item of the tile from the lowest to the highest (Crystal
+/// `container.cpp:55-90`: a placement with a unique id is left out).
+pub(super) async fn browse_around(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+    items: &crate::content::item_ref::ItemDefinitionIndex,
+    viewpoint: &Viewpoint,
+) -> TestResult<String> {
+    let movable = &authored()?.movable;
+    let here = viewpoint.at;
+    let tiles: std::collections::BTreeSet<_> = viewpoint
+        .shows
+        .iter()
+        .map(|(at, ..)| *at)
+        .chain([here])
+        .filter(|at| at.x.abs_diff(here.x) <= 1 && at.y.abs_diff(here.y) <= 1)
+        // A house shows its own furniture through its owner.
+        .filter(|at| !world.facts().house_tile(*at))
+        .collect();
+    let (mut listed_items, mut defects) = (0_usize, Vec::new());
+    for at in &tiles {
+        let mut expected = Vec::new();
+        for item in client
+            .session_mut()
+            .world_map_snapshot()
+            .into_iter()
+            .flat_map(|map| map.tiles)
+            .filter(|shown| tile(shown.position).is_ok_and(|shown| shown == *at))
+            .flat_map(|shown| shown.items)
+        {
+            let MapDefinition::Item(reference) = item.definition else {
+                continue;
+            };
+            let listed = match item.origin {
+                MapOrigin::Handle(_) => true,
+                MapOrigin::BaseOrdinal { ordinal, .. } => world
+                    .base()
+                    .tile(at.x, at.y, at.floor)
+                    .is_some_and(|tile| tile.unique(ordinal).is_none()),
+                MapOrigin::DisplayOnly => false,
+            };
+            if listed && movable.contains(&item_name(items, reference)?.0) {
+                expected.push((reference, item.count));
+            }
+        }
+        let position = WorldTilePosition {
+            x: i32::from(at.x),
+            y: i32::from(at.y),
+            floor: -i16::from(at.floor),
+        };
+        match browse(client, position).await {
+            Ok(entries) => {
+                let listed: Vec<_> = entries
+                    .iter()
+                    .map(|entry| (entry.item_definition_ref, entry.count.get()))
+                    .collect();
+                if lists_in_order(&listed, &expected) {
+                    listed_items += expected.len();
+                } else {
+                    defects.push(format!(
+                        "cause=browse-list at={at:?} expected={expected:?} listed={listed:?}"
+                    ));
+                }
+            }
+            Err(error) if error.to_string().starts_with("browse-refused") => {
+                defects.push(format!("cause=browse-refused at={at:?} error={error}"));
+            }
+            Err(error) => return Err(error),
+        }
+        client.service_liveness(PACE).await?;
+        verdict::Harness::global().progress("interaction-sweep-browse");
+    }
+    for defect in &defects {
+        evidence(&format!(
+            "interaction_sweep browse-defect {}",
+            defect.split_whitespace().collect::<Vec<_>>().join("-")
+        ));
+    }
+    if let Some(first) = defects.first() {
+        return Err(format!(
+            "browse-defects: {} of {} tiles; first {first}",
+            defects.len(),
+            tiles.len()
+        )
+        .into());
+    }
+    Ok(format!("browsed:{};movable:{listed_items}", tiles.len()))
+}
+
+/// Every expected stack is listed, in the expected order; other entries may stand between them.
+fn lists_in_order(listed: &[(NonZeroU32, u32)], expected: &[(NonZeroU32, u32)]) -> bool {
+    let mut listed = listed.iter();
+    expected
+        .iter()
+        .all(|wanted| listed.any(|entry| entry == wanted))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -388,6 +575,33 @@ mod tests {
         assert!(!describes("You see a wall.", Some("grass"), 1));
         assert!(!describes("You see 3 leaves.", Some("leaf"), 2));
         assert!(!describes("Look refused", None, 1));
+    }
+
+    #[test]
+    fn a_browsed_tile_lists_its_movable_items_from_the_lowest() {
+        let stack = |id| (NonZeroU32::MIN.saturating_add(id), 1);
+        let listed = [stack(1), stack(2), stack(3)];
+        assert!(lists_in_order(&listed, &[]));
+        assert!(lists_in_order(&listed, &[stack(1), stack(3)]));
+        assert!(!lists_in_order(&listed, &[stack(3), stack(1)]));
+        assert!(!lists_in_order(&listed, &[stack(1), stack(1)]));
+        assert!(!lists_in_order(&[], &[stack(1)]));
+    }
+
+    #[test]
+    fn a_full_tile_shows_the_lowest_and_the_nine_topmost() {
+        let shown: Vec<u8> = published((0..12).collect::<Vec<u32>>())
+            .map(|(ordinal, _)| ordinal)
+            .collect();
+        assert_eq!(shown, [0, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+    }
+
+    #[test]
+    fn movable_items_are_read_from_the_content() -> TestResult {
+        let movable = &authored()?.movable;
+        assert!(movable.contains("oteryn:item.tibia.i3031"));
+        assert!(!movable.contains("oteryn:item.tibia.i12047"));
+        Ok(())
     }
 
     #[test]
