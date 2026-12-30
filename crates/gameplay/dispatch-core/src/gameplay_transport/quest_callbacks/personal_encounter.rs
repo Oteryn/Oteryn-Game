@@ -346,3 +346,6 @@ impl Drop for Reservation<'_> {
         }
     }
 }
+
+#[cfg(test)]
+mod roster_tests;
