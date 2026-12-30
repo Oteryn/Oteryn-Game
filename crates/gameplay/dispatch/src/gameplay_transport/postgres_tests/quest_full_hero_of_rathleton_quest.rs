@@ -1,6 +1,6 @@
 //! Slice. The Pipe, shared chamber and personal investigation use separate maps
 //! and fresh characters. Only the personal route reaches a chest in this test.
-use super::classic_quests_fixtures::{install, talk};
+use super::classic_quests_fixtures::{install_with_offsets, talk};
 use super::fixture::{Harness, debug, id};
 use super::quest_world_callbacks_fixtures as world;
 use super::{AdmittedSession, ComposedFreshAdmission, TestResult};
@@ -55,7 +55,18 @@ async fn opening(
     player: &mut AdmittedSession,
     h: &Harness,
 ) -> TestResult {
-    let [pipe] = install(owner, player, [PIPE]).await?;
+    let [pipe, second, third, fourth] = install_with_offsets(
+        owner,
+        player,
+        [
+            PIPE,
+            "oteryn:npc.strange_pipe_1",
+            "oteryn:npc.strange_pipe_2",
+            "oteryn:npc.strange_pipe_3",
+        ],
+        Some([(0, 1), (1, 0), (0, -1), (-1, 0)]),
+    )
+    .await?;
     let callbacks = world_callbacks::load().map_err(debug)?;
     let access = callbacks
         .iter()
@@ -83,7 +94,7 @@ async fn opening(
         "door before greeting"
     );
     for (i, (word, hint)) in [
-        ("hi", "Greetings"),
+        ("hi", "Greeting, adventurers."),
         ("importance", "madman"),
         ("madman", "laboratory"),
         ("laboratory", "years"),
@@ -108,6 +119,25 @@ async fn opening(
             unique_eligible([access], &tracks, None).is_some(),
             "Pipe opens the quest door without the alternate investigation"
         );
+    }
+    talk(owner, player, pipe, 11, "bye").await?;
+    for (i, (npc, hint)) in [
+        (second, "Defeating that beast"),
+        (third, "impressed by your progress"),
+        (fourth, "Maxxen's lair"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let command = 20 + u64::try_from(i)? * 10;
+        let greeting = talk(owner, player, npc, command, "hi").await?;
+        assert!(
+            greeting.iter().any(|line| line.contains(hint)),
+            "{greeting:?}"
+        );
+        talk(owner, player, npc, command + 1, "bye").await?;
+        assert_eq!(talk(owner, player, npc, command, "hi").await?, greeting);
+        talk(owner, player, npc, command + 2, "bye").await?;
     }
     Ok(())
 }
