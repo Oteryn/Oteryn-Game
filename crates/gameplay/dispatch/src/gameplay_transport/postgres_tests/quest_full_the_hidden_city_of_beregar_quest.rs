@@ -80,6 +80,18 @@ async fn install_world(
         "z09-x127-y123"
     );
     tunnel.bounds = (32614, 31512, 32625, 31515);
+    let gates = |x| -> TestResult<NativeCrop> {
+        let mut gate = crop!(
+            Position {
+                x,
+                y: 31422,
+                floor: -9
+            },
+            "z09-x127-y122"
+        );
+        gate.bounds = (x - 1, 31421, x + 2, 31423);
+        Ok(gate)
+    };
     let map = native_scene_with_appearances(
         native,
         vec![
@@ -88,13 +100,15 @@ async fn install_world(
             crop!(landing, "z10-x127-y122"),
             crop!(wagon, "z09-x127-y122"),
             crop!(lair, "z14-x127-y122"),
+            gates(32569)?,
+            gates(32600)?,
             tunnel,
             cave,
             boss,
             north,
         ],
         &[],
-        &[1272, 1624, 1949, 5815],
+        &[1272, 1608, 1613, 1624, 1949, 5815],
     )?;
     let start = local(entry);
     let (_, activated) = super::death_ml_loss_composed_fixtures::production_generation_with_pin(
@@ -256,6 +270,54 @@ async fn opening(
     Ok(())
 }
 
+async fn tavern_gates(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    a: &mut AdmittedSession,
+) -> TestResult {
+    use super::classic_quest_native_fixtures::use_object;
+    use super::l6_native_signs_fixtures::relocate;
+    use crate::map::{overlay::TilePos, view::MapFacts};
+    let actor = a.runtime_actor.ok_or("actor")?;
+    let at = |x, y| Position { x, y, floor: -9 };
+    for gate in [32569, 32600] {
+        // Each lever must operate the same two bars, regardless of its own orientation.
+        for (x, closed) in [
+            (gate - 1, true),
+            (gate + 1, false),
+            (gate + 1, true),
+            (gate - 1, false),
+        ] {
+            relocate(owner, actor, a.game_session_id, at(x, 31422)).await?;
+            assert_eq!(
+                use_object(owner, a, at(x, 31421), 1).await?,
+                UseDisposition::Committed
+            );
+            for y in [31421, 31422] {
+                let mut objects: Vec<_> = owner
+                    .bundle_map()
+                    .ok_or("gate map")?
+                    .facts
+                    .movement_items(TilePos {
+                        x: gate,
+                        y,
+                        floor: -9,
+                    })
+                    .iter()
+                    .map(|item| item.facts.appearance_id)
+                    .collect();
+                objects.sort_unstable();
+                assert_eq!(objects, if closed { vec![1608, 1613] } else { vec![] });
+            }
+        }
+        relocate(owner, actor, a.game_session_id, at(gate, 31422)).await?;
+        assert_eq!(
+            use_object(owner, a, at(gate - 1, 31421), 1).await?,
+            UseDisposition::Occupied
+        );
+    }
+    Ok(())
+}
+
 async fn tunnel_repair(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     a: &mut AdmittedSession,
@@ -400,6 +462,7 @@ async fn lair(
     opening(owner, a, h, maris).await?;
     if can_enter {
         tunnel_repair(owner, a, h).await?;
+        tavern_gates(owner, a).await?;
     }
     eprintln!(
         "POSTGRES_BEREGAR Fenrock and wagon discovery committed, chamber eligible={can_enter}"
