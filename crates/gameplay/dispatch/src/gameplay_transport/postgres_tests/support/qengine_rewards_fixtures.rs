@@ -1776,6 +1776,17 @@ pub(super) async fn exercise(
             // The Crone's offer reads the stage written with the completion.
             prerequisites.push((SPIRIT_STAGE.into(), SPIRIT_COMPLETED_STAGE));
         }
+        if setup
+            .requires_completed_quests
+            .iter()
+            .any(|quest| quest == "oteryn:quest.blood_brothers_quest")
+        {
+            // Palimuth's crest lines also read the last mission of the completed quest.
+            prerequisites.push((
+                "oteryn:quest-progress/quest/u8_4/blood_brothers/mission10".into(),
+                2,
+            ));
+        }
         if !prerequisites.is_empty() || !setup.requires_completed_quests.is_empty() {
             super::qengine_outfit_stories_fixtures::seed_quest_prerequisites_and_completions(
                 h,
