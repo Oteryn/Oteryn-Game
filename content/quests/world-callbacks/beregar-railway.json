@@ -5015,6 +5015,442 @@
           }
         ]
       }
+    },
+    {
+      "key": "oteryn:quest-callback/batch3/the_hidden_city_of_beregar/tavern-lever-32568",
+      "quest": "oteryn:quest.the_hidden_city_of_beregar_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32568,
+          "y": 31421,
+          "floor": -9
+        },
+        "appearance": 2772,
+        "ordinal": 1
+      },
+      "lever": [
+        2772,
+        2773
+      ],
+      "reversible": true,
+      "passages": [],
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "effects": {
+        "scene": {
+          "toggle_by_presence": true,
+          "opposite_lever": {
+            "x": 32570,
+            "y": 31421,
+            "floor": -9
+          },
+          "open": [
+            {
+              "position": {
+                "x": 32569,
+                "y": 31421,
+                "floor": -9
+              },
+              "remove": 1613
+            },
+            {
+              "position": {
+                "x": 32569,
+                "y": 31421,
+                "floor": -9
+              },
+              "remove": 1608
+            },
+            {
+              "position": {
+                "x": 32569,
+                "y": 31422,
+                "floor": -9
+              },
+              "remove": 1613
+            },
+            {
+              "position": {
+                "x": 32569,
+                "y": 31422,
+                "floor": -9
+              },
+              "remove": 1608
+            }
+          ],
+          "close": [
+            {
+              "position": {
+                "x": 32569,
+                "y": 31421,
+                "floor": -9
+              },
+              "create": 1613,
+              "passable": false
+            },
+            {
+              "position": {
+                "x": 32569,
+                "y": 31421,
+                "floor": -9
+              },
+              "create": 1608,
+              "passable": false
+            },
+            {
+              "position": {
+                "x": 32569,
+                "y": 31422,
+                "floor": -9
+              },
+              "create": 1613,
+              "passable": false
+            },
+            {
+              "position": {
+                "x": 32569,
+                "y": 31422,
+                "floor": -9
+              },
+              "create": 1608,
+              "passable": false
+            }
+          ]
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_hidden_city_of_beregar/actions_bargate_lever.lua:1-31",
+        "https://tibia.fandom.com/wiki/The_Hidden_City_of_Beregar_Quest/Spoiler#Sweet_as_Chocolate_Cake"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/batch3/the_hidden_city_of_beregar/tavern-lever-32570",
+      "quest": "oteryn:quest.the_hidden_city_of_beregar_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32570,
+          "y": 31421,
+          "floor": -9
+        },
+        "appearance": 2772,
+        "ordinal": 1
+      },
+      "lever": [
+        2772,
+        2773
+      ],
+      "reversible": true,
+      "passages": [],
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "effects": {
+        "scene": {
+          "toggle_by_presence": true,
+          "opposite_lever": {
+            "x": 32568,
+            "y": 31421,
+            "floor": -9
+          },
+          "open": [
+            {
+              "position": {
+                "x": 32569,
+                "y": 31421,
+                "floor": -9
+              },
+              "remove": 1613
+            },
+            {
+              "position": {
+                "x": 32569,
+                "y": 31421,
+                "floor": -9
+              },
+              "remove": 1608
+            },
+            {
+              "position": {
+                "x": 32569,
+                "y": 31422,
+                "floor": -9
+              },
+              "remove": 1613
+            },
+            {
+              "position": {
+                "x": 32569,
+                "y": 31422,
+                "floor": -9
+              },
+              "remove": 1608
+            }
+          ],
+          "close": [
+            {
+              "position": {
+                "x": 32569,
+                "y": 31421,
+                "floor": -9
+              },
+              "create": 1613,
+              "passable": false
+            },
+            {
+              "position": {
+                "x": 32569,
+                "y": 31421,
+                "floor": -9
+              },
+              "create": 1608,
+              "passable": false
+            },
+            {
+              "position": {
+                "x": 32569,
+                "y": 31422,
+                "floor": -9
+              },
+              "create": 1613,
+              "passable": false
+            },
+            {
+              "position": {
+                "x": 32569,
+                "y": 31422,
+                "floor": -9
+              },
+              "create": 1608,
+              "passable": false
+            }
+          ]
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_hidden_city_of_beregar/actions_bargate_lever.lua:1-31",
+        "https://tibia.fandom.com/wiki/The_Hidden_City_of_Beregar_Quest/Spoiler#Sweet_as_Chocolate_Cake"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/batch3/the_hidden_city_of_beregar/tavern-lever-32599",
+      "quest": "oteryn:quest.the_hidden_city_of_beregar_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32599,
+          "y": 31421,
+          "floor": -9
+        },
+        "appearance": 2773,
+        "ordinal": 1
+      },
+      "lever": [
+        2772,
+        2773
+      ],
+      "reversible": true,
+      "passages": [],
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "effects": {
+        "scene": {
+          "toggle_by_presence": true,
+          "opposite_lever": {
+            "x": 32601,
+            "y": 31421,
+            "floor": -9
+          },
+          "open": [
+            {
+              "position": {
+                "x": 32600,
+                "y": 31421,
+                "floor": -9
+              },
+              "remove": 1613
+            },
+            {
+              "position": {
+                "x": 32600,
+                "y": 31421,
+                "floor": -9
+              },
+              "remove": 1608
+            },
+            {
+              "position": {
+                "x": 32600,
+                "y": 31422,
+                "floor": -9
+              },
+              "remove": 1613
+            },
+            {
+              "position": {
+                "x": 32600,
+                "y": 31422,
+                "floor": -9
+              },
+              "remove": 1608
+            }
+          ],
+          "close": [
+            {
+              "position": {
+                "x": 32600,
+                "y": 31421,
+                "floor": -9
+              },
+              "create": 1613,
+              "passable": false
+            },
+            {
+              "position": {
+                "x": 32600,
+                "y": 31421,
+                "floor": -9
+              },
+              "create": 1608,
+              "passable": false
+            },
+            {
+              "position": {
+                "x": 32600,
+                "y": 31422,
+                "floor": -9
+              },
+              "create": 1613,
+              "passable": false
+            },
+            {
+              "position": {
+                "x": 32600,
+                "y": 31422,
+                "floor": -9
+              },
+              "create": 1608,
+              "passable": false
+            }
+          ]
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_hidden_city_of_beregar/actions_bargate_lever.lua:1-31",
+        "https://tibia.fandom.com/wiki/The_Hidden_City_of_Beregar_Quest/Spoiler#Sweet_as_Chocolate_Cake"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/batch3/the_hidden_city_of_beregar/tavern-lever-32601",
+      "quest": "oteryn:quest.the_hidden_city_of_beregar_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32601,
+          "y": 31421,
+          "floor": -9
+        },
+        "appearance": 2773,
+        "ordinal": 1
+      },
+      "lever": [
+        2772,
+        2773
+      ],
+      "reversible": true,
+      "passages": [],
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "effects": {
+        "scene": {
+          "toggle_by_presence": true,
+          "opposite_lever": {
+            "x": 32599,
+            "y": 31421,
+            "floor": -9
+          },
+          "open": [
+            {
+              "position": {
+                "x": 32600,
+                "y": 31421,
+                "floor": -9
+              },
+              "remove": 1613
+            },
+            {
+              "position": {
+                "x": 32600,
+                "y": 31421,
+                "floor": -9
+              },
+              "remove": 1608
+            },
+            {
+              "position": {
+                "x": 32600,
+                "y": 31422,
+                "floor": -9
+              },
+              "remove": 1613
+            },
+            {
+              "position": {
+                "x": 32600,
+                "y": 31422,
+                "floor": -9
+              },
+              "remove": 1608
+            }
+          ],
+          "close": [
+            {
+              "position": {
+                "x": 32600,
+                "y": 31421,
+                "floor": -9
+              },
+              "create": 1613,
+              "passable": false
+            },
+            {
+              "position": {
+                "x": 32600,
+                "y": 31421,
+                "floor": -9
+              },
+              "create": 1608,
+              "passable": false
+            },
+            {
+              "position": {
+                "x": 32600,
+                "y": 31422,
+                "floor": -9
+              },
+              "create": 1613,
+              "passable": false
+            },
+            {
+              "position": {
+                "x": 32600,
+                "y": 31422,
+                "floor": -9
+              },
+              "create": 1608,
+              "passable": false
+            }
+          ]
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_hidden_city_of_beregar/actions_bargate_lever.lua:1-31",
+        "https://tibia.fandom.com/wiki/The_Hidden_City_of_Beregar_Quest/Spoiler#Sweet_as_Chocolate_Cake"
+      ]
     }
   ]
 }

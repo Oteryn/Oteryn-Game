@@ -1,6 +1,8 @@
 //! Bounded source scene edits; every effect publishes through one map projection.
 use super::*;
 
+mod opposite;
+
 pub const MAX_SCENE_EDITS: usize = 32;
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -68,6 +70,8 @@ pub struct SceneEdits {
     /// Multiple unchanged controls can toggle the same scene by its physical object.
     #[serde(default, skip_serializing_if = "is_false")]
     pub toggle_by_presence: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub opposite_lever: Option<Position>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub relocations: Vec<SceneRelocation>,
     pub open: Vec<SceneEdit>,
@@ -121,11 +125,12 @@ pub(super) fn valid_scene(callback: &Callback, scene: &SceneEdits) -> bool {
             && edits
                 .iter()
                 .map(|edit| {
-                    let creation = if fenced && edit.remove.is_none() {
-                        edit.create
-                    } else {
-                        None
-                    };
+                    let creation =
+                        if (fenced || scene.opposite_lever.is_some()) && edit.remove.is_none() {
+                            edit.create
+                        } else {
+                            None
+                        };
                     (edit.position, edit.remove, creation)
                 })
                 .collect::<BTreeSet<_>>()
@@ -200,7 +205,9 @@ pub(super) fn valid_scene(callback: &Callback, scene: &SceneEdits) -> bool {
         })
         && scene.close.is_empty()
         && !scene.remove_self;
-    let valid_control = if scene.toggle_by_presence {
+    let valid_control = if let Some(other) = scene.opposite_lever {
+        opposite::valid(callback, scene, other)
+    } else if scene.toggle_by_presence {
         callback.reversible
             && callback.lever.is_none()
             && callback.selector.native.is_some()
