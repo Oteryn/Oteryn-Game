@@ -49,13 +49,13 @@ fn nested_navigation_uses_live_handles_and_server_view_ids()
         })
     );
     assert!(panel.open_selected().is_none());
-    panel.finish(Some("Opened"));
+    panel.answered(true, Some("Opened"));
     panel.apply(Some(ContainerViews {
         views: vec![view(3, 11, Some(10), 12)?],
     }));
     assert!(panel.selected_item().is_none());
     assert_eq!(panel.up(), Some(ContainerViewIntent::Up { view_id: 3 }));
-    panel.finish(None);
+    panel.answered(true, None);
     assert_eq!(
         panel.close(),
         Some(ContainerViewIntent::Close { view_id: 3 })

@@ -261,24 +261,27 @@ impl PlayView {
     #[cfg(bevy_shell)]
     pub(crate) fn minimap_mark_label(&self, x: i32, y: i32) -> Option<String> {
         let map = super::state::lock(&self.minimap);
-        self.minimap_mark(&map, [x, y])
+        self.minimap_mark(&map, [x, y], true)
             .map(|(_, label)| label.to_owned())
     }
 
     /// The place that a click on this pixel means: the tile of the mark drawn there, else the
-    /// tile under the pointer. A mark covers many tiles of a map that is zoomed out.
+    /// tile under the pointer. A mark covers many tiles of a map that is zoomed out. The own
+    /// marks have a shape, and a click between its pixels passes through.
     pub(crate) fn minimap_position(&self, x: i32, y: i32) -> Option<(i32, i32, i16)> {
         let map = super::state::lock(&self.minimap);
         map.marker_at_pixel(x, y)
-            .or_else(|| self.minimap_mark(&map, [x, y]).map(|(at, _)| at))
+            .or_else(|| self.minimap_mark(&map, [x, y], false).map(|(at, _)| at))
             .or_else(|| map.position(x, y))
     }
 
-    /// The tile and the description of the mark whose square has this pixel.
+    /// The tile and the description of the mark whose square has this pixel, with or without
+    /// the own marks.
     fn minimap_mark<'a>(
         &'a self,
         map: &'a super::state::Minimap,
         [x, y]: [i32; 2],
+        own: bool,
     ) -> Option<((i32, i32, i16), &'a str)> {
         let pixel = TILE_PX as i32;
         let inside = |[left, top]: [i32; 2]| {
@@ -298,7 +301,7 @@ impl PlayView {
             .or_else(|| {
                 map.projected_markers()
                     .rev()
-                    .find(|(_, corner)| inside(*corner))
+                    .find(|(_, corner)| own && inside(*corner))
                     .map(|(mark, _)| ((mark.x, mark.y, mark.floor), mark.label.as_str()))
             })
             .or_else(|| {

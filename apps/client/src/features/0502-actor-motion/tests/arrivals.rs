@@ -217,10 +217,13 @@ fn a_refused_step_returns_to_the_tile_it_started_from() -> TestResult {
                     "{elapsed} ms after the key the player must walk {facing:?}"
                 );
             }
+            // The client ticks in real time, so the refusal must not come before the last frame.
+            tokio::time::sleep_until((start + Duration::from_millis(200)).into()).await;
             client.answer_step(command, status, disposition).await?;
             client.tick_until(|view| view.own() == origin).await?;
-            for elapsed in [200, 216, 300, STEP_MS, STEP_MS + 200] {
-                let now = start + Duration::from_millis(u64::from(elapsed));
+            let refused = Instant::now();
+            for elapsed in [0, 16, 100, STEP_MS, STEP_MS + 200] {
+                let now = refused + Duration::from_millis(u64::from(elapsed));
                 client.frame(now)?;
                 assert_eq!(client.view.camera_offset(now), None, "{disposition:?}");
                 let at = client.own_on_map(&landmark, now)?;
@@ -235,12 +238,12 @@ fn a_refused_step_returns_to_the_tile_it_started_from() -> TestResult {
                     .any(|frame| *frame < standing);
                 assert_eq!(
                     stands,
-                    elapsed >= 250,
-                    "{disposition:?}: the feet of the player {elapsed} ms after the key"
+                    elapsed >= 100,
+                    "{disposition:?}: the feet of the player {elapsed} ms after the refusal"
                 );
             }
             // The next step starts in real time, never before a frame that is already drawn.
-            let drawn = start + Duration::from_millis(u64::from(STEP_MS + 200));
+            let drawn = refused + Duration::from_millis(u64::from(STEP_MS + 200));
             tokio::time::sleep_until(drawn.into()).await;
         }
         Ok(())

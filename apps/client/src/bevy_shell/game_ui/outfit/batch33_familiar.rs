@@ -181,6 +181,8 @@ fn ok_sends_the_outfit_that_was_confirmed_and_no_later_choice() -> TestResult {
         live.client.press_chord("Ctrl+Alt+A")?;
         let (id, _) = live.request(QUERY)?;
         live.reply(id, CommandStatus::Accepted, &view(4, 0)?)?;
+        // The catalogue names no active content revision; without one the client sends no outfit.
+        live.client.link()?.appearance_edit(4, "content-1".into());
         press(&mut live, "Familiar")?;
         live.shows(SAVED)?;
         press(&mut live, "Paladin Familiar")?;

@@ -62,7 +62,8 @@ pub(in crate::bevy_shell) fn context(
     owner: &HostOwner,
     player: Option<(EntityRef, Option<String>)>,
 ) -> Option<Target> {
-    if !available(owner) {
+    // The menu lies on the game screen, which the open options cover.
+    if !available(owner) || owner.modal_active() {
         return None;
     }
     let play = owner.play.as_ref()?;
@@ -79,7 +80,11 @@ pub(in crate::bevy_shell) fn context(
     })
 }
 pub(in crate::bevy_shell) fn invite(owner: &HostOwner, target: &Target) -> bool {
-    if !available(owner) || target.generation != owner.generation() || !target.invite_enabled() {
+    if !available(owner)
+        || owner.modal_active()
+        || target.generation != owner.generation()
+        || !target.invite_enabled()
+    {
         return false;
     }
     let Some(play) = &owner.play else {

@@ -214,7 +214,11 @@ fn reward_wall_stale_and_modal_controls() -> TestResult {
     assert!(commands.try_recv().is_err());
     outbox.bevy_reward_wall(panel());
     app.update();
-    app.world_mut().non_send_mut::<HostOwner>().open_graphics();
+    let _dialog = {
+        let owner = app.world().non_send::<HostOwner>();
+        let play = owner.play.as_ref().ok_or("play")?;
+        play.link.bevy_server_modal_fixture()
+    };
     click(&mut app, Kind::Collect)?;
     assert!(commands.try_recv().is_err());
     Ok(())

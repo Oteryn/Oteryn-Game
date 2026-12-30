@@ -283,7 +283,7 @@ struct Sorter(Key);
 fn sort(
     event: On<ValueChange<usize>>,
     sorters: Query<(&Sorter, Has<InteractionDisabled>)>,
-    fields: Query<(Entity, &Field, &EditableText)>,
+    typed: actions::Typed,
     owner: NonSend<HostOwner>,
     mut state: ResMut<State>,
     guard: ModalGuard,
@@ -296,7 +296,7 @@ fn sort(
             key: sorter.0,
             kind: Kind::Sort(order),
         };
-        actions::submit(&owner, &mut state, action, event.source, &fields);
+        actions::submit(&owner, &mut state, action, event.source, &typed);
     }
 }
 pub(super) fn products(
