@@ -136,6 +136,7 @@ pub(super) fn install(app: &mut App) {
                 projection::parameter_feedback,
                 projection::slot_timers,
                 projection::slot_states,
+                docks::mark_multi,
                 drag_picture::project,
             )
                 .chain(),
@@ -151,7 +152,7 @@ fn setup(
     parents: Query<&ChildOf>,
     children: Query<&Children>,
 ) {
-    let empty_slot = docks::empty_slot(&mut images, local);
+    let pictures = docks::slot_art(&mut images, local);
     // The bottom node holds every bar until its dock is known.
     let [bars, _, _] = docks::spawn(&mut commands, &skins, &regions, &parents, &children);
     for bar in 0..9 {
@@ -202,7 +203,7 @@ fn setup(
             let blank = commands
                 .spawn((
                     docks::SlotBlank(slot),
-                    ImageNode::new(empty_slot.clone()),
+                    ImageNode::new(pictures.empty.clone()),
                     Node {
                         position_type: PositionType::Absolute,
                         left: px(0.),
@@ -329,9 +330,11 @@ fn setup(
                     BackgroundColor(Color::srgba(0., 0., 0., 0.5)),
                 ))
                 .id();
+            docks::veil(&mut commands, grey, pictures.veil.as_ref());
             commands
                 .entity(entity)
                 .add_children(&[blank, icon, grey, overlay, seconds, caption, hotkey]);
+            docks::multi_mark(&mut commands, slot, entity, pictures.multi.as_ref());
             commands.entity(row).add_child(entity);
         }
         let next = arrows(&mut commands, &skins, bar, 1);

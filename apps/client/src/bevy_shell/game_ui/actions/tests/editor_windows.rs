@@ -53,53 +53,70 @@ fn each_menu_entry_opens_its_own_small_window() -> TestResult {
             show_bar(owner)?;
             spells(outbox)
         })?;
-        for (entry, title, own, foreign) in [
+        for (entry, title, own, foreign, wide) in [
             (
                 "Assign Spell",
-                "Assign Spell to Action Button 1.1",
+                "Assign Spell",
                 "Light Healing",
                 "Send automatically",
+                374.,
             ),
             (
                 "Assign Text",
-                "Assign Text to Action Button 1.1",
+                "Assign Text",
                 "Send automatically",
                 "Light Healing",
+                274.,
             ),
             (
                 "Edit Hotkey",
-                "Edit Hotkey for \"Action Button 1.1\"",
+                "Edit Hotkey for \"Action Button 1.01\"",
                 "Clear",
                 "Send automatically",
+                398.,
             ),
             (
                 "Assign Passive Ability",
-                "Assign Passive to Action Button 1.1",
+                "Assign Passive",
                 "Instinct",
                 "Light Healing",
+                274.,
             ),
             (
                 "Assign Action",
-                "Assign Action to Action Button 1.1",
+                "Assign Action to Action Button 1.01",
                 "Attack next battle target",
                 "Instinct",
+                298.,
             ),
             (
                 "Assign Multi-Action",
-                "Assign Multi-Action to Action Button 1.1",
+                "Assign Multi-Action to Action Button 1.01",
                 "Multiaction",
                 "Send automatically",
+                530.,
             ),
         ] {
             open(&mut client, entry)?;
             client.wait(title, |app| {
                 reads(app, title) && button_captioned(app, own).is_some()
             })?;
+            let (_, window) = client.shown(entry, |app| {
+                let world = app.world_mut();
+                world
+                    .query_filtered::<Entity, With<editor::Panel>>()
+                    .iter(world)
+                    .next()
+            })?;
+            assert_eq!(window.width(), wide, "{entry}");
             assert!(
                 button_captioned(&mut client.app, foreign).is_none(),
                 "{entry} also shows {foreign}"
             );
-            client.option_press("Close", |app| button_captioned(app, "Close"))?;
+            // Only this client's own windows close with "Close".
+            let own = matches!(entry, "Assign Action" | "Assign Multi-Action");
+            let close = if own { "Close" } else { "Cancel" };
+            client.option_press(close, |app| button_captioned(app, close))?;
             closed(&mut client)?;
         }
         Ok(())

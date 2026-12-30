@@ -20,6 +20,8 @@ mod objects;
 mod picker;
 use assign::{REFUSED, SAVED, add_to_multi, apply, toggle_multi};
 pub(in crate::bevy_shell::game_ui) use capture::chord as pressed_chord;
+#[cfg(test)]
+pub(super) use kinds::Panel;
 use kinds::{EditorKind, ShownFor, section};
 #[cfg(test)]
 mod equip_tests;
@@ -171,6 +173,7 @@ struct Pending {
     assignment: SlotSnapshot,
 }
 
+/// The windows with their measured widths; the parts of each are in `kinds`.
 pub(super) fn setup(mut commands: Commands, skins: Res<Skins>) {
     let root = commands
         .spawn((
@@ -197,15 +200,16 @@ pub(super) fn setup(mut commands: Commands, skins: Res<Skins>) {
                 modal: true,
             },
             bevy::ui_widgets::ScrollArea,
+            kinds::Panel,
             Node {
-                width: px(530.),
+                width: px(kinds::width(EditorKind::Multi)),
                 max_width: percent(98.),
                 max_height: percent(98.),
                 padding: UiRect {
-                    left: px(12.),
-                    right: px(12.),
-                    top: px(25.),
-                    bottom: px(12.),
+                    left: px(15.),
+                    right: px(15.),
+                    top: px(29.),
+                    bottom: px(15.),
                 },
                 flex_direction: FlexDirection::Column,
                 row_gap: px(5.),
@@ -234,15 +238,12 @@ pub(super) fn setup(mut commands: Commands, skins: Res<Skins>) {
     commands.entity(overview).add_child(description);
     // Field order is their index: search, object, text, chord, subtype, tier.
     const FIELD_ROWS: [(&str, &[EditorKind]); 6] = [
-        (
-            "Search spells by name or words",
-            &[EditorKind::Multi, EditorKind::Spell],
-        ),
+        ("Type to search", &[EditorKind::Multi, EditorKind::Spell]),
         (
             "Objects carried (choose one, then an object action)",
             &[EditorKind::Multi],
         ),
-        ("Text", &[EditorKind::Text]),
+        ("Text:", &[EditorKind::Text]),
         ("Keyboard chord", &[EditorKind::Hotkey]),
         (
             "Item subtype (blank: any)",
@@ -347,15 +348,19 @@ pub(super) fn setup(mut commands: Commands, skins: Res<Skins>) {
         }
     }
     kinds::spawn_rows(&mut commands, panel, &skins);
-    let actions = commands
-        .spawn(Node {
-            flex_wrap: FlexWrap::Wrap,
-            flex_shrink: 0.,
-            column_gap: px(4.),
-            row_gap: px(4.),
-            ..default()
-        })
-        .id();
+    let actions = section(
+        &mut commands,
+        panel,
+        &[EditorKind::Multi, EditorKind::Spell, EditorKind::Action],
+    );
+    commands.entity(actions).try_insert(Node {
+        flex_wrap: FlexWrap::Wrap,
+        flex_shrink: 0.,
+        column_gap: px(4.),
+        row_gap: px(4.),
+        ..default()
+    });
+    let footer = kinds::spawn_footer(&mut commands, panel, &skins);
     const MULTI: &[EditorKind] = &[EditorKind::Multi];
     const SPELLS: &[EditorKind] = &[EditorKind::Multi, EditorKind::Spell];
     let shared = [
@@ -376,20 +381,25 @@ pub(super) fn setup(mut commands: Commands, skins: Res<Skins>) {
             SPELLS,
         ),
     ];
-    let close: (Edit, &str, &'static [EditorKind]) = (
-        Edit::Close,
-        "Close",
-        &[
-            EditorKind::Multi,
-            EditorKind::Spell,
-            EditorKind::Object,
-            EditorKind::Text,
-            EditorKind::Hotkey,
-            EditorKind::Passive,
-            EditorKind::Action,
-        ],
-    );
-    for (action, caption, kinds) in shared.into_iter().chain(kinds::buttons()).chain([close]) {
+    let close: [(Edit, &str, &'static [EditorKind]); 2] = [
+        (
+            Edit::Close,
+            "Close",
+            &[EditorKind::Multi, EditorKind::Action],
+        ),
+        (
+            Edit::Close,
+            "Cancel",
+            &[
+                EditorKind::Spell,
+                EditorKind::Object,
+                EditorKind::Text,
+                EditorKind::Hotkey,
+                EditorKind::Passive,
+            ],
+        ),
+    ];
+    for (action, caption, kinds) in shared.into_iter().chain(kinds::buttons()).chain(close) {
         let button = commands
             .spawn((
                 source::button(skins.buttons.clone(), 90.),
@@ -402,7 +412,16 @@ pub(super) fn setup(mut commands: Commands, skins: Res<Skins>) {
             .spawn(source::button_caption(caption, skins.font.clone()))
             .id();
         commands.entity(button).add_child(caption);
-        commands.entity(actions).add_child(button);
+        let ends = matches!(
+            action,
+            Edit::Ok | Edit::Apply | Edit::Key | Edit::ClearKey | Edit::Close
+        );
+        if ends {
+            commands.entity(button).try_insert(kinds::footer_button());
+        }
+        commands
+            .entity(if ends { footer } else { actions })
+            .add_child(button);
     }
     let feedback = commands
         .spawn((
@@ -411,7 +430,7 @@ pub(super) fn setup(mut commands: Commands, skins: Res<Skins>) {
         ))
         .try_insert(TextLayout::default())
         .id();
-    commands.entity(panel).add_children(&[actions, feedback]);
+    commands.entity(panel).add_child(feedback);
 }
 
 pub(super) fn slot_binding(slot: usize) -> Option<crate::play::PreferenceBinding> {

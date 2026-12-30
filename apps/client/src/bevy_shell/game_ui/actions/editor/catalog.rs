@@ -8,8 +8,12 @@ use oteryn_session::spell_catalog::SpellCatalogEntry;
 const PAGE: usize = 12;
 /// What OTClient writes into the parameter field for Levitate; it is no parameter itself.
 const LEVITATE_HINT: &str = "up|down";
-const ROW_HEIGHT: f32 = 38.;
-const ROW_GAP: f32 = 3.;
+/// The spell window lists one spell under the other, in rows of 34 pixels without a gap.
+const ROW_HEIGHT: f32 = 34.;
+/// The height of the list in the spell window.
+const LIST_HEIGHT: f32 = 338.;
+/// The light ground of the chosen spell.
+const CHOSEN: Color = Color::srgb_u8(88, 88, 88);
 pub(super) const PARAMETER_FIELD: usize = 6;
 
 #[derive(Component)]
@@ -270,9 +274,14 @@ pub(super) fn project(
                 .as_ref()
                 .is_some_and(|spell| spell.cast_index == choice.cast_index);
         if picked && !checked {
-            commands.entity(entity).try_insert(Checked);
+            commands
+                .entity(entity)
+                .try_insert((Checked, BackgroundColor(CHOSEN)));
         } else if !picked && checked {
-            commands.entity(entity).remove::<Checked>();
+            commands
+                .entity(entity)
+                .remove::<Checked>()
+                .try_insert(BackgroundColor(Color::NONE));
         }
     }
     state.page = state.page.min(entries.len().saturating_sub(1) / page_size);
@@ -298,11 +307,18 @@ pub(super) fn project(
         return;
     }
     for (root, mut node) in &mut roots {
-        let height = px(if window { 220. } else { 92. });
+        let height = px(if window { LIST_HEIGHT } else { 92. });
         node.height = height;
         node.min_height = height;
+        node.row_gap = px(if window { 0. } else { 3. });
+        // The rows keep their place at the top of the list.
+        node.align_content = if window {
+            AlignContent::FlexStart
+        } else {
+            AlignContent::DEFAULT
+        };
         if searched {
-            // Two rows stand side by side; the slot's own spell starts in view.
+            // The slot's own spell starts in view.
             let line = key
                 .entries
                 .iter()
@@ -312,11 +328,10 @@ pub(super) fn project(
                         .as_ref()
                         .is_some_and(|spell| spell.cast_index == row.cast_index)
                 })
-                .map_or(0, |index| index / 2);
-            commands.entity(root).try_insert(ScrollPosition(Vec2::new(
-                0.,
-                line as f32 * (ROW_HEIGHT + ROW_GAP),
-            )));
+                .unwrap_or_default();
+            commands
+                .entity(root)
+                .try_insert(ScrollPosition(Vec2::new(0., line as f32 * ROW_HEIGHT)));
         }
         commands.entity(root).despawn_children();
         for row in &key.entries {
@@ -328,10 +343,7 @@ pub(super) fn project(
                 words: row.words.clone(),
             };
             let button = commands
-                .spawn((
-                    source::button(skins.buttons.clone(), if window { 240. } else { 150. }),
-                    choice,
-                ))
+                .spawn((source::button(skins.buttons.clone(), 150.), choice))
                 .observe(choose)
                 .id();
             if window {
@@ -370,11 +382,14 @@ fn spell_row(
     button: Entity,
     row: &Row,
 ) {
+    commands
+        .entity(button)
+        .remove::<(source::Frame, ImageNode)>();
     commands.entity(button).try_insert(Node {
-        width: px(240.),
+        width: percent(100.),
         height: px(ROW_HEIGHT),
-        padding: px(3.).all(),
-        column_gap: px(6.),
+        padding: px(2.).horizontal(),
+        column_gap: px(4.),
         align_items: AlignItems::Center,
         flex_shrink: 0.,
         ..default()

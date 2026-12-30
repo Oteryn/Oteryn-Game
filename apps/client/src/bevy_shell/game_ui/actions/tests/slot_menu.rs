@@ -36,9 +36,9 @@ fn slot_menu_lists_tibia_entries_and_the_bar_lock_state() {
             "Edit Object",
             "Assign Text",
             "Assign Passive Ability",
+            "Assign Multi-Action",
             "Assign Action",
             "Edit Hotkey",
-            "Assign Multi-Action",
             "-",
             "Clear Action",
             "-",
@@ -50,7 +50,7 @@ fn slot_menu_lists_tibia_entries_and_the_bar_lock_state() {
     );
     // An empty slot has nothing to edit or clear.
     let empty = labels(false, Filled::default());
-    assert_eq!(empty[5], "Assign Hotkey");
+    assert_eq!(empty[6], "Assign Hotkey");
     assert!(!empty.contains(&"Clear Action".to_owned()));
     assert_eq!(empty[8], "Lock Action Bar [ ]");
 }

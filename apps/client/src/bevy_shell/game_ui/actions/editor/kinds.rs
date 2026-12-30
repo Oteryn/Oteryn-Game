@@ -23,6 +23,9 @@ pub(super) struct ShownFor(pub(super) &'static [EditorKind]);
 /// The window's caption bar; its child holds the text.
 #[derive(Component)]
 pub(super) struct Title;
+/// The window itself, whose width follows the assignment.
+#[derive(Component)]
+pub(in crate::bevy_shell::game_ui::actions) struct Panel;
 /// The picture of the picked spell or object.
 #[derive(Component)]
 pub(super) struct Preview;
@@ -47,15 +50,30 @@ const OBJECT_ROWS: [(Edit, &str); 7] = [
     (Edit::ToggleContainer, "Open / close container"),
 ];
 
+/// The widths of the windows in Tibia's own client; the last two are this client's own.
+pub(super) const fn width(kind: EditorKind) -> f32 {
+    match kind {
+        EditorKind::Spell => 374.,
+        EditorKind::Object => 298.,
+        EditorKind::Text | EditorKind::Passive => 274.,
+        EditorKind::Hotkey => 398.,
+        EditorKind::Action => 298.,
+        EditorKind::Multi => 530.,
+    }
+}
+
+/// The side of the frame around the picked object and the width of its button.
+const OBJECT_FRAME: f32 = 86.;
+
 fn title(kind: EditorKind, slot: usize) -> String {
-    let button = format!("{}.{}", slot / ROW_SLOTS + 1, slot % ROW_SLOTS + 1);
+    let button = format!("{}.{:02}", slot / ROW_SLOTS + 1, slot % ROW_SLOTS + 1);
     match kind {
         EditorKind::Multi => format!("Assign Multi-Action to Action Button {button}"),
-        EditorKind::Spell => format!("Assign Spell to Action Button {button}"),
+        EditorKind::Spell => "Assign Spell".into(),
         EditorKind::Object => format!("Assign Object to Action Button {button}"),
-        EditorKind::Text => format!("Assign Text to Action Button {button}"),
+        EditorKind::Text => "Assign Text".into(),
         EditorKind::Hotkey => format!("Edit Hotkey for \"Action Button {button}\""),
-        EditorKind::Passive => format!("Assign Passive to Action Button {button}"),
+        EditorKind::Passive => "Assign Passive".into(),
         EditorKind::Action => format!("Assign Action to Action Button {button}"),
     }
 }
@@ -83,6 +101,47 @@ pub(super) fn section(
     section
 }
 
+/// The line over the last row and that row, whose buttons stand at the right.
+pub(super) fn spawn_footer(commands: &mut Commands, panel: Entity, skins: &Skins) -> Entity {
+    let line = commands
+        .spawn((
+            source::frame(skins.inset.clone(), [1.; 4]),
+            Node {
+                width: percent(100.),
+                height: px(2.),
+                margin: px(5.).vertical(),
+                flex_shrink: 0.,
+                ..default()
+            },
+        ))
+        .id();
+    let footer = commands
+        .spawn(Node {
+            width: percent(100.),
+            justify_content: JustifyContent::FlexEnd,
+            column_gap: px(5.),
+            flex_shrink: 0.,
+            ..default()
+        })
+        .id();
+    commands.entity(panel).add_children(&[line, footer]);
+    footer
+}
+
+/// 43 x 20, or as wide as a longer translated word needs.
+pub(super) fn footer_button() -> Node {
+    Node {
+        min_width: px(43.),
+        height: px(20.),
+        padding: px(3.).horizontal(),
+        border: px(1.).all(),
+        flex_shrink: 0.,
+        justify_content: JustifyContent::Center,
+        align_items: AlignItems::Center,
+        ..default()
+    }
+}
+
 fn row(
     commands: &mut Commands,
     parent: Entity,
@@ -92,16 +151,31 @@ fn row(
 ) -> Entity {
     let row = commands
         .spawn(source::button_width(skins.buttons.clone(), percent(100.)))
-        .try_insert(Node {
-            width: percent(100.),
-            height: px(18.),
-            padding: px(4.).horizontal(),
-            column_gap: px(5.),
-            align_items: AlignItems::Center,
-            flex_shrink: 0.,
-            ..default()
+        .try_insert(if radio {
+            Node {
+                width: percent(100.),
+                height: px(15.),
+                column_gap: px(4.),
+                align_items: AlignItems::Center,
+                flex_shrink: 0.,
+                ..default()
+            }
+        } else {
+            Node {
+                width: percent(100.),
+                ..source::checkbox_row(true)
+            }
         })
         .id();
+    // A choice has no button around it; the check box stands in a sunk frame.
+    if radio {
+        commands.entity(row).remove::<(source::Frame, ImageNode)>();
+    } else {
+        commands
+            .entity(row)
+            .remove::<source::ButtonImages>()
+            .try_insert(source::frame(skins.inset.clone(), [1.; 4]));
+    }
     let mark = commands
         .spawn((
             source::checkbox_indicator(skins.unchecked.clone()),
@@ -122,11 +196,7 @@ fn row(
 }
 
 pub(super) fn spawn_preview(commands: &mut Commands, panel: Entity, skins: &Skins) {
-    let section = section(
-        commands,
-        panel,
-        &[EditorKind::Spell, EditorKind::Object, EditorKind::Hotkey],
-    );
+    let section = section(commands, panel, &[EditorKind::Spell, EditorKind::Hotkey]);
     commands.entity(section).try_insert(Node {
         width: percent(100.),
         min_height: px(34.),
@@ -136,7 +206,13 @@ pub(super) fn spawn_preview(commands: &mut Commands, panel: Entity, skins: &Skin
         display: Display::None,
         ..default()
     });
-    let picture = commands
+    let picture = preview(commands);
+    let text = preview_text(commands, skins);
+    commands.entity(section).add_children(&[picture, text]);
+}
+
+fn preview(commands: &mut Commands) -> Entity {
+    commands
         .spawn((
             Preview,
             ImageNode {
@@ -151,19 +227,80 @@ pub(super) fn spawn_preview(commands: &mut Commands, panel: Entity, skins: &Skin
             },
             Pickable::IGNORE,
         ))
-        .id();
-    let text = commands
+        .id()
+}
+
+fn preview_text(commands: &mut Commands, skins: &Skins) -> Entity {
+    commands
         .spawn((
             PreviewText,
             source::text("", source::font(skins.font.clone(), false)),
         ))
         .try_insert(TextLayout::default())
+        .id()
+}
+
+/// The object in a frame of 86 pixels with its button below, and the choices at the right.
+fn spawn_object(commands: &mut Commands, panel: Entity, skins: &Skins) -> Entity {
+    let part = section(commands, panel, &[EditorKind::Object]);
+    let columns = commands
+        .spawn(Node {
+            column_gap: px(5.),
+            ..default()
+        })
         .id();
-    commands.entity(section).add_children(&[picture, text]);
+    let left = commands
+        .spawn(Node {
+            width: px(OBJECT_FRAME),
+            flex_direction: FlexDirection::Column,
+            flex_shrink: 0.,
+            row_gap: px(5.),
+            ..default()
+        })
+        .id();
+    let frame = commands
+        .spawn((
+            source::frame(skins.inset.clone(), [1.; 4]),
+            Node {
+                width: px(OBJECT_FRAME),
+                height: px(OBJECT_FRAME),
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
+                ..default()
+            },
+        ))
+        .id();
+    let picture = preview(commands);
+    commands.entity(frame).add_child(picture);
+    let select = commands
+        .spawn((
+            source::button(skins.buttons.clone(), OBJECT_FRAME),
+            Edit::SelectObject,
+        ))
+        .observe(activate)
+        .id();
+    let caption = commands
+        .spawn(source::button_caption("Select Object", skins.font.clone()))
+        .id();
+    commands.entity(select).add_child(caption);
+    commands.entity(left).add_children(&[frame, select]);
+    let choices = commands
+        .spawn(Node {
+            flex_direction: FlexDirection::Column,
+            flex_grow: 1.,
+            min_width: px(0.),
+            row_gap: px(5.),
+            ..default()
+        })
+        .id();
+    commands.entity(columns).add_children(&[left, choices]);
+    let name = preview_text(commands, skins);
+    commands.entity(part).add_children(&[columns, name]);
+    choices
 }
 
 pub(super) fn spawn_rows(commands: &mut Commands, panel: Entity, skins: &Skins) {
-    let objects = section(commands, panel, &[EditorKind::Object]);
+    let objects = spawn_object(commands, panel, skins);
     for (mode, caption) in OBJECT_ROWS {
         let row = row(commands, objects, skins, caption, true);
         commands
@@ -196,10 +333,9 @@ pub(super) fn spawn_rows(commands: &mut Commands, panel: Entity, skins: &Skins) 
 }
 
 /// The buttons of every window but the multi-action one, which acts on each press.
-pub(super) fn buttons() -> [(Edit, &'static str, &'static [EditorKind]); 14] {
+pub(super) fn buttons() -> [(Edit, &'static str, &'static [EditorKind]); 13] {
     use EditorKind::{Action, Hotkey, Object, Passive, Spell, Text};
     [
-        (Edit::SelectObject, "Select Object", &[Object]),
         (
             Edit::Special(SpecialAction::ToggleChat),
             SpecialAction::ToggleChat.label(),
@@ -388,7 +524,8 @@ pub(super) fn project(
     skins: Res<Skins>,
     assets: Res<AssetServer>,
     mut state: ResMut<EditorState>,
-    mut sections: Query<(&ShownFor, &mut Node)>,
+    mut sections: Query<(&ShownFor, &mut Node), Without<Panel>>,
+    mut panels: Query<&mut Node, With<Panel>>,
     titles: Query<&Children, With<Title>>,
     mut texts: Query<&mut Text>,
     preview_texts: Query<Entity, With<PreviewText>>,
@@ -405,6 +542,12 @@ pub(super) fn project(
     let Some((slot, _)) = state.selected else {
         return;
     };
+    let wide = px(width(state.kind));
+    for mut node in &mut panels {
+        if node.width != wide {
+            node.width = wide;
+        }
+    }
     for (shown, mut node) in &mut sections {
         let display = if shown.0.contains(&state.kind) {
             Display::Flex

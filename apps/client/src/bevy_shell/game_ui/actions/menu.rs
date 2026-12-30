@@ -41,7 +41,8 @@ impl Filled {
     }
 }
 
-/// The slot popup in OTClient's order (`ActionButtonLogic.lua`), then the bar's lock and
+/// The slot popup in the order of Tibia's own client, with our "Action" before the hotkey, then
+/// the bar's lock and
 /// visibility, which moved here from the removed configuration row. A locked bar answers an
 /// assignment with a message.
 pub(super) fn menu_items(locked: bool, filled: Filled) -> Vec<(popup::Item, Option<MenuChoice>)> {
@@ -51,9 +52,9 @@ pub(super) fn menu_items(locked: bool, filled: Filled) -> Vec<(popup::Item, Opti
         (MenuChoice::AssignObject, "Object"),
         (MenuChoice::SetText, "Text"),
         (MenuChoice::AssignPassive, "Passive Ability"),
+        (MenuChoice::AssignMulti, "Multi-Action"),
         (MenuChoice::AssignAction, "Action"),
         (MenuChoice::EditHotkey, "Hotkey"),
-        (MenuChoice::AssignMulti, "Multi-Action"),
     ] {
         let edit =
             filled.action == Some(choice) || (choice == MenuChoice::EditHotkey && filled.hotkey);

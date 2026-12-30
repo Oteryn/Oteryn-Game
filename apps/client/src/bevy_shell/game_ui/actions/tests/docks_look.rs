@@ -199,3 +199,36 @@ fn each_side_has_one_lock_and_no_configuration_row() -> TestResult {
     );
     Ok(())
 }
+
+/// The choices stand beside the framed object, 20 pixels apart.
+#[test]
+fn the_object_window_has_the_picture_left_and_the_choices_right() -> TestResult {
+    use crate::bevy_shell::click_harness::player_keys::button_captioned;
+    scenario(|| {
+        let mut client = Client::new(SIZES[0], |owner, _| {
+            owner.settings.preferences.bar_actions.0.insert(
+                0,
+                BarAction::ToggleContainer {
+                    definition: 43.try_into()?,
+                },
+            );
+            Ok(())
+        })?;
+        client.player_right_click("slot 1", |app| slot(app, 0).ok())?;
+        client.click("Edit Object", |app| button_captioned(app, "Edit Object"))?;
+        let mut place = |caption: &'static str| -> TestResult<Rect> {
+            Ok(client
+                .shown(caption, |app| button_captioned(app, caption))?
+                .1)
+        };
+        let select = place("Select Object")?;
+        let first = place("Use on yourself")?;
+        let second = place("Use on target")?;
+        assert_eq!(select.size(), Vec2::new(86., 20.));
+        assert_eq!(first.min.x - select.max.x, 5.);
+        assert_eq!(first.min.y, select.min.y - 91.);
+        assert_eq!(second.min.y - first.min.y, 20.);
+        assert_eq!(place("Ok")?.size(), Vec2::new(43., 20.));
+        Ok(())
+    })
+}
