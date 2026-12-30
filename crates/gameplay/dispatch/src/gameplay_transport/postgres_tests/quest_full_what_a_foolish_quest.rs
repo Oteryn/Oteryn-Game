@@ -787,8 +787,8 @@ async fn exercise(
     verify!(25,895=>1);
     super::grizzly_npc_fixtures::wire::talk(owner, a, bozo, &[(report, "yes")]).await?;
     verify!(25,895=>1);
-    // Mission nine opens at level 40. Award experience, never quest progress.
-    super::qengine_outfit_stories_fixtures::earn_level(owner, a, owner.character, 40).await?;
+    let level:i64 = sqlx::query_scalar("SELECT level::bigint FROM game_character_progression_state WHERE character_id=encode($1,'hex')::uuid").bind(id(41).as_slice()).fetch_one(&h.pool).await?;
+    assert!(level >= 40, "mission nine level");
     mission!(26);
     verify!(26,135=>1);
     let stalker = "oteryn:creature.stalker";
