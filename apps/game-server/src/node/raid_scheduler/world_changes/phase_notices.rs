@@ -45,8 +45,13 @@ impl Shown {
 #[test]
 fn gate_refusal_only_reaches_the_ejected_session() -> Result<(), &'static str> {
     let messages = ChannelMessages::default();
-    let blocked = GameSessionId::decode(&[1; 16]).map_err(|_| "blocked session")?;
-    let qualified = GameSessionId::decode(&[2; 16]).map_err(|_| "qualified session")?;
+    let id = |seed| {
+        [
+            seed, 2, 3, 4, 5, 6, 0x70, 8, 0x80, 10, 11, 12, 13, 14, 15, seed,
+        ]
+    };
+    let blocked = GameSessionId::decode(&id(1)).map_err(|_| "blocked session")?;
+    let qualified = GameSessionId::decode(&id(2)).map_err(|_| "qualified session")?;
     for session in [blocked, qualified] {
         assert!(messages.0.join(session, 1));
     }
