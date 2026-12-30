@@ -53,6 +53,8 @@ fn cat_door() -> TestResult<Position> {
     Ok(at(x, y, -i8::try_from(z)?))
 }
 const BUSH: Position = at(32666, 32725, -7);
+const CRYSTAL_GATE: Position = at(32628, 31863, -11);
+const CRYSTAL_EXIT: Position = at(32801, 31766, -9);
 const KING: Position = at(32983, 31732, -9);
 const BOZO: Position = at(32313, 32183, -7);
 const START: Position = at(32312, 32183, -7);
@@ -136,6 +138,8 @@ fn world(
         native,
         vec![
             first,
+            crop!("region-z11-x127-y124.b3", CRYSTAL_GATE, 2, 2),
+            crop!("region-z09-x128-y124.b3", CRYSTAL_EXIT, 2, 2),
             crop!("region-z09-x128-y123.b3", KING, 3, 3),
             crop!("region-z01-x129-y126.b3", site("age-cloth")?.position, 2, 1),
             crop!("region-z07-x127-y127.b3", BUSH, 1, 1),
@@ -627,6 +631,33 @@ async fn exercise(
             560
         );
     }
+    // Qualify for GCTS first, so only the cargo can refuse the paid step.
+    super::questpc6_fibula_route_fixtures::level(owner, a, 80).await?;
+    super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
+        h,
+        owner,
+        a,
+        &[(
+            "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line".into(),
+            1,
+        )],
+        214,
+    )
+    .await?;
+    owner.refresh_quest_session(a.game_session_id, false).await;
+    stock!(16167, 1);
+    let approach = at(CRYSTAL_GATE.x - 1, CRYSTAL_GATE.y, CRYSTAL_GATE.floor);
+    move_to!(approach);
+    for _ in 0..2 {
+        super::questpc7_ferumbras_fixtures::step(
+            owner,
+            a,
+            oteryn_protocol_oteryn::world_spatial::StepDirection::East,
+        )
+        .await?;
+        position(owner, a, approach).await?;
+        verify!(5,119=>1,16167=>1);
+    }
     move_to!(at(guard_site.x, guard_site.y + 1, guard_site.floor));
     super::questpc7_ferumbras_fixtures::step(
         owner,
@@ -635,6 +666,15 @@ async fn exercise(
     )
     .await?;
     verify!(5, 119 => 0, 3135 => 1);
+    move_to!(approach);
+    super::questpc7_ferumbras_fixtures::step(
+        owner,
+        a,
+        oteryn_protocol_oteryn::world_spatial::StepDirection::East,
+    )
+    .await?;
+    position(owner, a, CRYSTAL_EXIT).await?;
+    verify!(5,119=>0,16167=>0);
     let command = a.continuity.next_command_id;
     move_to!(START);
     super::grizzly_npc_fixtures::wire::talk_refused(
