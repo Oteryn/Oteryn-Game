@@ -22,7 +22,7 @@ pub(super) fn project(
     mut tracker: ResMut<Tracker>,
     sidebar: Option<Res<super::super::Sidebar>>,
     contents: Query<Entity, With<Contents>>,
-    mut seen: Local<Option<(u64, Language, Vec<Slot>)>>,
+    mut seen: Local<Option<(u64, Language, Vec<Slot>, u8)>>,
     mut body: Local<Option<Entity>>,
     mut restored: Local<Option<u64>>,
 ) {
@@ -59,11 +59,15 @@ pub(super) fn project(
         }
         return;
     };
-    let rows = panel.confirmed.map(|reply| reply.slots).unwrap_or_default();
+    let (rows, cards) = panel
+        .confirmed
+        .map(|reply| (reply.slots, reply.wildcard_balance))
+        .unwrap_or_default();
     let next = (
         owner.generation(),
         oteryn_client_ui::localization::current(),
         rows,
+        cards,
     );
     if seen.as_ref() == Some(&next) && contents.single().is_ok() {
         return;
@@ -140,12 +144,24 @@ pub(super) fn project(
             .try_insert(Name::new("prey.tracker.empty"));
     }
     for slot in &next.2 {
-        render_slot(&mut commands, &skins, column, slot);
+        render_slot(&mut commands, &skins, column, slot, cards);
     }
     *seen = Some(next);
 }
 
-fn render_slot(commands: &mut Commands, skins: &Skins, parent: Entity, slot: &Slot) {
+/// What happens when the time of a slot ends, and whether the cards suffice for it.
+fn renewal(option: u8, cards: u8) -> LocalPicture {
+    let file = match (option, cards) {
+        (1, 1..) => "images/prey-auto-reroll-enabled.png",
+        (1, _) => "images/prey-auto-reroll-enabled-failing.png",
+        (2, 5..) => "images/prey-lock-prey-enabled.png",
+        (2, _) => "images/prey-lock-prey-enabled-failing.png",
+        _ => "images/prey-auto-extend-disabled.png",
+    };
+    LocalPicture::whole(file, 6, 5)
+}
+
+fn render_slot(commands: &mut Commands, skins: &Skins, parent: Entity, slot: &Slot, cards: u8) {
     let line = commands
         .spawn((
             ChildOf(parent),
@@ -174,6 +190,8 @@ fn render_slot(commands: &mut Commands, skins: &Skins, parent: Entity, slot: &Sl
             (slot.hunting_seconds / 60) % 60
         )
     } else {
+        let nobody = LocalPicture::whole("images/prey-noprey-small.png", 18, 18);
+        parts::icon(commands, skins, line, nobody, 18.);
         format!(
             "{} {}  {}",
             local("Slot", "Miejsce"),
@@ -181,6 +199,8 @@ fn render_slot(commands: &mut Commands, skins: &Skins, parent: Entity, slot: &Sl
             slot_title(slot.state)
         )
     };
+    let bonus = if slot.state == 2 { slot.bonus } else { 0 };
+    picture(commands, skins, line, &bonus_picture(bonus), 15.);
     let value = label(commands, skins, line, &text);
     commands.entity(value).try_insert((
         Name::new(format!("prey.tracker.value.{}", slot.slot)),
@@ -191,6 +211,7 @@ fn render_slot(commands: &mut Commands, skins: &Skins, parent: Entity, slot: &Sl
             ..default()
         },
     ));
+    parts::icon(commands, skins, line, renewal(slot.option, cards), 6.);
 }
 
 /// A click on a slot opens the Prey window.

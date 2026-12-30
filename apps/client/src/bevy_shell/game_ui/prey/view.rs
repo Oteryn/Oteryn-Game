@@ -498,6 +498,20 @@ pub(super) fn project(
                         .entity(availability)
                         .try_insert(FreeReroll(slot.free_reroll_at));
                 }
+                // One below the other as long as each is as wide as the card.
+                let choices = commands
+                    .spawn((
+                        Node {
+                            width: percent(100.),
+                            flex_shrink: 0.,
+                            flex_wrap: FlexWrap::Wrap,
+                            row_gap: px(3.),
+                            column_gap: px(3.),
+                            ..default()
+                        },
+                        ChildOf(root),
+                    ))
+                    .id();
                 if slot.state == 0 && id >= 2 {
                     label(
                         &mut commands,
@@ -515,7 +529,7 @@ pub(super) fn project(
                             )
                         },
                     );
-                    button(
+                    let unlock = button(
                         &mut commands,
                         &skin,
                         face,
@@ -528,6 +542,15 @@ pub(super) fn project(
                             format!("Unlock slot {id} in Store")
                         },
                     );
+                    commands.entity(unlock).try_insert(Symbol {
+                        pictures: [Art::new("images/prey-unlock-permanently.png", 154, 16); 2],
+                        size: [178., 24.],
+                        hover: local(
+                            "Unlock permanently in the Store",
+                            "Odblokuj na stałe w sklepie",
+                        )
+                        .to_owned(),
+                    });
                     label(
                         &mut commands,
                         &skin,
@@ -540,6 +563,15 @@ pub(super) fn project(
                 }
                 if slot.state == 2 {
                     let bonus = bonus_name(slot.bonus);
+                    let creature = commands
+                        .spawn((
+                            Node {
+                                align_items: AlignItems::Center,
+                                ..default()
+                            },
+                            ChildOf(face),
+                        ))
+                        .id();
                     let portrait = commands
                         .spawn(Node {
                             width: px(100.),
@@ -549,9 +581,14 @@ pub(super) fn project(
                             ..default()
                         })
                         .id();
-                    commands.entity(face).add_child(portrait);
+                    commands.entity(creature).add_child(portrait);
                     portraits::attach_sized(&mut commands, portrait, &slot.selected, 100.);
-                    picture(&mut commands, &skin, face, &bonus_picture(slot.bonus), 15.);
+                    let banner = bonus_banner(slot.bonus);
+                    let banner = parts::icon(&mut commands, &skin, creature, banner, 92.);
+                    commands
+                        .entity(banner)
+                        .entry::<Node>()
+                        .and_modify(|mut node| node.width = px(44.));
                     let summary = label(
                         &mut commands,
                         &skin,
@@ -597,7 +634,7 @@ pub(super) fn project(
                     let send = button(
                         &mut commands,
                         &skin,
-                        root,
+                        choices,
                         generation,
                         &panel,
                         Kind::Pick(id),
@@ -612,7 +649,7 @@ pub(super) fn project(
                     let choose = button(
                         &mut commands,
                         &skin,
-                        root,
+                        choices,
                         generation,
                         &panel,
                         Kind::Choose(id, chosen.unwrap_or(0)),
@@ -727,7 +764,12 @@ pub(super) fn project(
                         }
                         _ => continue,
                     };
-                    button(&mut commands, &skin, root, generation, &panel, kind, &text);
+                    let place = if symbol(&kind, &text).is_some() {
+                        choices
+                    } else {
+                        root
+                    };
+                    button(&mut commands, &skin, place, generation, &panel, kind, &text);
                 }
                 if slot.state != 0 {
                     offered_today(&mut commands, &skin, root, generation, &panel, id);

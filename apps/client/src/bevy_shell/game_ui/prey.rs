@@ -2,9 +2,9 @@ use super::{
     super::{owner::HostOwner, ui::Skins},
     GameModal,
     modal::ModalGuard,
-    parts::{LocalPicture, Picture, picture},
+    parts::{self, LocalPicture, Picture, Symbol, picture},
 };
-use crate::bevy_shell::local_art::skin::ButtonColor;
+use crate::bevy_shell::local_art::{Art, skin::ButtonColor};
 use bevy::{
     prelude::*,
     text::EditableText,
@@ -187,7 +187,7 @@ fn bonus_name(bonus: u8) -> &'static str {
     .copied()
     .unwrap_or(local("Unknown", "Nieznana"))
 }
-/// The small sign of a bonus beside its text.
+/// The small sign of a bonus beside its text; 0 stands for a slot without one.
 fn bonus_picture(bonus: u8) -> Picture {
     let file = match bonus {
         1 => "images/prey-bonus-damage-boost-small.png",
@@ -197,6 +197,65 @@ fn bonus_picture(bonus: u8) -> Picture {
         _ => "images/prey-bonus-none-small.png",
     };
     Picture::Local(LocalPicture::whole(file, 15, 15), Box::default())
+}
+/// The tall sign of a bonus beside the creature of an active slot.
+fn bonus_banner(bonus: u8) -> LocalPicture {
+    let file = match bonus {
+        1 => "images/prey-bonus-damage-boost.png",
+        2 => "images/prey-bonus-damage-reduction.png",
+        3 => "images/prey-bonus-improved-xp.png",
+        4 => "images/prey-bonus-improved-loot.png",
+        _ => "images/prey-bonus-none.png",
+    };
+    LocalPicture::whole(file, 44, 92)
+}
+/// The picture on an action of a slot, with its own look while the action cannot be used.
+fn symbol(kind: &Kind, text: &str) -> Option<Symbol> {
+    let pair = |on, off, width, height| [Art::new(on, width, height), Art::new(off, width, height)];
+    let (pictures, size) = match kind {
+        Kind::Reroll(_) => (
+            pair(
+                "images/prey-list-reroll.png",
+                "images/prey-list-reroll-disabled.png",
+                58,
+                45,
+            ),
+            [64., 56.],
+        ),
+        Kind::Send(Intent::BonusReroll { .. }) => (
+            pair(
+                "images/prey-bonus-reroll.png",
+                "images/prey-bonus-reroll-disabled.png",
+                35,
+                52,
+            ),
+            [64., 56.],
+        ),
+        Kind::Choose(..) | Kind::Pick(_) => (
+            pair(
+                "images/prey-confirm-monster-selection.png",
+                "images/prey-confirm-monster-selection-disabled.png",
+                44,
+                35,
+            ),
+            [64., 56.],
+        ),
+        Kind::ChooseAny(_) => (
+            pair(
+                "images/prey-choose-prey.png",
+                "images/prey-choose-prey-disabled.png",
+                64,
+                64,
+            ),
+            [68., 68.],
+        ),
+        _ => return None,
+    };
+    Some(Symbol {
+        pictures,
+        size,
+        hover: text.to_owned(),
+    })
 }
 fn slot_title(state: u8) -> &'static str {
     match state {
@@ -463,6 +522,7 @@ fn button(
         _ => 195.,
     };
     let portrait = matches!(kind, Kind::Select(..));
+    let symbol = symbol(&kind, text);
     let color = match &kind {
         Kind::Store => Some(ButtonColor::Blue),
         kind if wildcards(kind) > 0 => Some(ButtonColor::Gold),
@@ -497,9 +557,18 @@ fn button(
     }
     if let Some(color) = color {
         commands.entity(child).try_insert(color);
-        let card = LocalPicture::whole("images/prey-wildcards-icon.png", 12, 12);
-        let card = Picture::Local(card, Box::default());
-        picture(commands, skin, child, &card, 12.);
+        let (sign, size) = if color == ButtonColor::Blue {
+            let store = LocalPicture::whole("images/icon-store-16x10.png", 16, 10);
+            (store, 16.)
+        } else {
+            let card = LocalPicture::whole("images/prey-wildcards-icon.png", 12, 12);
+            (card, 12.)
+        };
+        let sign = Picture::Local(sign, Box::default());
+        picture(commands, skin, child, &sign, size);
+    }
+    if let Some(symbol) = symbol {
+        commands.entity(child).try_insert(symbol);
     }
     let caption = label(commands, skin, child, text);
     commands.entity(caption).try_insert((
