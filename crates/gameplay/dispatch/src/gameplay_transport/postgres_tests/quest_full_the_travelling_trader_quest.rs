@@ -26,6 +26,22 @@ use oteryn_protocol_oteryn::{
 };
 use std::{sync::Arc, time::Instant};
 
+#[path = "support/questpc8_trader/cargo.rs"]
+mod cargo;
+
+#[test]
+fn travelling_trader_refuses_transported_cheese() -> TestResult {
+    super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(
+        "trader-cargo",
+        256 << 20,
+        || {
+            quest_npc_scenario(schedule()[0], Some(100), true, 16, |owner, a, h| {
+                Box::pin(play(owner, a, h, true))
+            })
+        },
+    )
+}
+
 const NAME: &str = "travelling_trader_door_journey";
 
 #[test]
@@ -37,7 +53,7 @@ fn travelling_trader_door_journey() -> TestResult {
     let result =
         super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(NAME, 256 << 20, || {
             quest_npc_scenario(schedule()[0], Some(100), true, 16, |owner, a, h| {
-                Box::pin(play(owner, a, h))
+                Box::pin(play(owner, a, h, false))
             })
         });
     eprintln!(
@@ -96,7 +112,7 @@ async fn install(
         )],
         &[door.lever.ok_or("door pair")?[1]],
         None,
-        &[schedule().as_slice(), &positions[1..]].concat(),
+        &[schedule().as_slice(), &positions[1..], &[cargo::TEMPLE]].concat(),
     )?;
     let start = world::local(Position {
         x: positions[0].x - 1,
@@ -128,6 +144,7 @@ async fn install(
             },
         )
         .ok_or("trader room")?;
+    let temple = world::local(cargo::TEMPLE);
     let pin = ChannelContentPin::from_activation(
         a.world_id,
         1,
@@ -135,7 +152,7 @@ async fn install(
         generation.identity().client_artifact_digest(),
         frame,
         map.map_revision_digest(),
-        (start.x, start.y, start.floor),
+        (temple.x, temple.y, temple.floor),
     );
     let mut runtime = ChannelRuntimeV1::from_committed_assignment(
         a.world_id,
@@ -156,6 +173,24 @@ async fn install(
     assert_eq!(Some(actor), a.runtime_actor);
     runtime
         .initialize_pinned_test_position(actor, start)
+        .map_err(debug)?;
+    let fence = owner
+        .current_quest_fence(a.game_session_id)
+        .await
+        .map_err(debug)?
+        .ok_or("actor fence")?
+        .item_fence();
+    runtime
+        .bind_attacker_lease(
+            actor,
+            a.game_session_id,
+            crate::foundation::CharacterLease::new(
+                crate::foundation::CharacterId::decode(fence.character_id.as_bytes())
+                    .map_err(debug)?,
+                fence.character_lease_generation,
+            )
+            .map_err(debug)?,
+        )
         .map_err(debug)?;
     owner.rooms = SeamRooms::owned(Arc::new(room), false);
     owner.movement_cells = Arc::new(cells).into();
@@ -196,6 +231,7 @@ async fn play(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     a: &mut AdmittedSession,
     h: &Harness,
+    transport: bool,
 ) -> TestResult {
     let door = world::callback("outlaw-camp-door")?;
     let parcel = world::callback("authored-trader-package")?;
@@ -208,6 +244,9 @@ async fn play(
         .enumerate()
     {
         prepare_item(owner, a, item, count, 210 + u64::try_from(n)?).await?;
+    }
+    if transport {
+        prepare_item(owner, a, 3035, 2, 219).await?;
     }
     let p = door.selector.position.ok_or("door tile")?;
     let outside = world::local(Position { x: p.x - 1, ..p });
@@ -285,10 +324,14 @@ async fn play(
             say(owner, a, npc, &mut next, words).await?;
             assert_eq!(value(owner, a, track).await?, stage - 1);
         }
+        if transport && day == 2 {
+            cargo::invalidate(owner, a, h, track).await?;
+        }
+        let spoiled = if transport && day == 2 { 2 } else { 0 };
         let npc = visit(owner, a, RASHID_NPC_KEY).await?;
         rashid = Some(npc);
         if item != 0 {
-            assert_eq!(carried(h, item).await?, 1);
+            assert_eq!(carried(h, item).await?, 1 + spoiled);
         }
         let mut next = a.continuity.next_command_id;
         let words: &[&str] = if day == 0 {
@@ -299,7 +342,7 @@ async fn play(
         say(owner, a, npc, &mut next, words).await?;
         assert_eq!(value(owner, a, track).await?, stage);
         if item != 0 {
-            assert_eq!(carried(h, item).await?, 0);
+            assert_eq!(carried(h, item).await?, spoiled);
         }
         if day == 1 {
             assert_eq!(value(owner, a, mission).await?, 5);
@@ -314,7 +357,11 @@ async fn play(
     )
     .fetch_all(&h.pool)
     .await?;
-    assert_eq!(fees, [100, 250, 1000]);
+    if transport {
+        assert_eq!(fees, [100, 100, 100, 250, 1000]);
+    } else {
+        assert_eq!(fees, [100, 250, 1000]);
+    }
     let npc = rashid.ok_or("Sunday")?;
     let next = a.continuity.next_command_id;
     super::grizzly_npc_fixtures::wire::talk(owner, a, npc, &[(next - 1, "mission")]).await?;
