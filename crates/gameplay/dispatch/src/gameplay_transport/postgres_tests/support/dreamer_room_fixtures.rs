@@ -104,16 +104,20 @@ pub(super) async fn supplies(
     let actor = admitted.runtime_actor.ok_or("actor")?;
     let runtime = owner.runtime.lock().await;
     let mut states = owner.states.spell_states.lock().await;
+    let facts = crate::spell::cast::CharacterCastFacts {
+        level: 50,
+        magic_level: u32::from(trained.magic().0),
+        ..crate::gameplay_transport::actor_spell::tests::FACTS
+    };
+    let mut caster = crate::spell::cast::PlayerSpellState::new(facts, 0, 0).ok_or("caster")?;
+    caster.make_playable(owner.owner_now()).map_err(debug)?;
+    *states.get_mut(&runtime, actor, session).ok_or("caster")? = caster;
     assert!(states.load_owned_build(&runtime, actor, session, &trained));
-    let state = states.get_mut(&runtime, actor, session).ok_or("caster")?;
-    state
+    states
+        .get_mut(&runtime, actor, session)
+        .ok_or("caster")?
         .enable_owned_training(&trained, formula)
         .map_err(debug)?;
-    let mut facts = state.character_facts();
-    if facts.level < 50 {
-        facts.level = 50;
-        *state = state.after_level_up(facts).ok_or("caster level")?;
-    }
     Ok(())
 }
 
