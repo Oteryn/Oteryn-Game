@@ -442,6 +442,20 @@ async fn play(
                 .await;
         }
         let before = counts(h).await?;
+        if suffix == "helmet-start" {
+            use super::classic_quests_fixtures::talk;
+            let premium = owner.premium_coordinator.take();
+            talk(owner, admitted, gregor, 8100, "hi").await?;
+            for command in [8101, 8102] {
+                assert_eq!(
+                    talk(owner, admitted, gregor, command, "task").await?,
+                    ["Sorry, but our tasks are only for premium warriors."]
+                );
+                assert_eq!(counts(h).await?, before);
+            }
+            talk(owner, admitted, gregor, 8103, "bye").await?;
+            owner.premium_coordinator = premium;
+        }
         let (result, catalogues, _) =
             wire_conversation(owner, admitted, npc, reward, reward.outfit.is_some(), words).await?;
         assert_eq!(result, NpcIntentDisposition::Ok, "{suffix}");
