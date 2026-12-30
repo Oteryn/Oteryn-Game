@@ -243,3 +243,124 @@ async fn rite(p: &mut super::source_map_walk_fixtures::Walk<'_, '_, '_, '_>) -> 
     eprintln!("POSTGRES_CASE_COMPLETED rite_follows_four_offerings_and_the_statue");
     Ok(())
 }
+
+#[test]
+fn tevon_requires_the_soul_and_both_topics() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack("tevon", 256 << 20, || {
+        quest_npc_scenario(
+            Position {
+                x: 33451,
+                y: 32805,
+                floor: -11,
+            },
+            Some(150),
+            true,
+            16,
+            |o, a, h| Box::pin(tevon(o, a, h)),
+        )
+    })
+}
+
+async fn tevon(
+    o: &mut ComposedFreshAdmission<'_, '_, '_>,
+    a: &mut AdmittedSession,
+    h: &Harness,
+) -> TestResult {
+    use super::classic_quests_fixtures::{install_positions, talk_expecting};
+    use crate::foundation::{CommandId, CommandRef};
+    use crate::gameplay_transport::connection::{FreshAdmissionAuthority, UseCommand};
+    use oteryn_protocol_oteryn::npc_service::NpcIntentDisposition::{Ok as Accepted, Rejected};
+    use oteryn_protocol_oteryn::npc_service::NpcTalkIntent;
+    const DOOR: &str = "oteryn:quest-progress/quest/u10_90/ferumbras_ascension/tarbaz_door";
+    super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
+        h,
+        o,
+        a,
+        &[("oteryn:quest-progress/fa/notes".to_owned(), 2)],
+        168,
+    )
+    .await?;
+    o.refresh_quest_session(a.game_session_id, false).await;
+    let player = (a.runtime_actor.ok_or("actor")?, a.game_session_id);
+    let command = CommandRef::new(player.1, CommandId::new(8000).map_err(debug)?);
+    let lure = callback("authored-ferumbras-tarbaz-soul")?;
+    o.owe_credit_for_test(player, command, &lure.key);
+    o.pay_due_script_debts().await;
+    o.refresh_quest_session(a.game_session_id, false).await;
+    assert_eq!(
+        value(o, a, DOOR).await?,
+        -1,
+        "lure alone cannot open the door"
+    );
+    assert_eq!(value(o, a, "oteryn:quest-progress/fa/soul").await?, 1);
+    let [npc] = install_positions(
+        o,
+        a,
+        ["oteryn:npc.ellipses"],
+        [Position {
+            x: 33449,
+            y: 32805,
+            floor: -11,
+        }],
+    )
+    .await?;
+    talk_expecting(o, a, npc, 8001, "hi", Accepted).await?;
+    assert_eq!(
+        o.npc_talk(
+            player.0,
+            UseCommand {
+                game_session_id: player.1,
+                command_id: 8002,
+                item_fence: Some(
+                    o.current_quest_fence(player.1)
+                        .await
+                        .map_err(|()| "fence")?
+                        .ok_or("fence")?
+                        .item_fence()
+                )
+            },
+            NpcTalkIntent {
+                npc_actor: npc,
+                text: "tevon".into()
+            }
+        )
+        .await
+        .disposition,
+        Rejected
+    );
+    assert_eq!(value(o, a, DOOR).await?, -1);
+    talk_expecting(o, a, npc, 8003, "mission", Accepted).await?;
+    assert_eq!(value(o, a, DOOR).await?, -1);
+    talk_expecting(o, a, npc, 8004, "tevon", Accepted).await?;
+    o.refresh_quest_session(a.game_session_id, false).await;
+    assert_eq!(value(o, a, DOOR).await?, 1);
+    assert_eq!(
+        o.npc_talk(
+            player.0,
+            UseCommand {
+                game_session_id: player.1,
+                command_id: 8005,
+                item_fence: Some(
+                    o.current_quest_fence(player.1)
+                        .await
+                        .map_err(|()| "fence")?
+                        .ok_or("fence")?
+                        .item_fence()
+                )
+            },
+            NpcTalkIntent {
+                npc_actor: npc,
+                text: "tevon".into()
+            }
+        )
+        .await
+        .disposition,
+        Rejected
+    );
+    assert_eq!(value(o, a, DOOR).await?, 1);
+    eprintln!("POSTGRES_CASE_COMPLETED tevon_requires_the_soul_and_both_topics");
+    Ok(())
+}

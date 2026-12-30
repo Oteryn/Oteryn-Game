@@ -25,8 +25,8 @@
           "preserve": true
         },
         {
-          "track": "oteryn:quest-progress/quest/u10_90/ferumbras_ascension/tarbaz_door",
-          "minimum": -1,
+          "track": "oteryn:quest-progress/fa/soul",
+          "minimum": 0,
           "maximum": 1,
           "set": 1
         }
@@ -41,19 +41,8 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mazarius.lua:97-108",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/door_quest.lua:243-250"
       ],
-      "state_ops": [
-        {
-          "track": "oteryn:quest-progress/fa/essence/since",
-          "from": {
-            "kind": "any"
-          },
-          "effect": {
-            "kind": "set_now"
-          }
-        }
-      ],
       "track_initials": {
-        "oteryn:quest-progress/quest/u10_90/ferumbras_ascension/tarbaz_door": -1
+        "oteryn:quest-progress/fa/soul": 0
       }
     },
     {
