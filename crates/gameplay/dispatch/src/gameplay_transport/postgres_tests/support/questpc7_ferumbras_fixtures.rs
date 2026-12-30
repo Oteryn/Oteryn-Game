@@ -640,6 +640,13 @@ pub(super) async fn exercise(
         UseDisposition::Committed,
         "exact native command replay"
     );
+    assert_eq!(facts(h).await?, (5, 0, 0), "the chest contains items only");
+    let [messenger] = super::classic_quests_fixtures::install(
+        owner, a, ["oteryn:npc.heavenly_messenger"],
+    ).await?;
+    let greeting = super::classic_quests_fixtures::talk(owner, a, messenger, 19500, "hi").await?;
+    assert!(!greeting.is_empty());
+    owner.refresh_quest_session(a.game_session_id, false).await;
     assert_eq!(facts(h).await?, (5, 3, 1));
     assert_eq!(value(owner, a, TRACK).await?, 3);
     let completed:bool=sqlx::query_scalar("SELECT completed_character_revision IS NOT NULL FROM game_character_quest_states WHERE character_id=encode($1,'hex')::uuid AND quest_key='oteryn:quest.ferumbras_ascension_quest'").bind(super::fixture::id(41).as_slice()).fetch_one(&h.pool).await?;

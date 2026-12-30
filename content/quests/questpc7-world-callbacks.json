@@ -8402,11 +8402,6 @@
         "content/world/placements/region-z14-x130-y122.b3:1:sha256:e4dcf7855b7d22e9d1464e8e7661399f9d4f933dcd516fdce363a9caca5ddc13",
         "https://tibia.fandom.com/index.php?curid=76901&oldid=1110095"
       ],
-      "completes": true,
-      "reward_bundle": true,
-      "achievements": [
-        "oteryn:achievement/hat_hunter"
-      ],
       "item_reward": {
         "item": "oteryn:item.tibia.i2853",
         "count": 1,
@@ -8444,12 +8439,6 @@
             "count": 5
           }
         ]
-      },
-      "effects": {
-        "outfit_reward": {
-          "outfit": "oteryn:outfit.rift_warrior",
-          "addons": 3
-        }
       }
     },
     {
