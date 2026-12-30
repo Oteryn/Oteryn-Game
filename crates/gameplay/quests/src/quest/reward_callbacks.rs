@@ -434,6 +434,7 @@ impl TrackRequirement {
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq, PartialOrd, Ord)]
 #[serde(rename_all = "snake_case")]
 pub enum ActorConditionRequirement {
+    LookType(u32),
     Fire,
     Drunk,
     Poison,
