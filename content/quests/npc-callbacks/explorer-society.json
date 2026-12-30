@@ -648,6 +648,12 @@
           "minimum": 0,
           "maximum": 0,
           "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/field_course",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
         }
       ],
       "take": [],
@@ -655,10 +661,11 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Bring Uzgod’s pickaxe back to either Explorer Society base."
+        "We will see if you can handle this simple task. Get the pickaxe from Uzgod in Kazordoon and bring it to one of our bases. Report there about the pickaxe."
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/angus.lua:120-647"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/angus.lua:120-647",
+        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
       ]
     },
     {
@@ -1139,14 +1146,24 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Excellent, you brought just the tool we need! I welcome you to the Explorer Society. You are now a Novice. Ask about missions to improve your rank."
+        "Excellent, you brought just the tool we need! Of course it was only a simple task. However ...",
+        "I officially welcome you to the explorer society. From now on you can ask for missions to improve your rank.",
+        "You are now a Novice."
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/angus.lua:120-647",
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler#Joining_the_Explorers"
+        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler#Joining_the_Explorers",
+        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
       ],
       "failure_reply": [
         "Bring the requested item before reporting."
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/field_course",
+          "minimum": 0,
+          "maximum": 3
+        }
       ]
     },
     {
@@ -2668,6 +2685,12 @@
           "minimum": 0,
           "maximum": 0,
           "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/field_course",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
         }
       ],
       "take": [],
@@ -2675,10 +2698,11 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Bring Uzgod’s pickaxe back to either Explorer Society base."
+        "We will see if you can handle this simple task. Get the pickaxe from Uzgod in Kazordoon and bring it to one of our bases. Report there about the pickaxe."
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mortimer.lua:120-647"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mortimer.lua:120-647",
+        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
       ]
     },
     {
@@ -3159,14 +3183,24 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Excellent, you brought just the tool we need! I welcome you to the Explorer Society. You are now a Novice. Ask about missions to improve your rank."
+        "Excellent, you brought just the tool we need! Of course it was only a simple task. However ...",
+        "I officially welcome you to the explorer society. From now on you can ask for missions to improve your rank.",
+        "You are now a Novice."
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mortimer.lua:120-647",
-        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler#Joining_the_Explorers"
+        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler#Joining_the_Explorers",
+        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
       ],
       "failure_reply": [
         "Bring the requested item before reporting."
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/field_course",
+          "minimum": 0,
+          "maximum": 3
+        }
       ]
     },
     {
@@ -3851,10 +3885,21 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "A prisoner took my family brooch into Dwacatra. Find the prison keys and bring my brooch back."
+        "Good good. You listening: Me was stolen valuable heirloom. Brooch from my family. Good thing is criminal was caught. Bad thing is, criminal now in dwarven prison of Dwacatra is and must have taken brooch with him ...",
+        "To get into Dwacatra you having to get several keys. Each key opening way to other key until you get key to dwarven prison ...",
+        "Last key should be in the generals quarter near armory. Only general might have key to enter there, too. But me not knowing how to enter general's private room at barracks. You looking on your own ...",
+        "When got key, then you going down to dwarven prison and getting me that brooch. Tell me that you got brooch when having it."
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/uzgod.lua:77-109"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/uzgod.lua:77-109",
+        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/field_course",
+          "minimum": 0,
+          "maximum": 0
+        }
       ]
     },
     {
@@ -3898,10 +3943,11 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "My family brooch! Are you ready for your pickaxe?"
+        "Thanking you for brooch. Me guessing you now want your pickaxe?"
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/uzgod.lua:92-116"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/uzgod.lua:92-116",
+        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
       ]
     },
     {
@@ -3943,10 +3989,11 @@
       "outfit": null,
       "achievement": null,
       "reply": [
-        "Here is the society’s pickaxe."
+        "Here you have it."
       ],
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/uzgod.lua:116-122"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/uzgod.lua:116-122",
+        "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
       ]
     },
     {

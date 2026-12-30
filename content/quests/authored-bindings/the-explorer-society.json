@@ -100,28 +100,17 @@
               "quest": "oteryn:quest.the_explorer_society_quest",
               "npc": "oteryn:npc.angus",
               "keywords": [
-                "join"
+                "yes"
               ],
-              "topic": 0,
-              "next_topic": 0,
+              "topic": 1,
+              "next_topic": 2,
               "storage": [
                 {
                   "track": "oteryn:quest-progress/quest/u7_6/explorer_society/field_course",
                   "minimum": 0,
                   "maximum": 0,
-                  "set": 1
-                },
-                {
-                  "track": "oteryn:quest-progress/quest/u7_6/explorer_society/joining_the_explorers",
-                  "minimum": 0,
-                  "maximum": 0,
-                  "set": 1
-                },
-                {
-                  "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-                  "minimum": 0,
-                  "maximum": 0,
-                  "set": 1
+                  "set": 0,
+                  "preserve": true
                 }
               ],
               "take": [],
@@ -129,13 +118,23 @@
               "outfit": null,
               "achievement": null,
               "reply": [
-                "Ask Uzgod in Kazordoon for a dwarven pickaxe."
+                "Fine, though it takes more then a mere lip service to join our ranks. To prove your dedication to the cause you will have to acquire an item for us ...",
+                "The mission should be simple to fulfil. For our excavations we have ordered a sturdy pickaxe in Kazordoon. You would have to seek out this trader Uzgod and get the pickaxe for us ...",
+                "Simple enough? Are you interested in this task?"
               ],
               "failure_reply": [
                 "Sorry, not possible."
               ],
               "sources": [
-                "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/angus.lua"
+                "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/angus.lua",
+                "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
+              ],
+              "requires": [
+                {
+                  "track": "oteryn:quest-progress/quest/u7_6/explorer_society/joining_the_explorers",
+                  "minimum": 0,
+                  "maximum": 0
+                }
               ]
             },
             "alternatives": [
@@ -144,28 +143,17 @@
                 "quest": "oteryn:quest.the_explorer_society_quest",
                 "npc": "oteryn:npc.mortimer",
                 "keywords": [
-                  "join"
+                  "yes"
                 ],
-                "topic": 0,
-                "next_topic": 0,
+                "topic": 1,
+                "next_topic": 2,
                 "storage": [
                   {
                     "track": "oteryn:quest-progress/quest/u7_6/explorer_society/field_course",
                     "minimum": 0,
                     "maximum": 0,
-                    "set": 1
-                  },
-                  {
-                    "track": "oteryn:quest-progress/quest/u7_6/explorer_society/joining_the_explorers",
-                    "minimum": 0,
-                    "maximum": 0,
-                    "set": 1
-                  },
-                  {
-                    "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-                    "minimum": 0,
-                    "maximum": 0,
-                    "set": 1
+                    "set": 0,
+                    "preserve": true
                   }
                 ],
                 "take": [],
@@ -173,13 +161,23 @@
                 "outfit": null,
                 "achievement": null,
                 "reply": [
-                  "Ask Uzgod in Kazordoon for a dwarven pickaxe."
+                  "Fine, though it takes more then a mere lip service to join our ranks. To prove your dedication to the cause you will have to acquire an item for us ...",
+                  "The mission should be simple to fulfil. For our excavations we have ordered a sturdy pickaxe in Kazordoon. You would have to seek out this trader Uzgod and get the pickaxe for us ...",
+                  "Simple enough? Are you interested in this task?"
                 ],
                 "failure_reply": [
                   "Sorry, not possible."
                 ],
                 "sources": [
-                  "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/mortimer.lua"
+                  "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/mortimer.lua",
+                  "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
+                ],
+                "requires": [
+                  {
+                    "track": "oteryn:quest-progress/quest/u7_6/explorer_society/joining_the_explorers",
+                    "minimum": 0,
+                    "maximum": 0
+                  }
                 ]
               }
             ]
@@ -195,10 +193,9 @@
               "quest": "oteryn:quest.the_explorer_society_quest",
               "npc": "oteryn:npc.uzgod",
               "keywords": [
-                "pickaxe",
-                "dwarven pickaxe"
+                "yes"
               ],
-              "topic": 0,
+              "topic": 2,
               "next_topic": 0,
               "storage": [
                 {
@@ -225,13 +222,17 @@
               "outfit": null,
               "achievement": null,
               "reply": [
-                "Recover my family brooch from Dwacatra."
+                "Good good. You listening: Me was stolen valuable heirloom. Brooch from my family. Good thing is criminal was caught. Bad thing is, criminal now in dwarven prison of Dwacatra is and must have taken brooch with him ...",
+                "To get into Dwacatra you having to get several keys. Each key opening way to other key until you get key to dwarven prison ...",
+                "Last key should be in the generals quarter near armory. Only general might have key to enter there, too. But me not knowing how to enter general's private room at barracks. You looking on your own ...",
+                "When got key, then you going down to dwarven prison and getting me that brooch. Tell me that you got brooch when having it."
               ],
               "failure_reply": [
                 "Sorry, not possible."
               ],
               "sources": [
-                "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/uzgod.lua"
+                "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/uzgod.lua",
+                "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
               ]
             }
           }
@@ -312,9 +313,9 @@
               "quest": "oteryn:quest.the_explorer_society_quest",
               "npc": "oteryn:npc.uzgod",
               "keywords": [
-                "brooch"
+                "yes"
               ],
-              "topic": 0,
+              "topic": 4,
               "next_topic": 0,
               "storage": [
                 {
@@ -343,13 +344,14 @@
               "outfit": null,
               "achievement": null,
               "reply": [
-                "Here is your dwarven pickaxe."
+                "Here you have it."
               ],
               "failure_reply": [
                 "Sorry, not possible."
               ],
               "sources": [
-                "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/uzgod.lua"
+                "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/uzgod.lua",
+                "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
               ]
             }
           }
@@ -364,10 +366,9 @@
               "quest": "oteryn:quest.the_explorer_society_quest",
               "npc": "oteryn:npc.angus",
               "keywords": [
-                "pickaxe",
-                "dwarven pickaxe"
+                "yes"
               ],
-              "topic": 0,
+              "topic": 3,
               "next_topic": 0,
               "storage": [
                 {
@@ -393,13 +394,16 @@
               "outfit": null,
               "achievement": null,
               "reply": [
-                "You are now an Explorer Society novice."
+                "Excellent, you brought just the tool we need! Of course it was only a simple task. However ...",
+                "I officially welcome you to the explorer society. From now on you can ask for missions to improve your rank.",
+                "You are now a Novice."
               ],
               "failure_reply": [
                 "Sorry, not possible."
               ],
               "sources": [
-                "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/angus.lua"
+                "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/angus.lua",
+                "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
               ]
             },
             "alternatives": [
@@ -408,10 +412,9 @@
                 "quest": "oteryn:quest.the_explorer_society_quest",
                 "npc": "oteryn:npc.mortimer",
                 "keywords": [
-                  "pickaxe",
-                  "dwarven pickaxe"
+                  "yes"
                 ],
-                "topic": 0,
+                "topic": 3,
                 "next_topic": 0,
                 "storage": [
                   {
@@ -437,13 +440,16 @@
                 "outfit": null,
                 "achievement": null,
                 "reply": [
-                  "You are now an Explorer Society novice."
+                  "Excellent, you brought just the tool we need! Of course it was only a simple task. However ...",
+                  "I officially welcome you to the explorer society. From now on you can ask for missions to improve your rank.",
+                  "You are now a Novice."
                 ],
                 "failure_reply": [
                   "Sorry, not possible."
                 ],
                 "sources": [
-                  "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/mortimer.lua"
+                  "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/mortimer.lua",
+                  "https://tibia.fandom.com/wiki/The_Explorer_Society_Quest/Spoiler"
                 ]
               }
             ]

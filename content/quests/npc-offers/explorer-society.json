@@ -366,7 +366,7 @@
         }
       ],
       "reply": [
-        "Would you like to join the Explorer Society?"
+        "Do you want to join the explorer society?"
       ]
     },
     {
@@ -1020,32 +1020,6 @@
       "keywords": [
         "yes"
       ],
-      "topic": 1,
-      "next_topic": 2,
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/joining_the_explorers",
-          "minimum": 0,
-          "maximum": 0,
-          "set": 1
-        },
-        {
-          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 0,
-          "maximum": 0,
-          "set": 1
-        }
-      ],
-      "reply": [
-        "Our initiation requires a pickaxe from Uzgod in Kazordoon. Will you fetch it?"
-      ]
-    },
-    {
-      "npc": "oteryn:npc.angus",
-      "shared_with": "oteryn:npc.mortimer",
-      "keywords": [
-        "yes"
-      ],
       "topic": 27,
       "next_topic": 28,
       "storage": [
@@ -1135,14 +1109,14 @@
         },
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
-          "minimum": 3,
+          "minimum": 1,
           "maximum": 3,
           "set": 3,
           "preserve": true
         }
       ],
       "reply": [
-        "Did you find my family brooch?"
+        "You got me brooch?"
       ]
     },
     {
@@ -1167,7 +1141,7 @@
         }
       ],
       "reply": [
-        "Are you here for the society’s pickaxe?"
+        "True dwarven pickaxes having to be maked by true weaponsmith! You wanting to get pickaxe for explorer society?"
       ]
     },
     {
@@ -1226,7 +1200,47 @@
         }
       ],
       "reply": [
-        "I can put your order first if you recover something for me. Interested?"
+        "Me order book quite full is. But telling you what: You getting me something me lost and Uzgod seeing that your pickaxe comes first. Jawoll! You interested?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.uzgod",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 3,
+      "next_topic": 4,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/uzgod_brooch_received",
+          "minimum": -1,
+          "maximum": -1,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/joining_the_explorers",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "Thanking you for brooch. Me guessing you now want your pickaxe?"
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_6/explorer_society/field_course",
+          "minimum": 3,
+          "maximum": 3
+        }
       ]
     }
   ]
