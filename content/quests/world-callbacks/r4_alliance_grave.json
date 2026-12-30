@@ -26,7 +26,8 @@
           "maximum": 3,
           "set": 5
         }
-      ]
+      ],
+      "return_on_failure": false
     }
   ]
 }
