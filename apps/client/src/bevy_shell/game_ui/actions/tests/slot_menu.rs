@@ -5,6 +5,7 @@ use super::*;
 use crate::bevy_shell::click_harness::{
     Client, SIZES, TestResult, player_keys::button_captioned, scenario,
 };
+use crate::play::BarAction;
 
 #[test]
 fn slot_menu_lists_tibia_entries_and_the_bar_lock_state() {
