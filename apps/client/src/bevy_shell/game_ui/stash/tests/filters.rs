@@ -179,20 +179,25 @@ fn stash_otui_filter_and_footer_geometry() -> TestResult {
     let slot = parent(&app, search)?;
     let bar = parent(&app, slot)?;
     let node = app.world().get::<Node>(slot).ok_or("search slot")?;
-    assert_eq!((node.width, node.height), (px(160.), px(20.)));
+    assert_eq!((node.width, node.height), (px(245.), px(20.)));
     for (kind, width) in [
-        (Kind::Menu(Combo::Category), 190.),
-        (Kind::Menu(Combo::Trader), 190.),
-        (Kind::Menu(Combo::Order), 190.),
-        (Kind::ManageContainers, 140.),
-        (Kind::Close, 110.),
+        (Kind::Menu(Combo::Category), 245.),
+        (Kind::Menu(Combo::Trader), 257.),
+        (Kind::Menu(Combo::Order), 257.),
+        (Kind::ManageContainers, 128.),
+        (Kind::Close, 43.),
     ] {
         let (entity, actual) = app
             .world_mut()
             .query::<(Entity, &Control, &Node)>()
             .iter(app.world())
             .find_map(|(entity, control, node)| {
-                (control.kind == kind).then_some((entity, node.width))
+                let width = if node.width == auto() {
+                    node.min_width
+                } else {
+                    node.width
+                };
+                (control.kind == kind).then_some((entity, width))
             })
             .ok_or("stash button")?;
         assert_eq!(actual, px(width));

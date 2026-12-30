@@ -147,7 +147,7 @@ NewMainWindow
   size: 400 445
 NewMainWindow
   id: stash
-  size: 789 544
+  size: 789 570
 NewMainWindow
   id: channels
   size: 248 288

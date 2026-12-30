@@ -1,4 +1,4 @@
-use super::*;
+use super::{super::parts, *};
 mod batch17_withdraw;
 mod batch25_bags;
 mod batch32_row_menu;
@@ -97,22 +97,21 @@ fn click(app: &mut App, kind: Kind) -> TestResult {
 #[test]
 fn stash_window_lists_visible_rows() -> TestResult {
     let (mut app, _, _) = fixture()?;
-    let labels: Vec<_> = app
-        .world_mut()
-        .query::<&Text>()
-        .iter(app.world())
-        .map(|t| t.0.clone())
-        .collect();
-    assert!(
-        labels
-            .iter()
-            .any(|t| t.contains("apple") && t.contains("32"))
-    );
-    assert!(
-        labels
-            .iter()
-            .any(|t| t.contains("berry") && t.contains('4'))
-    );
+    // A picture with the number on it; the name stands in the hover text.
+    for (row, name, quantity) in [([7; 16], "apple", "32"), ([8; 16], "berry", "4")] {
+        let world = app.world_mut();
+        let (hover, children) = world
+            .query::<(&Row, &parts::HoverText, &Children)>()
+            .iter(world)
+            .find_map(|(shown, hover, children)| (shown.0 == row).then_some((hover, children)))
+            .ok_or(name)?;
+        assert_eq!(hover.0, name);
+        assert!(children.iter().any(|child| {
+            world
+                .get::<Text>(child)
+                .is_some_and(|text| text.0 == quantity)
+        }));
+    }
     assert_eq!(app.world_mut().query::<&Row>().iter(app.world()).count(), 2);
     Ok(())
 }
@@ -593,6 +592,15 @@ fn manage_containers_opens_quick_loot_from_the_stash() -> TestResult {
     assert!(!play.link.stash_panel().open);
     assert!(play.link.quick_loot_panel().open);
     Ok(())
+}
+
+/// The row with this item and number, such as `apple × 32`.
+fn listed(app: &mut App, name: &str) -> Option<Entity> {
+    let world = app.world_mut();
+    world
+        .query_filtered::<(Entity, &Name), With<Row>>()
+        .iter(world)
+        .find_map(|(entity, shown)| (shown.as_str() == name).then_some(entity))
 }
 
 fn click_label(app: &mut App, caption: &str) -> TestResult {

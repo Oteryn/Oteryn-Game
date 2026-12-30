@@ -111,7 +111,8 @@ fn page(live: &mut Live, quantity: u32) -> TestResult {
     })
     .map_err(fault)?;
     live.reply(id, CommandStatus::Accepted, &reply)?;
-    live.client.option_reads(&format!("mace × {quantity}"))
+    let name = format!("mace × {quantity}");
+    live.client.wait(&name, |app| listed(app, &name).is_some())
 }
 
 fn press(live: &mut Live, caption: &str) -> TestResult {

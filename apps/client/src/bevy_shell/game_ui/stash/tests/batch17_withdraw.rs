@@ -2,7 +2,10 @@
 use super::*;
 use crate::bevy_shell::{
     click_harness::{SIZES, TestResult, scenario},
-    game_ui::live_client_tests::batch17_script::{Answer, Played, fault},
+    game_ui::{
+        live_client_tests::batch17_script::{Answer, Played, fault},
+        market::tests::window_sizes::place,
+    },
 };
 use oteryn_session::stash::{
     self as wire, CAPABILITY_STASH_V1, COMMAND_TYPE_STASH_INTENT, StashAction, StashFilter,
@@ -79,6 +82,11 @@ fn request(action: StashAction, search: &str) -> TestResult<Vec<u8>> {
         .map_err(|error| fault(error).into())
 }
 
+fn shows(played: &mut Played, item: (&str, u8), quantity: u32) -> TestResult {
+    let name = label(item, quantity);
+    played.wait(&name, |app| listed(app, &name).is_some())
+}
+
 fn field(app: &mut App) -> Option<Entity> {
     let world = app.world_mut();
     world
@@ -89,7 +97,10 @@ fn field(app: &mut App) -> Option<Entity> {
 
 /// Takes five maces out of the second row that the search left, as the player types it.
 fn withdraw_five(played: &mut Played, maces: u32) -> TestResult {
-    played.press(&label(MACE, maces))?;
+    let mace = label(MACE, maces);
+    played
+        .client
+        .option_press(&mace, |app| listed(app, &mace))?;
     played.reads("Withdraw mace")?;
     played.reads(&format!("Amount (1–{maces})"))?;
     played.client.option_type("the amount", field, "5")?;
@@ -128,9 +139,19 @@ fn a_searched_row_gives_the_typed_amount_and_a_full_backpack_keeps_it() -> TestR
                 played.sent(COMMAND_TYPE_STASH_INTENT)?,
                 request(StashAction::Browse, "")?
             );
-            for shown in [label(RINGS, 7), label(HAMMER, 12), label(MACE, 30)] {
-                played.reads(&shown)?;
+            for (item, quantity) in [(RINGS, 7), (HAMMER, 12), (MACE, 30)] {
+                shows(&mut played, item, quantity)?;
             }
+            // The pictures stand side by side, 37 pixels from one to the next.
+            let app = &mut played.client.app;
+            let first = place(app, &label(RINGS, 7))?;
+            let second = place(app, &label(HAMMER, 12))?;
+            assert!(
+                (second.min.x - first.min.x - 37.).abs() <= 1.
+                    && (second.min.y - first.min.y).abs() <= 1.
+                    && (first.width() - 34.).abs() <= 1.,
+                "{first:?} {second:?}"
+            );
 
             played.client.option_type(
                 "the search field",
@@ -157,17 +178,18 @@ fn a_searched_row_gives_the_typed_amount_and_a_full_backpack_keeps_it() -> TestR
                 });
                 typed = earlier.ok_or("a request for another text")? + 1;
             }
-            played.texts("the rings filtered out", |texts| {
-                texts.contains(&label(MACE, 30)) && !texts.contains(&label(RINGS, 7))
+            let (mace, rings) = (label(MACE, 30), label(RINGS, 7));
+            played.wait("the rings filtered out", |app| {
+                listed(app, &mace).is_some() && listed(app, &rings).is_none()
             })?;
 
             withdraw_five(&mut played, 30)?;
             played.reads("There is not enough room.")?;
-            played.reads(&label(MACE, 30))?;
+            shows(&mut played, MACE, 30)?;
 
             withdraw_five(&mut played, 30)?;
-            played.reads(&label(MACE, 25))?;
-            played.reads(&label(HAMMER, 12))?;
+            shows(&mut played, MACE, 25)?;
+            shows(&mut played, HAMMER, 12)?;
             assert!(played.unread(COMMAND_TYPE_STASH_INTENT).is_empty());
         }
         Ok(())

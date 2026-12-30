@@ -160,7 +160,7 @@ fn open(size: [u32; 2]) -> TestResult<Played> {
         serve(kind, payload, &mut refused)
     })?;
     played.client.press_chord("Ctrl+S")?;
-    played.reads("mace × 7")?;
+    played.wait("the third row", |app| listed(app, "mace × 7").is_some())?;
     Ok(played)
 }
 

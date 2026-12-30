@@ -1,4 +1,5 @@
 use super::*;
+use crate::bevy_shell::game_ui::parts::{self, Picture, Tile};
 use bevy::{
     input_focus::tab_navigation::{TabGroup, TabIndex},
     text::TextCursorStyle,
@@ -66,7 +67,7 @@ pub(super) fn build(
         ))
         .id();
     commands.entity(overlay).add_child(root);
-    source::dialog_caption(commands, root, tr("Supply Stash"), skins.font.clone());
+    source::dialog_caption(commands, root, tr("Stash"), skins.font.clone());
     let mut status_parent = root;
     let question = match panel.container_stow {
         ContainerStow::Quoted { quantity, .. } if polish() => {
@@ -166,14 +167,27 @@ pub(super) fn build(
             true,
         );
     } else {
-        let top = line(commands, root);
+        // Two lines: search, order and a check box, then category, trader and the other box.
+        let top = commands
+            .spawn((
+                ChildOf(root),
+                Node {
+                    column_gap: px(5.),
+                    row_gap: px(5.),
+                    align_items: AlignItems::Center,
+                    flex_wrap: FlexWrap::Wrap,
+                    flex_shrink: 0.,
+                    ..default()
+                },
+            ))
+            .id();
         let slot = commands
             .spawn((
                 ChildOf(top),
                 BackgroundColor(Color::srgb_u8(55, 55, 55)),
                 recessed(),
                 Node {
-                    width: px(160.),
+                    width: px(245.),
                     height: px(20.),
                     border: px(1.).all(),
                     padding: px(2.).horizontal(),
@@ -187,12 +201,13 @@ pub(super) fn build(
         let search = search.unwrap_or_else(|| search_field(commands, skins, &panel.query));
         commands.entity(slot).add_child(search);
         let enabled = panel.selected && !panel.pending;
-        for combo in [Combo::Category, Combo::Trader, Combo::Order] {
+        let supply = SupplyFilter::parse(&panel.category);
+        for combo in [Combo::Order, Combo::Category, Combo::Trader] {
             let anchor = commands
                 .spawn((
                     ChildOf(top),
                     Node {
-                        width: px(190.),
+                        width: px(combo.width()),
                         height: px(20.),
                         ..default()
                     },
@@ -211,15 +226,31 @@ pub(super) fn build(
             if state.selector == Some(combo) && enabled {
                 filters::open(commands, skins, anchor, state, combo, panel);
             }
+            match combo {
+                Combo::Order => supply_box(
+                    commands,
+                    skins,
+                    top,
+                    state,
+                    SupplySelection::ExcludeDelivery,
+                    (supply.exclude_delivery, enabled),
+                ),
+                Combo::Trader => supply_box(
+                    commands,
+                    skins,
+                    top,
+                    state,
+                    SupplySelection::ExcludeImbuement,
+                    (supply.exclude_imbuement, enabled),
+                ),
+                Combo::Category => {}
+            }
         }
         let content = commands
             .spawn((
                 ChildOf(root),
-                recessed(),
                 Node {
                     margin: UiRect::top(px(3.)),
-                    border: px(1.).all(),
-                    padding: px(3.).all(),
                     flex_direction: FlexDirection::Column,
                     row_gap: px(4.),
                     flex_grow: 1.,
@@ -229,9 +260,57 @@ pub(super) fn build(
                 },
             ))
             .id();
-        let filters = line(commands, content);
-        let supply = SupplyFilter::parse(&panel.category);
-        supply_controls(commands, skins, filters, state, &supply, enabled);
+        let frame = commands
+            .spawn((
+                ChildOf(content),
+                recessed(),
+                Node {
+                    border: px(1.).all(),
+                    padding: UiRect::left(px(2.)),
+                    flex_grow: 1.,
+                    flex_basis: px(0.),
+                    min_height: px(0.),
+                    ..default()
+                },
+                BackgroundColor(Color::srgb_u8(64, 64, 64)),
+            ))
+            .id();
+        // Twenty pictures of 34 pixels stand in a line, three pixels apart.
+        let list = commands
+            .spawn((
+                ChildOf(frame),
+                ScrollArea,
+                crate::bevy_shell::game_ui::install::RememberScroll("stash", 0),
+                Node {
+                    flex_grow: 1.,
+                    flex_basis: px(0.),
+                    min_width: px(0.),
+                    min_height: px(0.),
+                    padding: UiRect::vertical(px(2.)),
+                    overflow: Overflow::scroll_y(),
+                    flex_wrap: FlexWrap::Wrap,
+                    align_content: AlignContent::FlexStart,
+                    column_gap: px(3.),
+                    row_gap: px(3.),
+                    ..default()
+                },
+            ))
+            .id();
+        parts::scrollbar(commands, frame, list);
+        let rows = visible_rows(panel);
+        if rows.is_empty() {
+            label(commands, skins, list, "No matching items");
+        }
+        for (visible, index) in rows.into_iter().enumerate() {
+            item(
+                commands,
+                skins,
+                list,
+                state,
+                &panel.rows[index],
+                (visible, enabled),
+            );
+        }
         if !panel.carried.is_empty() {
             label(commands, skins, content, "Carried items");
             let carried = commands
@@ -303,55 +382,6 @@ pub(super) fn build(
                 );
             }
         }
-        let list = commands
-            .spawn((
-                ScrollArea,
-                crate::bevy_shell::game_ui::install::RememberScroll("stash", 0),
-                Node {
-                    flex_grow: 1.,
-                    flex_basis: px(0.),
-                    min_height: px(0.),
-                    overflow: Overflow::scroll_y(),
-                    flex_direction: FlexDirection::Column,
-                    row_gap: px(3.),
-                    ..default()
-                },
-            ))
-            .id();
-        commands.entity(content).add_child(list);
-        let rows = visible_rows(panel);
-        if rows.is_empty() {
-            label(commands, skins, list, "No matching items");
-        }
-        for (visible, index) in rows.into_iter().enumerate() {
-            let row = &panel.rows[index];
-            let entity = button(
-                commands,
-                skins,
-                list,
-                state,
-                Kind::Row(visible),
-                &format!(
-                    "{} × {}{}",
-                    item_facts::key_name(&state.names, &row.definition_key),
-                    row.quantity,
-                    if row.migration_required {
-                        tr(" · migration required")
-                    } else {
-                        ""
-                    }
-                ),
-                enabled && row.quantity > 0,
-            );
-            let appearance = crate::play::PlayLink::key_definition(&row.definition_key)
-                .and_then(crate::play::PlayLink::definition_appearance);
-            picture_first(commands, entity, appearance);
-            commands.entity(entity).observe(menu::open).try_insert((
-                Row(row.handle),
-                TabIndex(0),
-                bevy::picking::hover::Hovered::default(),
-            ));
-        }
         commands.spawn((
             ChildOf(overlay),
             prices::Label,
@@ -416,39 +446,90 @@ pub(super) fn build(
     }
     overlay
 }
-fn supply_controls(
+/// The picture of an item with its number; the name stands in the hover text.
+fn item(
     commands: &mut Commands,
     skins: &Skins,
-    filters: Entity,
+    list: Entity,
     state: &State,
-    supply: &SupplyFilter,
-    enabled: bool,
+    row: &oteryn_client_ui::stash::stash::StashRow,
+    (visible, enabled): (usize, bool),
 ) {
-    for (selection, checked, caption) in [
-        (
-            SupplySelection::ExcludeDelivery,
-            supply.exclude_delivery,
-            "Exclude Delivery Items",
-        ),
-        (
-            SupplySelection::ExcludeImbuement,
-            supply.exclude_imbuement,
-            "Exclude Imbuement Items",
-        ),
-    ] {
-        let entity = button(
-            commands,
-            skins,
-            filters,
-            state,
-            Kind::Supply(selection),
-            caption,
-            enabled,
-        );
-        if checked {
-            commands.entity(entity).try_insert(Checked);
-        }
+    let mut name = item_facts::key_name(&state.names, &row.definition_key);
+    if row.migration_required {
+        name.push_str(tr(" · migration required"));
     }
+    let entity = parts::tile(
+        commands,
+        skins,
+        list,
+        Tile {
+            picture: Picture::item_key(&row.definition_key, row.quantity),
+            count: row.quantity.into(),
+            disabled: row.quantity == 0,
+            hover: name.clone(),
+            button: true,
+            ..default()
+        },
+    );
+    let mut tile = commands.entity(entity);
+    tile.try_insert((
+        Name::new(format!("{name} × {}", row.quantity)),
+        Row(row.handle),
+        Control {
+            generation: state.generation,
+            revision: state.revision,
+            kind: Kind::Row(visible),
+        },
+    ));
+    if !enabled {
+        tile.try_insert(InteractionDisabled);
+    }
+    tile.observe(activate).observe(menu::open);
+}
+
+/// A check box that leaves items out.
+fn supply_box(
+    commands: &mut Commands,
+    skins: &Skins,
+    parent: Entity,
+    state: &State,
+    selection: SupplySelection,
+    (checked, enabled): (bool, bool),
+) {
+    let caption = match selection {
+        SupplySelection::ExcludeDelivery => "Exclude Delivery Items",
+        SupplySelection::ExcludeImbuement => "Exclude Imbuement Items",
+    };
+    let mut entity = commands.spawn((
+        ChildOf(parent),
+        bevy::ui_widgets::Button,
+        bevy::picking::hover::Hovered::default(),
+        TabIndex(0),
+        Node {
+            width: px(240.),
+            ..source::checkbox_row(false)
+        },
+        Control {
+            generation: state.generation,
+            revision: state.revision,
+            kind: Kind::Supply(selection),
+        },
+    ));
+    if checked {
+        entity.try_insert(Checked);
+    }
+    if !enabled {
+        entity.try_insert(InteractionDisabled);
+    }
+    let entity = entity.observe(activate).id();
+    let image = if checked {
+        &skins.checked
+    } else {
+        &skins.unchecked
+    };
+    commands.spawn((source::checkbox_indicator(image.clone()), ChildOf(entity)));
+    label(commands, skins, entity, caption);
 }
 
 fn search_field(commands: &mut Commands, skins: &Skins, value: &str) -> Entity {
@@ -523,15 +604,13 @@ pub(super) fn button(
     enabled: bool,
 ) -> Entity {
     let width = match kind {
-        Kind::Menu(_) => 190.,
-        Kind::Pick(..) => 186.,
+        Kind::Menu(combo) => combo.width(),
+        Kind::Pick(combo, _) => combo.width() - 4.,
         Kind::PreviewContainer => 175.,
-        Kind::ManageContainers => 140.,
-        Kind::Close => 110.,
-        Kind::Previous | Kind::Next | Kind::Refresh => 88.,
-        Kind::Market => 110.,
+        Kind::ManageContainers => 128.,
+        Kind::Close | Kind::Previous | Kind::Next | Kind::Refresh => 43.,
+        Kind::Market => 86.,
         Kind::Stow(_) => 180.,
-        Kind::Supply(_) => 177.,
         _ => 130.,
     };
     let mut entity = commands.spawn((
@@ -546,13 +625,9 @@ pub(super) fn button(
         entity.try_insert(InteractionDisabled);
     }
     let entity = entity.observe(activate).id();
-    if matches!(kind, Kind::Row(_) | Kind::Stow(_)) {
+    if matches!(kind, Kind::Stow(_)) {
         commands.entity(entity).try_insert(Node {
-            width: if matches!(kind, Kind::Row(_)) {
-                percent(100.)
-            } else {
-                px(width)
-            },
+            width: px(width),
             min_height: px(36.),
             height: Val::Auto,
             padding: px(2.).all(),
@@ -562,16 +637,28 @@ pub(super) fn button(
             ..default()
         });
     }
+    if matches!(
+        kind,
+        Kind::ManageContainers
+            | Kind::Close
+            | Kind::Previous
+            | Kind::Next
+            | Kind::Refresh
+            | Kind::Market
+    ) {
+        // A longer translation widens its button.
+        commands
+            .entity(entity)
+            .entry::<Node>()
+            .and_modify(move |mut node| {
+                node.width = auto();
+                node.min_width = px(width);
+                node.padding = px(4.).horizontal();
+            });
+    }
     let text = commands
         .spawn(source::button_caption(tr(caption), skins.font.clone()))
         .id();
-    if matches!(kind, Kind::Row(_)) {
-        commands.entity(text).try_insert(Node {
-            max_width: percent(100.),
-            flex_shrink: 1.,
-            ..default()
-        });
-    }
     commands.entity(entity).add_child(text);
     commands.entity(parent).add_child(entity);
     entity
@@ -598,7 +685,7 @@ pub(super) fn tr(text: &str) -> &str {
         return text;
     }
     match text {
-        "Supply Stash" => "Magazyn zapasów",
+        "Stash" => "Magazyn",
         "Confirm stow" => "Potwierdź",
         "Cancel (Esc)" => "Anuluj (Esc)",
         "Withdraw" => "Pobierz",
@@ -671,7 +758,7 @@ mod tests {
     #[test]
     fn stash_localization_preserves_unknown_item_keys() {
         with_language(Language::Pl, || {
-            assert_eq!(tr("Supply Stash"), "Magazyn zapasów");
+            assert_eq!(tr("Stash"), "Magazyn");
             assert_eq!(tr("Show Delivery Items"), "Pokaż przedmioty do dostawy");
             assert_eq!(tr("item.apple"), "item.apple");
         });

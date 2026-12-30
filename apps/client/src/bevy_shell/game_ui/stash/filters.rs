@@ -95,6 +95,14 @@ fn seller(name: &str) -> String {
 }
 
 impl Combo {
+    /// The width of the selector and its list.
+    pub(super) fn width(self) -> f32 {
+        match self {
+            Self::Category => 245.,
+            Self::Trader | Self::Order => 257.,
+        }
+    }
+
     fn options(self) -> Vec<String> {
         match self {
             Self::Category => CATEGORIES
@@ -166,7 +174,7 @@ pub(super) fn open(
                 position_type: PositionType::Absolute,
                 top: percent(100.),
                 left: px(0.),
-                width: px(190.),
+                width: percent(100.),
                 ..default()
             },
         ))
