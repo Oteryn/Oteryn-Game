@@ -62,6 +62,15 @@ impl Mailbox {
         room
     }
 
+    /// Forgets the actions that never went out and frees what waits for their answers.
+    pub(in crate::play::mailbox) fn drop_queued_actions(&mut self) {
+        for queued in std::mem::take(&mut self.action_queue.0) {
+            if let Queued::Command(command) = queued {
+                self.settle_unsent(command, super::logout::unsent::Fate::NotSent);
+            }
+        }
+    }
+
     /// Sends the actions whose turn has come.
     pub(super) fn run_queued(&mut self, commands: &UnboundedSender<PlayCommand>) {
         if self.action_queue.0.is_empty() {
@@ -69,7 +78,7 @@ impl Mailbox {
         }
         if self.inventory_shutdown || self.world_input_blocked() {
             // What was meant for the character before its death or logout is void.
-            self.action_queue.0.clear();
+            self.drop_queued_actions();
             return;
         }
         while let Some(front) = self.action_queue.0.front() {
@@ -83,7 +92,7 @@ impl Mailbox {
                 }
                 Some(Queued::Command(command)) => {
                     if commands.send(command).is_err() {
-                        self.action_queue.0.clear();
+                        self.drop_queued_actions();
                     }
                 }
                 None => return,

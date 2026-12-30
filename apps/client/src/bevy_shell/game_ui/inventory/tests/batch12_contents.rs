@@ -1,5 +1,6 @@
 //! The content of a container moved to another one or stowed, over a real session.
 use super::*;
+use crate::bevy_shell::ui::toolbar::grid::ControlButton;
 use crate::bevy_shell::{
     click_harness::{
         Client, SIZES, TestResult, options_page::named, player_keys::button_captioned, scenario,
@@ -7,6 +8,7 @@ use crate::bevy_shell::{
     game_ui::live_client_tests::{Live, Server},
 };
 use oteryn_client_runtime::container_tree::{ContainerView, ContainerViews};
+use oteryn_protocol_oteryn::logout;
 use oteryn_session::{
     container_batch::{
         CAPABILITY_STASH_CONTAINER_V1, COMMAND_TYPE_STASH_CONTAINER, Reply, Request,
@@ -171,6 +173,79 @@ fn answers(live: &mut Live, id: u64, outcome: item_view::ItemMoveOutcome) -> Tes
     live.server.accept(id, &result)
 }
 
+/// The first cell of the bag in reading order; the order of the query changes under the pointer.
+fn first_cell(app: &mut App) -> Option<Entity> {
+    let world = app.world_mut();
+    world
+        .query::<(Entity, &Slot, &bevy::ui::UiGlobalTransform)>()
+        .iter(world)
+        .filter(|(_, slot, _)| matches!(slot.location, Location::Container { view: 5, .. }))
+        .min_by(|(_, _, a), (_, _, b)| {
+            a.translation
+                .y
+                .total_cmp(&b.translation.y)
+                .then(a.translation.x.total_cmp(&b.translation.x))
+        })
+        .map(|(entity, ..)| entity)
+}
+
+/// The second move and the closing wait for the first move when the player logs out. The server
+/// refuses the logout: neither goes out late, and the bag closes with the next click.
+#[test]
+fn a_refused_logout_frees_the_bag_whose_closing_was_still_waiting() -> TestResult {
+    scenario(|| {
+        let mut live = join(
+            [1920, 1080],
+            &[logout::CAPABILITY_LOGOUT_V1],
+            vec![
+                window(4, BACKPACK, single(&[11, 12])?)?,
+                window(5, BAG, Vec::new())?,
+            ],
+        )?;
+        live.client
+            .app
+            .world_mut()
+            .non_send_mut::<HostOwner>()
+            .settings
+            .preferences
+            .miscellaneous
+            .confirm_logout = false;
+        live.client
+            .wait("the items", |app| shown(app, 4) == [11, 12])?;
+        for item in [11, 12] {
+            live.client
+                .drag(("the item", |app| cell(app, item)), ("the bag", first_cell))?;
+        }
+        let close = |app: &mut App| named(app, "inventory.container.5.close");
+        live.client.click("close the bag", close)?;
+        moves(&mut live, 1, 11)?;
+        live.client.click("Logout", |app| {
+            let world = app.world_mut();
+            world
+                .query::<(Entity, &ControlButton)>()
+                .iter(world)
+                .find_map(|(entity, button)| {
+                    matches!(button, ControlButton::Logout).then_some(entity)
+                })
+        })?;
+        answers(&mut live, 1, item_view::ItemMoveOutcome::Moved)?;
+        let (id, _) = live.asks("the logout", logout::COMMAND_TYPE_LOGOUT_INTENT)?;
+        let refusal = logout::encode_logout_result(logout::LogoutResult::InFight {
+            retry_after_ms: 60_000,
+        })
+        .map_err(|error| format!("{error:?}"))?;
+        live.server.refuse(id, &refusal)?;
+        live.shows("You may not logout during a fight (60 s)")?;
+        live.client.click("close the bag", close)?;
+        let close = container_tree::encode_container_view_intent(&ContainerViewIntent::Close {
+            view_id: 5,
+        })
+        .map_err(|error| format!("{error:?}"))?;
+        live.asks_for("the bag", COMMAND_TYPE_CONTAINER_VIEW_INTENT, &close)?;
+        Ok(())
+    })
+}
+
 /// Two quick moves and the closing of the bag reach the server in the order the player made them.
 #[test]
 fn actions_made_before_an_answer_are_kept_and_sent_in_order() -> TestResult {
@@ -185,24 +260,9 @@ fn actions_made_before_an_answer_are_kept_and_sent_in_order() -> TestResult {
         )?;
         live.client
             .wait("the items", |app| shown(app, 4) == [11, 12])?;
-        // The first cell in reading order; the order of the query changes under the pointer.
-        let target = |app: &mut App| {
-            let world = app.world_mut();
-            world
-                .query::<(Entity, &Slot, &bevy::ui::UiGlobalTransform)>()
-                .iter(world)
-                .filter(|(_, slot, _)| matches!(slot.location, Location::Container { view: 5, .. }))
-                .min_by(|(_, _, a), (_, _, b)| {
-                    a.translation
-                        .y
-                        .total_cmp(&b.translation.y)
-                        .then(a.translation.x.total_cmp(&b.translation.x))
-                })
-                .map(|(entity, ..)| entity)
-        };
         for item in [11, 12] {
             live.client
-                .drag(("the item", |app| cell(app, item)), ("the bag", target))?;
+                .drag(("the item", |app| cell(app, item)), ("the bag", first_cell))?;
         }
         live.client.click("close the bag", |app| {
             named(app, "inventory.container.5.close")
