@@ -107,22 +107,15 @@ async fn play(
         [beach()?, nearby],
     )
     .await?;
+    let helmet_cost = &rows
+        .iter()
+        .find(|row| row.key.ends_with("/deepling-helmet"))
+        .ok_or("helmet")?
+        .take[0];
     let mut bags = Vec::new();
-    let mut occurrence = 28000;
+    let mut occurrence = 29000;
     if helmet {
-        let row = rows
-            .iter()
-            .find(|row| row.key.ends_with("/deepling-helmet"))
-            .ok_or("helmet")?;
-        supply(owner, admitted, h, &row.take[0], &mut bags, &mut occurrence).await?;
-        for (index, word) in [
-            "hi", "flou", "explain", "yes", "no", "yes", "yes", "yes", "helmet", "yes", "bye",
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            talk(owner, admitted, navigator, 60 + u64::try_from(index)?, word).await?;
-        }
+        trade_helmet(owner, admitted, h, navigator, helmet_cost, 60).await?;
         super::qengine_voucher_stories_fixtures::mask(owner, admitted, "oteryn:outfit.deepling", 2)
             .await?;
     }
@@ -152,7 +145,6 @@ async fn play(
     assert_eq!(stage(h, track).await?, 2);
 
     assert_eq!(refusal, ["You dont have the required items!"]);
-    occurrence = 29000;
     for (id, suffix, item, next) in [
         (110, "first", 14022, 3),
         (120, "second", 14023, 4),
@@ -217,9 +209,63 @@ async fn play(
     assert_eq!(quantity(h, &pearl.item).await?, 1);
     assert_eq!(grants(h).await?, expected);
     assert_eq!(achievements(h).await?, i64::from(helmet));
+    if !helmet {
+        // The other NPC may complete the same account outfit in reverse order.
+        trade_helmet(owner, admitted, h, navigator, helmet_cost, 150).await?;
+        expected.push("oteryn:outfit.deepling/quest-grant/2");
+        assert_eq!(grants(h).await?, expected);
+        assert_eq!(achievements(h).await?, 1);
+        super::qengine_voucher_stories_fixtures::mask(owner, admitted, "oteryn:outfit.deepling", 3)
+            .await?;
+    }
     Ok(())
 }
 
 async fn achievements(h: &Harness) -> TestResult<i64> {
     Ok(sqlx::query_scalar("SELECT count(*) FROM game_account_achievements WHERE achievement_key='oteryn:achievement/spolium_profundis'").fetch_one(&h.pool).await?)
+}
+
+async fn trade_helmet(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+    navigator: oteryn_protocol_oteryn::world_spatial_entities::EntityRef,
+    cost: &reward_callbacks::ItemAmount,
+    first: u64,
+) -> TestResult {
+    let fence = owner
+        .current_quest_fence(admitted.game_session_id)
+        .await
+        .map_err(|_| "fence")?
+        .ok_or("fence")?;
+    let input = oteryn_gameplay_quests::quest::world_callbacks::Offering {
+        position: beach()?,
+        item: cost.item.clone(),
+        count: cost.count,
+    };
+    super::quest_world_callbacks_fixtures::input_item(
+        owner,
+        fence.item_fence(),
+        &input,
+        28000,
+        true,
+    )
+    .await?;
+    for (index, word) in [
+        "hi", "flou", "explain", "yes", "no", "yes", "yes", "yes", "helmet", "yes", "bye",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        talk(
+            owner,
+            admitted,
+            navigator,
+            first + u64::try_from(index)?,
+            word,
+        )
+        .await?;
+    }
+    assert_eq!(quantity(h, &cost.item).await?, 0);
+    Ok(())
 }
