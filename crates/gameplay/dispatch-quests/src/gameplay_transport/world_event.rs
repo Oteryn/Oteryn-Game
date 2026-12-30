@@ -44,20 +44,7 @@ pub async fn query(
     }
 }
 
-pub fn memorial_feedback(names: &[String]) -> String {
-    if names.is_empty() {
-        return EVENT_SOURCES.empty.into();
-    }
-    let mut line = format!(
-        "Golden Outfit commissioners: {}",
-        names[..names.len().min(20)].join(", ")
-    );
-    if names.len() > 20 {
-        line.push_str(", and others");
-    }
-    line.push('.');
-    line
-}
+mod memorial;
 
 /// A native World Board is a static OTBM object. Resolve the pinned placement
 /// before observing the current World changes and sending them through chat egress.
@@ -168,7 +155,7 @@ pub async fn use_board(
             else {
                 return Some(UseOutcome::rejected());
             };
-            vec![std::borrow::Cow::Owned(memorial_feedback(&names))]
+            memorial::lines(&names)
         } else {
             let Ok(lines) = owner
                 .root
