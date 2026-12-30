@@ -1908,16 +1908,43 @@ async fn session<'a>(
     slot.as_mut().ok_or_else(|| "missing sweep session".into())
 }
 
-/// Starts a map entry where the fixture was first admitted, so an earlier entry's travel cannot
-/// decide the next entry's route.
+/// The longest walk to an entry; a farther one, or one that no route reaches, gets a declared
+/// start beside its object. The last steps and the action still go over the wire.
+const LONGEST_WALK: usize = 60;
+
+/// A start a few tiles from `target`, unless a short walk from `home` leads there.
+fn start_beside(
+    routes: &SweepRoutes<'_>,
+    home: TilePos,
+    target: TilePos,
+    cardinal: bool,
+) -> Option<TilePos> {
+    let near = |from| {
+        routes
+            .find(from, approaches(target, cardinal))
+            .is_ok_and(|(_, path)| path.len() <= LONGEST_WALK)
+    };
+    if near(home) {
+        return None;
+    }
+    character_prep::nearby_start(routes.world, target, near)
+}
+
+/// Starts a map entry where the fixture was first admitted, or beside a far target, so an
+/// earlier entry's travel cannot decide the next entry's route.
 async fn reposition(
     slot: &mut Option<DevClientSession>,
     clients: &SeamClients<'_>,
     home: &mut Option<TilePos>,
+    routes: &SweepRoutes<'_>,
+    beside: Option<(TilePos, bool)>,
 ) -> TestResult {
     let client = session(slot, clients).await?;
     let at = tile(client.world_spatial().actor_position)?;
-    let target = *home.get_or_insert(at);
+    let home = *home.get_or_insert(at);
+    let target = beside
+        .and_then(|(target, cardinal)| start_beside(routes, home, target, cardinal))
+        .unwrap_or(home);
     if at == target {
         return Ok(());
     }
@@ -2095,7 +2122,17 @@ pub(super) async fn run(
         let result =
             tokio::time::timeout(Duration::from_secs(deadline_seconds), async {
                 if !matches!(entry, Entry::Document(_)) {
-                    reposition(&mut client, clients, &mut home).await?;
+                    let beside = match entry {
+                        Entry::Interaction(placement, action) => {
+                            Some((placement.at, matches!(action, MapAction::Teleport(_))))
+                        }
+                        Entry::MapDocument(placement, _)
+                        | Entry::NestedMapDocument(Some(placement), _) => {
+                            Some((placement.at, false))
+                        }
+                        _ => None,
+                    };
+                    reposition(&mut client, clients, &mut home, &routes, beside).await?;
                 }
                 match entry {
                     Entry::Document(document) => {

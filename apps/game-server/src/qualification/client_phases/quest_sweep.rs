@@ -215,6 +215,8 @@ struct Trigger {
     kind: String,
     callback: Option<Value>,
     usage: Option<Value>,
+    counter: Option<Value>,
+    collection: Option<Value>,
     #[serde(default)]
     alternatives: Vec<Value>,
 }
@@ -425,6 +427,8 @@ fn add_callback(quest: &mut Quest, kind: &str, callback: Value) -> TestResult {
             kind: kind.to_owned(),
             callback: Some(callback),
             usage: None,
+            counter: None,
+            collection: None,
             alternatives: Vec::new(),
         },
     });
@@ -677,13 +681,200 @@ impl Journey<'_, '_> {
     }
 
     async fn approach(&mut self, target: TilePos, distance: u16) -> TestResult {
-        let from = tile(self.client.world_spatial().actor_position)?;
-        let path = route(self.world, from, |at| {
-            at.floor == target.floor
-                && at.x.abs_diff(target.x).max(at.y.abs_diff(target.y)) <= distance
-        })
-        .ok_or("no-wire-route-in-served-bundle")?;
+        let path = self
+            .path_to(target, |at| {
+                at.floor == target.floor
+                    && at.x.abs_diff(target.x).max(at.y.abs_diff(target.y)) <= distance
+            })
+            .await?;
         walk(self.client, self.world, &path).await
+    }
+
+    /// The steps to `goal`. A target that no short walk reaches from here (another town, a door
+    /// or a level gate on the way) gets a declared start a few tiles away; the last steps and
+    /// the action itself still go over the wire.
+    async fn path_to(
+        &mut self,
+        target: TilePos,
+        goal: impl Fn(TilePos) -> bool,
+    ) -> TestResult<Vec<StepDirection>> {
+        let from = tile(self.client.world_spatial().actor_position)?;
+        if let Some(path) = route(self.world, from, &goal)
+            && path.len() <= LONGEST_WALK
+        {
+            return Ok(path);
+        }
+        let start = character_prep::placement_start(self.world, target, &goal)
+            .or_else(|| character_prep::nearby_start(self.world, target, &goal))
+            .ok_or("no-wire-route-in-served-bundle")?;
+        self.relocate(start).await?;
+        let from = tile(self.client.world_spatial().actor_position)?;
+        route(self.world, from, &goal).ok_or_else(|| "no-wire-route-in-served-bundle".into())
+    }
+
+    async fn relocate(&mut self, start: TilePos) -> TestResult {
+        let (result, _, _, _) = logout_retrying_busy(self.client).await?;
+        if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
+            return Err("placement-logout-refused".into());
+        }
+        character_prep::place_released_character(
+            self.clients,
+            self.fixture_index,
+            "quest_sweep",
+            start,
+            "beside-the-step",
+        )
+        .await?;
+        *self.client = connect_character(self.clients, 0x79, self.fixture_index).await?;
+        Ok(())
+    }
+
+    /// Drive a counted kill or a carried collection. The stages before it and all but the last
+    /// kill are seeded; the last kill, or the settlement of the granted items, is the server's.
+    async fn goal(
+        &mut self,
+        quest: &str,
+        stages: &[Stage],
+        stage: &Stage,
+        goal: &Value,
+    ) -> TestResult {
+        let index = stages
+            .iter()
+            .position(|candidate| std::ptr::eq(candidate, stage))
+            .unwrap_or(0);
+        if stage.trigger.counter.is_some() {
+            self.last_kill(quest, &stages[..index], goal).await?;
+        } else {
+            self.collection(quest, &stages[..index], goal).await?;
+        }
+        self.check_log(quest).await
+    }
+
+    async fn collection(&mut self, quest: &str, before: &[Stage], goal: &Value) -> TestResult {
+        let key = text(&goal["key"])?;
+        if self.receipts(quest, key).await?.is_empty() {
+            self.seed_isolated(quest, before, Some(goal)).await?;
+            let mut plain = Vec::new();
+            for item in array(&goal["items"])? {
+                let name = text(&item["item"])?.to_owned();
+                let count = item["count"].as_u64().ok_or("collection-count-missing")?;
+                let Some(number) = item["key_number"].as_u64() else {
+                    plain.push((name, count));
+                    continue;
+                };
+                character_prep::seed_numbered_key(
+                    self.clients,
+                    self.fixture_index,
+                    self.client,
+                    item_id(&name)?,
+                    u16::try_from(number)?,
+                )
+                .await?;
+                *self.client = connect_character(self.clients, 0x7a, self.fixture_index).await?;
+            }
+            for request in grant_requests(&plain)? {
+                self.grant_items(&request).await?;
+            }
+        }
+        let tracks: BTreeMap<String, i64> = array(&goal["storage"])?
+            .iter()
+            .filter(|entry| entry["preserve"].as_bool() != Some(true))
+            .filter_map(|entry| Some((entry["track"].as_str()?.to_owned(), entry["set"].as_i64()?)))
+            .collect();
+        self.await_tracks(&tracks, "collection-not-settled").await?;
+        if self.receipts(quest, key).await?.len() != 1 {
+            return Err("expected-collection-receipt-missing".into());
+        }
+        Ok(())
+    }
+
+    async fn await_tracks(
+        &mut self,
+        expected: &BTreeMap<String, i64>,
+        cause: &'static str,
+    ) -> TestResult {
+        let keys: Vec<String> = expected.keys().cloned().collect();
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
+        while self.tracks_by_key(&keys).await? != *expected {
+            if tokio::time::Instant::now() >= deadline {
+                return Err(cause.into());
+            }
+            self.client
+                .service_liveness(Duration::from_millis(100))
+                .await?;
+            self.client.take_events();
+        }
+        Ok(())
+    }
+
+    async fn last_kill(&mut self, quest: &str, before: &[Stage], goal: &Value) -> TestResult {
+        if goal["encounter_source"].is_string() {
+            // Only the boss room itself opens this counter.
+            return Err("unsupported-wire-encounter-kill".into());
+        }
+        let creature = text(&goal["creature"])?;
+        let track = text(&goal["track"])?;
+        let gate = text(&goal["gate"])?;
+        let gate_value = goal["gate_value"].as_i64().ok_or("kill-gate-missing")?;
+        let maximum = goal["maximum"].as_i64().ok_or("kill-maximum-missing")?;
+        let open = serde_json::json!({"storage": [
+            {"track": gate, "minimum": gate_value, "maximum": gate_value},
+            {"track": track, "minimum": maximum - 1, "maximum": maximum - 1},
+        ]});
+        self.seed_isolated(quest, before, Some(&open)).await?;
+        if goal["death_area"].is_object() {
+            let start = kill_ground(self.world, &goal["death_area"])?;
+            self.relocate(start).await?;
+        } else {
+            creature_sweep::leave_protection_zone(self.client, self.world).await?;
+        }
+        creature_sweep::restore_fixture_health(self.client).await?;
+        let session = uuid_text(self.client.join_snapshot().game_session_id.as_bytes());
+        let answer = request_spawn(session, creature.to_owned()).await?;
+        let foe = parse_spawned_entity(&answer)?;
+        let modes = attack::FightModes {
+            chase: attack::ChaseMode::Chase,
+            ..attack::FightModes::DEFAULT
+        };
+        self.client.session_mut().set_fight_modes(&modes).await?;
+        let mut seen = false;
+        let mut attacked = false;
+        let deadline = tokio::time::Instant::now() + KILL_WINDOW;
+        loop {
+            self.client
+                .service_liveness(Duration::from_millis(100))
+                .await?;
+            self.client.take_events();
+            verdict::Harness::global().progress("quest-sweep-kill");
+            let visible = self
+                .client
+                .world_entities()
+                .is_some_and(|entities| entities.get(&foe).is_some());
+            if seen && !visible {
+                break;
+            }
+            seen |= visible;
+            if visible && !attacked {
+                let reply = self.client.session_mut().attack_target(Some(&foe)).await?;
+                attacked = reply.disposition == attack::AttackIntentDisposition::Ok;
+            }
+            if tokio::time::Instant::now() >= deadline {
+                let _ = self.client.session_mut().attack_target(None).await;
+                return Err(if seen {
+                    "quest-creature-not-killed"
+                } else {
+                    "quest-creature-not-visible"
+                }
+                .into());
+            }
+        }
+        let _ = self.client.session_mut().attack_target(None).await;
+        let after = goal["advance_gate_to"].as_i64().unwrap_or(gate_value);
+        self.await_tracks(
+            &BTreeMap::from([(track.to_owned(), maximum), (gate.to_owned(), after)]),
+            "last-kill-not-counted",
+        )
+        .await
     }
 
     async fn use_object(&mut self, placement: u64) -> TestResult<UseDisposition> {
@@ -951,9 +1142,7 @@ impl Journey<'_, '_> {
                 return Err("step-in-already-on-target".into());
             }
             if let Some(arrival) = arrival {
-                let start = tile(self.client.world_spatial().actor_position)?;
-                let mut path = route(self.world, start, |at| at == target)
-                    .ok_or("no-wire-route-in-served-bundle")?;
+                let mut path = self.path_to(target, |at| at == target).await?;
                 let final_step = path.pop().ok_or("step-in-already-on-target")?;
                 walk(self.client, self.world, &path).await?;
                 step_in_moved(self.client.step_retrying(final_step).await?.disposition)?;
@@ -1711,6 +1900,39 @@ fn is_stateless_travel(stage: &Stage, callback: &Value) -> bool {
             callback.clone(),
         )
         .is_ok_and(|callback| callback.teleport.is_some() && !callback.requires_durable_commit())
+}
+
+/// The open tile nearest to the middle of the area in which a kill counts.
+fn kill_ground(world: &BundleWorld, area: &Value) -> TestResult<TilePos> {
+    let corner =
+        |name: &str| -> TestResult<[u16; 3]> { Ok(serde_json::from_value(area[name].clone())?) };
+    let [x0, y0, z0] = corner("minimum")?;
+    let [x1, y1, z1] = corner("maximum")?;
+    let (middle_x, middle_y) = (x0.midpoint(x1), y0.midpoint(y1));
+    let mut best = None;
+    for z in z0..=z1 {
+        let floor = -i8::try_from(z)?;
+        for (x, y) in (x0..=x1).flat_map(|x| (y0..=y1).map(move |y| (x, y))) {
+            let at = TilePos { x, y, floor };
+            let far = x.abs_diff(middle_x).max(y.abs_diff(middle_y));
+            if best.is_none_or(|(nearest, _)| far < nearest)
+                && world.enterable(at)
+                && world
+                    .base()
+                    .tile(x, y, floor)
+                    .is_some_and(|tile| !tile.protection_zone())
+                && CARDINAL_STEPS
+                    .into_iter()
+                    .filter(|step| destination(world, at, *step).is_some())
+                    .count()
+                    >= 3
+            {
+                best = Some((far, at));
+            }
+        }
+    }
+    best.map(|(_, at)| at)
+        .ok_or_else(|| "kill-area-has-no-open-ground".into())
 }
 
 fn authored_tile(position: &Value) -> TestResult<TilePos> {
@@ -2555,6 +2777,8 @@ fn split_isolated(checks: Vec<Check<'_>>) -> (Vec<Check<'_>>, Vec<Check<'_>>) {
 
 enum Action<'a> {
     Stage(&'a Stage, &'a Value),
+    /// A counted kill or a carried collection: no single command drives it.
+    Goal(&'a Stage, &'a Value),
     Chest(&'a str, &'a BoundPlacement),
     Missing(&'static str),
     MissingStage(&'static str),
@@ -2595,22 +2819,31 @@ fn plan<'a>(
         checks.push(Check {
             isolated: false,
             name: stage.key.clone(),
-            action: stage
+            action: if let Some(goal) = stage
                 .trigger
-                .callback
+                .counter
                 .as_ref()
-                .or_else(|| {
-                    matches!(
-                        stage.trigger.kind.as_str(),
-                        "terrain_use" | "task_board_use" | "door_use"
+                .or(stage.trigger.collection.as_ref())
+            {
+                Action::Goal(stage, goal)
+            } else {
+                stage
+                    .trigger
+                    .callback
+                    .as_ref()
+                    .or_else(|| {
+                        matches!(
+                            stage.trigger.kind.as_str(),
+                            "terrain_use" | "task_board_use" | "door_use"
+                        )
+                        .then_some(stage.trigger.usage.as_ref())
+                        .flatten()
+                    })
+                    .map_or(
+                        Action::MissingStage("unsupported-wire-trigger"),
+                        |callback| Action::Stage(stage, callback),
                     )
-                    .then_some(stage.trigger.usage.as_ref())
-                    .flatten()
-                })
-                .map_or(
-                    Action::MissingStage("unsupported-wire-trigger"),
-                    |callback| Action::Stage(stage, callback),
-                ),
+            },
         });
         for (index, alternative) in stage.trigger.alternatives.iter().enumerate() {
             checks.push(Check {
@@ -2749,8 +2982,20 @@ fn join_unavailable(error: &(dyn std::error::Error + 'static)) -> bool {
     false
 }
 
+/// The time that the last kill of a counter may take, as in the creature sweep.
+const KILL_WINDOW: Duration = Duration::from_secs(150);
+
+/// Seeding, placement, recovery and the last kill of one counter.
+const GOAL_WINDOW: Duration = Duration::from_secs(270);
+
+/// One step may release, place and re-admit the character twice before it acts.
+const STEP_WINDOW: Duration = Duration::from_secs(60);
+
+/// The longest walk of one step; a farther target gets a declared start beside it.
+const LONGEST_WALK: usize = 40;
+
 async fn bounded(work: impl Future<Output = TestResult>) -> Result<(), StepFailure> {
-    bounded_within(Duration::from_secs(30), work).await
+    bounded_within(STEP_WINDOW, work).await
 }
 
 /// The window of a foreign-track restore: a session lost to a step's deadline is released only
@@ -3112,44 +3357,41 @@ async fn run_entry(
                     tally.skipped(short, &check.name, "no-quest-log-entry");
                     continue;
                 }
+                if quest.stages.is_empty()
+                    && let Action::MissingStage(reason)
+                    | Action::Missing(reason @ "missing-wire-reward-driver") = &check.action
+                {
+                    // The recipe is a plan alone: no stage of this quest has a trigger to drive.
+                    tally.skipped(short, &check.name, &format!("no-stage-is-bound.{reason}"));
+                    continue;
+                }
                 let advances = !check.isolated
-                    && matches!(&check.action, Action::Stage(..) | Action::MissingStage(_));
+                    && matches!(
+                        &check.action,
+                        Action::Stage(..) | Action::Goal(..) | Action::MissingStage(_)
+                    );
                 let dependency = !matches!(&check.action, Action::Missing(_));
-                let seeded_final = if blocked.is_some() && !check.isolated {
-                    match &check.action {
-                        Action::Stage(stage, _)
-                            if stage.completes && stage.trigger.callback.is_some() =>
-                        {
-                            quest
-                                .stages
-                                .iter()
-                                .position(|candidate| std::ptr::eq(candidate, *stage))
-                        }
-                        _ => None,
-                    }
-                } else {
-                    None
-                };
+                // After a failed stage the next ones run on their own seeded state, so that one
+                // defect does not hide those behind it.
+                let on_its_own = check.isolated
+                    || blocked.is_some()
+                        && match &check.action {
+                            Action::Stage(stage, _) => stage.trigger.callback.is_some(),
+                            Action::Chest(..) | Action::Goal(..) => true,
+                            _ => false,
+                        };
                 if dependency
-                    && let Some(root) = wire_root.as_deref().or(blocked
+                    && let Some(root) = wire_root
                         .as_deref()
-                        .filter(|_| seeded_final.is_none() && !check.isolated))
+                        .or(blocked.as_deref().filter(|_| !on_its_own))
                 {
                     tally.blocked(short, &check.name, root);
                     continue;
                 }
-                let result = if check.isolated {
+                let result = if let Action::Goal(stage, goal) = &check.action {
+                    bounded_within(GOAL_WINDOW, journey.goal(key, &quest.stages, stage, goal)).await
+                } else if on_its_own {
                     bounded(journey.isolate(key, quest, &check)).await
-                } else if let (Some(index), Action::Stage(stage, callback)) =
-                    (seeded_final, &check.action)
-                {
-                    bounded(async {
-                        journey
-                            .seed_predecessors(key, &quest.stages[..index], None)
-                            .await?;
-                        journey.stage(key, stage, callback).await
-                    })
-                    .await
                 } else {
                     bounded(async {
                         match check.action {
@@ -3157,6 +3399,7 @@ async fn run_entry(
                                 journey.stage(key, stage, callback).await
                             }
                             Action::Chest(claim, chest) => journey.chest(key, claim, chest).await,
+                            Action::Goal(..) => Err("goal-has-its-own-driver".into()),
                             Action::Journal => journey.check_log(key).await,
                             Action::Missing(reason) | Action::MissingStage(reason) => {
                                 Err(reason.into())
@@ -3173,7 +3416,7 @@ async fn run_entry(
                         wire_root.get_or_insert_with(|| check.name.clone());
                         journey.reconnect = true;
                     }
-                } else if seeded_final.is_some() {
+                } else if advances {
                     blocked = None;
                 }
                 tally.row(
