@@ -3428,7 +3428,11 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                     }
                     // Returning STEP callbacks emit their refusal after restoring
                     // the origin in refuse_quest_step. Only one owner emits it.
-                    if (callback.trigger != Trigger::StepIn || !callback.return_on_failure)
+                    if let Ok(QuestTransitionOutcome::Refused(reason)) = &ended
+                        && let Some(text) = oteryn_gameplay_dispatch_core::gameplay_transport::quest_callbacks::chest_feedback::refusal(&callback.key, reason)
+                    {
+                        self.states.chat.push_quest_feedback(session, text);
+                    } else if (callback.trigger != Trigger::StepIn || !callback.return_on_failure)
                         && let Some(message) = &callback.failure_message
                     {
                         self.states.chat.push_quest_feedback(session, message);

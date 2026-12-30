@@ -1,0 +1,7 @@
+{
+  "oteryn:quest-callback/qc-rapier-chest": {
+    "empty": "It is empty.",
+    "full": "You have found a rapier, but you have no room to take it.",
+    "heavy": "You have found a rapier. Weighing 15.0 oz, it is too heavy for you to carry."
+  }
+}

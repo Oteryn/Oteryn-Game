@@ -2870,7 +2870,13 @@ impl DurabilityRoot {
                                 &mut tx,tuple,&node,fence,command,&world.key,reward,admission
                             ).await?
                         } else {
-                            super::super::reward_claim_mint::quest::mint(&mut tx,tuple,&node,fence,command,&world.key,claim,reward,admission,legacy_world_claim).await?.is_some()
+                            match super::super::reward_claim_mint::quest::mint_decision(&mut tx,tuple,&node,fence,command,&world.key,claim,reward,admission,legacy_world_claim).await? {
+                                Ok(_) => true,
+                                Err(reason) => {
+                                    tx.rollback().await?;
+                                    return Ok(Ok(QuestTransitionOutcome::Refused(reason)));
+                                }
+                            }
                         };
                         if !minted {
                             tx.rollback().await?;
