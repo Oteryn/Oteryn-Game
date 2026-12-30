@@ -819,7 +819,17 @@ pub(super) async fn exercise(
         .step(StepDirection::West, at(32560, 31404, -15))
         .await?;
     journey.state("pythius_fight", 1, &[(9019, 0)]).await?;
+    journey.state("pythius_defeated", 0, &[(7349, 0)]).await?;
     journey.defeat_pythius().await?;
+    for _ in 0..2 {
+        journey
+            .owner
+            .drain_kill_rewards(journey.admitted.game_session_id)
+            .await;
+        journey
+            .state("pythius_defeated", 1, &[(7349, 1), (9019, 0)])
+            .await?;
+    }
     assert_eq!(journey.position().await?, local(at(32577, 31403, -15)));
     journey.state("pythius_defeated", 1, &[(9019, 0)]).await?;
     // The restored target admits the next opening through the same pick use.
