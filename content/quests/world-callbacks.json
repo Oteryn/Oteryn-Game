@@ -4439,12 +4439,25 @@
         "y": 32344,
         "floor": -14
       },
-      "storage": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_9/dreamers_challenge/guardian",
+          "minimum": 0,
+          "maximum": 1,
+          "set": 1,
+          "at_least": true
+        }
+      ],
+      "requires_world_admission": true,
+      "achievements": [
+        "oteryn:achievement/lucid_dreamer"
+      ],
       "offerings": [],
       "item_on_target": null,
       "return_on_failure": false,
       "failure_message": null,
       "sources": [
+        "https://tibia.fandom.com/wiki/Dreamer%27s_Challenge_Quest/Spoiler",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/dreamers_challenge_quest/movement_teleport.lua:1-29"
       ]
     },
@@ -4466,12 +4479,25 @@
         "y": 32344,
         "floor": -14
       },
-      "storage": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_9/dreamers_challenge/guardian",
+          "minimum": 0,
+          "maximum": 1,
+          "set": 1,
+          "at_least": true
+        }
+      ],
+      "requires_world_admission": true,
+      "achievements": [
+        "oteryn:achievement/lucid_dreamer"
+      ],
       "offerings": [],
       "item_on_target": null,
       "return_on_failure": false,
       "failure_message": null,
       "sources": [
+        "https://tibia.fandom.com/wiki/Dreamer%27s_Challenge_Quest/Spoiler",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/dreamers_challenge_quest/movement_teleport.lua:1-29"
       ]
     },
