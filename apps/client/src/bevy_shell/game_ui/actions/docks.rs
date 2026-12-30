@@ -196,10 +196,7 @@ pub(super) fn locked_bar(layout: &crate::play::BarLayout, dock: BarDock) -> Opti
 }
 
 /// The player's own pictures; without them an empty slot has a drawn picture like theirs.
-pub(super) fn slot_art(
-    images: &mut Assets<Image>,
-    mut local: Option<ResMut<LocalArt>>,
-) -> SlotArt {
+pub(super) fn slot_art(images: &mut Assets<Image>, mut local: Option<ResMut<LocalArt>>) -> SlotArt {
     let mut own = |art| local.as_mut()?.get(images, art);
     let (empty, veil, multi) = (own(EMPTY_SLOT), own(VEIL), own(MULTI));
     SlotArt {
