@@ -619,6 +619,7 @@ pub(super) fn project(
     if state.rendered != state.selected {
         state.pending = None;
         if let Some((slot, _)) = state.selected {
+            let dropped = state.object.is_some();
             kinds::begin(&owner, &mut state, slot);
             let mut values: [String; FIELDS] = Default::default();
             if let Some(binding) = slot_binding(slot) {
@@ -656,14 +657,14 @@ pub(super) fn project(
                 _ => {}
             }
             if let Some(object) = state.object {
-                let object = object.item_definition_ref.to_string();
+                let definition = object.item_definition_ref.to_string();
                 // A dropped object replaces the saved one, with its subtype and tier.
-                if values[1] != object {
-                    values[1] = object;
-                    values[4] = state
-                        .object
-                        .map_or_else(String::new, |item| item.sub_type.to_string());
+                if values[1] != definition {
+                    values[1] = definition;
+                    values[4] = object.sub_type.to_string();
                     values[5] = String::new();
+                } else if dropped {
+                    values[4] = object.sub_type.to_string();
                 }
             }
             let first = if state.kind == EditorKind::Text { 2 } else { 0 };

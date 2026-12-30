@@ -107,6 +107,7 @@ pub(super) fn install(app: &mut App) {
                 projection::project,
                 keys::filter,
                 keys::capture,
+                keys::mark_capture,
                 apply_edits,
                 audio_device::finish,
                 screenshots::project,

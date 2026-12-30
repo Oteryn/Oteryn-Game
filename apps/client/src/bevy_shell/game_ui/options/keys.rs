@@ -1,6 +1,6 @@
 //! Row 147: General and Action Bar Hotkeys key bindings; each action gets a primary and a secondary chord.
 use super::*;
-use crate::bevy_shell::game_ui::actions::pressed_chord;
+use crate::bevy_shell::game_ui::{actions::pressed_chord, modal::CapturesKeys};
 use crate::play::{PreferenceBinding, ReferencePreferences, preference_bindings};
 use bevy::{text::EditableText, ui_widgets::Activate};
 
@@ -300,6 +300,25 @@ pub(super) fn capture(
         text.0.clone_from(&chord);
     }
     state.chord = Some(chord);
+}
+
+/// The key pressed for a picked action is not a hotkey of the game as well.
+pub(super) fn mark_capture(
+    mut commands: Commands,
+    dialogs: Query<(Entity, Has<CapturesKeys>), With<OptionsDialog>>,
+    owner: NonSend<HostOwner>,
+    state: Res<OptionsState>,
+) {
+    let wanted = state.binding.is_some()
+        && state.page.lists_bindings()
+        && owner.preferences_draft().is_some();
+    for (dialog, marked) in &dialogs {
+        if wanted && !marked {
+            commands.entity(dialog).try_insert(CapturesKeys);
+        } else if marked && !wanted {
+            commands.entity(dialog).remove::<CapturesKeys>();
+        }
+    }
 }
 
 pub(super) fn activate(

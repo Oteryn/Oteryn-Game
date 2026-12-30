@@ -196,6 +196,32 @@ fn a_pressed_chord_of_another_action_is_refused_on_the_hotkey_page() -> TestResu
     })
 }
 
+/// `editKeybindKeyDown` grabs the keyboard: the key that the player gives to an action does not
+/// also do what it did before.
+#[test]
+fn a_key_pressed_for_a_picked_action_does_nothing_in_the_game() -> TestResult {
+    scenario(|| {
+        let mut client = Client::new(SIZES[0], |_, _| Ok(()))?;
+        open_keys(&mut client)?;
+        client.option_type(
+            "the search",
+            |app| named(app, "hotkeys.binding.search"),
+            "market",
+        )?;
+        client.option_click(&format!("hotkeys.binding.{MARKET}"))?;
+        client.app.update();
+        client.press_chord(STORE_CHORD)?;
+        client.app.update();
+        assert!(
+            !client.link()?.store_panel().open,
+            "the key opened a window"
+        );
+        client.close_options()?;
+        assert_eq!(opened(&mut client, STORE_CHORD)?, ONLY_STORE);
+        Ok(())
+    })
+}
+
 fn name_preset(client: &mut Client, name: &str) -> TestResult {
     client.option_type("the name", |app| named(app, "hotkeys.set.name"), name)
 }

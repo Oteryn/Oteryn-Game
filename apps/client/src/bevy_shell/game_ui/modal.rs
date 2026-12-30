@@ -31,11 +31,16 @@ type Tree<'w, 's> = Query<
 
 type Modal = (Entity, Option<&'static WindowLayer>, Has<LocksInput>);
 
+/// On a window that waits for the key of an action: the pressed key is only its answer.
+#[derive(Component)]
+pub(in crate::bevy_shell) struct CapturesKeys;
+
 /// Reads the currently visible modal hierarchy; it never owns gameplay or modal state.
 #[derive(SystemParam)]
 pub(in crate::bevy_shell) struct ModalGuard<'w, 's> {
     dom: ModalTree<'w, 's>,
     frame: Option<Res<'w, FrameModal>>,
+    captures: Query<'w, 's, Entity, With<CapturesKeys>>,
 }
 #[derive(SystemParam)]
 struct ModalTree<'w, 's> {
@@ -80,6 +85,10 @@ impl ModalGuard<'_, '_> {
     /// Whether any window or dialog is open: an unfocused Escape and Enter belong to it.
     pub fn window_open(&self) -> bool {
         self.active().is_some()
+    }
+    /// Whether a window that may act waits for the key of an action.
+    pub fn captures_keys(&self) -> bool {
+        self.captures.iter().any(|window| self.allows(window))
     }
     /// Whether the front window steps through its list with the arrow keys.
     pub fn steps_list(&self) -> bool {

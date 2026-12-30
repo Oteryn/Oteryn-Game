@@ -214,7 +214,8 @@ pub(super) fn route(
     }
 }
 /// Escape closes the front window, Enter confirms it unless the chat sends its text, and the
-/// arrows step through its list: none of them may act in the game as well.
+/// arrows step through its list: none of them may act in the game as well. A window that waits for
+/// a key takes them all, as `editKeybindKeyDown` of OTClient grabs the keyboard.
 pub(super) fn belongs_to_window(
     guard: &ModalGuard,
     event: &NormalizedInputEvent,
@@ -230,6 +231,9 @@ pub(super) fn belongs_to_window(
     else {
         return false;
     };
+    if editor.is_none() && guard.captures_keys() {
+        return true;
+    }
     match code.get() {
         41 => guard.window_open(),
         40 | 88 => editor != Some(true) && guard.window_open(),

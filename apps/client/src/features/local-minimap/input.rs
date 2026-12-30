@@ -17,12 +17,7 @@ impl PlayView {
         {
             return false;
         }
-        let goal = {
-            let map = super::state::lock(&self.minimap);
-            map.marker_at_pixel(x as i32, y as i32)
-                .or_else(|| map.position(x as i32, y as i32))
-        };
-        if let Some(goal) = goal {
+        if let Some(goal) = self.minimap_position(x as i32, y as i32) {
             self.map_walk(goal);
         }
         true
@@ -266,41 +261,60 @@ impl PlayView {
     #[cfg(bevy_shell)]
     pub(crate) fn minimap_mark_label(&self, x: i32, y: i32) -> Option<String> {
         let map = super::state::lock(&self.minimap);
+        self.minimap_mark(&map, [x, y])
+            .map(|(_, label)| label.to_owned())
+    }
+
+    /// The place that a click on this pixel means: the tile of the mark drawn there, else the
+    /// tile under the pointer. A mark covers many tiles of a map that is zoomed out.
+    pub(crate) fn minimap_position(&self, x: i32, y: i32) -> Option<(i32, i32, i16)> {
+        let map = super::state::lock(&self.minimap);
+        map.marker_at_pixel(x, y)
+            .or_else(|| self.minimap_mark(&map, [x, y]).map(|(at, _)| at))
+            .or_else(|| map.position(x, y))
+    }
+
+    /// The tile and the description of the mark whose square has this pixel.
+    fn minimap_mark<'a>(
+        &'a self,
+        map: &'a super::state::Minimap,
+        [x, y]: [i32; 2],
+    ) -> Option<((i32, i32, i16), &'a str)> {
         let pixel = TILE_PX as i32;
-        let shown = |at: (i32, i32, i16)| {
-            at.2 == map.floor
-                && map.whole_icon(at.0, at.1).is_some_and(|[left, top]| {
-                    (left..left + pixel).contains(&x) && (top..top + pixel).contains(&y)
-                })
+        let inside = |[left, top]: [i32; 2]| {
+            (left..left + pixel).contains(&x) && (top..top + pixel).contains(&y)
+        };
+        let shown = |at: &(i32, i32, i16)| {
+            at.2 == map.floor && map.whole_icon(at.0, at.1).is_some_and(inside)
         };
         map.quest_marks
             .0
             .iter()
-            .find(|mark| shown((mark.x.into(), mark.y.into(), mark.floor.into())))
-            .map(|mark| &mark.text)
+            .map(|mark| {
+                let at = (mark.x.into(), mark.y.into(), mark.floor.into());
+                (at, mark.text.as_str())
+            })
+            .find(|(at, _)| shown(at))
             .or_else(|| {
                 map.projected_markers()
                     .rev()
-                    .find(|(_, [left, top])| {
-                        (*left..left + pixel).contains(&x) && (*top..top + pixel).contains(&y)
-                    })
-                    .map(|(mark, _)| &mark.label)
+                    .find(|(_, corner)| inside(*corner))
+                    .map(|(mark, _)| ((mark.x, mark.y, mark.floor), mark.label.as_str()))
             })
             .or_else(|| {
                 map.quest_markers
                     .iter()
-                    .find(|mark| shown((mark.x, mark.y, mark.floor)))
-                    .map(|mark| &mark.label)
+                    .map(|mark| ((mark.x, mark.y, mark.floor), mark.label.as_str()))
+                    .find(|(at, _)| shown(at))
             })
             .or_else(|| {
                 self.scene
                     .minimap_memory
                     .marks
                     .iter()
-                    .find(|mark| shown((mark.x, mark.y, mark.floor)))
-                    .map(|mark| &mark.label)
+                    .map(|mark| ((mark.x, mark.y, mark.floor), mark.label.as_str()))
+                    .find(|(at, _)| shown(at))
             })
-            .cloned()
     }
 
     #[cfg(bevy_shell)]

@@ -83,3 +83,39 @@ fn a_saved_multi_action_closes_its_window_and_clear_action_empties_the_slot() ->
         Ok(())
     })
 }
+
+#[test]
+fn a_cleared_multi_action_window_goes_on_collecting_a_multi_action() -> TestResult {
+    scenario(|| {
+        let mut client = Client::new(SIZES[0], |owner, outbox| {
+            show_bar(owner)?;
+            spells(outbox)
+        })?;
+        let saved = |client: &mut Client| -> TestResult<_> {
+            Ok(client.link()?.slot_snapshot(1).and_then(|slot| slot.action))
+        };
+        client.player_right_click("slot 2", |app| slot(app, 1).ok())?;
+        client.click("Assign Multi-Action", |app| {
+            button_captioned(app, "Assign Multi-Action")
+        })?;
+        client.option_press("Haste", |app| button_captioned(app, "Haste"))?;
+        client.option_press("Clear", |app| button_captioned(app, "Clear"))?;
+        client.option_press("Light Healing", |app| {
+            button_captioned(app, "Light Healing")
+        })?;
+        assert_eq!(
+            saved(&mut client)?,
+            None,
+            "the choice waits for Multiaction"
+        );
+        client.option_press("Multiaction", |app| button_captioned(app, "Multiaction"))?;
+        client.wait("the closed window", |app| {
+            !app.world().resource::<editor::EditorState>().active()
+        })?;
+        let Some(BarAction::Multi { actions }) = saved(&mut client)? else {
+            return Err("the slot holds no multi-action".into());
+        };
+        assert_eq!(actions.len(), 1, "only the spell chosen after Clear");
+        Ok(())
+    })
+}

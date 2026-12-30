@@ -97,8 +97,18 @@ impl HostOwner {
         let follow = creature
             .filter(|target| view.can_follow_context(link, *target))
             .map(Box::new);
-        let mut extras =
-            StateEntries::capture(self, player.as_ref(), creature, follow.as_deref().copied());
+        let own = tile
+            .filter(|_| creature.is_none())
+            .and_then(|tile| view.own_context_creature(tile));
+        let mut extras = StateEntries::capture(
+            self,
+            player.as_ref(),
+            creature.or(own.as_ref().map(|(entity, _)| *entity)),
+            follow.as_deref().copied(),
+        );
+        if let Some((_, name)) = own {
+            extras.name = name;
+        }
         extras.npc_row = tile.is_none() && kind == Some(EntityKind::Npc);
         let items = tile.map_or_else(item_rows::ItemRows::default, |tile| {
             item_rows::ItemRows::capture(self, tile, menu.as_ref())
