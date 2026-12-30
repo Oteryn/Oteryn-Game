@@ -33,7 +33,7 @@ const TREES: [Position; 3] = [
     pos(32474, 31947, 7),
     pos(32458, 31997, 7),
 ];
-const CONTACTS: [(&str, Position, Position); 8] = [
+const CONTACTS: [(&str, Position, Position); 10] = [
     ("ongulf", pos(33024, 31539, 12), pos(33024, 31538, 12)),
     ("melfar", pos(32522, 31966, 7), pos(32521, 31966, 7)),
     ("lazaran", pos(32992, 31471, 3), pos(32992, 31472, 3)),
@@ -42,6 +42,8 @@ const CONTACTS: [(&str, Position, Position); 8] = [
     ("angus", pos(32670, 32730, 7), pos(32670, 32729, 7)),
     ("telas", pos(33276, 31800, 6), pos(33276, 31802, 6)),
     ("king_tibianus", pos(32311, 32172, 6), pos(32311, 32173, 6)),
+    ("leeland", pos(32882, 32082, 5), pos(32882, 32083, 5)),
+    ("curos", pos(33174, 31394, 7), pos(33174, 31395, 7)),
 ];
 // Mission 8: Ztiss's offer in the Zao prison. Mission 10: Chrak in Zao, the Ongulf report,
 // then Chemar's carpet route to Farmine and Cael's later Tomes of Knowledge.
@@ -245,14 +247,24 @@ pub(super) async fn exercise(
     }
 
     let names = CONTACTS.map(|(name, _, _)| format!("oteryn:npc.{name}"));
-    let [ongulf, melfar, lazaran, humgolf, wyrdin, angus, telas, king] =
-        super::classic_quests_fixtures::install_positions(
-            owner,
-            a,
-            names.each_ref().map(String::as_str),
-            CONTACTS.map(|(_, place, _)| place),
-        )
-        .await?;
+    let [
+        ongulf,
+        melfar,
+        lazaran,
+        humgolf,
+        wyrdin,
+        angus,
+        telas,
+        king,
+        leeland,
+        curos,
+    ] = super::classic_quests_fixtures::install_positions(
+        owner,
+        a,
+        names.each_ref().map(String::as_str),
+        CONTACTS.map(|(_, place, _)| place),
+    )
+    .await?;
     state(h, 0, ("mission01", 0), 0).await?;
     let xp = experience(h).await?;
     travel_to(owner, a, CONTACTS[0].2).await?;
@@ -437,6 +449,10 @@ pub(super) async fn exercise(
     use_object(owner, a, pos(33062, 31527, 12), 2, UseRejected).await?;
     at(owner, a, CITY).await?;
     travel_to(owner, a, CONTACTS[0].2).await?;
+    travel_to(owner, a, CONTACTS[8].2).await?;
+    say(owner, a, leeland, &["hi", "farmine", "impress"], Spoken).await?;
+    state(h, 14, ("mission05/leeland", 3), 0).await?;
+    travel_to(owner, a, CONTACTS[0].2).await?;
     let before_reward = experience(h).await?;
     assert!(before_reward >= xp);
     let terminal = say(owner, a, ongulf, &["hi", "mission"], Spoken).await?;
@@ -455,7 +471,8 @@ pub(super) async fn exercise(
         oteryn_protocol_oteryn::npc_service::decode_npc_intent_result(&replay).map_err(debug)?,
         Spoken
     );
-    say(owner, a, ongulf, &["hi", "mission"], Rejected).await?;
+    travel_to(owner, a, CONTACTS[9].2).await?;
+    say(owner, a, curos, &["hi", "mission"], Rejected).await?;
     assert_eq!(experience(h).await?, before_reward + 8000);
     assert_eq!(terminal_receipts(h).await?, (1, 1));
     state(h, 15, ("mission05_1", 2), 0).await?;
@@ -489,6 +506,25 @@ pub(super) async fn exercise(
     }
     state(h, 15, ("mission05_1", 2), 0).await?;
     assert_log(owner, a).await?;
+    travel_to(owner, a, CONTACTS[0].2).await?;
+    say(owner, a, ongulf, &["hi", "mission"], Spoken).await?;
+    state(h, 16, ("mission06", 1), 0).await?;
+    say(owner, a, ongulf, &["hi", "mission"], Rejected).await?;
+    travel_to(owner, a, CONTACTS[9].2).await?;
+    let test = say(owner, a, curos, &["hi", "mission", "prove", "test"], Spoken).await?;
+    state(h, 17, ("mission06", 2), 0).await?;
+    let payload = encode_npc_talk_intent(&NpcTalkIntent {
+        npc_actor: curos,
+        text: "test".into(),
+    })
+    .map_err(debug)?;
+    let replay = wire(owner, a, test, 7, payload).await?;
+    assert_eq!(
+        oteryn_protocol_oteryn::npc_service::decode_npc_intent_result(&replay).map_err(debug)?,
+        Spoken
+    );
+    say(owner, a, curos, &["hi", "mission"], Rejected).await?;
+    state(h, 17, ("mission06", 2), 0).await?;
     Ok(())
 }
 
@@ -755,6 +791,20 @@ pub(super) fn world(native: &NativeGameplayState) -> TestResult<crate::map::boot
     };
     // Half-open source rectangles keep only the encounter objects and walkable approaches.
     let crops = vec![
+        crop!(
+            "region-z05-x128-y125.b3",
+            (5, 128, 125),
+            (32882, 32082, 32883, 32084),
+            (32882, 32083),
+            vec![]
+        ),
+        crop!(
+            "region-z07-x129-y122.b3",
+            (7, 129, 122),
+            (33174, 31394, 33175, 31396),
+            (33174, 31395),
+            vec![]
+        ),
         crop!(
             "region-z12-x129-y123.b3",
             (12, 129, 123),
