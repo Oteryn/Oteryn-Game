@@ -1,5 +1,7 @@
 //! Boss levers and the native side-room teleports on the expedition map.
+use super::super::questpc7_forgotten_story_fixtures as service;
 use super::*;
+use oteryn_protocol_oteryn::imbuement::ImbuementResult;
 const fn pos(x: u16, y: u16, floor: i8) -> Position {
     Position { x, y, floor }
 }
@@ -164,11 +166,35 @@ pub(super) async fn powers(
     for sequence in 6002..=6004 {
         kill(owner, a, "bound_astral_power", sequence).await?;
     }
-    hurt(owner, a, "the_astral_source", 6100, 1).await?;
-    tick(owner, 2000).await;
+    hurt(owner, a, "the_astral_source", 6040, 1).await?;
+    // Let the first vulnerable interval end with the glyph wounded. Use the
+    // ordinary owner clock so subsequent hits keep their causal timestamps.
+    let clock = super::super::srx3_native_source_cast_fixtures::NativeOwnerClock::new(owner);
+    let start = owner.owner_now().get();
+    clock.set(start + 2_000_000);
+    tick(owner, 0).await;
+    hurt(owner, a, "an_astral_glyph", 6050, 0).await?;
+    for second in 3..=119 {
+        clock.set(start + second * 1_000_000);
+        tick(owner, 0).await;
+    }
+    assert!(find(owner, "bound_astral_power").await?.is_none());
+    actor(owner, "a_shielded_astral_glyph").await?;
+    for second in 120..=153 {
+        clock.set(start + second * 1_000_000);
+        tick(owner, 0).await;
+    }
+    for p in POWERS {
+        assert!(guardian(owner, p).await?.is_some(), "second wave at {p:?}");
+    }
+    for sequence in 6060..=6063 {
+        kill(owner, a, "bound_astral_power", sequence).await?;
+    }
+    clock.set(start + 155_000_000);
+    tick(owner, 0).await;
     kill(owner, a, "an_astral_glyph", 6101).await?;
     kill(owner, a, "the_last_lore_keeper", 6102).await?;
-    shrine(owner, a, 4, "last_lore").await
+    Ok(())
 }
 
 const SHRINES: [(Position, u16); 5] = [
@@ -241,7 +267,6 @@ async fn kill(
     name: &str,
     sequence: u64,
 ) -> TestResult {
-    eprintln!("defeat {name}");
     let target = actor(o, name).await?;
     o.refresh_quest_session(a.game_session_id, false).await;
     assert!(
@@ -351,6 +376,11 @@ async fn dragon(o: &ComposedFreshAdmission<'_, '_, '_>, a: &mut AdmittedSession)
             "vortex {appearance}"
         );
     }
+    // The red vortex carries the player first, leaving the king's tile free.
+    position_fixture(o, a, pos(33358, 31188, -10)).await?;
+    step(o, a, StepDirection::North).await?;
+    tick(o, 1100).await;
+    at(o, a, pos(33357, 31183, -11)).await?;
     let king = actor(o, "dragonking_zyrtarch").await?;
     {
         let mut r = o.runtime.lock().await;
@@ -408,7 +438,50 @@ pub(super) async fn expedition(
     at(o, a, portal.teleport.ok_or("destination")?).await?;
     assert_eq!(value(o, a, &format!("{PREFIX}access_last")).await?, 1);
     powers(o, a).await?;
-    let completed:bool=sqlx::query_scalar("SELECT completed_character_revision IS NOT NULL FROM game_character_quest_states WHERE character_id=encode($1,'hex')::uuid AND quest_key='oteryn:quest.forgotten_knowledge_quest'").bind(id(41).as_slice()).fetch_one(&h.pool).await?;
-    assert!(completed);
+    final_reward(o, a, h).await
+}
+
+// An earned kill on its own cannot pay for a Powerful recipe. The same
+// character uses the final shrine, then pays exactly once through IMBUE.
+async fn final_reward(
+    o: &ComposedFreshAdmission<'_, '_, '_>,
+    a: &mut AdmittedSession,
+    h: &Harness,
+) -> TestResult {
+    let service_tile = pos(32328, 32093, -7);
+    position_fixture(o, a, service_tile).await?;
+    service::stock(o, a, "oteryn:item.tibia.i3264", 1, 28100).await?;
+    service::stock(o, a, "oteryn:item.tibia.i3043", 25, 28101).await?;
+    let recipe =
+        oteryn_gameplay_items::imbuement::imbuement_recipe(1, 3).ok_or("Powerful Strike")?;
+    for (i, (key, count)) in recipe.materials.iter().enumerate() {
+        service::stock(o, a, key, u16::try_from(*count)?, 28102 + u64::try_from(i)?).await?;
+    }
+    let gold = service::money(h).await?;
+    assert_eq!(value(o, a, &format!("{PREFIX}last_lore_killed")).await?, 1);
+    assert!(service::completed(h).await?.is_none());
+    assert_eq!(
+        service::imbue(o, a).await?,
+        ImbuementResult::RequirementNotMet
+    );
+    assert_eq!(service::money(h).await?, gold);
+    for (key, count) in recipe.materials {
+        assert_eq!(carried(h, key).await?, i64::from(*count));
+    }
+    shrine(o, a, 4, "last_lore").await?;
+    let completed = service::completed(h).await?;
+    assert!(completed.is_some());
+    position_fixture(o, a, service_tile).await?;
+    assert_eq!(service::imbue(o, a).await?, ImbuementResult::Ok);
+    assert_eq!(service::money(h).await?, gold - 250000);
+    for (key, _) in recipe.materials {
+        assert_eq!(carried(h, key).await?, 0);
+    }
+    let applied: Vec<(i16, i16, i64)> =
+        sqlx::query_as("SELECT slot,category,remaining_ms FROM game_item_imbuements")
+            .fetch_all(&h.pool)
+            .await?;
+    assert_eq!(applied, vec![(0, 0, 72_000_000)]);
+    assert_eq!(service::completed(h).await?, completed);
     Ok(())
 }

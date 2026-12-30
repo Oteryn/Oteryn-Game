@@ -1,4 +1,4 @@
-//! Fandom Forgotten Knowledge Quest/Spoiler through Lloyd. Premium, purchased
+//! Fandom Forgotten Knowledge Quest/Spoiler through the final shrine. Premium, purchased
 //! supplies, travel between rooms and the replica spawns are prepared.
 use super::{
     AdmittedSession, ComposedFreshAdmission, TestResult,
@@ -89,7 +89,10 @@ async fn temple_world(
         1,
         &objects,
         &[],
-        Some((generation.native_gameplay().ok_or("native")?, &[])),
+        Some((
+            generation.native_gameplay().ok_or("native")?,
+            &super::questpc7_forgotten_story_fixtures::native_items(),
+        )),
         &[],
         &rooms::LINKS,
     )?;
@@ -165,7 +168,17 @@ async fn play(
     eprintln!("FORGOTTEN_KNOWLEDGE POSTGRES_STARTED version={version}");
     super::questpc7_native_deaths_fixtures::prepare_native_hunter(owner, a).await?;
     let mut selected = a.continuity.selected_capabilities.as_slice().to_vec();
-    selected.extend([3, 4, 6, 11, 12, 14, 15, 18]);
+    selected.extend([
+        3,
+        4,
+        6,
+        11,
+        12,
+        14,
+        15,
+        18,
+        oteryn_protocol_oteryn::imbuement::CAPABILITY_IMBUE_V1,
+    ]);
     selected.sort_unstable();
     selected.dedup();
     let offered = crate::gameplay_transport::appearance_change::offer::offered(
