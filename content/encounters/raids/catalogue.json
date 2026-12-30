@@ -37,7 +37,9 @@
     },
     {
       "active": true,
-      "boss_names": [],
+      "boss_names": [
+        "Bane Lord"
+      ],
       "end": {
         "despawn_after_ms": 600000,
         "kind": "despawn_after"
@@ -47,12 +49,12 @@
       "kind": "calendar",
       "name": "Bewitched",
       "schedule": {
-        "interval_ms": 28800000,
+        "interval_ms": 1500000,
         "kind": "calendar",
         "repeat": true,
         "source": {
-          "basis": "Oteryn encounter placement and population; source event and cadence",
-          "url": "https://www.tibiawiki.com.br/index.php?curid=3285&oldid=437123"
+          "basis": "Raid population and boss eligibility. Retained encounter area.",
+          "url": "https://tibia.fandom.com/wiki/Bewitched/Spoiler"
         },
         "window": {
           "end_day": 25,
@@ -65,6 +67,10 @@
         {
           "basis": "Oteryn encounter placement and population; source event and cadence",
           "url": "https://www.tibiawiki.com.br/index.php?curid=3285&oldid=437123"
+        },
+        {
+          "basis": "Raid population and boss eligibility. Retained encounter area.",
+          "url": "https://tibia.fandom.com/wiki/Bewitched/Spoiler"
         }
       ],
       "variant_group": null,
@@ -89,8 +95,8 @@
               "entries": [
                 {
                   "amount": {
-                    "max": 5,
-                    "min": 3
+                    "max": 35,
+                    "min": 20
                   },
                   "area": {
                     "binding_source": "content/world/placements/index.json",
@@ -117,10 +123,46 @@
                   "boss": false,
                   "creature": "oteryn:creature.bane_bringer",
                   "source": {
-                    "basis": "Oteryn encounter placement and population; source event and cadence",
-                    "url": "https://www.tibiawiki.com.br/index.php?curid=3285&oldid=437123"
+                    "basis": "Raid population and boss eligibility. Retained encounter area.",
+                    "url": "https://tibia.fandom.com/wiki/Bewitched/Spoiler"
                   },
                   "source_name": "Bane Bringer",
+                  "spawn_mode": "area"
+                },
+                {
+                  "amount": {
+                    "max": 1,
+                    "min": 1
+                  },
+                  "area": {
+                    "binding_source": "content/world/placements/index.json",
+                    "coordinate_frame": "global-target-2026-09-27",
+                    "from": {
+                      "floor": 8,
+                      "x": 32768,
+                      "y": 32025
+                    },
+                    "regions": [
+                      {
+                        "path": "content/world/placements/region-z08-x128-y125.b3",
+                        "sha256": "3705f4039a092ce0be8c4e376d85fa3ffb6dcb458a6d2869497f2abc0b42318c"
+                      }
+                    ],
+                    "to": {
+                      "floor": 8,
+                      "x": 32771,
+                      "y": 32029
+                    },
+                    "transform_source": "tools/world-bundle-compiler/convert_spawns.py:88-104"
+                  },
+                  "area_anchor": "raid-anchor:32768_32025_8-32771_32029_8",
+                  "boss": true,
+                  "creature": "oteryn:creature.bane_lord",
+                  "source": {
+                    "basis": "Raid population and boss eligibility. Retained encounter area.",
+                    "url": "https://tibia.fandom.com/wiki/Bewitched/Spoiler"
+                  },
+                  "source_name": "Bane Lord",
                   "spawn_mode": "area"
                 }
               ]

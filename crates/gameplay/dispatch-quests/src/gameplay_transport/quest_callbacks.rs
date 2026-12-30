@@ -2244,7 +2244,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                 command,
                 map,
                 &resolved,
-                selected_tool.as_ref().map(|(item, _)| *item),
+                selected_tool.as_ref().map(|(item, _)| *item).zip(tool_definition),
             )
             .await
         {

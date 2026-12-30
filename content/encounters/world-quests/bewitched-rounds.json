@@ -56,5 +56,22 @@
     }
   ],
   "bonus_seconds": 864000,
-  "experience_percent": 50
+  "experience_percent": 50,
+  "raid": {
+    "key": "oteryn:raid.bewitched",
+    "boss": "oteryn:creature.bane_lord",
+    "interval_seconds": 1500,
+    "tick_sample": [
+      30,
+      232
+    ],
+    "boss_sample": [
+      16,
+      30
+    ],
+    "sources": [
+      "https://tibia.fandom.com/wiki/Bewitched/Spoiler",
+      "https://tibia.fandom.com/wiki/Bewitched/Statistics"
+    ]
+  }
 }

@@ -2097,6 +2097,15 @@ impl DurabilityRoot {
                         .iter()
                         .map(|effect| effect.track.as_str())
                         .collect();
+                    let annual_redemption = quest == oteryn_gameplay_quests::quest::bewitched::QUEST
+                        && keys.iter().any(|key| key.starts_with(WRITER.redeemed));
+                    if annual_redemption {
+                        // Earlier saves stamped only the purchased colour. Lock every colour
+                        // with the balance so those purchases count against the shared limit.
+                        keys.extend(catalogue.declared_tracks()
+                            .filter(|track| track.quest == quest && track.key.starts_with(WRITER.redeemed))
+                            .map(|track| track.key.as_str()));
+                    }
                     keys.extend(trial_reset_tracks.iter().map(String::as_str));
                     keys.extend(catalogue.completion_tracks(quest));
                     let tower_rank = oteryn_gameplay_quests::quest::world_callbacks::tower_nightmare_rank(&transition.key);
@@ -2752,11 +2761,11 @@ impl DurabilityRoot {
                             return Ok(Ok(super::stage_refusal::at_exit(&request)));
                         }
                     }
-                    if quest == oteryn_gameplay_quests::quest::bewitched::QUEST
-                        && let Some(redemption) = changes.iter().find(|change|
-                            change.track.starts_with(WRITER.redeemed))
+                    if annual_redemption
+                        && let Some(previous) = stored.iter().filter(|(key, _)| key.starts_with(WRITER.redeemed))
+                            .map(|(_, value)| *value).max()
                         && !super::super::world_event::rounds::first_redemption_this_year(
-                            &mut tx, now, redemption.before,
+                            &mut tx, now, previous,
                         ).await?
                     {
                         tx.rollback().await?;
@@ -2820,6 +2829,10 @@ impl DurabilityRoot {
                     {
                         let (Some(admission), Some(tuple)) = (*reward_admission, reward_tuple) else { return Err(DurabilityError::InvalidStoredState); };
                         let (QuestCause::Use(command) | QuestCause::Step(command)) = request.cause else { return Err(DurabilityError::InvalidStoredState); };
+                        if let Some((_, source, _)) = context.as_ref()
+                            && !super::super::world_event::vintage::can_collect(&mut tx, fence, source.reset_epoch, &world.quest, &reward.item).await? {
+                            return Ok(Ok(super::stage_refusal::at_exit(&request)));
+                        }
                         // Fresh value must use the generation proved by the physical
                         // occurrence. Historical receipts returned before this check.
                         let revision = format!("sha256:{}", admission.native.source_digest().iter()
@@ -3088,13 +3101,17 @@ impl DurabilityRoot {
                             &mut tx, fence.character_id, &[achievement], "oteryn:quest-encounter-death", occurrence.as_bytes(),
                         ).await?;
                     }
-                    if let Some(world) = &callback && !world.achievements.is_empty()
+                    if let Some(world) = &callback
+                        && (!world.achievements.is_empty() || oteryn_gameplay_quests::quest::bewitched::contribution(&world.key))
                         && world.effects.achievement_at.as_ref().is_none_or(|guard| changes.iter().any(|change|
                             change.track == guard.track && change.after == guard.minimum && change.before < change.after)) {
                         let (cause, ordinal) = request.cause.key();
                         let occurrence = serde_json::to_vec(&(cause, ordinal, &world.key)).map_err(|_| DurabilityError::InvalidStoredState)?;
                         let occurrence = sha2::Sha256::digest(&occurrence);
-                        let keys: Vec<_> = world.achievements.iter().map(String::as_str).collect();
+                        let mut keys: Vec<_> = world.achievements.iter().map(String::as_str).collect();
+                        if oteryn_gameplay_quests::quest::bewitched::contribution(&world.key) {
+                            keys.extend(oteryn_gameplay_quests::quest::bewitched::milestones(&changes));
+                        }
                         super::super::account_achievement::grant_missing(&mut tx, fence.character_id, &keys, "oteryn:quest-world-reward", &occurrence).await?;
                     }
                     let completes = completes && !chance_missed;

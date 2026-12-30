@@ -3,6 +3,7 @@
     "azure_frog",
     "badger",
     "bat",
+    "blue_djinn",
     "bonelord",
     "crystal_spider",
     "deepling_guard",
@@ -11,6 +12,7 @@
     "deepling_worker",
     "dire_penguin",
     "dragon",
+    "dragon_hatchling",
     "dragon_lord",
     "elder_bonelord",
     "frost_dragon_hatchling",
@@ -32,6 +34,8 @@
     "quara_constrictor",
     "quara_mantassin_scout",
     "quara_mantassin",
+    "renegade_quara_constrictor",
+    "renegade_quara_mantassin",
     "sandcrawler",
     "squirrel",
     "terror_bird",
@@ -55,12 +59,16 @@
   "floor": 8,
   "vat_x": [
     32572,
-    32575
+    32593
   ],
   "vat_y": [
     31565,
-    31569
+    31585
   ],
+  "vat_appearances": [12257, 12258],
+  "pest": "oteryn:creature.berrypest",
+  "sugar": {"item": "oteryn:item.tibia.i12275", "count": 1, "selected_instance": true},
+  "water": {"item": "oteryn:item.tibia.i2873", "count": 1, "selected_instance": true, "reusable": true, "source_fluid_subtype": 1},
   "month": 10,
   "cycles": [
     [
@@ -77,6 +85,8 @@
   "bonus_days": 7,
   "daily_limit": 10,
   "admission_berries": 3,
+  "participation_years": 3,
+  "participation_achievement": "oteryn:achievement/berry_picker",
   "load": 100,
   "treads": 6,
   "interruptions": [

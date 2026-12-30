@@ -1009,16 +1009,26 @@ pub(super) fn prepare<H: NpcHost>(
             // Earlier stages may share the terminal reward's keyword. Grizzly's
             // dedicated native dialogue and admitted programmes retain those stages;
             // the locked reward writer still proves every source predicate.
+            // A repeatable completion owns its exact payout request even when
+            // the NPC also has a travel programme. Replay must reach the locked
+            // stage check, which refuses the already settled batch.
+            let payout = callbacks.clone().any(|c| {
+                c.per_occurrence_mint
+                    && c.completes
+                    && c.keywords.iter().any(|word| word == &text)
+                    && matches_reward_request(c, &context.2, topic.number, &text)
+            });
             if context.2 == oteryn_gameplay_quests::quest::grizzly_adams::NPC
-                || oteryn_gameplay_quests::quest::npc_rules::NpcRuleCatalog::runtime()
-                    .ok()
-                    .and_then(|source| {
-                        source
-                            .admitted_for_npc(&context.2, catalogue)
-                            .ok()
-                            .flatten()
-                    })
-                    .is_some()
+                || !payout
+                    && oteryn_gameplay_quests::quest::npc_rules::NpcRuleCatalog::runtime()
+                        .ok()
+                        .and_then(|source| {
+                            source
+                                .admitted_for_npc(&context.2, catalogue)
+                                .ok()
+                                .flatten()
+                        })
+                        .is_some()
             {
                 return None;
             }

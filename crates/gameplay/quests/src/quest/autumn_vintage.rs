@@ -38,20 +38,8 @@ pub const ACTIONS: [(&str, i64); 7] = [
     (CLAIM, CLAIM_STAGE),
 ];
 
-pub(super) fn extend(mut base: QuestStateCatalogue) -> Result<QuestStateCatalogue, String> {
-    let Some(previous) = base.definition_hash(QUEST) else {
-        return Ok(base);
-    };
-    let mut tracks: Vec<_> = base.tracks.values().cloned().collect();
-    tracks.push(QuestTrack {
-        key: PROGRESS.into(),
-        quest: QUEST.into(),
-        initial: INITIAL,
-        min: INITIAL,
-        max: FINAL_STAGE,
-    });
-    let mut transitions: Vec<_> = base.transitions.values().cloned().collect();
-    transitions.extend(ACTIONS.map(|(action, stage)| QuestTransition {
+pub(super) fn transitions() -> [QuestTransition; ACTIONS.len()] {
+    ACTIONS.map(|(action, stage)| QuestTransition {
         key: format!("{PREFIX}{action}"),
         quest: QUEST.into(),
         effects: vec![
@@ -69,7 +57,23 @@ pub(super) fn extend(mut base: QuestStateCatalogue) -> Result<QuestStateCatalogu
         completes: stage == FINAL_STAGE,
         experience: None,
         world_change: None,
-    }));
+    })
+}
+
+pub(super) fn extend(mut base: QuestStateCatalogue) -> Result<QuestStateCatalogue, String> {
+    let Some(previous) = base.definition_hash(QUEST) else {
+        return Ok(base);
+    };
+    let mut tracks: Vec<_> = base.tracks.values().cloned().collect();
+    tracks.push(QuestTrack {
+        key: PROGRESS.into(),
+        quest: QUEST.into(),
+        initial: INITIAL,
+        min: INITIAL,
+        max: FINAL_STAGE,
+    });
+    let mut transitions: Vec<_> = base.transitions.values().cloned().collect();
+    transitions.extend(self::transitions());
     let mut next = QuestStateCatalogue::new(base.content_revision.clone(), tracks, transitions)
         .map_err(|error| format!("vintage journal: {error:?}"))?;
     let current = next.definition_hash(QUEST).ok_or("vintage definition")?;

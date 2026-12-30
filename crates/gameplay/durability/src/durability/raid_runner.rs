@@ -394,6 +394,9 @@ impl DurabilityRoot {
                             });
                         }
                     }
+                    super::world_event::rounds::select_wave(
+                        &mut tx, firing.try_get("raid_key")?, firing_id, fired_at_ms, &mut creatures,
+                    ).await?;
                     CommittedRaidAction::Wave {
                         wave: *wave,
                         inserted: u32::try_from(creatures.len()).map_err(|_| DurabilityError::InvalidStoredState)?,

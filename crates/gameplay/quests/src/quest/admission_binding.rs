@@ -159,9 +159,17 @@ fn registry() -> Result<&'static Registry, String> {
                 add(transition, false, false)?;
             }
             add(super::arena_completion::transition()?, false, true)?;
+            // The seasonal handover also checks an authored assignment. Its
+            // dedicated writer supplies the World proof for these exact keys.
+            for transition in super::autumn_vintage::transitions() {
+                add(transition, false, false)?;
+            }
             for recipe in super::timers::RECIPES {
                 add(recipe.transition(), false, true)?;
             }
+            registry
+                .protected_tracks
+                .insert(super::autumn_vintage::PROGRESS.into());
             registry.protected_tracks.extend(
                 super::native_kills::registered_counters()?.map(|counter| counter.track.into()),
             );
