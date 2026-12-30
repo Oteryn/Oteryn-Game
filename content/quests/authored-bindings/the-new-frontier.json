@@ -10,6 +10,12 @@
       },
       "tracks": [
         {
+          "key": "oteryn:quest-progress/quest/u8_54/the_new_frontier/final_reward_due",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
+        },
+        {
           "key": "oteryn:quest-progress/quest/u8_54/the_new_frontier/mine_leader",
           "initial": 0,
           "minimum": 0,
@@ -1672,6 +1678,199 @@
           }
         },
         {
+          "key": "refuse-bluff-humgolf",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/new-frontier/refuse-bluff-humgolf",
+              "quest": "oteryn:quest.the_new_frontier_quest",
+              "npc": "oteryn:npc.humgolf",
+              "keywords": [
+                "bluff"
+              ],
+              "topic": 1,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/mission05/humgolf",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 2
+                }
+              ],
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "Some of my relatives are working there and you dare to tell me such a lie? Your tongue is good for nothing but worm food."
+              ],
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/humgolf.lua:67-109",
+                "https://tibia.fandom.com/wiki/The_New_Frontier_Quest/Spoiler"
+              ],
+              "requires_premium": true,
+              "failure_reply": [
+                "Sorry, not possible."
+              ],
+              "requires": [
+                {
+                  "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/questline",
+                  "minimum": 14,
+                  "maximum": 14
+                }
+              ]
+            }
+          }
+        },
+        {
+          "key": "refuse-impress-humgolf",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/new-frontier/refuse-impress-humgolf",
+              "quest": "oteryn:quest.the_new_frontier_quest",
+              "npc": "oteryn:npc.humgolf",
+              "keywords": [
+                "impress"
+              ],
+              "topic": 1,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/mission05/humgolf",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 2
+                }
+              ],
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "It takes more to impress a dwarf. A lot more."
+              ],
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/humgolf.lua:67-109",
+                "https://tibia.fandom.com/wiki/The_New_Frontier_Quest/Spoiler"
+              ],
+              "requires_premium": true,
+              "failure_reply": [
+                "Sorry, not possible."
+              ],
+              "requires": [
+                {
+                  "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/questline",
+                  "minimum": 14,
+                  "maximum": 14
+                }
+              ]
+            }
+          }
+        },
+        {
+          "key": "offer-gift-humgolf",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/new-frontier/offer-gift-humgolf",
+              "quest": "oteryn:quest.the_new_frontier_quest",
+              "npc": "oteryn:npc.humgolf",
+              "keywords": [
+                "farmine"
+              ],
+              "topic": 0,
+              "next_topic": 8,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/mission05/humgolf",
+                  "minimum": 2,
+                  "maximum": 2,
+                  "set": 2
+                }
+              ],
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "You are here to apologise? Have you got anything that would make me reconsider my decision never to talk to you again about this subject?"
+              ],
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/humgolf.lua:67-109",
+                "https://tibia.fandom.com/wiki/The_New_Frontier_Quest/Spoiler"
+              ],
+              "requires_premium": true,
+              "failure_reply": [
+                "Sorry, not possible."
+              ],
+              "requires": [
+                {
+                  "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/questline",
+                  "minimum": 14,
+                  "maximum": 14
+                }
+              ]
+            }
+          }
+        },
+        {
+          "key": "accept-gift-humgolf",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/new-frontier/accept-gift-humgolf",
+              "quest": "oteryn:quest.the_new_frontier_quest",
+              "npc": "oteryn:npc.humgolf",
+              "keywords": [
+                "yes"
+              ],
+              "topic": 8,
+              "next_topic": 1,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/mission05/humgolf",
+                  "minimum": 2,
+                  "maximum": 2,
+                  "set": 1
+                }
+              ],
+              "take": [
+                {
+                  "item": "oteryn:item.tibia.i10026",
+                  "count": 1
+                }
+              ],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "Uh, how cute! Look how he's snapping for my fingers! You really know how to make an old dwarf happy! Well, so let's try again. Why do you think I should send my precious worms to Farmine?"
+              ],
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/humgolf.lua:67-109",
+                "https://tibia.fandom.com/wiki/The_New_Frontier_Quest/Spoiler"
+              ],
+              "requires_premium": true,
+              "failure_reply": [
+                "Sorry, not possible."
+              ],
+              "requires": [
+                {
+                  "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/questline",
+                  "minimum": 14,
+                  "maximum": 14
+                }
+              ]
+            }
+          }
+        },
+        {
           "key": "pledge-humgolf",
           "completes": false,
           "trigger": {
@@ -1751,6 +1950,201 @@
               ],
               "sources": [
                 "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/wyrdin.lua:89-139"
+              ],
+              "requires_premium": true,
+              "failure_reply": [
+                "Sorry, not possible."
+              ],
+              "requires": [
+                {
+                  "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/questline",
+                  "minimum": 14,
+                  "maximum": 14
+                }
+              ]
+            }
+          }
+        },
+        {
+          "key": "refuse-impress-wyrdin",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/new-frontier/refuse-impress-wyrdin",
+              "quest": "oteryn:quest.the_new_frontier_quest",
+              "npc": "oteryn:npc.wyrdin",
+              "keywords": [
+                "impress"
+              ],
+              "topic": 1,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/mission05/wyrdin",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 2
+                }
+              ],
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "Well, the efforts of the dwarfs are impressive but we really have no interest in mining or mineralogy."
+              ],
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/wyrdin.lua:89-139",
+                "https://tibia.fandom.com/wiki/The_New_Frontier_Quest/Spoiler"
+              ],
+              "requires_premium": true,
+              "failure_reply": [
+                "Sorry, not possible."
+              ],
+              "requires": [
+                {
+                  "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/questline",
+                  "minimum": 14,
+                  "maximum": 14
+                }
+              ]
+            }
+          }
+        },
+        {
+          "key": "refuse-threaten-wyrdin",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/new-frontier/refuse-threaten-wyrdin",
+              "quest": "oteryn:quest.the_new_frontier_quest",
+              "npc": "oteryn:npc.wyrdin",
+              "keywords": [
+                "threaten"
+              ],
+              "topic": 1,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/mission05/wyrdin",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 2
+                }
+              ],
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "I still don't think that any success or failure of this project will have an impact on the academy. We will not intervene in this dwarven project."
+              ],
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/wyrdin.lua:89-139",
+                "https://tibia.fandom.com/wiki/The_New_Frontier_Quest/Spoiler"
+              ],
+              "requires_premium": true,
+              "failure_reply": [
+                "Sorry, not possible."
+              ],
+              "requires": [
+                {
+                  "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/questline",
+                  "minimum": 14,
+                  "maximum": 14
+                }
+              ]
+            }
+          }
+        },
+        {
+          "key": "offer-gift-wyrdin",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/new-frontier/offer-gift-wyrdin",
+              "quest": "oteryn:quest.the_new_frontier_quest",
+              "npc": "oteryn:npc.wyrdin",
+              "keywords": [
+                "farmine"
+              ],
+              "topic": 0,
+              "next_topic": 8,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/mission05/wyrdin",
+                  "minimum": 2,
+                  "maximum": 2,
+                  "set": 2
+                }
+              ],
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "I'm not sure if I'm in the mood to talk about that matter again. Or do you have anything that might change my mind?"
+              ],
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/wyrdin.lua:89-139",
+                "https://tibia.fandom.com/wiki/The_New_Frontier_Quest/Spoiler"
+              ],
+              "requires_premium": true,
+              "failure_reply": [
+                "Sorry, not possible."
+              ],
+              "requires": [
+                {
+                  "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/questline",
+                  "minimum": 14,
+                  "maximum": 14
+                }
+              ]
+            }
+          }
+        },
+        {
+          "key": "accept-gift-wyrdin",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/new-frontier/accept-gift-wyrdin",
+              "quest": "oteryn:quest.the_new_frontier_quest",
+              "npc": "oteryn:npc.wyrdin",
+              "keywords": [
+                "yes"
+              ],
+              "topic": 8,
+              "next_topic": 1,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/mission05/wyrdin",
+                  "minimum": 2,
+                  "maximum": 2,
+                  "set": 1
+                }
+              ],
+              "take": [
+                {
+                  "item": "oteryn:item.tibia.i10025",
+                  "count": 1
+                }
+              ],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "By Uman! That's one of the rare almanacs of Origus! I had no idea that you are a scholar yourself! And a generous one on top of it! ...",
+                "This book must be worth some thousand crystal coins on the free market. Look at the signature here, it's Origus' very own! ...",
+                "Of course we should talk again about your request. What do you say makes Farmine important?"
+              ],
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/wyrdin.lua:89-139",
+                "https://tibia.fandom.com/wiki/The_New_Frontier_Quest/Spoiler"
               ],
               "requires_premium": true,
               "failure_reply": [
@@ -1847,6 +2241,152 @@
               ],
               "sources": [
                 "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/angus.lua:73-116"
+              ],
+              "requires_premium": true,
+              "failure_reply": [
+                "Sorry, not possible."
+              ],
+              "requires": [
+                {
+                  "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/questline",
+                  "minimum": 14,
+                  "maximum": 14
+                }
+              ]
+            }
+          }
+        },
+        {
+          "key": "refuse-plea-angus",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/new-frontier/refuse-plea-angus",
+              "quest": "oteryn:quest.the_new_frontier_quest",
+              "npc": "oteryn:npc.angus",
+              "keywords": [
+                "plea"
+              ],
+              "topic": 1,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/mission05/angus",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 2
+                }
+              ],
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "I'm sorry, but we are dedicated to science and exploration. We don't have the resources to serve as scouts for some mining project."
+              ],
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/angus.lua:73-116",
+                "https://tibia.fandom.com/wiki/The_New_Frontier_Quest/Spoiler"
+              ],
+              "requires_premium": true,
+              "failure_reply": [
+                "Sorry, not possible."
+              ],
+              "requires": [
+                {
+                  "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/questline",
+                  "minimum": 14,
+                  "maximum": 14
+                }
+              ]
+            }
+          }
+        },
+        {
+          "key": "offer-gift-angus",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/new-frontier/offer-gift-angus",
+              "quest": "oteryn:quest.the_new_frontier_quest",
+              "npc": "oteryn:npc.angus",
+              "keywords": [
+                "farmine"
+              ],
+              "topic": 0,
+              "next_topic": 8,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/mission05/angus",
+                  "minimum": 2,
+                  "maximum": 2,
+                  "set": 2
+                }
+              ],
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "You bring up this topic again? I don't think our talks make any sense unless you prove that you are a supporter of science. Do you have some proof for your dedication to science?"
+              ],
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/angus.lua:73-116",
+                "https://tibia.fandom.com/wiki/The_New_Frontier_Quest/Spoiler"
+              ],
+              "requires_premium": true,
+              "failure_reply": [
+                "Sorry, not possible."
+              ],
+              "requires": [
+                {
+                  "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/questline",
+                  "minimum": 14,
+                  "maximum": 14
+                }
+              ]
+            }
+          }
+        },
+        {
+          "key": "accept-gift-angus",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/new-frontier/accept-gift-angus",
+              "quest": "oteryn:quest.the_new_frontier_quest",
+              "npc": "oteryn:npc.angus",
+              "keywords": [
+                "yes"
+              ],
+              "topic": 8,
+              "next_topic": 1,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/mission05/angus",
+                  "minimum": 2,
+                  "maximum": 2,
+                  "set": 1
+                }
+              ],
+              "take": [
+                {
+                  "item": "oteryn:item.tibia.i10011",
+                  "count": 1
+                }
+              ],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "What a strange map. I wonder if any of our explorers recognises this coastal lines. However, you earned yourself another chance to convince me. Why do you think that Farmine would be interesting for us?"
+              ],
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/angus.lua:73-116",
+                "https://tibia.fandom.com/wiki/The_New_Frontier_Quest/Spoiler"
               ],
               "requires_premium": true,
               "failure_reply": [
@@ -1960,6 +2500,246 @@
           }
         },
         {
+          "key": "refuse-bluff-leeland",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/new-frontier/refuse-bluff-leeland",
+              "quest": "oteryn:quest.the_new_frontier_quest",
+              "npc": "oteryn:npc.leeland",
+              "keywords": [
+                "bluff"
+              ],
+              "topic": 1,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/mission05/leeland",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 2
+                }
+              ],
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "Come on. I can smell a lie before you've even told it. Spare me your made-up stories. There will be no support from Venore."
+              ],
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/leeland.lua:70-116",
+                "https://tibia.fandom.com/wiki/The_New_Frontier_Quest/Spoiler"
+              ],
+              "requires_premium": true,
+              "failure_reply": [
+                "Sorry, not possible."
+              ],
+              "requires": [
+                {
+                  "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/questline",
+                  "minimum": 14,
+                  "maximum": 14
+                }
+              ]
+            }
+          }
+        },
+        {
+          "key": "refuse-threaten-leeland",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/new-frontier/refuse-threaten-leeland",
+              "quest": "oteryn:quest.the_new_frontier_quest",
+              "npc": "oteryn:npc.leeland",
+              "keywords": [
+                "threaten"
+              ],
+              "topic": 1,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/mission05/leeland",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 2
+                }
+              ],
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "Your attempts to scare me are amusing at best. But threats become tiresome quickly. I think our negotiations end here."
+              ],
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/leeland.lua:70-116",
+                "https://tibia.fandom.com/wiki/The_New_Frontier_Quest/Spoiler"
+              ],
+              "requires_premium": true,
+              "failure_reply": [
+                "Sorry, not possible."
+              ],
+              "requires": [
+                {
+                  "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/questline",
+                  "minimum": 14,
+                  "maximum": 14
+                }
+              ]
+            }
+          }
+        },
+        {
+          "key": "refuse-flatter-leeland",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/new-frontier/refuse-flatter-leeland",
+              "quest": "oteryn:quest.the_new_frontier_quest",
+              "npc": "oteryn:npc.leeland",
+              "keywords": [
+                "flatter"
+              ],
+              "topic": 1,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/mission05/leeland",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 2
+                }
+              ],
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "Empty words to support a hopeless cause. I don't see any profit for our city in this project."
+              ],
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/leeland.lua:70-116",
+                "https://tibia.fandom.com/wiki/The_New_Frontier_Quest/Spoiler"
+              ],
+              "requires_premium": true,
+              "failure_reply": [
+                "Sorry, not possible."
+              ],
+              "requires": [
+                {
+                  "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/questline",
+                  "minimum": 14,
+                  "maximum": 14
+                }
+              ]
+            }
+          }
+        },
+        {
+          "key": "offer-gift-leeland",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/new-frontier/offer-gift-leeland",
+              "quest": "oteryn:quest.the_new_frontier_quest",
+              "npc": "oteryn:npc.leeland",
+              "keywords": [
+                "farmine"
+              ],
+              "topic": 0,
+              "next_topic": 8,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/mission05/leeland",
+                  "minimum": 2,
+                  "maximum": 2,
+                  "set": 2
+                }
+              ],
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "You better have a present with you to soothe my anger. Do you have a gift?"
+              ],
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/leeland.lua:70-116",
+                "https://tibia.fandom.com/wiki/The_New_Frontier_Quest/Spoiler"
+              ],
+              "requires_premium": true,
+              "failure_reply": [
+                "Sorry, not possible."
+              ],
+              "requires": [
+                {
+                  "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/questline",
+                  "minimum": 14,
+                  "maximum": 14
+                }
+              ]
+            }
+          }
+        },
+        {
+          "key": "accept-gift-leeland",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/new-frontier/accept-gift-leeland",
+              "quest": "oteryn:quest.the_new_frontier_quest",
+              "npc": "oteryn:npc.leeland",
+              "keywords": [
+                "yes"
+              ],
+              "topic": 8,
+              "next_topic": 1,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/mission05/leeland",
+                  "minimum": 2,
+                  "maximum": 2,
+                  "set": 1
+                }
+              ],
+              "take": [
+                {
+                  "item": "oteryn:item.tibia.i10028",
+                  "count": 1
+                }
+              ],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "How amusing. Of course this is just a piece of paper, but I'll take it as a token of your good will. Now where did we stop?"
+              ],
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/leeland.lua:70-116",
+                "https://tibia.fandom.com/wiki/The_New_Frontier_Quest/Spoiler"
+              ],
+              "requires_premium": true,
+              "failure_reply": [
+                "Sorry, not possible."
+              ],
+              "requires": [
+                {
+                  "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/questline",
+                  "minimum": 14,
+                  "maximum": 14
+                }
+              ]
+            }
+          }
+        },
+        {
           "key": "pledge-leeland",
           "completes": false,
           "trigger": {
@@ -2039,6 +2819,246 @@
               ],
               "sources": [
                 "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:570-622"
+              ],
+              "requires_premium": true,
+              "failure_reply": [
+                "Sorry, not possible."
+              ],
+              "requires": [
+                {
+                  "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/questline",
+                  "minimum": 14,
+                  "maximum": 14
+                }
+              ]
+            }
+          }
+        },
+        {
+          "key": "refuse-threaten-telas",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/new-frontier/refuse-threaten-telas",
+              "quest": "oteryn:quest.the_new_frontier_quest",
+              "npc": "oteryn:npc.telas",
+              "keywords": [
+                "threaten"
+              ],
+              "topic": 1,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/mission05/telas",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 2
+                }
+              ],
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "I don't think this kind of language is appropriate. It seems better to end this discussuion here and now."
+              ],
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:570-622",
+                "https://tibia.fandom.com/wiki/The_New_Frontier_Quest/Spoiler"
+              ],
+              "requires_premium": true,
+              "failure_reply": [
+                "Sorry, not possible."
+              ],
+              "requires": [
+                {
+                  "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/questline",
+                  "minimum": 14,
+                  "maximum": 14
+                }
+              ]
+            }
+          }
+        },
+        {
+          "key": "refuse-bluff-telas",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/new-frontier/refuse-bluff-telas",
+              "quest": "oteryn:quest.the_new_frontier_quest",
+              "npc": "oteryn:npc.telas",
+              "keywords": [
+                "bluff"
+              ],
+              "topic": 1,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/mission05/telas",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 2
+                }
+              ],
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "It's a bit insulting that you try to trick one of the smartest brains in the scientific comunity. I don't fall for it!"
+              ],
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:570-622",
+                "https://tibia.fandom.com/wiki/The_New_Frontier_Quest/Spoiler"
+              ],
+              "requires_premium": true,
+              "failure_reply": [
+                "Sorry, not possible."
+              ],
+              "requires": [
+                {
+                  "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/questline",
+                  "minimum": 14,
+                  "maximum": 14
+                }
+              ]
+            }
+          }
+        },
+        {
+          "key": "refuse-impress-telas",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/new-frontier/refuse-impress-telas",
+              "quest": "oteryn:quest.the_new_frontier_quest",
+              "npc": "oteryn:npc.telas",
+              "keywords": [
+                "impress"
+              ],
+              "topic": 1,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/mission05/telas",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 2
+                }
+              ],
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "Oh, come on. You obviously lack the scientific knowledge to back up what you are talking about. Sorry, I can't risk my reputation as scientist by sending probably malfunctioning golems to that mine."
+              ],
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:570-622",
+                "https://tibia.fandom.com/wiki/The_New_Frontier_Quest/Spoiler"
+              ],
+              "requires_premium": true,
+              "failure_reply": [
+                "Sorry, not possible."
+              ],
+              "requires": [
+                {
+                  "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/questline",
+                  "minimum": 14,
+                  "maximum": 14
+                }
+              ]
+            }
+          }
+        },
+        {
+          "key": "offer-gift-telas",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/new-frontier/offer-gift-telas",
+              "quest": "oteryn:quest.the_new_frontier_quest",
+              "npc": "oteryn:npc.telas",
+              "keywords": [
+                "farmine"
+              ],
+              "topic": 0,
+              "next_topic": 8,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/mission05/telas",
+                  "minimum": 2,
+                  "maximum": 2,
+                  "set": 2
+                }
+              ],
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "You are starting this discussion again? Why should I listen to you this time, do you have anything to convince me to let you even try?"
+              ],
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:570-622",
+                "https://tibia.fandom.com/wiki/The_New_Frontier_Quest/Spoiler"
+              ],
+              "requires_premium": true,
+              "failure_reply": [
+                "Sorry, not possible."
+              ],
+              "requires": [
+                {
+                  "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/questline",
+                  "minimum": 14,
+                  "maximum": 14
+                }
+              ]
+            }
+          }
+        },
+        {
+          "key": "accept-gift-telas",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/new-frontier/accept-gift-telas",
+              "quest": "oteryn:quest.the_new_frontier_quest",
+              "npc": "oteryn:npc.telas",
+              "keywords": [
+                "yes"
+              ],
+              "topic": 8,
+              "next_topic": 1,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/mission05/telas",
+                  "minimum": 2,
+                  "maximum": 2,
+                  "set": 1
+                }
+              ],
+              "take": [
+                {
+                  "item": "oteryn:item.tibia.i10027",
+                  "count": 1
+                }
+              ],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "Oh how nice of you. I might have misjudged you. So let us return to this matter of worker golems. Do you have any better arguments this time?"
+              ],
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/telas.lua:570-622",
+                "https://tibia.fandom.com/wiki/The_New_Frontier_Quest/Spoiler"
               ],
               "requires_premium": true,
               "failure_reply": [
@@ -2620,7 +3640,7 @@
         },
         {
           "key": "settlement",
-          "completes": true,
+          "completes": false,
           "trigger": {
             "kind": "npc_dialogue",
             "callback": {
@@ -2650,14 +3670,17 @@
                   "minimum": 0,
                   "maximum": 0,
                   "set": 1
+                },
+                {
+                  "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/final_reward_due",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 1
                 }
               ],
               "take": [],
               "give": null,
-              "outfit": {
-                "outfit": "oteryn:outfit.warmaster",
-                "addons": 0
-              },
+              "outfit": null,
               "achievement": null,
               "reply": [
                 "Farmine has the support it needs. The Zao route is open."
@@ -2695,9 +3718,13 @@
                   "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/mission05/king_tibianus",
                   "minimum": 3,
                   "maximum": 3
+                },
+                {
+                  "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/mission05/leeland",
+                  "minimum": 3,
+                  "maximum": 3
                 }
-              ],
-              "experience": 8000
+              ]
             }
           }
         },
@@ -2752,6 +3779,221 @@
                   "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/mission05/leeland",
                   "minimum": 3,
                   "maximum": 3
+                }
+              ]
+            }
+          }
+        },
+        {
+          "key": "curos-mission",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/new-frontier/curos-mission",
+              "quest": "oteryn:quest.the_new_frontier_quest",
+              "npc": "oteryn:npc.curos",
+              "keywords": [
+                "mission"
+              ],
+              "topic": 0,
+              "next_topic": 1,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/questline",
+                  "minimum": 16,
+                  "maximum": 16,
+                  "set": 16
+                },
+                {
+                  "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/mission06",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1
+                }
+              ],
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "You come here to ask us to spare your people? This land has no tolerance for the weak, we have it neither. If you want us to consider you as useful for us, you'll have to prove it in a test of strength and courage."
+              ],
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/curos.lua:58-111",
+                "https://tibia.fandom.com/wiki/The_New_Frontier_Quest/Spoiler"
+              ],
+              "requires_premium": true,
+              "failure_reply": [
+                "Sorry, not possible."
+              ],
+              "requires": [
+                {
+                  "track": "oteryn:quest-progress/quest/u8_54/an_uneasy_alliance/questline",
+                  "minimum": 0,
+                  "maximum": 0
+                }
+              ]
+            }
+          }
+        },
+        {
+          "key": "curos-prove",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/new-frontier/curos-prove",
+              "quest": "oteryn:quest.the_new_frontier_quest",
+              "npc": "oteryn:npc.curos",
+              "keywords": [
+                "prove"
+              ],
+              "topic": 1,
+              "next_topic": 2,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/questline",
+                  "minimum": 16,
+                  "maximum": 16,
+                  "set": 16
+                },
+                {
+                  "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/mission06",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1
+                }
+              ],
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "Strength and courage might gain you our respect. Time will tell if you have the honour to earn our trust."
+              ],
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/curos.lua:58-111",
+                "https://tibia.fandom.com/wiki/The_New_Frontier_Quest/Spoiler"
+              ],
+              "requires_premium": true,
+              "failure_reply": [
+                "Sorry, not possible."
+              ],
+              "requires": [
+                {
+                  "track": "oteryn:quest-progress/quest/u8_54/an_uneasy_alliance/questline",
+                  "minimum": 0,
+                  "maximum": 0
+                }
+              ]
+            }
+          }
+        },
+        {
+          "key": "curos-test",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/new-frontier/curos-test",
+              "quest": "oteryn:quest.the_new_frontier_quest",
+              "npc": "oteryn:npc.curos",
+              "keywords": [
+                "test"
+              ],
+              "topic": 2,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/questline",
+                  "minimum": 16,
+                  "maximum": 16,
+                  "set": 17
+                },
+                {
+                  "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/mission06",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 2
+                }
+              ],
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "First we will test your strength and endurance. You'll have to face one of the most experienced Mooh'Tah masters. As you don't stand a chance to beat such an opponent, your test will be simply to survive. ...",
+                "Face him in a battle and survive for two minutes. If you do, we will be willing to assume that your are prepared for the life in these lands. Enter the ring of battle, close to my quarter. Return to me after you have passed this test."
+              ],
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/curos.lua:58-111",
+                "https://tibia.fandom.com/wiki/The_New_Frontier_Quest/Spoiler"
+              ],
+              "requires_premium": true,
+              "failure_reply": [
+                "Sorry, not possible."
+              ],
+              "requires": [
+                {
+                  "track": "oteryn:quest-progress/quest/u8_54/an_uneasy_alliance/questline",
+                  "minimum": 0,
+                  "maximum": 0
+                }
+              ]
+            }
+          }
+        },
+        {
+          "key": "curos-report",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/new-frontier/curos-report",
+              "quest": "oteryn:quest.the_new_frontier_quest",
+              "npc": "oteryn:npc.curos",
+              "keywords": [
+                "mission"
+              ],
+              "topic": 0,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/questline",
+                  "minimum": 18,
+                  "maximum": 18,
+                  "set": 19
+                },
+                {
+                  "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/mission06",
+                  "minimum": 3,
+                  "maximum": 3,
+                  "set": 4
+                }
+              ],
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "We have seen that you can fight and survive. Yet, it will also need cleverness and courage to survive in these lands. We might see later if you've got what it takes. ...",
+                "However, I stand to my word - our hordes will spare your insignificant piece of rock for now. Time will tell if you are worthy living next to us. ...",
+                "Still, it will take years until we might consider you as an ally, but this is a start at least."
+              ],
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/curos.lua:58-111",
+                "https://tibia.fandom.com/wiki/The_New_Frontier_Quest/Spoiler"
+              ],
+              "requires_premium": true,
+              "failure_reply": [
+                "Sorry, not possible."
+              ],
+              "requires": [
+                {
+                  "track": "oteryn:quest-progress/quest/u8_54/an_uneasy_alliance/questline",
+                  "minimum": 0,
+                  "maximum": 0
                 }
               ]
             }
@@ -3034,8 +4276,8 @@
                 },
                 {
                   "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/mission08",
-                  "minimum": 0,
-                  "maximum": 2,
+                  "minimum": 1,
+                  "maximum": 1,
                   "set": 2
                 },
                 {
@@ -3310,6 +4552,12 @@
                   "minimum": 0,
                   "maximum": 1,
                   "set": 1
+                },
+                {
+                  "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/final_reward_due",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 0
                 }
               ],
               "take": [],
@@ -3335,6 +4583,73 @@
               "failure_reply": [
                 "Sorry, not possible."
               ]
+            }
+          }
+        },
+        {
+          "key": "horizons-reward",
+          "completes": true,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/new-frontier/horizons-reward",
+              "quest": "oteryn:quest.the_new_frontier_quest",
+              "npc": "oteryn:npc.ongulf",
+              "keywords": [
+                "mission"
+              ],
+              "topic": 0,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/questline",
+                  "minimum": 28,
+                  "maximum": 28,
+                  "set": 29
+                },
+                {
+                  "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/mission10_1",
+                  "minimum": 0,
+                  "maximum": 2,
+                  "set": 2
+                },
+                {
+                  "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/mission10/magic_carpet_door",
+                  "minimum": 0,
+                  "maximum": 1,
+                  "set": 1
+                },
+                {
+                  "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/final_reward_due",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 0
+                }
+              ],
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "Oh, my! That sounds like a real mess. For now this dragon empire seems otherwise engaged, but we will be on guard thanks to you my friend. We will continue to fortify the base. ...",
+                "This leaves not much to do for you down here. I recommend you continue to explore this strange new land. ...",
+                "I'm pretty sure there are several opportunities at hand for an adventurer like you. ...",
+                "Perhaps you can help the primitives you encountered. Who knows, maybe even those minotaurs give you a chance to fortify this fragile peace between us. ...",
+                "Even some of the people here in the base might offer you some tasks sooner or later. If you prefer, you can also do some exploring, hunting and good ol' plundering on your own of course. ...",
+                "This new land is yours to be taken, so to say. Go out and make your fortune! With Farmine you have always a safe haven to return to. ...",
+                "Oh and one last thing: We convinced a carpet pilot to join us here. You'll find him on top of our lift in the mountains. I think he can offer you fast access to some cities back home."
+              ],
+              "sources": [
+                "https://tibia.fandom.com/wiki/The_New_Frontier_Quest",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/ongulf.lua:234-248",
+                "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/npc/ongulf.lua:236-250"
+              ],
+              "requires_premium": true,
+              "minimum_level": 77,
+              "failure_reply": [
+                "Sorry, not possible."
+              ],
+              "experience": 8000
             }
           }
         },
@@ -3561,9 +4876,9 @@
               "storage": [
                 {
                   "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/questline",
-                  "minimum": 19,
+                  "minimum": 15,
                   "maximum": 29,
-                  "set": 19,
+                  "set": 15,
                   "preserve": true
                 }
               ],
@@ -3572,7 +4887,8 @@
               "return_on_failure": false,
               "failure_message": "Sorry, not possible.",
               "sources": [
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_new_frontier/action_elevator.lua:1-47"
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_new_frontier/action_elevator.lua:1-47",
+                "https://tibia.fandom.com/wiki/The_New_Frontier_Quest/Spoiler#Support_of_the_wormtamer"
               ],
               "requires_premium": true,
               "effects": {
@@ -3608,9 +4924,9 @@
               "storage": [
                 {
                   "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/questline",
-                  "minimum": 19,
+                  "minimum": 15,
                   "maximum": 29,
-                  "set": 19,
+                  "set": 15,
                   "preserve": true
                 }
               ],
@@ -3619,7 +4935,8 @@
               "return_on_failure": false,
               "failure_message": "Sorry, not possible.",
               "sources": [
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_new_frontier/action_elevator.lua:1-47"
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_new_frontier/action_elevator.lua:1-47",
+                "https://tibia.fandom.com/wiki/The_New_Frontier_Quest/Spoiler#Support_of_the_wormtamer"
               ],
               "requires_premium": true,
               "effects": {
@@ -3659,9 +4976,9 @@
               "storage": [
                 {
                   "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/questline",
-                  "minimum": 19,
+                  "minimum": 15,
                   "maximum": 29,
-                  "set": 19,
+                  "set": 15,
                   "preserve": true
                 }
               ],
@@ -3670,7 +4987,8 @@
               "return_on_failure": false,
               "failure_message": "Sorry, not possible.",
               "sources": [
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_new_frontier/action_elevator.lua:1-47"
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_new_frontier/action_elevator.lua:1-47",
+                "https://tibia.fandom.com/wiki/The_New_Frontier_Quest/Spoiler#Support_of_the_wormtamer"
               ],
               "requires_premium": true,
               "effects": {
@@ -3706,9 +5024,9 @@
               "storage": [
                 {
                   "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/questline",
-                  "minimum": 19,
+                  "minimum": 15,
                   "maximum": 29,
-                  "set": 19,
+                  "set": 15,
                   "preserve": true
                 }
               ],
@@ -3717,7 +5035,8 @@
               "return_on_failure": false,
               "failure_message": "Sorry, not possible.",
               "sources": [
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_new_frontier/action_elevator.lua:1-47"
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_new_frontier/action_elevator.lua:1-47",
+                "https://tibia.fandom.com/wiki/The_New_Frontier_Quest/Spoiler#Support_of_the_wormtamer"
               ],
               "requires_premium": true,
               "effects": {
@@ -3856,7 +5175,7 @@
                 {
                   "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/questline",
                   "minimum": 9,
-                  "maximum": 18,
+                  "maximum": 14,
                   "set": 9,
                   "preserve": true
                 }
@@ -3867,7 +5186,8 @@
               "failure_message": "Sorry, not possible.",
               "sources": [
                 "oteryn-authored:the-new-frontier/farmine-settlement",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_new_frontier/action_elevator.lua:19-32"
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_new_frontier/action_elevator.lua:19-32",
+                "https://tibia.fandom.com/wiki/The_New_Frontier_Quest/Spoiler#Support_of_the_wormtamer"
               ],
               "requires_premium": true,
               "effects": {
@@ -3904,7 +5224,7 @@
                 {
                   "track": "oteryn:quest-progress/quest/u8_54/the_new_frontier/questline",
                   "minimum": 9,
-                  "maximum": 18,
+                  "maximum": 14,
                   "set": 9,
                   "preserve": true
                 }
@@ -3915,7 +5235,8 @@
               "failure_message": "Sorry, not possible.",
               "sources": [
                 "oteryn-authored:the-new-frontier/farmine-settlement",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_new_frontier/action_elevator.lua:19-32"
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_new_frontier/action_elevator.lua:19-32",
+                "https://tibia.fandom.com/wiki/The_New_Frontier_Quest/Spoiler#Support_of_the_wormtamer"
               ],
               "requires_premium": true,
               "effects": {

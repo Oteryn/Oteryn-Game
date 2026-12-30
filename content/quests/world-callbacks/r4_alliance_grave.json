@@ -1,0 +1,32 @@
+{
+  "schema": 1,
+  "callbacks": [
+    {
+      "key": "oteryn:quest-callback/alliance-grave",
+      "trigger": "step_in",
+      "quest": "oteryn:quest.an_uneasy_alliance_quest",
+      "selector": {
+        "position": {
+          "x": 33139,
+          "y": 31276,
+          "floor": -7
+        },
+        "appearance": 231
+      },
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "sources": [
+        "https://tibia.fandom.com/wiki/An_Uneasy_Alliance_Quest/Spoiler#Task_3_-_Honour_The_Dead"
+      ],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/an_uneasy_alliance/daily_task",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 5
+        }
+      ]
+    }
+  ]
+}

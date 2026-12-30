@@ -161,6 +161,35 @@ pub(super) fn eligible_items<H: NpcHost>(
     visible
 }
 
+pub(super) fn service_open<H: NpcHost>(
+    admission: &NpcOwner<'_, '_, '_, '_, H>,
+    session: GameSessionId,
+    npc: &str,
+    text: &str,
+) -> bool {
+    use quest_shops::settlement::{Service, gate};
+    let rule = match gate(npc) {
+        Ok(Some(rule)) => rule,
+        Ok(None) => return true,
+        Err(_) => return false,
+    };
+    if rule.service == Service::Trade && !asks_to_trade_for(npc, text) {
+        return true;
+    }
+    admission
+        .host
+        .quest_sessions()
+        .lock()
+        .ok()
+        .is_some_and(|sessions| {
+            sessions
+                .get(&session)
+                .and_then(|s| s.copy.as_ref())
+                .and_then(|copy| copy.tracks().get(rule.track))
+                .is_some_and(|&value| value >= rule.minimum)
+        })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

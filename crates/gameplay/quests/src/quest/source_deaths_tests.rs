@@ -15,7 +15,10 @@ fn renegade_orc_credit_depends_only_on_quest_door() {
     let door = "oteryn:quest-progress/quest/u8_54/an_uneasy_alliance/quest_door";
     let questline = "oteryn:quest-progress/quest/u8_54/an_uneasy_alliance/questline";
     let transition = "oteryn:quest-transition/uneasy-alliance/renegade-orc-death";
+    assert!(!active(&BTreeMap::new()).contains(&transition));
+    assert!(!active(&BTreeMap::from([(questline.into(), 2)])).contains(&transition));
     let mut tracks = BTreeMap::from([(questline.into(), 2), (door.into(), 0)]);
+    assert!(!active_with_storage(&tracks, &BTreeMap::new()).contains(&transition));
     assert!(active(&tracks).contains(&transition));
     tracks.insert(door.into(), 1);
     assert!(!active(&tracks).contains(&transition));

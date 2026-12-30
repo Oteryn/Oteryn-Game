@@ -1,4 +1,4 @@
-//! PostgreSQL slice through the first cooldown, then read-only catalogue checks.
+//! PostgreSQL deliveries through the twelfth book, including both later chest unlocks.
 //! Prepare Premium, a starter backpack, foreign mission stages and Frontier prerequisites.
 //! Fixture portals replace travel, including Zzaion entry. No books or Tome progress are supplied.
 use super::{
@@ -350,6 +350,8 @@ async fn play(
     assert_eq!(carried(h, book).await?, 10);
     check_shops(counter, 0)?;
     let xp = experience(h).await?;
+    use super::m39_tomes_journey_fixtures::clock as fixture_time;
+    fixture_time::start(h).await?;
     let before = h.root.read_quest_clock().await?;
     assert_eq!(
         wire_conversation(
@@ -376,8 +378,6 @@ async fn play(
     assert_eq!(stage(h, clock).await?, Some(stamp));
     assert_eq!(experience(h).await?, xp);
     println!("POSTGRES_TOMES first book committed, early delivery refused");
-    // The database requires SET_NOW to equal transaction_timestamp(). The Rust
-    // fixture clock cannot advance that clock. Never edit a saved delivery.
     commit_fixture(
         owner,
         a,
@@ -393,11 +393,63 @@ async fn play(
     }
     let finish = &step(rows, "l2-cael-tome-7")?.requires[1].track;
     let finished = stage(h, finish).await?.ok_or("Frontier completion")?;
-    evaluate_later_rewards(catalogue, rows, state, finish, finished)
+    evaluate_later_rewards(catalogue, rows, state, finish, finished)?;
+    for n in 2_i64..=12 {
+        let key = format!("l2-cael-tome-{n}");
+        fixture_time::advance(h, 71_999).await?;
+        let held = carried(h, book).await?;
+        assert_eq!(grant(owner, a, cael, &key).await?.0, Rejected);
+        assert_eq!(carried(h, book).await?, held);
+        fixture_time::advance(h, 1).await?;
+        let (result, command) = grant(owner, a, cael, &key).await?;
+        assert_eq!(result, Accepted, "{key}");
+        let payload = oteryn_protocol_oteryn::npc_service::encode_npc_talk_intent(
+            &oteryn_protocol_oteryn::npc_service::NpcTalkIntent {
+                npc_actor: cael,
+                text: "yes".into(),
+            },
+        )
+        .map_err(debug)?;
+        let replay = wire(owner, a, command, 7, payload).await?;
+        assert_eq!(
+            oteryn_protocol_oteryn::npc_service::decode_npc_intent_result(&replay)
+                .map_err(debug)?,
+            Accepted
+        );
+        assert_eq!(stage(h, counter).await?, Some(n));
+        assert_eq!(stage(h, clock).await?, Some(stamp + (n - 1) * 72_000));
+        assert_eq!(carried(h, book).await?, held - 1);
+        check_shops(counter, n)?;
+        if n == 10 {
+            for (p, source) in &books {
+                if source.ends_with("knowledge-3") || source.ends_with("knowledge-4") {
+                    assert_eq!(use_at(owner, a, *p).await?.0, UseDisposition::Committed);
+                    assert_eq!(use_at(owner, a, *p).await?.0, UseDisposition::Rejected);
+                }
+                owner.clock_origin -= std::time::Duration::from_secs(2);
+                let command = a.continuity.next_command_id;
+                let moved = wire(
+                    owner,
+                    a,
+                    command,
+                    1,
+                    world_spatial::encode_step_intent(StepDirection::South),
+                )
+                .await?;
+                assert_eq!(
+                    world_spatial::decode_step_result_paced(&moved, true).map_err(debug)?,
+                    StepDisposition::Moved
+                );
+            }
+            assert_eq!(carried(h, book).await?, 2);
+        }
+    }
+    assert_eq!(carried(h, book).await?, 0);
+    assert_eq!(experience(h).await?, xp);
+    Ok(())
 }
 
-// Read-only continuation from the PostgreSQL snapshot. No later NPC payment
-// or inventory delivery is claimed as database evidence.
+// Independent catalogue checks include the paid extra book and exchange shapes.
 fn evaluate_later_rewards(
     catalogue: &QuestStateCatalogue,
     rows: &[RewardCallback],

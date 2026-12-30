@@ -1,0 +1,19 @@
+{
+  "raid": "raid:farmine.zulazzathecorruptor",
+  "breach": "The gates to Zzaion have been breached! Orcs are invading the city!",
+  "entry": [
+    33306,
+    31490,
+    7
+  ],
+  "landing": [
+    33306,
+    31500,
+    7
+  ],
+  "sources": [
+    "https://tibia.fandom.com/wiki/Zao_Raids#Orcs_raid_on_Zzaion",
+    "https://tibia.fandom.com/wiki/Zzaion",
+    "content/world/placements/region-z07-x130-y123.b3"
+  ]
+}

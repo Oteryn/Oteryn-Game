@@ -122,6 +122,7 @@ pub const PENDING_TRAINING: &str = "training";
 #[derive(Debug)]
 pub struct ChannelSpellStates {
     pub pale_count_access: Option<super::raid_live_world::PaleCountAccess>,
+    pub siege_access: Option<super::raid_live_world::siege::Access>,
     /// A player keeps at most one cast of each kind with an unknown durable outcome.
     pub player_limit: super::ChannelPlayerLimit,
     #[cfg(any(test, feature = "test-support"))]
@@ -430,6 +431,7 @@ impl Default for ChannelSpellStates {
     fn default() -> Self {
         Self {
             pale_count_access: None,
+            siege_access: None,
             player_limit: Default::default(),
             #[cfg(any(test, feature = "test-support"))]
             drunk_seed_fixture: None,

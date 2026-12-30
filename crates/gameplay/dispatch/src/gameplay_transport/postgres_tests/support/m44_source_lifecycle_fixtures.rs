@@ -11,6 +11,11 @@ use oteryn_gameplay_quests::quest::{
 
 use oteryn_protocol_oteryn::world_object::{UseDisposition, WorldObjectTarget};
 
+#[path = "m44_source_lifecycle/tasks.rs"]
+mod tasks;
+#[path = "m44_source_lifecycle/uneasy_route.rs"]
+mod uneasy_route;
+
 pub(super) const AT: Position = Position {
     x: 33155,
     y: 31297,
@@ -42,6 +47,94 @@ pub(super) fn world(
         crops.push(NativeCrop {
             bytes: include_bytes!(concat!(
                 env!("CARGO_MANIFEST_DIR"),
+                "/../../../content/world/placements/region-z07-x130-y122.b3"
+            )),
+            region: (7, 130, 122),
+            bounds: (33296, 31386, 33300, 31390),
+            start: (33155, 31298),
+            expected: vec![ExpectedTile {
+                position: (33298, 31388),
+                ids: vec![9707, 1004, 9996],
+                counted_entry: None,
+            }],
+        });
+        crops.push(NativeCrop {
+            bytes: include_bytes!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../../content/world/placements/region-z07-x129-y122.b3"
+            )),
+            region: (7, 129, 122),
+            bounds: (33137, 31274, 33141, 31278),
+            start: (33155, 31298),
+            expected: vec![ExpectedTile {
+                position: (33139, 31276),
+                ids: vec![231],
+                counted_entry: None,
+            }],
+        });
+        crops.push(NativeCrop {
+            bytes: include_bytes!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../../content/world/placements/region-z05-x129-y122.b3"
+            )),
+            region: (5, 129, 122),
+            bounds: (33029, 31273, 33033, 31277),
+            start: (33155, 31298),
+            expected: vec![],
+        });
+        crops.push(NativeCrop {
+            bytes: include_bytes!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../../content/world/placements/region-z07-x129-y122.b3"
+            )),
+            region: (7, 129, 122),
+            bounds: (33173, 31303, 33177, 31307),
+            start: (33155, 31298),
+            expected: vec![],
+        });
+        crops.push(NativeCrop {
+            bytes: include_bytes!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../../content/world/placements/region-z06-x129-y122.b3"
+            )),
+            region: (6, 129, 122),
+            bounds: (33172, 31303, 33176, 31307),
+            start: (33155, 31298),
+            expected: vec![],
+        });
+        crops.push(NativeCrop {
+            bytes: include_bytes!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../../content/world/placements/region-z05-x129-y122.b3"
+            )),
+            region: (5, 129, 122),
+            bounds: (33171, 31303, 33175, 31307),
+            start: (33155, 31298),
+            expected: vec![],
+        });
+        crops.push(NativeCrop {
+            bytes: include_bytes!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../../content/world/placements/region-z10-x129-y122.b3"
+            )),
+            region: (10, 129, 122),
+            bounds: (33156, 31300, 33160, 31304),
+            start: (33155, 31298),
+            expected: vec![],
+        });
+        crops.push(NativeCrop {
+            bytes: include_bytes!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../../content/world/placements/region-z09-x129-y122.b3"
+            )),
+            region: (9, 129, 122),
+            bounds: (33156, 31299, 33160, 31303),
+            start: (33155, 31298),
+            expected: vec![],
+        });
+        crops.push(NativeCrop {
+            bytes: include_bytes!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
                 "/../../../content/world/placements/region-z07-x129-y122.b3"
             )),
             region: (7, 129, 122),
@@ -54,7 +147,39 @@ pub(super) fn world(
             }],
         });
     }
-    let appearances: &[u16] = if curos { &[10187, 6259] } else { &[10187] };
+    let appearances: &[u16] = if curos {
+        crops.push(NativeCrop {
+            bytes: include_bytes!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../../content/world/placements/region-z07-x130-y122.b3"
+            )),
+            region: (7, 130, 122),
+            bounds: (33296, 31386, 33300, 31390),
+            start: (33155, 31298),
+            expected: vec![ExpectedTile {
+                position: (33298, 31388),
+                ids: vec![9707, 1004, 9996],
+                counted_entry: None,
+            }],
+        });
+        crops.push(NativeCrop {
+            bytes: include_bytes!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../../content/world/placements/region-z07-x129-y122.b3"
+            )),
+            region: (7, 129, 122),
+            bounds: (33137, 31274, 33141, 31278),
+            start: (33155, 31298),
+            expected: vec![ExpectedTile {
+                position: (33139, 31276),
+                ids: vec![231],
+                counted_entry: None,
+            }],
+        });
+        &[10187, 6259, 3145, 3146]
+    } else {
+        &[10187]
+    };
     native_scene_with_appearances(native, crops, &[], appearances)
 }
 
@@ -263,6 +388,7 @@ pub(super) async fn exercise_curos(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
     h: &Harness,
+    authority: &crate::durability::character_authority::ReconciledCharacterAuthority<'_, '_>,
 ) -> TestResult {
     use super::m39_bone_journey_fixtures::{carried, grant, stage};
     use super::questpc8_authored_programmes_fixtures::{object_target, use_target};
@@ -281,7 +407,7 @@ pub(super) async fn exercise_curos(
         .selected_capabilities
         .as_slice()
         .to_vec();
-    selected.extend([3, 4, 6, 11, 15, 18]);
+    selected.extend([3, 4, 6, 11, 12, 13, 15, 18]);
     selected.sort_unstable();
     selected.dedup();
     let offered = crate::gameplay_transport::appearance_change::offer::offered(
@@ -299,6 +425,65 @@ pub(super) async fn exercise_curos(
         NpcIntentDisposition::Rejected
     );
     assert_eq!(stage(h, QUESTLINE).await?, None);
+    let native = owner
+        .active_generation
+        .and_then(|g| g.native_gameplay())
+        .ok_or("native")?;
+    native
+        .install_companion_policies(&mut *owner.runtime.lock().await)
+        .map_err(debug)?;
+    arrive(
+        owner,
+        admitted,
+        TilePos {
+            x: 33058,
+            y: 31299,
+            floor: -7,
+        },
+    )
+    .await?;
+    super::grizzly_npc_fixtures::questpc8_campaign::hunt(
+        owner,
+        admitted,
+        "oteryn:creature.renegade_orc",
+        1,
+        9801,
+    )
+    .await?;
+    assert_eq!(stage(h, DOOR).await?, None);
+    arrive(
+        owner,
+        admitted,
+        TilePos {
+            x: 33155,
+            y: 31298,
+            floor: -3,
+        },
+    )
+    .await?;
+    // Completing the settlement alone must never unlock the rebel mission.
+    super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
+        h,
+        owner,
+        admitted,
+        &[(
+            "oteryn:quest-progress/quest/u8_54/the_new_frontier/settlement_access".into(),
+            1,
+        )],
+        118,
+    )
+    .await?;
+    owner
+        .refresh_quest_session(admitted.game_session_id, false)
+        .await;
+    for _ in 0..2 {
+        assert_eq!(
+            grant(owner, admitted, curos, "l2-alliance-start").await?.0,
+            NpcIntentDisposition::Rejected
+        );
+        assert_eq!(stage(h, QUESTLINE).await?, None);
+        assert_eq!(stage(h, DOOR).await?, None);
+    }
     // Curos's donor requires a completed New Frontier Mission 06 before the
     // alliance begins. Restore that foreign progress in the canonical catalogue.
     super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
@@ -325,6 +510,7 @@ pub(super) async fn exercise_curos(
         NpcIntentDisposition::Rejected
     );
 
+    uneasy_route::breach(owner, admitted).await?;
     arrive(
         owner,
         admitted,
@@ -350,13 +536,6 @@ pub(super) async fn exercise_curos(
         UseDisposition::Committed
     );
 
-    let native = owner
-        .active_generation
-        .and_then(|g| g.native_gameplay())
-        .ok_or("native")?;
-    native
-        .install_companion_policies(&mut *owner.runtime.lock().await)
-        .map_err(debug)?;
     arrive(
         owner,
         admitted,
@@ -399,6 +578,7 @@ pub(super) async fn exercise_curos(
         NpcIntentDisposition::Ok
     );
     assert_eq!(stage(h, QUESTLINE).await?, Some(3));
+    uneasy_route::ascend(owner, admitted).await?;
     let ball = object_target(
         owner,
         TilePos {
@@ -430,5 +610,6 @@ pub(super) async fn exercise_curos(
         "SELECT completed_character_revision IS NOT NULL FROM game_character_quest_states WHERE quest_key=$1",
     ).bind(QUEST).fetch_one(&h.pool).await?;
     assert!(completed);
+    tasks::exercise(owner, admitted, h, authority, curos).await?;
     Ok(())
 }

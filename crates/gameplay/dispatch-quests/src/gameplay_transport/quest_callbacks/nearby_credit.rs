@@ -125,7 +125,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         };
         let session = fence.game_session_id;
         let outcome = slot
-            .commit_quest_transition(
+            .commit_quest_transition_with_admission(
                 self.root,
                 self.character,
                 self.holder,
@@ -135,6 +135,7 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                     cause: QuestCause::NearbyUse(occurrence),
                 },
                 std::sync::Arc::clone(catalogue),
+                &self.premium_coordinator,
             )
             .await;
         // Later script steps check the session copy before the periodic refresh.

@@ -8,6 +8,8 @@ use crate::quest::world_callbacks::{self, Callback, Storage};
 use crate::r4_entries::{
     R4_NATIVE_COUNTERPARTS, R4_NATIVE_REWARD_CALLBACKS, R4_NPC_CALLBACKS, R4_WORLD_CALLBACKS,
 };
+#[path = "shared_events/dialogue.rs"]
+mod dialogue;
 use serde_json::Value;
 use std::collections::BTreeSet;
 
@@ -239,6 +241,7 @@ impl Row for RewardCallback {
     }
     fn shares_event(&self, other: &Self) -> bool {
         reward_callbacks::same_callback_event(self, other)
+            && !dialogue::mutually_exclusive(self, other)
     }
 }
 

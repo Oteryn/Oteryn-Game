@@ -20,6 +20,13 @@ use oteryn_protocol_oteryn::world_object::{
 use oteryn_protocol_oteryn::world_spatial::StepDirection;
 use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
 
+#[path = "new_frontier_journey/apologies.rs"]
+mod apologies;
+#[path = "new_frontier_journey/prison.rs"]
+mod prison;
+#[path = "new_frontier_journey/services.rs"]
+mod services;
+
 pub(super) const NAME: &str = "authored-new-frontier";
 pub(super) const BAIT_RECOVERY: &str = "authored-new-frontier-bait-recovery";
 pub(super) const POLISHER_RETRY: &str = "authored-new-frontier-polisher-retry";
@@ -33,7 +40,7 @@ const TREES: [Position; 3] = [
     pos(32474, 31947, 7),
     pos(32458, 31997, 7),
 ];
-const CONTACTS: [(&str, Position, Position); 8] = [
+const CONTACTS: [(&str, Position, Position); 17] = [
     ("ongulf", pos(33024, 31539, 12), pos(33024, 31538, 12)),
     ("melfar", pos(32522, 31966, 7), pos(32521, 31966, 7)),
     ("lazaran", pos(32992, 31471, 3), pos(32992, 31472, 3)),
@@ -42,6 +49,15 @@ const CONTACTS: [(&str, Position, Position); 8] = [
     ("angus", pos(32670, 32730, 7), pos(32670, 32729, 7)),
     ("telas", pos(33276, 31800, 6), pos(33276, 31802, 6)),
     ("king_tibianus", pos(32311, 32172, 6), pos(32311, 32173, 6)),
+    ("leeland", pos(32882, 32082, 5), pos(32882, 32083, 5)),
+    ("curos", pos(33174, 31394, 7), pos(33174, 31395, 7)),
+    HORIZON_CONTACTS[1],
+    HORIZON_CONTACTS[3],
+    ("swolt", pos(32993, 31542, 10), pos(32993, 31543, 10)),
+    ("murim", pos(33012, 31494, 10), pos(33012, 31495, 10)),
+    ("esrik", pos(33036, 31530, 10), pos(33036, 31531, 10)),
+    ("pompan", pos(33037, 31543, 10), pos(33037, 31544, 10)),
+    ("rabaz", pos(33009, 31532, 10), pos(33009, 31531, 10)),
 ];
 // Mission 8: Ztiss's offer in the Zao prison. Mission 10: Chrak in Zao, the Ongulf report,
 // then Chemar's carpet route to Farmine and Cael's later Tomes of Knowledge.
@@ -54,7 +70,8 @@ const HORIZON_CONTACTS: [(&str, Position, Position); 5] = [
     ("cael", pos(33028, 31513, 10), pos(33028, 31514, 10)),
 ];
 const TOME: u32 = 10217;
-const CITY: Position = pos(33061, 31527, 12);
+const CITY: Position = pos(33061, 31527, 10);
+const MIDDLE: Position = pos(33061, 31527, 12);
 const ZAO: Position = pos(32993, 31547, 4);
 const MINE_PLATFORM: Position = pos(33055, 31527, 12);
 const MINE_EXIT: Position = pos(33065, 31489, 15);
@@ -66,11 +83,9 @@ const fn pos(x: u16, y: u16, z: i8) -> Position {
 }
 
 async fn track(h: &Harness, suffix: &str) -> TestResult<i64> {
-    Ok(
-        super::m39_bone_journey_fixtures::stage(h, &format!("{TRACK}{suffix}"))
-            .await?
-            .unwrap_or(0),
-    )
+    Ok(sqlx::query_scalar("SELECT value FROM game_character_quest_tracks WHERE character_id=encode($1,'hex')::uuid AND track_key=$2")
+        .bind(id(41).as_slice()).bind(format!("{TRACK}{suffix}"))
+        .fetch_optional(&h.pool).await?.unwrap_or(0))
 }
 
 async fn state(h: &Harness, phase: i64, stage: (&str, i64), bait: i64) -> TestResult {
@@ -210,6 +225,23 @@ async fn bait_tree(
     .await?;
     *a = resumed;
     assert_eq!(outcome, expected);
+    owner.burn_fuses().await;
+    let runtime = owner.runtime.lock().await;
+    let actors = runtime.current_live_creature_census().map_err(debug)?;
+    let count = |key: &str| {
+        actors
+            .iter()
+            .filter(|actor| runtime.matches_live_creature_identity(**actor, key.as_bytes()))
+            .count()
+    };
+    if p == TREES[0] {
+        assert_eq!(count("oteryn:creature.enraged_squirrel"), 4);
+    } else if p == TREES[1] {
+        assert_eq!(count("oteryn:creature.wolf"), 4);
+        assert_eq!(count("oteryn:creature.war_wolf"), 1);
+    } else {
+        assert_eq!(count("oteryn:creature.thieving_squirrel"), 1);
+    }
     Ok(())
 }
 
@@ -245,14 +277,31 @@ pub(super) async fn exercise(
     }
 
     let names = CONTACTS.map(|(name, _, _)| format!("oteryn:npc.{name}"));
-    let [ongulf, melfar, lazaran, humgolf, wyrdin, angus, telas, king] =
-        super::classic_quests_fixtures::install_positions(
-            owner,
-            a,
-            names.each_ref().map(String::as_str),
-            CONTACTS.map(|(_, place, _)| place),
-        )
-        .await?;
+    let [
+        ongulf,
+        melfar,
+        lazaran,
+        humgolf,
+        wyrdin,
+        angus,
+        telas,
+        king,
+        leeland,
+        curos,
+        chrak,
+        ztiss,
+        swolt,
+        murim,
+        esrik,
+        pompan,
+        rabaz,
+    ] = super::classic_quests_fixtures::install_positions(
+        owner,
+        a,
+        names.each_ref().map(String::as_str),
+        CONTACTS.map(|(_, place, _)| place),
+    )
+    .await?;
     state(h, 0, ("mission01", 0), 0).await?;
     let xp = experience(h).await?;
     travel_to(owner, a, CONTACTS[0].2).await?;
@@ -388,14 +437,19 @@ pub(super) async fn exercise(
     state(h, 14, ("mission05_1", 1), 0).await?;
     say(owner, a, ongulf, &["hi", "mission"], Rejected).await?;
     state(h, 14, ("mission05_1", 1), 0).await?;
+    let test_apologies = name == POLISHER_RETRY;
     for (npc, (name, _, approach)) in [humgolf, wyrdin, angus, telas]
         .into_iter()
         .zip(CONTACTS.into_iter().skip(3))
     {
         travel_to(owner, a, approach).await?;
+        if test_apologies {
+            apologies::retry(owner, a, h, npc, name, approach).await?;
+        }
         say(owner, a, npc, &["hi", "farmine", "reason"], Spoken).await?;
         state(h, 14, (&format!("mission05/{name}"), 3), 0).await?;
     }
+    services::check(owner, a, swolt, 12, false).await?;
     let king_approach = CONTACTS[7].2;
     travel_to(owner, a, king_approach).await?;
     assert_eq!(carried(h, 10009).await?, 0);
@@ -437,16 +491,25 @@ pub(super) async fn exercise(
     }
     state(h, 14, ("mission05/king_tibianus", 3), 0).await?;
     travel_to(owner, a, CONTACTS[0].2).await?;
-    travel_to(owner, a, CITY).await?;
+    travel_to(owner, a, MIDDLE).await?;
     use_object(owner, a, pos(33062, 31527, 12), 2, UseRejected).await?;
-    at(owner, a, CITY).await?;
+    at(owner, a, MIDDLE).await?;
+    travel_to(owner, a, CONTACTS[0].2).await?;
+    say(owner, a, ongulf, &["hi", "mission"], Rejected).await?;
+    state(h, 14, ("mission05/leeland", 1), 0).await?;
+    travel_to(owner, a, CONTACTS[8].2).await?;
+    if test_apologies {
+        apologies::retry(owner, a, h, leeland, "leeland", CONTACTS[8].2).await?;
+    }
+    say(owner, a, leeland, &["hi", "farmine", "impress"], Spoken).await?;
+    state(h, 14, ("mission05/leeland", 3), 0).await?;
     travel_to(owner, a, CONTACTS[0].2).await?;
     let before_reward = experience(h).await?;
     assert!(before_reward >= xp);
     let terminal = say(owner, a, ongulf, &["hi", "mission"], Spoken).await?;
     state(h, 15, ("mission05_1", 2), 0).await?;
-    assert_eq!(experience(h).await?, before_reward + 8000);
-    assert_eq!(terminal_receipts(h).await?, (1, 1));
+    assert_eq!(experience(h).await?, before_reward);
+    assert_eq!(terminal_receipts(h).await?, (0, 0));
 
     // Every wire exchange closes its transport. The reconnect replays the exact command.
     let payload = encode_npc_talk_intent(&NpcTalkIntent {
@@ -459,16 +522,26 @@ pub(super) async fn exercise(
         oteryn_protocol_oteryn::npc_service::decode_npc_intent_result(&replay).map_err(debug)?,
         Spoken
     );
-    say(owner, a, ongulf, &["hi", "mission"], Rejected).await?;
-    assert_eq!(experience(h).await?, before_reward + 8000);
-    assert_eq!(terminal_receipts(h).await?, (1, 1));
+    travel_to(owner, a, CONTACTS[9].2).await?;
+    say(owner, a, curos, &["hi", "mission"], Rejected).await?;
+    assert_eq!(experience(h).await?, before_reward);
+    assert_eq!(terminal_receipts(h).await?, (0, 0));
     state(h, 15, ("mission05_1", 2), 0).await?;
 
-    travel_to(owner, a, CITY).await?;
+    travel_to(owner, a, MIDDLE).await?;
     use_object(owner, a, pos(33062, 31527, 12), 2, Committed).await?;
     at(owner, a, ZAO).await?;
     use_object(owner, a, pos(32994, 31547, 4), 2, Committed).await?;
     at(owner, a, CITY).await?;
+    // Leave stage three, reset the previously pulled surface lever, then return.
+    use_object(owner, a, pos(33062, 31527, 10), 2, Committed).await?;
+    at(owner, a, ZAO).await?;
+    use_object(owner, a, pos(32994, 31547, 4), 2, Committed).await?;
+    at(owner, a, ZAO).await?;
+    use_object(owner, a, pos(32994, 31547, 4), 2, Committed).await?;
+    at(owner, a, CITY).await?;
+    services::check(owner, a, swolt, 12, true).await?;
+    services::check(owner, a, murim, 13, false).await?;
 
     travel_to(
         owner,
@@ -492,7 +565,71 @@ pub(super) async fn exercise(
         assert_eq!(carried(h, item).await?, 1);
     }
     state(h, 15, ("mission05_1", 2), 0).await?;
-    assert_log(owner, a).await?;
+    assert_eq!(track(h, "final_reward_due").await?, 1);
+    travel_to(owner, a, CONTACTS[0].2).await?;
+    say(owner, a, ongulf, &["hi", "mission"], Spoken).await?;
+    state(h, 16, ("mission06", 1), 0).await?;
+    say(owner, a, ongulf, &["hi", "mission"], Rejected).await?;
+    travel_to(owner, a, CONTACTS[9].2).await?;
+    let approach = pos(33146, 31414, 6);
+    travel_to(owner, a, approach).await?;
+    step(owner, a, a.continuity.next_command_id, StepDirection::North).await?;
+    at(owner, a, approach).await?;
+    state(h, 16, ("mission06", 1), 0).await?;
+    travel_to(owner, a, CONTACTS[9].2).await?;
+    let test = say(owner, a, curos, &["hi", "mission", "prove", "test"], Spoken).await?;
+    state(h, 17, ("mission06", 2), 0).await?;
+    let payload = encode_npc_talk_intent(&NpcTalkIntent {
+        npc_actor: curos,
+        text: "test".into(),
+    })
+    .map_err(debug)?;
+    let replay = wire(owner, a, test, 7, payload).await?;
+    assert_eq!(
+        oteryn_protocol_oteryn::npc_service::decode_npc_intent_result(&replay).map_err(debug)?,
+        Spoken
+    );
+    say(owner, a, curos, &["hi", "mission"], Rejected).await?;
+    state(h, 17, ("mission06", 2), 0).await?;
+    travel_to(owner, a, approach).await?;
+    step(owner, a, a.continuity.next_command_id, StepDirection::North).await?;
+    let arena = pos(33154, 31415, 7);
+    at(owner, a, arena).await?;
+    owner.burn_fuses().await;
+    state(h, 17, ("mission06", 2), 0).await?;
+    at(owner, a, arena).await?;
+    owner.clock_origin -= std::time::Duration::from_secs(120);
+    owner.burn_fuses().await;
+    at(owner, a, pos(33145, 31419, 7)).await?;
+    state(h, 18, ("mission06", 3), 0).await?;
+    travel_to(owner, a, CONTACTS[9].2).await?;
+    owner.burn_fuses().await;
+    at(owner, a, CONTACTS[9].2).await?;
+    say(owner, a, curos, &["hi", "mission"], Spoken).await?;
+    state(h, 19, ("mission06", 4), 0).await?;
+    say(owner, a, curos, &["hi", "mission"], Rejected).await?;
+    travel_to(owner, a, CONTACTS[0].2).await?;
+    say(owner, a, ongulf, &["hi", "mission"], Spoken).await?;
+    state(h, 20, ("mission06", 5), 0).await?;
+    services::check(owner, a, murim, 13, true).await?;
+    for (npc, i) in [(esrik, 14), (pompan, 15), (rabaz, 16)] {
+        services::check(owner, a, npc, i, false).await?;
+    }
+    let sealed = pos(33170, 31260, 10);
+    travel_to(owner, a, pos(33170, 31261, 10)).await?;
+    use_object(owner, a, sealed, 1, UseDisposition::Locked).await?;
+    travel_to(owner, a, CONTACTS[0].2).await?;
+    say(owner, a, ongulf, &["hi", "mission"], Spoken).await?;
+    travel_to(owner, a, pos(33170, 31261, 10)).await?;
+    use_object(owner, a, sealed, 1, Committed).await?;
+    at(owner, a, sealed).await?;
+    step(owner, a, a.continuity.next_command_id, StepDirection::North).await?;
+    at(owner, a, pos(33170, 31259, 10)).await?;
+    state(h, 21, ("mission07_1", 1), 0).await?;
+    prison::escape(owner, a, h, ztiss, chrak).await?;
+    for (npc, i) in [(esrik, 14), (pompan, 15), (rabaz, 16)] {
+        services::check(owner, a, npc, i, true).await?;
+    }
     Ok(())
 }
 
@@ -530,36 +667,35 @@ async fn horizons_state(
     Ok(())
 }
 
-async fn horizons(
+pub(super) async fn arena_reports(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     a: &mut AdmittedSession,
     h: &Harness,
 ) -> TestResult {
+    let [chrak, ongulf] = super::classic_quests_fixtures::install_positions(
+        owner,
+        a,
+        ["oteryn:npc.chrak", "oteryn:npc.ongulf"],
+        [HORIZON_CONTACTS[1].1, HORIZON_CONTACTS[0].1],
+    )
+    .await?;
+    super::qd_world_fixtures::select_talk_capabilities(
+        owner,
+        a,
+        &[3, 4, 6, 11, 13, 15, 16, 17, 18],
+    )?;
+    report_victory(owner, a, h, chrak, ongulf).await?;
+    assert_log(owner, a).await
+}
+
+async fn report_victory(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    a: &mut AdmittedSession,
+    h: &Harness,
+    chrak: EntityRef,
+    ongulf: EntityRef,
+) -> TestResult {
     use NpcIntentDisposition::{Ok as Spoken, Rejected};
-    use oteryn_protocol_oteryn::npc_service::NpcConversationState;
-    let names = HORIZON_CONTACTS.map(|(name, _, _)| format!("oteryn:npc.{name}"));
-    let [ongulf, chrak, chemar, ztiss, cael] = super::classic_quests_fixtures::install_positions(
-        owner,
-        a,
-        names.each_ref().map(String::as_str),
-        HORIZON_CONTACTS.map(|(_, place, _)| place),
-    )
-    .await?;
-    // Missions 6 and 7 end in the Zao prison at questline 23; Ztiss's deal closes Mission 8.
-    seed(h, &[("questline", 23)]).await?;
-    travel_to(owner, a, HORIZON_CONTACTS[3].2).await?;
-    say(
-        owner,
-        a,
-        ztiss,
-        &["hi", "guezt", "offer", "work", "yes", "yes"],
-        Spoken,
-    )
-    .await?;
-    assert_eq!(track(h, "mission08").await?, 2);
-    horizons_state(h, 24, 1, 0, 0).await?;
-    // The arena fight of Mission 9 is not driven here: seed its won state.
-    seed(h, &[("questline", 27), ("mission09_1", 2)]).await?;
     horizons_state(h, 27, 2, 0, 0).await?;
     let xp = experience(h).await?;
 
@@ -575,12 +711,70 @@ async fn horizons(
     horizons_state(h, 28, 3, 1, 0).await?;
 
     travel_to(owner, a, HORIZON_CONTACTS[0].2).await?;
-    say(owner, a, ongulf, &["hi", "mission"], Spoken).await?;
+    // Existing saves received both grants with their Mission 5 report.
+    let pending = track(h, "final_reward_due").await? == 1;
+    let before_reward = experience(h).await?;
+    assert_eq!(before_reward, xp);
+    let terminal = say(owner, a, ongulf, &["hi", "mission"], Spoken).await?;
     horizons_state(h, 29, 3, 2, 1).await?;
+    if pending {
+        assert_eq!(experience(h).await?, before_reward + 8000);
+        assert_eq!(terminal_receipts(h).await?, (1, 1));
+    }
+    let payload = encode_npc_talk_intent(&NpcTalkIntent {
+        npc_actor: ongulf,
+        text: "mission".into(),
+    })
+    .map_err(debug)?;
+    let replay = wire(owner, a, terminal, 7, payload).await?;
+    assert_eq!(
+        oteryn_protocol_oteryn::npc_service::decode_npc_intent_result(&replay).map_err(debug)?,
+        Spoken
+    );
     say(owner, a, ongulf, &["hi", "mission"], Rejected).await?;
     horizons_state(h, 29, 3, 2, 1).await?;
-    // The settlement report already paid the 8000 experience the source grants here.
-    assert_eq!(experience(h).await?, xp);
+    assert_eq!(track(h, "final_reward_due").await?, 0);
+    if pending {
+        assert_eq!(experience(h).await?, before_reward + 8000);
+        assert_eq!(terminal_receipts(h).await?, (1, 1));
+    } else {
+        assert_eq!(experience(h).await?, xp);
+    }
+
+    Ok(())
+}
+
+async fn horizons(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    a: &mut AdmittedSession,
+    h: &Harness,
+) -> TestResult {
+    use NpcIntentDisposition::Ok as Spoken;
+    use oteryn_protocol_oteryn::npc_service::NpcConversationState;
+    let names = HORIZON_CONTACTS.map(|(name, _, _)| format!("oteryn:npc.{name}"));
+    let [ongulf, chrak, chemar, ztiss, cael] = super::classic_quests_fixtures::install_positions(
+        owner,
+        a,
+        names.each_ref().map(String::as_str),
+        HORIZON_CONTACTS.map(|(_, place, _)| place),
+    )
+    .await?;
+    // Missions 6 and 7 end in the Zao prison at questline 23; Ztiss's deal closes Mission 8.
+    seed(h, &[("questline", 23), ("mission08", 1)]).await?;
+    travel_to(owner, a, HORIZON_CONTACTS[3].2).await?;
+    say(
+        owner,
+        a,
+        ztiss,
+        &["hi", "guezt", "offer", "work", "yes", "yes"],
+        Spoken,
+    )
+    .await?;
+    assert_eq!(track(h, "mission08").await?, 2);
+    horizons_state(h, 24, 1, 0, 0).await?;
+    // The arena fight of Mission 9 is not driven here: seed its won state.
+    seed(h, &[("questline", 27), ("mission09_1", 2)]).await?;
+    report_victory(owner, a, h, chrak, ongulf).await?;
 
     // The Zao carpet route opens on mission10_1 = 2.
     travel_to(owner, a, HORIZON_CONTACTS[2].2).await?;
@@ -667,7 +861,7 @@ async fn carry(h: &Harness, item: u32) -> TestResult {
 
 async fn experience(h: &Harness) -> TestResult<i64> {
     Ok(
-        sqlx::query_scalar("SELECT total_experience::bigint FROM game_character_progression_state")
+        sqlx::query_scalar("SELECT total_experience::bigint FROM game_character_progression_state WHERE character_id=encode($1,'hex')::uuid").bind(id(41).as_slice())
             .fetch_one(&h.pool)
             .await?,
     )
@@ -678,7 +872,10 @@ async fn terminal_receipts(h: &Harness) -> TestResult<(i64, i64)> {
         .bind(QUEST).fetch_one(&h.pool).await?)
 }
 
-async fn assert_log(owner: &ComposedFreshAdmission<'_, '_, '_>, a: &AdmittedSession) -> TestResult {
+async fn assert_log(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    a: &mut AdmittedSession,
+) -> TestResult {
     use oteryn_protocol_oteryn::quest_log::{
         QuestLogQuery, QuestLogView, decode_quest_log, encode_quest_log_query,
     };
@@ -706,8 +903,14 @@ async fn assert_log(owner: &ComposedFreshAdmission<'_, '_, '_>, a: &AdmittedSess
     .map_err(debug)?;
     let mut input = u32::try_from(command.len())?.to_be_bytes().to_vec();
     input.extend(command);
-    let (_, output) =
-        super::weather_wire_fixtures::fixture_access::serve_input(owner, *a, &input).await?;
+    let (end, output) =
+        super::weather_wire_fixtures::fixture_access::serve_input_session(owner, *a, &input)
+            .await?;
+    let crate::gameplay_transport::connection::ConnectionEnd::AdmittedThenDisconnected(next) = end
+    else {
+        return Err("quest log connection ended before the next mission".into());
+    };
+    *a = next;
     let mut output = output.as_slice();
     let mut complete = false;
     while !output.is_empty() {
@@ -724,7 +927,7 @@ async fn assert_log(owner: &ComposedFreshAdmission<'_, '_, '_>, a: &AdmittedSess
     }
     assert!(
         complete,
-        "the wire journal must list the completed settlement"
+        "the wire journal must list the completed expedition"
     );
     Ok(())
 }
@@ -767,6 +970,97 @@ pub(super) fn world_with(
     // Half-open source rectangles keep only the encounter objects and walkable approaches.
     let crops = vec![
         crop!(
+            "region-z10-x128-y123.b3",
+            (10, 128, 123),
+            (33009, 31531, 33011, 31533),
+            (33009, 31531),
+            vec![]
+        ),
+        crop!(
+            "region-z10-x129-y123.b3",
+            (10, 129, 123),
+            (33037, 31543, 33039, 31545),
+            (33037, 31544),
+            vec![]
+        ),
+        crop!(
+            "region-z10-x129-y123.b3",
+            (10, 129, 123),
+            (33036, 31530, 33038, 31532),
+            (33036, 31531),
+            vec![]
+        ),
+        crop!(
+            "region-z10-x128-y123.b3",
+            (10, 128, 123),
+            (33012, 31494, 33014, 31496),
+            (33012, 31495),
+            vec![]
+        ),
+        crop!(
+            "region-z10-x128-y123.b3",
+            (10, 128, 123),
+            (32993, 31542, 32995, 31544),
+            (32993, 31543),
+            vec![]
+        ),
+        crop!(
+            "region-z10-x129-y122.b3",
+            (10, 129, 122),
+            (33162, 31251, 33172, 31262),
+            (33163, 31257),
+            vec![]
+        ),
+        crop!(
+            "region-z11-x129-y122.b3",
+            (11, 129, 122),
+            (33163, 31245, 33172, 31255),
+            (33170, 31253),
+            vec![]
+        ),
+        crop!(
+            "region-z06-x129-y122.b3",
+            (6, 129, 122),
+            (33144, 31247, 33146, 31248),
+            (33145, 31247),
+            vec![]
+        ),
+        crop!(
+            "region-z02-x129-y121.b3",
+            (2, 129, 121),
+            (33056, 31018, 33058, 31021),
+            (33057, 31020),
+            vec![]
+        ),
+        crop!(
+            "region-z06-x129-y122.b3",
+            (6, 129, 122),
+            (33145, 31412, 33148, 31416),
+            (33146, 31414),
+            vec![object(33146, 31413, vec![9528, 1730, 6475, 1949])]
+        ),
+        crop!(
+            "region-z07-x129-y122.b3",
+            (7, 129, 122),
+            (33144, 31409, 33161, 31422),
+            (33154, 31415),
+            vec![]
+        ),
+        crop!(
+            "region-z05-x128-y125.b3",
+            (5, 128, 125),
+            (32882, 32082, 32883, 32084),
+            (32882, 32083),
+            vec![]
+        ),
+        crop!(
+            "region-z07-x129-y122.b3",
+            (7, 129, 122),
+            (33174, 31394, 33175, 31396),
+            (33174, 31395),
+            vec![]
+        ),
+        crop!(
             "region-z12-x129-y123.b3",
             (12, 129, 123),
             (33024, 31538, 33025, 31540),
@@ -783,6 +1077,13 @@ pub(super) fn world_with(
         crop!(
             "region-z12-x129-y123.b3",
             (12, 129, 123),
+            (33061, 31527, 33063, 31528),
+            (33061, 31527),
+            vec![object(33062, 31527, vec![429, 2317, 2772])]
+        ),
+        crop!(
+            "region-z10-x129-y123.b3",
+            (10, 129, 123),
             (33061, 31527, 33063, 31528),
             (33061, 31527),
             vec![object(33062, 31527, vec![429, 2317, 2772])]
@@ -811,21 +1112,21 @@ pub(super) fn world_with(
         crop!(
             "region-z07-x127-y124.b3",
             (7, 127, 124),
-            (32515, 31927, 32516, 31929),
+            (32513, 31925, 32517, 31929),
             (32515, 31928),
             vec![object(32515, 31927, vec![4515, 3625])]
         ),
         crop!(
             "region-z07-x126-y124.b3",
             (7, 126, 124),
-            (32474, 31947, 32475, 31949),
+            (32472, 31945, 32476, 31949),
             (32474, 31948),
             vec![object(32474, 31947, vec![4517, 3625])]
         ),
         crop!(
             "region-z07-x126-y124.b3",
             (7, 126, 124),
-            (32458, 31997, 32459, 31999),
+            (32456, 31995, 32460, 31999),
             (32458, 31998),
             vec![object(32458, 31997, vec![4517, 3625])]
         ),
@@ -895,7 +1196,7 @@ pub(super) fn world_with(
         crop!(
             "region-z02-x129-y121.b3",
             (2, 129, 121),
-            (33078, 31022, 33079, 31024),
+            (33077, 31017, 33082, 31024),
             (33078, 31023),
             vec![]
         ),
@@ -909,7 +1210,7 @@ pub(super) fn world_with(
         crop!(
             "region-z11-x129-y121.b3",
             (11, 129, 121),
-            (33170, 31230, 33171, 31232),
+            (33162, 31226, 33171, 31231),
             (33170, 31230),
             vec![]
         ),
@@ -1123,11 +1424,7 @@ pub(super) fn farmine_world_spawn() -> TestResult<crate::foundation::BossSpawn> 
             }
         }
     }
-    assert_eq!(
-        contacts.len(),
-        CONTACTS.len(),
-        "all eight production NPC cells"
-    );
+    assert_eq!(contacts.len(), CONTACTS.len(), "all production NPC cells");
     let project = oteryn_world_bundle_compiler::source::project_regions(&root, &[(129, 122)])?;
     let (registry, palette) = oteryn_world_bundle_compiler::source::registry(&root, &project)?;
     let (table, _) = oteryn_world_bundle_compiler::compile::realize_spawns(

@@ -773,7 +773,7 @@ pub(super) fn prepare<H: NpcHost>(
                                 .collect(),
                         });
                     }
-                    let mut selected = matching_stage.clone().filter(|c| {
+                    let selected = matching_stage.clone().filter(|c| {
                         (c.quest != DIALOGUE.twenty_miles || meets_requirements(c))
                             && c.inventory.iter().all(|rule| {
                                 inventory.is_some_and(|facts| {
@@ -790,10 +790,7 @@ pub(super) fn prepare<H: NpcHost>(
                                 })
                             })
                     });
-                    if let Some(callback) = selected.next() {
-                        if !callback.accepts_npc_match(selected.next().is_some()) {
-                            return None;
-                        }
+                    if let Some(callback) = dice::choose(command, selected) {
                         if !meets_level(callback.minimum_level, callback.maximum_level)
                             && let Some(mut choice) = refusal(
                                 &callback.failure_reply,

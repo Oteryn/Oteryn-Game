@@ -488,6 +488,12 @@ pub async fn npc_bank_talk<H: NpcHost>(
             quest_shop::eligible_items(admission, session, native, blank_scroll_available),
         );
     use oteryn_gameplay_quests::quest::reward_callbacks as rewards;
+    if service_context::npc_in_talk_range(&runtime, actor, session, intent.npc_actor)
+        .is_some_and(|npc| !quest_shop::service_open(admission, session, &npc.key, &intent.text))
+    {
+        conversations.cancel_bank(session);
+        return rejected();
+    }
     let parcel_site =
         service_context::npc_in_talk_range(&runtime, actor, session, intent.npc_actor)
             .filter(|npc| {

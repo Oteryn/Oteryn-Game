@@ -669,8 +669,8 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
                                 .filter(|objective| objective.active(&tracks))
                                 .map(|objective| objective.key.clone())
                                 .collect(),
-                            source_objectives: oteryn_gameplay_quests::quest::source_deaths::active(
-                                &tracks,
+                            source_objectives: oteryn_gameplay_quests::quest::source_deaths::active_with_storage(
+                                &tracks, copy.tracks(),
                             ),
                         },
                         hit_snapshot,

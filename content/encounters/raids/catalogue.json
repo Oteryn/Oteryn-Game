@@ -31169,7 +31169,7 @@
       "wiki_sources": []
     },
     {
-      "active": false,
+      "active": true,
       "boss_names": [
         "Cublarc the Plunderer",
         "Zulazza the Corruptor",
@@ -31332,10 +31332,7 @@
           "key": "oteryn:raid.zao_raids.orcs_raid_on_zzaion"
         }
       ],
-      "inactive_reasons": [
-        "global_broadcast_sequence_conflict:oteryn:raid.zao_raids.orcs_raid_on_zzaion",
-        "global_siege_trigger_and_gate_transition_unbound"
-      ],
+      "inactive_reasons": [],
       "key": "raid:farmine.zulazzathecorruptor",
       "kind": "boss",
       "name": "Orcs raid on Zzaion",
@@ -31369,7 +31366,7 @@
         {
           "announcements": [
             {
-              "delay_ms": 1000,
+              "delay_ms": 0,
               "kind": "advance",
               "raw_delay_ms": 1000,
               "source": {
@@ -31383,7 +31380,7 @@
               "text": "A massive orc force is gathering at the gates of Zzaion."
             },
             {
-              "delay_ms": 30000,
+              "delay_ms": 180000,
               "kind": "advance",
               "raw_delay_ms": 30000,
               "source": {
@@ -31394,10 +31391,10 @@
                 "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
                 "sha256": "afcfb0d03ebae6b66d3d9643743ddbece50a1a662582150b4e8fcf64fab42833"
               },
-              "text": "Orc reinforcements have arrived at the gates of Zzaion! The gates are under heavy attack!."
+              "text": "Orc reinforcements have arrived at the gates of Zzaion! The gates are under heavy attack!"
             },
             {
-              "delay_ms": 60000,
+              "delay_ms": 600000,
               "kind": "advance",
               "raw_delay_ms": 60000,
               "source": {
@@ -31408,10 +31405,10 @@
                 "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
                 "sha256": "afcfb0d03ebae6b66d3d9643743ddbece50a1a662582150b4e8fcf64fab42833"
               },
-              "text": "More orc reinforcements have arrived at the gates of Zzaion! The gates are under heavy attack!."
+              "text": "More orc reinforcements have arrived at the gates of Zzaion! The gates are under heavy attack!"
             },
             {
-              "delay_ms": 90000,
+              "delay_ms": 1200000,
               "kind": "advance",
               "raw_delay_ms": 90000,
               "source": {
@@ -31422,10 +31419,10 @@
                 "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
                 "sha256": "afcfb0d03ebae6b66d3d9643743ddbece50a1a662582150b4e8fcf64fab42833"
               },
-              "text": "The gates to Zzaion have been breached! Orcs are invading the city!."
+              "text": "The gates to Zzaion have been breached! Orcs are invading the city!"
             },
             {
-              "delay_ms": 120000,
+              "delay_ms": 1800000,
               "kind": "advance",
               "raw_delay_ms": 120000,
               "source": {
@@ -31453,7 +31450,7 @@
           "unresolved": [],
           "waves": [
             {
-              "delay_ms": 121000,
+              "delay_ms": 1801000,
               "entries": [
                 {
                   "amount": {
@@ -31500,7 +31497,7 @@
               "raw_delay_ms": 120000
             },
             {
-              "delay_ms": 122000,
+              "delay_ms": 1801000,
               "entries": [
                 {
                   "amount": {
@@ -31547,7 +31544,7 @@
               "raw_delay_ms": 120000
             },
             {
-              "delay_ms": 123000,
+              "delay_ms": 1801000,
               "entries": [
                 {
                   "amount": {
@@ -54485,7 +54482,7 @@
       "total": 101
     },
     "boss": {
-      "active": 75,
+      "active": 76,
       "total": 89
     },
     "calendar": {

@@ -10,6 +10,7 @@ use std::collections::BTreeSet;
 use std::sync::OnceLock;
 
 mod native_fields;
+pub mod settlement;
 pub mod sales;
 
 const SOURCE: &str = include_str!("../../../../../../content/quests/shared-quest-shops.json");
@@ -313,7 +314,8 @@ pub fn book_digest(previous: &str) -> String {
         .chain_update(SOURCE.as_bytes())
         .chain_update(FARMINE.as_bytes())
         .chain_update(STOCK_GATES.as_bytes())
-        .chain_update(sales::SOURCE.as_bytes());
+        .chain_update(sales::SOURCE.as_bytes())
+        .chain_update(settlement::SOURCE.as_bytes());
     for (npc, quest, track) in ORDINARY_REQUIREMENTS {
         for value in [npc, quest, track] {
             hash.update(value.as_bytes());

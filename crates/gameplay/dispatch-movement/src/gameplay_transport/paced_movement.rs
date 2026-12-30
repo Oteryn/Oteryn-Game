@@ -1144,8 +1144,16 @@ impl<H: MovementHost> MovementOwner<'_, '_, '_, '_, H> {
                 Some(FieldWorldType::NoPvp | FieldWorldType::Pvp)
             ),
         );
-        let height = height_ground::WithHeight {
+        use oteryn_gameplay_dispatch_core::gameplay_transport::raid_live_world::siege;
+        let siege_access = siege::Barrier {
             inner: &raid_access,
+            open: states.siege_access == Some(siege::Access {
+                generation: runtime.binding().scope_generation(),
+                epoch: self.reset_epoch,
+            }),
+        };
+        let height = height_ground::WithHeight {
+            inner: &siege_access,
             ground: ledge.and_then(|map| {
                 self.states
                     .loop_ground

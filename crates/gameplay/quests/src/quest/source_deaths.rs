@@ -19,6 +19,9 @@ use std::{
 pub struct Effect {
     pub track: String,
     pub default: i64,
+    /// A projected catalogue initial cannot stand in for an earned storage write.
+    #[serde(default)]
+    pub require_stored: bool,
     pub from: Comparison,
     #[serde(default)]
     pub set: Option<i64>,
@@ -137,6 +140,12 @@ impl Rule {
 
     pub fn matches_creature(&self, creature: &str) -> bool {
         self.creature == creature || self.creature_aliases.iter().any(|alias| alias == creature)
+    }
+
+    pub fn has_required_storage(&self, stored: &BTreeMap<String, i64>) -> bool {
+        self.effects
+            .iter()
+            .all(|e| !e.require_stored || stored.contains_key(&e.track))
     }
 
     pub fn active(&self, tracks: &BTreeMap<String, i64>) -> bool {
@@ -504,6 +513,13 @@ pub fn tracks_creature(creature: &str) -> bool {
 }
 
 pub fn active(tracks: &BTreeMap<String, i64>) -> Vec<&'static str> {
+    active_with_storage(tracks, tracks)
+}
+
+pub fn active_with_storage(
+    tracks: &BTreeMap<String, i64>,
+    stored: &BTreeMap<String, i64>,
+) -> Vec<&'static str> {
     rules().map_or_else(
         |_| Vec::new(),
         |rules| {
@@ -513,6 +529,7 @@ pub fn active(tracks: &BTreeMap<String, i64>) -> Vec<&'static str> {
                     !r.encounter_only
                         && r.reward_destination.is_none()
                         && r.creature != ARBAZILOTH_ENRAGED
+                        && r.has_required_storage(stored)
                         && r.active(tracks)
                 })
                 .map(|r| r.transition.as_str())

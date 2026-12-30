@@ -78,9 +78,9 @@ const fn read_fluids(reader: &mut Reader) -> FluidHandIn {
 }
 
 // Crystal 201189f8 data-global/npc/bozo.lua:159 and data-global/npc/lazaran.lua:153.
-const FLUID_HAND_INS: [FluidHandIn; 2] = rows!(
+const FLUID_HAND_INS: [FluidHandIn; 3] = rows!(
     "../../../../../content/quests/native-facts/reward-fluids.json",
-    2,
+    3,
     read_fluids,
     |a, b| same_key(a.key, b.key)
 );
@@ -134,10 +134,6 @@ const RECOVERIES: [Recovery; 11] = rows!(
 super::native_facts::objects::facts!("reward-callbacks.json",
     gnomadness_ripptor: &'static str => text,
     commission_seconds: i64 => i64,
-    alliance_start: &'static str => text,
-    settlement_access: &'static str => text,
-    frontier_mission: &'static str => text,
-    settlement_granted: i64 => i64,
     jorge: &'static str => text,
     exchange_topic: u16 => u16,
     token_topic: u16 => u16,
@@ -742,6 +738,8 @@ pub struct RewardCallback {
     pub fee: Option<MonetaryFee>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dice_outcome: Option<DiceOutcome>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub random_assignment: bool,
     /// Carried evidence checked under the same locks, without consuming it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub present: Vec<ItemAmount>,
@@ -838,17 +836,8 @@ pub fn spike_commission_wait(
 const MAX_GREETING_ENCOUNTER: usize = 9;
 
 impl RewardCallback {
-    // Ongulf's authored finale grants settlement access in the completing receipt.
-    // Imported saves prove the same prerequisite through the mission-six track.
-    fn frontier_settlement_track(&self) -> Option<&'static str> {
-        (self.key == FACTS.alliance_start).then_some(FACTS.settlement_access)
-    }
-
     pub fn prerequisite_tracks(&self) -> impl Iterator<Item = &str> {
-        self.requires
-            .iter()
-            .map(|gate| gate.track.as_str())
-            .chain(self.frontier_settlement_track())
+        self.requires.iter().map(|gate| gate.track.as_str())
     }
 
     pub fn meets_track_requirements(
@@ -856,14 +845,9 @@ impl RewardCallback {
         catalogue: &QuestStateCatalogue,
         stored: &BTreeMap<String, i64>,
     ) -> bool {
-        self.requires.iter().all(|gate| {
-            gate.holds(catalogue, stored)
-                || (gate.track == FACTS.frontier_mission
-                    && self
-                        .frontier_settlement_track()
-                        .and_then(|key| stored.get(key))
-                        == Some(&FACTS.settlement_granted))
-        })
+        self.requires
+            .iter()
+            .all(|gate| gate.holds(catalogue, stored))
     }
 
     /// How many draws select a bundle: one for each bundle, or a percentile.
@@ -1296,6 +1280,7 @@ const DOCUMENTS: &[&str] = &[
     include_str!("../../../../../content/quests/npc-callbacks/classic-missions.json"),
     include_str!("../../../../../content/quests/native-reward-callbacks/engclaim.json"),
     OUTFIT_COMPLETIONS,
+    include_str!("../../../../../content/quests/npc-callbacks/alliance-tasks.json"),
     include_str!("../../../../../content/quests/npc-callbacks/ape-city.json"),
     include_str!("../../../../../content/quests/npc-callbacks/beginning.json"),
     include_str!("../../../../../content/quests/npc-callbacks/bewitched.json"),
@@ -2952,9 +2937,9 @@ pub fn durable_plan(callback: &RewardCallback) -> Result<serde_json::Value, Stri
     if let Some(counter) = callback
         .counter
         .as_ref()
-        .filter(|_| callback.per_occurrence_mint)
+        .filter(|_| callback.per_occurrence_mint || !callback.state_ops.is_empty())
     {
-        // The occurrence receipt validates its changed tracks against the exact source plan.
+        // Each receipt with state operations validates its changed tracks against the exact source plan.
         // Keep the counter claim identity and expose its implicit effect to that validator.
         let operations = value
             .as_object_mut()
