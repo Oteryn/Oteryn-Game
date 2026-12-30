@@ -74,6 +74,8 @@ built-in look, so never test for the folder yourself.
   whose picture is as wide as the whole bar. Add `RadioMark` to the mark of a radio row, and
   `ButtonArt` to a button that has an up and a down picture of its own: with both present it takes
   their size and hides its caption.
+- One picture in place of a button's caption or of a small built-in drawing: add `controls::Sign`, with
+  the cell of a strip, the picture of the disabled button or `mirrored` where needed.
 - A colour for a button: add `ButtonColor::Blue` (to the Store), `Green` (accept, collect) or `Gold`
   (costs a special currency) to the button entity. Without the folder it stays grey.
 - An icon: `Picture::Local(LocalPicture::whole("images/charm-points.png", 12, 12), Box::new(fallback))`.

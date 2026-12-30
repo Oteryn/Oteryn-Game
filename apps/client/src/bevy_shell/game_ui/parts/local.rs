@@ -248,6 +248,12 @@ pub(in crate::bevy_shell::game_ui) mod probe {
     }
 }
 
+/// Draws the pictures in a test without the other parts.
+#[cfg(test)]
+pub(in crate::bevy_shell::game_ui) fn draw_pictures(app: &mut App) {
+    app.add_systems(PostUpdate, resolve);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -403,6 +403,27 @@ const SHEETS: &[(&str, [u32; 2], &[Part])] = &[
             part("images/console-buttonright-down.png", 18, 16, [18, 1]),
         ],
     ),
+    // An arrow that leads to a tab with something new.
+    (
+        "console_update_left",
+        [18, 18],
+        &[part(
+            "images/console-buttonleft-update-up.png",
+            18,
+            16,
+            [0, 1],
+        )],
+    ),
+    (
+        "console_update_right",
+        [18, 18],
+        &[part(
+            "images/console-buttonright-update-up.png",
+            18,
+            16,
+            [0, 1],
+        )],
+    ),
     (
         "console_say",
         [36, 18],

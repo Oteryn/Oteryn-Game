@@ -34,6 +34,47 @@ fn write_as(root: &Path, file: &str, width: u32, height: u32) -> TestResult {
         .write_to(&mut std::fs::File::create(path)?, format)?;
     Ok(())
 }
+/// An app that draws the pictures of `root`, and the plain skins of a window in it.
+pub(in crate::bevy_shell) fn window_app(root: &Path) -> (App, crate::bevy_shell::ui::Skins) {
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, bevy::asset::AssetPlugin::default()))
+        .init_asset::<Image>()
+        .insert_resource(LocalArt::at(root));
+    skin::install(&mut app);
+    let skins = crate::bevy_shell::ui::Skins {
+        buttons: oteryn_client_ui_bevy::ButtonImages {
+            up: default(),
+            down: default(),
+        },
+        checked: default(),
+        unchecked: default(),
+        frame: default(),
+        inset: default(),
+        font: default(),
+    };
+    (app, skins)
+}
+/// The cells of `art` that are drawn in the nodes below `root`; a whole picture is one cell.
+pub(in crate::bevy_shell) fn cells(app: &App, root: Entity, art: Art) -> Vec<Rect> {
+    let world = app.world();
+    let Some(wanted) = world.resource::<LocalArt>().known(art) else {
+        return Vec::new();
+    };
+    let whole = Rect::new(0., 0., art.width as f32, art.height as f32);
+    let mut found = Vec::new();
+    let mut open = vec![root];
+    while let Some(entity) = open.pop() {
+        if let Some(image) = world.get::<ImageNode>(entity)
+            && image.image == *wanted
+        {
+            found.push(image.rect.unwrap_or(whole));
+        }
+        if let Some(children) = world.get::<Children>(entity) {
+            open.extend(children.iter());
+        }
+    }
+    found
+}
 fn pixel(image: &Image, x: u32, y: u32) -> Option<&[u8]> {
     let at = ((y * image.width() + x) * 4) as usize;
     image.data.as_ref()?.get(at..at + 4)

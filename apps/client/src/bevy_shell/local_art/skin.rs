@@ -19,6 +19,10 @@ const WIDGET: Art = Art::new("images/skin/classic/widget-borderimage.png", 104, 
 const INSET: Art = Art::new("images/1pixel-down-frame.png", 96, 96);
 pub(super) const CHECKED: Art = Art::new("images/skin/classic/checkbox-checked.png", 12, 12);
 const UNCHECKED: Art = Art::new("images/skin/classic/checkbox-unchecked.png", 12, 12);
+const TABS: [Art; 2] = [
+    Art::new("images/console-tab-passive.png", 96, 18),
+    Art::new("images/console-tab-active.png", 96, 18),
+];
 const TRACK: Art = Art::new("images/skin/classic/scrollbar-texture-vertical.png", 12, 96);
 const THUMB: Art = Art::new("images/skin/classic/scrollbar-handle-vertical.png", 12, 44);
 const SLIDER: Art = Art::new("images/skin/classic/slider-texture.png", 96, 12);
@@ -84,6 +88,8 @@ pub(in crate::bevy_shell) enum ButtonColor {
     Green,
     /// Costs a special currency.
     Gold,
+    /// A chat tab: passive, and active while it is checked.
+    Tab,
 }
 
 fn button(
@@ -91,8 +97,12 @@ fn button(
     images: &mut Assets<Image>,
     color: ButtonColor,
 ) -> Option<source::ButtonImages> {
+    if color == ButtonColor::Tab {
+        let [up, down] = local.pair(images, TABS[0], TABS[1])?;
+        return Some(source::ButtonImages { up, down });
+    }
     let (up, down) = match color {
-        ButtonColor::Grey => (
+        ButtonColor::Grey | ButtonColor::Tab => (
             "images/skin/classic/button-grey-up.png",
             "images/skin/classic/button-grey-down.png",
         ),

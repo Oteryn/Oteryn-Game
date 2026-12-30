@@ -701,7 +701,7 @@ fn project(
                 );
                 commands
                     .entity(button)
-                    .try_insert(layout)
+                    .try_insert((layout, crate::bevy_shell::local_art::skin::ButtonColor::Tab))
                     .observe(super::hud_panes::context_menu::left_only)
                     .observe(widgets::messages::tab_menu);
                 if selected(tab) {

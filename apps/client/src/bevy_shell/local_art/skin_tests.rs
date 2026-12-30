@@ -284,3 +284,36 @@ fn without_pictures_grooves_and_bars_keep_their_colours() -> TestResult {
     assert!(world.get::<BackgroundGradient>(dressed[1]).is_some());
     Ok(())
 }
+
+#[test]
+fn a_chat_tab_shows_the_passive_and_the_active_picture() -> TestResult {
+    for present in [true, false] {
+        let folder = tempfile::tempdir()?;
+        if present {
+            for art in TABS {
+                write(folder.path(), art)?;
+            }
+        }
+        let mut app = app(folder.path());
+        let tab = app
+            .world_mut()
+            .spawn((
+                source::ButtonImages {
+                    up: default(),
+                    down: default(),
+                },
+                ButtonColor::Tab,
+            ))
+            .id();
+        app.update();
+        let images = app
+            .world()
+            .get::<source::ButtonImages>(tab)
+            .ok_or("no button")?;
+        let local = app.world().resource::<LocalArt>();
+        let known = TABS.map(|art| local.known(art).cloned().unwrap_or_default());
+        assert_eq!([images.up.clone(), images.down.clone()], known);
+        assert_eq!(local.known(TABS[1]).is_some(), present);
+    }
+    Ok(())
+}

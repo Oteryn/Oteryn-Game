@@ -30,6 +30,15 @@ fn sprite(action: &Action, mode: Mode, down: bool) -> Option<(&'static str, Rect
     Some((key, Rect::new(x, y, x + side, y + side)))
 }
 
+/// The picture of a scroll arrow that leads to an unread tab, when the player has it.
+fn update_arrow(action: &Action) -> Option<&'static str> {
+    match action {
+        Action::PreviousTab => Some("console_update_left"),
+        Action::NextTab => Some("console_update_right"),
+        _ => None,
+    }
+}
+
 pub(super) fn attach(
     mut commands: Commands,
     icons: Option<Res<LocalIcons>>,
@@ -89,9 +98,15 @@ pub(super) fn update(
         let Ok((control, down)) = controls.get(parent.parent()) else {
             continue;
         };
-        let Some((key, rect)) = sprite(&control.action, state.mode, down) else {
+        let Some((mut key, rect)) = sprite(&control.action, state.mode, down) else {
             continue;
         };
+        let unread = colors
+            .get(icon.caption)
+            .is_ok_and(|c| c.0 == widgets::UNREAD_ARROW);
+        let own =
+            update_arrow(&control.action).filter(|key| unread && !down && icons.get(key).is_some());
+        key = own.unwrap_or(key);
         let Some((handle, _)) = icons.get(key) else {
             continue;
         };
@@ -101,10 +116,7 @@ pub(super) fn update(
         if image.rect != Some(rect) {
             image.rect = Some(rect);
         }
-        let tint = if colors
-            .get(icon.caption)
-            .is_ok_and(|c| c.0 == widgets::UNREAD_ARROW)
-        {
+        let tint = if unread && own.is_none() {
             widgets::UNREAD_ARROW
         } else {
             Color::WHITE
@@ -189,4 +201,49 @@ fn startup_preserves_missing_art_and_follows_parent_press() {
         images.single(app.world()).ok().and_then(|image| image.rect),
         Some(Rect::new(16., 48., 32., 64.))
     );
+}
+
+#[test]
+fn an_arrow_to_an_unread_tab_takes_its_own_picture_only_when_present() {
+    for present in [true, false] {
+        let mut keys = vec!["console_flash_left"];
+        if present {
+            keys.push("console_update_left");
+        }
+        let mut app = App::new();
+        app.init_resource::<ChatState>()
+            .insert_resource(LocalIcons::fixture(&keys))
+            .add_systems(PostStartup, attach)
+            .add_systems(Last, update);
+        let caption = app
+            .world_mut()
+            .spawn((Visibility::Inherited, TextColor(widgets::UNREAD_ARROW)))
+            .id();
+        let arrow = app
+            .world_mut()
+            .spawn(Control {
+                action: Action::PreviousTab,
+                generation: 0,
+            })
+            .add_child(caption)
+            .id();
+        let color = |app: &mut App| {
+            app.world_mut()
+                .query_filtered::<&ImageNode, With<ConsoleImage>>()
+                .single(app.world())
+                .map(|image| image.color)
+                .ok()
+        };
+        app.update();
+        let tint = if present {
+            Color::WHITE
+        } else {
+            widgets::UNREAD_ARROW
+        };
+        assert_eq!(color(&mut app), Some(tint));
+        // The pressed arrow has no picture of its own for something new.
+        app.world_mut().entity_mut(arrow).insert(bevy::ui::Pressed);
+        app.update();
+        assert_eq!(color(&mut app), Some(widgets::UNREAD_ARROW));
+    }
 }

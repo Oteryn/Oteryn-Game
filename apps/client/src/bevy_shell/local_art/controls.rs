@@ -107,6 +107,36 @@ pub(in crate::bevy_shell) const STEPS: [ButtonArt; 2] = [
     ),
 ];
 
+/// One picture in the middle of a node instead of its caption, when the player has it.
+#[derive(Component, Clone, Copy, Debug, PartialEq)]
+pub(in crate::bevy_shell) struct Sign {
+    pub picture: Art,
+    /// `[x, y, width, height]` within the picture.
+    pub cell: Option<[u32; 4]>,
+    /// The picture while the button cannot be used.
+    pub disabled: Option<Art>,
+    pub mirrored: bool,
+    /// The width the node takes with the picture.
+    pub width: Option<f32>,
+}
+impl Sign {
+    pub(in crate::bevy_shell) const fn new(file: &'static str, width: u32, height: u32) -> Self {
+        Self {
+            picture: Art::new(file, width, height),
+            cell: None,
+            disabled: None,
+            mirrored: false,
+            width: None,
+        }
+    }
+}
+/// The built-in drawing of a node with a [`Sign`], hidden with the captions.
+#[derive(Component)]
+pub(in crate::bevy_shell) struct BuiltIn;
+/// The drawn picture of a [`Sign`]: usable and not.
+#[derive(Component)]
+struct SignPicture([Handle<Image>; 2]);
+
 /// A check mark of which only one in its group is set.
 #[derive(Component)]
 pub(in crate::bevy_shell) struct RadioMark;
@@ -117,7 +147,12 @@ struct Dimmed;
 pub(super) fn install(app: &mut App) {
     app.add_systems(
         PostUpdate,
-        (captions, button_art, (dimmed, radios).chain())
+        (
+            captions,
+            button_art,
+            (signs, sign_states).chain(),
+            (dimmed, radios).chain(),
+        )
             .chain()
             .before(UiSystems::Layout),
     );
@@ -206,6 +241,90 @@ fn button_art(
             if let Ok(mut caption) = captions.get_mut(*child) {
                 caption.display = Display::None;
             }
+        }
+    }
+}
+
+type NewSigns<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static Sign,
+        &'static mut Node,
+        Option<&'static Children>,
+    ),
+    Added<Sign>,
+>;
+type Replaced<'w, 's> =
+    Query<'w, 's, &'static mut Node, (Or<(With<Text>, With<BuiltIn>)>, Without<Sign>)>;
+
+fn signs(
+    mut commands: Commands,
+    local: Option<ResMut<LocalArt>>,
+    images: Option<ResMut<Assets<Image>>>,
+    mut signs: NewSigns,
+    mut replaced: Replaced,
+) {
+    let (Some(mut local), Some(mut images)) = (local, images) else {
+        return;
+    };
+    for (entity, sign, mut node, children) in &mut signs {
+        let art = sign.picture;
+        let [x, y, width, height] = sign.cell.unwrap_or([0, 0, art.width, art.height]);
+        if x + width > art.width || y + height > art.height {
+            continue;
+        }
+        let Some(picture) = local.get(&mut images, art) else {
+            continue;
+        };
+        let off = sign
+            .disabled
+            .and_then(|art| local.get(&mut images, art))
+            .unwrap_or_else(|| picture.clone());
+        if let Some(width) = sign.width {
+            node.width = px(width);
+        }
+        node.justify_content = JustifyContent::Center;
+        node.align_items = AlignItems::Center;
+        for child in children.into_iter().flatten() {
+            if let Ok(mut old) = replaced.get_mut(*child) {
+                old.display = Display::None;
+            }
+        }
+        let min = UVec2::new(x, y).as_vec2();
+        let size = UVec2::new(width, height).as_vec2();
+        commands.spawn((
+            Pickable::IGNORE,
+            SignPicture([picture.clone(), off]),
+            ImageNode {
+                rect: Some(Rect::from_corners(min, min + size)),
+                flip_x: sign.mirrored,
+                ..ImageNode::new(picture)
+            },
+            Node {
+                width: px(size.x),
+                height: px(size.y),
+                flex_shrink: 0.,
+                ..default()
+            },
+            ChildOf(entity),
+        ));
+    }
+}
+
+fn sign_states(
+    disabled: Query<(), With<InteractionDisabled>>,
+    mut pictures: Query<(&ChildOf, &SignPicture, &mut ImageNode)>,
+) {
+    for (parent, SignPicture([on, off]), mut image) in &mut pictures {
+        let next = if disabled.contains(parent.parent()) {
+            off
+        } else {
+            on
+        };
+        if image.image != *next {
+            image.image = next.clone();
         }
     }
 }

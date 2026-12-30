@@ -33,6 +33,8 @@ pub(in crate::bevy_shell::game_ui) use hover::HoverText;
 pub(in crate::bevy_shell::game_ui) use list::{
     Cell, Cells, FillCell, List, ListSpec, Opened, list,
 };
+#[cfg(test)]
+pub(in crate::bevy_shell::game_ui) use local::draw_pictures;
 pub(in crate::bevy_shell::game_ui) use local::{
     LocalPicture, caption_icon, exact, icon, local_size, over,
 };

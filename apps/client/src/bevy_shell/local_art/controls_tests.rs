@@ -162,3 +162,39 @@ fn without_pictures_radio_buttons_keep_the_check_mark() -> TestResult {
     assert_eq!(marks.map(|mark| image(&app, mark)), before);
     Ok(())
 }
+
+#[test]
+fn a_sign_replaces_the_caption_and_follows_the_state_of_its_button() -> TestResult {
+    const ON: Art = Art::new("images/on.png", 40, 9);
+    const OFF: Art = Art::new("images/off.png", 40, 9);
+    let sign = Sign {
+        cell: Some([20, 0, 20, 9]),
+        disabled: Some(OFF),
+        width: Some(35.),
+        ..Sign::new(ON.file, 40, 9)
+    };
+    for present in [true, false] {
+        let folder = tempfile::tempdir()?;
+        if present {
+            write(folder.path(), ON)?;
+            write(folder.path(), OFF)?;
+        }
+        let mut app = app(folder.path());
+        let [entity, caption] = button(&mut app, 60., "word");
+        app.world_mut().entity_mut(entity).insert(sign);
+        app.update();
+        let cell = vec![Rect::new(20., 0., 40., 9.)];
+        let drawn = |app: &App, art| super::super::tests::cells(app, entity, art);
+        assert_eq!(hidden(&app, caption), present);
+        let width = app.world().get::<Node>(entity).map(|node| node.width);
+        assert_eq!(width, Some(px(if present { 35. } else { 60. })));
+        assert_eq!(drawn(&app, ON) == cell, present);
+        app.world_mut()
+            .entity_mut(entity)
+            .insert(InteractionDisabled);
+        app.update();
+        assert_eq!(drawn(&app, OFF) == cell, present);
+        assert!(drawn(&app, ON).is_empty());
+    }
+    Ok(())
+}
