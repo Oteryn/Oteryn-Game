@@ -1,0 +1,34 @@
+[
+  {
+    "npc": "oteryn:npc.alaistar",
+    "items": [
+      "oteryn:item.tibia.i21204",
+      "oteryn:item.tibia.i21201",
+      "oteryn:item.tibia.i21199",
+      "oteryn:item.tibia.i21182",
+      "oteryn:item.tibia.i21103",
+      "oteryn:item.tibia.i21193",
+      "oteryn:item.tibia.i21198",
+      "oteryn:item.tibia.i21202",
+      "oteryn:item.tibia.i21200",
+      "oteryn:item.tibia.i21196",
+      "oteryn:item.tibia.i21195",
+      "oteryn:item.tibia.i21801",
+      "oteryn:item.tibia.i21747",
+      "oteryn:item.tibia.i21800",
+      "oteryn:item.tibia.i21194",
+      "oteryn:item.tibia.i21197"
+    ],
+    "requirement": {
+      "quest": "oteryn:quest.authored.rathleton_quest",
+      "track": "oteryn:quest-progress/rathleton/rank",
+      "initial": 0,
+      "minimum": 1,
+      "maximum": 4
+    },
+    "sources": [
+      "https://tibia.fandom.com/wiki/Rathleton_Quest/Spoiler#Commoner_Rank",
+      "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/alaistar.lua:44-60"
+    ]
+  }
+]
