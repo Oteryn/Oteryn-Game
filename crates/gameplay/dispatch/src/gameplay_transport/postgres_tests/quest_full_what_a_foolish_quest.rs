@@ -1,4 +1,4 @@
-//! Bozo through the mission-eight sulphur hand-in. One Premium character, real quest state. Travel, NPC staging, combat targets,
+//! Bozo through the Jester Hat. One Premium character, real quest state. Travel, NPC staging, combat targets,
 //! purchased tools, cloth, wine, flour, cash and sewing materials are fixture inputs.
 use super::fixture::{Harness, debug, id, run};
 use super::quest_world_callbacks_fixtures::{input_item, local, wire};
@@ -52,6 +52,10 @@ fn cat_door() -> TestResult<Position> {
     let [x, y, z]: [u16; 3] = serde_json::from_value(door["position"].clone())?;
     Ok(at(x, y, -i8::try_from(z)?))
 }
+const BUSH: Position = at(32666, 32725, -7);
+const CRYSTAL_GATE: Position = at(32628, 31863, -11);
+const CRYSTAL_EXIT: Position = at(32801, 31766, -9);
+const KING: Position = at(32983, 31732, -9);
 const BOZO: Position = at(32313, 32183, -7);
 const START: Position = at(32312, 32183, -7);
 const MIRABELL: Position = at(33172, 31801, -6);
@@ -134,6 +138,11 @@ fn world(
         native,
         vec![
             first,
+            crop!("region-z11-x127-y124.b3", CRYSTAL_GATE, 2, 2),
+            crop!("region-z09-x128-y124.b3", CRYSTAL_EXIT, 2, 2),
+            crop!("region-z09-x128-y123.b3", KING, 3, 3),
+            crop!("region-z01-x129-y126.b3", site("age-cloth")?.position, 2, 1),
+            crop!("region-z07-x127-y127.b3", BUSH, 1, 1),
             crop!(
                 "region-z07-x126-y124.b3",
                 site("seat-cushion")?.position,
@@ -230,7 +239,7 @@ async fn journey(h: &Harness) -> TestResult {
         pin.into_channel_pin(),
         crate::content::qualify_native_entry_room(world_id).map_err(debug)?,
         crate::spell::cast::v1_spell_book().map_err(debug)?,
-        8,
+        32,
     )?;
     let channel_pin = ChannelContentPin::from_activation(
         world_id,
@@ -253,7 +262,7 @@ async fn journey(h: &Harness) -> TestResult {
         1,
         1,
         "runtime-scope-assignment:1",
-        8,
+        32,
         channel_pin,
     )
     .map_err(debug)?;
@@ -388,16 +397,64 @@ async fn exercise(
         .find(|s| s.track.ends_with("/questline"))
         .ok_or("phase")?
         .track;
-    // Stage Carina near Bozo. Mirabell stays in Edron.
-    let [bozo, mirabell, carina] = super::classic_quests_fixtures::install_positions(
+    let near = |x, y| {
+        at(
+            START.x.wrapping_add_signed(x),
+            START.y.wrapping_add_signed(y),
+            START.floor,
+        )
+    };
+    // Stage dialogue participants near Bozo. Mirabell stays in Edron.
+    let [
+        bozo,
+        mirabell,
+        carina,
+        theodore,
+        sam,
+        kazzan,
+        pino,
+        recipients @ ..,
+    ] = super::classic_quests_fixtures::install_positions(
         owner,
         a,
         [
             "oteryn:npc.bozo",
             "oteryn:npc.mirabell",
             "oteryn:npc.carina",
+            "oteryn:npc.theodore_loveless",
+            "oteryn:npc.sam",
+            "oteryn:npc.kazzan",
+            "oteryn:npc.pino",
+            "oteryn:npc.ariella",
+            "oteryn:npc.avar_tar",
+            "oteryn:npc.hairycles",
+            "oteryn:npc.hjaern",
+            "oteryn:npc.lorbas",
+            "oteryn:npc.markwin",
+            "oteryn:npc.the_orc_king",
+            "oteryn:npc.simon_the_beggar",
+            "oteryn:npc.wyda",
+            "oteryn:npc.yaman",
         ],
-        [BOZO, MIRABELL, at(START.x - 1, START.y - 1, START.floor)],
+        [
+            BOZO,
+            MIRABELL,
+            at(START.x - 1, START.y - 1, START.floor),
+            at(START.x, START.y + 1, START.floor),
+            near(-1, 0),
+            near(0, -1),
+            near(0, 2),
+            near(-1, 1),
+            near(1, 1),
+            near(1, -1),
+            near(2, 0),
+            near(2, 1),
+            near(2, -1),
+            KING,
+            near(1, 2),
+            near(-1, 2),
+            near(0, -2),
+        ],
     )
     .await?;
     let fence = a.item_fence.ok_or("inventory fence")?;
@@ -469,13 +526,51 @@ async fn exercise(
             }
         }};
     }
+    macro_rules! check_damage {
+        ($kind:ident,$amount:expr) => {{
+            use oteryn_gameplay_domain::domain::condition::{ConflictKey, DotElement};
+            let runtime = owner.runtime.lock().await;
+            let states = owner.states.spell_states.lock().await;
+            let state = states
+                .get(&runtime, a.runtime_actor.ok_or("actor")?, a.game_session_id)
+                .ok_or("player")?;
+            let condition = state
+                .owned_conditions()
+                .active_at(
+                    ConflictKey::Element(DotElement::$kind),
+                    owner.owner_now().get(),
+                )
+                .ok_or("expected damage")?;
+            let Some(crate::foundation::DamageSchedule::Fixed { segments, .. }) =
+                condition.definition().source_damage_schedule()
+            else {
+                return Err("fixed damage".into());
+            };
+            assert_eq!(
+                segments.iter().map(|s| s.amount * s.count).sum::<u32>(),
+                $amount
+            );
+        }};
+    }
     stock!(3469, 1);
     verify!(0, 3469 => 1, 102 => 0);
-    say!(bozo, "join", "yes");
+    let start = a.continuity.next_command_id;
+    super::grizzly_npc_fixtures::wire::talk(
+        owner,
+        a,
+        bozo,
+        &[
+            (start, "hi"),
+            (start + 1, "join"),
+            (start + 2, "yes"),
+            (start + 3, "yes"),
+        ],
+    )
+    .await?;
     verify!(1, 3469 => 1, 102 => 0);
     let flower = site("cut-flower")?;
     move_to!(Position {
-        x: flower.position.x - 1,
+        x: flower.position.x + 1,
         ..flower.position
     });
     use_selected(
@@ -486,6 +581,8 @@ async fn exercise(
         UseDisposition::Committed,
     )
     .await?;
+    verify!(1, 3469 => 0, 102 => 1);
+    stock!(3469, 1);
     verify!(1, 3469 => 1, 102 => 1);
     move_to!(START);
     say!(bozo, "mission", "yes");
@@ -498,6 +595,7 @@ async fn exercise(
     verify!(3, 135 => 1, 107 => 0);
     selected_pair(h, owner, a, 135, instance(h, 2127).await?, 701).await?;
     verify!(3, 135 => 0, 107 => 1);
+    check_damage!(Poison, 105);
     move_to!(START);
     say!(bozo, "mission", "yes");
     verify!(4, 107 => 0);
@@ -516,6 +614,53 @@ async fn exercise(
         quantity(h, 3035).await? * 100 + quantity(h, 3031).await?,
         560
     );
+    move_to!(START);
+    for _ in 0..2 {
+        let command = a.continuity.next_command_id;
+        super::grizzly_npc_fixtures::wire::talk_with_final_reply(
+            owner,
+            a,
+            pino,
+            &[(command, "hi"), (command + 1, "kazordoon")],
+            "I'm sorry but I don't sail there.",
+        )
+        .await?;
+        verify!(5, 119 => 1);
+        assert_eq!(
+            quantity(h, 3035).await? * 100 + quantity(h, 3031).await?,
+            560
+        );
+    }
+    // Qualify for GCTS first, so only the cargo can refuse the paid step.
+    let current_level:i64 = sqlx::query_scalar("SELECT level::bigint FROM game_character_progression_state WHERE character_id=encode($1,'hex')::uuid").bind(id(41).as_slice()).fetch_one(&h.pool).await?;
+    if current_level < 80 {
+        super::questpc6_fibula_route_fixtures::level(owner, a, 80).await?;
+    }
+    super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
+        h,
+        owner,
+        a,
+        &[(
+            "oteryn:quest-progress/quest/u9_60/bigfoots_burden/quest_line".into(),
+            1,
+        )],
+        214,
+    )
+    .await?;
+    owner.refresh_quest_session(a.game_session_id, false).await;
+    stock!(16167, 1);
+    let approach = at(CRYSTAL_GATE.x - 1, CRYSTAL_GATE.y, CRYSTAL_GATE.floor);
+    move_to!(approach);
+    for _ in 0..2 {
+        super::questpc7_ferumbras_fixtures::step(
+            owner,
+            a,
+            oteryn_protocol_oteryn::world_spatial::StepDirection::East,
+        )
+        .await?;
+        position(owner, a, approach).await?;
+        verify!(5,119=>1,16167=>1);
+    }
     move_to!(at(guard_site.x, guard_site.y + 1, guard_site.floor));
     super::questpc7_ferumbras_fixtures::step(
         owner,
@@ -524,6 +669,15 @@ async fn exercise(
     )
     .await?;
     verify!(5, 119 => 0, 3135 => 1);
+    move_to!(approach);
+    super::questpc7_ferumbras_fixtures::step(
+        owner,
+        a,
+        oteryn_protocol_oteryn::world_spatial::StepDirection::East,
+    )
+    .await?;
+    position(owner, a, CRYSTAL_EXIT).await?;
+    verify!(5,119=>0,16167=>0);
     let command = a.continuity.next_command_id;
     move_to!(START);
     super::grizzly_npc_fixtures::wire::talk_refused(
@@ -641,13 +795,19 @@ async fn exercise(
             true,
         )
         .await?;
-        say!(bozo, outfit, "yes");
-        assert_eq!(quantity(h, cloth).await?, 0);
         verify!(12);
     }
     stock!(5914, 1);
-    let terminal = a.continuity.next_command_id + 2;
-    say!(bozo, outfit, "yes");
+    let first = a.continuity.next_command_id;
+    let terminal = first + 5;
+    super::grizzly_npc_fixtures::wire::talk_with_final_reply(
+        owner, a, bozo,
+        &[(first,"hi"),(first+1,outfit),(first+2,"yes"),(first+3,"yes"),(first+4,"yes"),(terminal,"yes")],
+        "That's it. Here is your jester outfit. It's admittedly a bit basic but maybe you'll earn some nice accessories soon. At least you are more fittingly dressed for your next missions now.",
+    ).await?;
+    for cloth in [5911, 5912, 5910] {
+        assert_eq!(quantity(h, cloth).await?, 0);
+    }
     verify!(13, 5914 => 0);
     // Replay the outfit confirmation on a new connection under the same command ingress.
     super::grizzly_npc_fixtures::wire::talk(owner, a, bozo, &[(terminal, "yes")]).await?;
@@ -741,8 +901,7 @@ async fn exercise(
     verify!(21,124=>1);
     mission!(22, "yes");
     verify!(22,124=>0);
-    // The selected-tool registry has no knife-on-jungle-dweller-bush route.
-    // No quest leaves are supplied by the fixture.
+    // An empty hand and ordinary leaves must both be refused.
     let cmd = a.continuity.next_command_id;
     super::grizzly_npc_fixtures::wire::talk_refused(
         owner,
@@ -752,7 +911,187 @@ async fn exercise(
     )
     .await?;
     verify!(22,3129=>0,120=>0,141=>0,895=>0);
-    journal(owner, a).await?;
+    journal(owner, a, false).await?;
+    stock!(3129, 1);
+    let cmd = a.continuity.next_command_id;
+    super::grizzly_npc_fixtures::wire::talk_refused(
+        owner,
+        a,
+        bozo,
+        &[(cmd, "hi"), (cmd + 1, "mission"), (cmd + 2, "yes")],
+    )
+    .await?;
+    verify!(22,3129=>1,120=>0,141=>0);
+    move_to!(at(BUSH.x - 1, BUSH.y, BUSH.floor));
+    use_selected(owner, a, 3469, Some((BUSH, 1)), UseDisposition::Committed).await?;
+    verify!(22,3469=>2,120=>1,3129=>1);
+    use_selected(owner, a, 3469, Some((BUSH, 1)), UseDisposition::Rejected).await?;
+    verify!(22,3469=>2,120=>1,3129=>1);
+    mission!(23, "yes");
+    verify!(23,120=>0,3129=>1);
+    mission!(24);
+    verify!(24,141=>1);
+    say!(theodore, "cigar", "yes");
+    verify!(24,141=>0);
+    let report = a.continuity.next_command_id + 2;
+    mission!(25, "yes");
+    verify!(25,895=>1);
+    super::grizzly_npc_fixtures::wire::talk(owner, a, bozo, &[(report, "yes")]).await?;
+    verify!(25,895=>1);
+    let level:i64 = sqlx::query_scalar("SELECT level::bigint FROM game_character_progression_state WHERE character_id=encode($1,'hex')::uuid").bind(id(41).as_slice()).fetch_one(&h.pool).await?;
+    assert!(level >= 40, "mission nine level");
+    mission!(26);
+    verify!(26,135=>1);
+    let stalker = "oteryn:creature.stalker";
+    move_to!(SLIME);
+    super::questpc7_goblin_fixtures::stalker_death(owner, a, stalker, SLIME, 730).await?;
+    let blood = corpse(h, stalker).await?;
+    selected_pair(h, owner, a, 135, blood, 731).await?;
+    verify!(26,125=>1,135=>0);
+    mission!(27, "yes");
+    verify!(27,125=>0,135=>1);
+    move_to!(SLIME);
+    let flask = instance(h, 135).await?;
+    pair_use(owner, a, flask, blood, 732, UseDisposition::Rejected).await?;
+    verify!(27,135=>1,126=>0);
+    let scout = "oteryn:creature.quara_constrictor_scout";
+    super::questpc7_goblin_fixtures::stalker_death(owner, a, scout, SLIME, 733).await?;
+    let body = corpse(h, scout).await?;
+    pair_use(owner, a, flask, body, 734, UseDisposition::Committed).await?;
+    verify!(27,135=>0,126=>1);
+    pair_use(owner, a, flask, body, 734, UseDisposition::Committed).await?;
+    verify!(27,135=>0,126=>1);
+    mission!(28, "yes");
+    verify!(28,126=>0);
+    mission!(29);
+    verify!(29,127=>1);
+    let cmd = a.continuity.next_command_id;
+    super::grizzly_npc_fixtures::wire::talk(
+        owner,
+        a,
+        sam,
+        &[
+            (cmd, "hi"),
+            (cmd + 1, "2000 steel shields"),
+            (cmd + 2, "yes"),
+            (cmd + 3, "yes"),
+        ],
+    )
+    .await?;
+    verify!(29,129=>1);
+    selected_pair(h, owner, a, 127, instance(h, 129).await?, 735).await?;
+    verify!(29,127=>0,129=>0,128=>1);
+    say!(sam, "contract", "yes");
+    verify!(29,128=>0);
+    mission!(30, "yes");
+    mission!(31, "yes");
+    verify!(31,130=>10);
+    // The Orc King's first greeting summons his guards and ends the conversation.
+    let throne = at(KING.x + 1, KING.y, KING.floor);
+    move_to!(throne);
+    let first_visit = a.continuity.next_command_id;
+    super::grizzly_npc_fixtures::wire::talk(owner, a, recipients[6], &[(first_visit, "hi")])
+        .await?;
+    verify!(31,130=>10);
+    for (remaining, recipient) in (0..10).rev().zip(recipients) {
+        move_to!(if recipient == recipients[6] {
+            throne
+        } else {
+            START
+        });
+        let before = owner
+            .runtime
+            .lock()
+            .await
+            .current_live_creature_census()
+            .map_err(debug)?
+            .len();
+        let delivered = a.continuity.next_command_id + 2;
+        say!(recipient, "cookie", "yes");
+        verify!(31,130=>remaining);
+        if recipient == recipients[6] || recipient == recipients[8] {
+            super::grizzly_npc_fixtures::wire::talk(owner, a, recipient, &[(delivered, "yes")])
+                .await?;
+            verify!(31,130=>remaining);
+            if recipient == recipients[6] {
+                assert_eq!(
+                    owner
+                        .runtime
+                        .lock()
+                        .await
+                        .current_live_creature_census()
+                        .map_err(debug)?
+                        .len(),
+                    before + 7
+                );
+            } else {
+                check_damage!(Fire, 600);
+            }
+        }
+    }
+    mission!(32, "yes");
+    mission!(33);
+    stock!(5909, 5);
+    mission!(34, "yes");
+    verify!(34,5909=>0,142=>1);
+    apply!("age-cloth", 142, 1);
+    verify!(34,142=>0,143=>1);
+    mission!(35, "yes");
+    verify!(35,143=>0,144=>1,894=>0);
+    let cmd = a.continuity.next_command_id;
+    super::grizzly_npc_fixtures::wire::talk_refused(
+        owner,
+        a,
+        bozo,
+        &[(cmd, "hi"), (cmd + 1, "mission"), (cmd + 2, "yes")],
+    )
+    .await?;
+    verify!(35,144=>1,894=>0);
+    use_selected(owner, a, 144, None, UseDisposition::Committed).await?;
+    {
+        let runtime = owner.runtime.lock().await;
+        let states = owner.states.spell_states.lock().await;
+        let state = states
+            .get(&runtime, a.runtime_actor.ok_or("actor")?, a.game_session_id)
+            .ok_or("player state")?;
+        let now = owner.owner_now().get();
+        let conditions = state.owned_conditions();
+        assert_eq!(conditions.outfit_at(now), Some(65));
+        assert_eq!(conditions.outfit_at(now + 10_000_000), None);
+    }
+    let cmd = a.continuity.next_command_id;
+    super::grizzly_npc_fixtures::wire::talk_with_final_reply(
+        owner,
+        a,
+        kazzan,
+        &[(cmd, "hi")],
+        "WAAAAAHHH!!!",
+    )
+    .await?;
+    let confirm = a.continuity.next_command_id + 2;
+    mission!(36, "yes");
+    verify!(36,894=>1,895=>1);
+    super::grizzly_npc_fixtures::wire::talk(owner, a, bozo, &[(confirm, "yes")]).await?;
+    verify!(36,894=>1,895=>1);
+    let addons: Vec<String>=sqlx::query_scalar("SELECT unlock_key FROM game_account_appearance_unlock_receipts WHERE unlock_key LIKE 'oteryn:outfit.jester/quest-grant/%' ORDER BY unlock_key").fetch_all(&h.pool).await?;
+    assert_eq!(
+        addons,
+        [
+            "oteryn:outfit.jester/quest-grant/0",
+            "oteryn:outfit.jester/quest-grant/1",
+            "oteryn:outfit.jester/quest-grant/2"
+        ]
+    );
+    for key in ["allow_cookies", "fool_at_heart", "perfect_fool"] {
+        let earned: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM game_account_achievements WHERE achievement_key=$1",
+        )
+        .bind(format!("oteryn:achievement/{key}"))
+        .fetch_one(&h.pool)
+        .await?;
+        assert_eq!(earned, 1, "{key} after replay");
+    }
+    journal(owner, a, true).await?;
 
     Ok(())
 }
@@ -872,6 +1211,22 @@ async fn selected_pair(
     command: u64,
 ) -> TestResult {
     let tool = instance(h, source).await?;
+    pair_use(owner, a, tool, target, command, UseDisposition::Committed).await
+}
+
+async fn corpse(h: &Harness, race: &str) -> TestResult<[u8; 16]> {
+    let bytes:Vec<u8>=sqlx::query_scalar("SELECT uuid_send(item_instance_id) FROM game_corpse_source_races JOIN game_item_ground_locations USING(item_instance_id) WHERE race_key=$1 LIMIT 1").bind(race).fetch_one(&h.pool).await?;
+    bytes.try_into().map_err(|_| "corpse identity".into())
+}
+
+async fn pair_use(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    a: &AdmittedSession,
+    tool: [u8; 16],
+    target: [u8; 16],
+    command: u64,
+    expected: UseDisposition,
+) -> TestResult {
     let outcome = owner
         .use_quest_tool(
             a.runtime_actor.ok_or("actor")?,
@@ -891,7 +1246,7 @@ async fn selected_pair(
         .await
         .map_err(|()| "tool USE")?
         .ok_or("tool dispatch")?;
-    assert_eq!(outcome.disposition, UseDisposition::Committed);
+    assert_eq!(outcome.disposition, expected, "pair use {command}");
     Ok(())
 }
 
@@ -1003,6 +1358,7 @@ async fn move_knife(
 async fn journal(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     a: &mut AdmittedSession,
+    completed: bool,
 ) -> TestResult {
     use oteryn_protocol_oteryn::quest_log::{
         COMMAND_TYPE_QUEST_LOG_QUERY, QuestLogQuery, QuestLogView, STATE_DOMAIN_QUEST_LOG,
@@ -1034,8 +1390,14 @@ async fn journal(
     .map_err(debug)?;
     let mut framed = u32::try_from(packet.len())?.to_be_bytes().to_vec();
     framed.extend(packet);
-    let (_, output) =
-        super::weather_wire_fixtures::fixture_access::serve_input(owner, *a, &framed).await?;
+    let (end, output) =
+        super::weather_wire_fixtures::fixture_access::serve_input_session(owner, *a, &framed)
+            .await?;
+    let crate::gameplay_transport::connection::ConnectionEnd::AdmittedThenDisconnected(next) = end
+    else {
+        return Err("journal connection".into());
+    };
+    *a = next;
     let mut reader = output.as_slice();
     while !reader.is_empty() {
         let frame = crate::gameplay_transport::tcp_tls::read_frame(&mut reader).await?;
@@ -1047,7 +1409,11 @@ async fn journal(
                     decode_quest_log(delta.payload).map_err(debug)?.view
             {
                 assert_eq!(line.quest_index, index);
-                assert!(!line.completed, "mission eight still needs the leaves");
+                if completed {
+                    assert!(line.completed, "Bozo awarded the hat");
+                } else {
+                    assert!(!line.completed, "mission eight still needs the leaves");
+                }
                 assert!(
                     line.missions.iter().filter(|mission| mission.done).count() >= 7,
                     "the journal must record the first seven missions"

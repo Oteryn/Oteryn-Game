@@ -58,6 +58,7 @@ async fn actor_condition_fixture(
         .get_mut(&runtime, actor, admitted.game_session_id)
         .ok_or("current condition owner")?;
     let condition_type = match kind {
+        ActorConditionRequirement::Outfit(_) => return Err("use a costume through USE".into()),
         ActorConditionRequirement::Fire => ConditionType::DamageOverTime(DotElement::Fire),
         ActorConditionRequirement::Poison => ConditionType::DamageOverTime(DotElement::Poison),
         ActorConditionRequirement::Drunk => ConditionType::Status(StatusKind::Drunk),
@@ -67,6 +68,7 @@ async fn actor_condition_fixture(
         return Ok(());
     }
     let definition = match kind {
+        ActorConditionRequirement::Outfit(_) => return Err("use a costume through USE".into()),
         ActorConditionRequirement::Drunk => ConditionDefinition::new(
             "qengine2.fixture.drunk",
             1,

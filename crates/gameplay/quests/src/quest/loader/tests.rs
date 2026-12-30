@@ -439,8 +439,8 @@ fn quest_parity_explorer_society_loads_ordered_enrollment_and_powder_report() ->
         ("uzgod/pickaxe", 3, 3, 4),
         ("angus/pickaxe-report", 1, 4, 5),
         ("mortimer/pickaxe-report", 1, 4, 5),
-        ("angus/orc-powder-report", 33, 33, 35),
-        ("mortimer/orc-powder-report", 33, 33, 35),
+        ("angus/orc-powder-report", 26, 35, 35),
+        ("mortimer/orc-powder-report", 26, 35, 35),
     ] {
         let key = format!("oteryn:quest-reward/explorer-society/{name}");
         let row = callbacks
@@ -488,16 +488,18 @@ fn quest_parity_explorer_society_loads_ordered_enrollment_and_powder_report() ->
         );
         assert!(catalogue.transition(&key).is_some(), "{name}");
     }
-    let final_report = "oteryn:quest-reward/explorer-society/lurik/ice-music-report";
+    let music_report = "oteryn:quest-reward/explorer-society/lurik/ice-music-report";
     let row = callbacks
         .iter()
-        .find(|row| row.key == final_report)
+        .find(|row| row.key == music_report)
         .ok_or("missing final Explorer Society report")?;
     assert_eq!(row.take.len(), 1);
     assert_eq!(
         (row.take[0].item.as_str(), row.take[0].count),
         ("oteryn:item.tibia.i7315", 1)
     );
+    assert!(!row.completes);
+    let final_report = "oteryn:quest-reward/explorer-society/angus/astral-report";
     assert!(
         catalogue
             .transition(final_report)
@@ -1103,7 +1105,7 @@ fn owner_scope_excludes_dawnport_from_runtime_state_and_callbacks() -> Result<()
         "confiscate-pies-33191",
         "confiscate-pies-33192",
         "cut-flower",
-        "scare-kazzan",
+        "cut-leaves",
         "seat-cushion",
         "shave-emperor",
         "swap-crates",

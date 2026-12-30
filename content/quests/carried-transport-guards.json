@@ -1,0 +1,37 @@
+[
+  {
+    "item": "oteryn:item.tibia.i119",
+    "services": [
+      "oteryn:service.travel.pino"
+    ],
+    "temple_scroll": true,
+    "parcel": true,
+    "portals": [
+      "oteryn:quest-callback/bigfoot-burden/gnomebase-04",
+      "oteryn:quest-callback/bigfoot-burden/gnomebase-05",
+      "oteryn:quest-callback/bigfoot-burden/gnomebase-06",
+      "oteryn:quest-callback/bigfoot-burden/gnomebase-07",
+      "oteryn:quest-callback/bigfoot-burden/gnomebase-08",
+      "oteryn:quest-callback/bigfoot-burden/gnomebase-09",
+      "oteryn:quest-callback/bigfoot-burden/gnomebase-15",
+      "oteryn:quest-callback/bigfoot-burden/gnomebase-16",
+      "oteryn:quest-callback/bigfoot-burden/gnomebase-17",
+      "oteryn:quest-callback/bigfoot-burden/gnomebase-20",
+      "oteryn:quest-callback/bigfoot-burden/gnomebase-21",
+      "oteryn:quest-callback/bigfoot-burden/gnomebase-22",
+      "oteryn:quest-callback/bigfoot-burden/gnomebase-23",
+      "oteryn:quest-callback/bigfoot-burden/gnomebase-24",
+      "oteryn:quest-callback/bigfoot-burden/gnomebase-25",
+      "oteryn:quest-callback/bigfoot-burden/gnomebase-26",
+      "oteryn:quest-callback/bigfoot-burden/gnomebase-27",
+      "oteryn:quest-callback/bigfoot-burden/gnomebase-28",
+      "oteryn:quest-callback/bigfoot-burden/gnomebase-29",
+      "oteryn:quest-callback/bigfoot-burden/gnomebase-30",
+      "oteryn:quest-callback/bigfoot-burden/gnomebase-31",
+      "oteryn:quest-callback/bigfoot-burden/gnomebase-32"
+    ],
+    "sources": [
+      "https://tibia.fandom.com/wiki/What_a_Foolish_Quest/Spoiler#Mission_3_-_A_Piece_of_Cake"
+    ]
+  }
+]

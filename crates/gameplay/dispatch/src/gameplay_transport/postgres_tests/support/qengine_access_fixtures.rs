@@ -745,6 +745,7 @@ async fn wardrobe(
         corpse_target: None,
         creature_target: None,
         fresh_corpse: false,
+        fresh_corpse_alternates: Vec::new(),
         capture_creature: false,
         driven_out: None,
         self_target: None,

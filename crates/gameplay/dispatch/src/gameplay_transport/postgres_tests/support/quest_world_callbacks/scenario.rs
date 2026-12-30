@@ -1596,7 +1596,7 @@ fn scenario_case(
     run(async |admin| {
         let h = if lions_fountain
             || custom.is_some() || blood_brothers
-            || (foolish_basket && variant == "bozo")
+            || foolish_basket
             || twenty_miles
             || lantern_standard
             || shared_rewards

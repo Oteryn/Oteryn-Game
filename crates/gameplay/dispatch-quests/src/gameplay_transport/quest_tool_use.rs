@@ -1070,6 +1070,14 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         }
         drop(revision);
         if matches!(result, QuestTransitionOutcome::Committed(_)) {
+            if callback.magic_effects.iter().any(|cue| cue.damage.is_some()) {
+                let (runtime, mut states) =
+                    oteryn_gameplay_dispatch_core::gameplay_transport::lock_runtime_and_spell_states(
+                        &self.runtime, &self.states.spell_states,
+                    ).await;
+                states.apply_quest_damage(&runtime, actor, command.game_session_id, command.command_id,
+                    &callback.magic_effects, self.owner_now().get());
+            }
             self.say_use_lines(command, &callback.reply);
             self.show_use_cues(actor, &callback.magic_effects).await;
         }

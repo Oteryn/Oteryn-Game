@@ -126,7 +126,7 @@ def tool(root, slug, source, changed, stage, location, operand, *, output=None, 
     return callback
 
 
-def gather(root, name, stage, location, output, required_tool, *, sources=(BOZO,)):
+def gather(root, name, stage, location, output, required_tool, *, sources=(BOZO,), reusable=True):
     return dict(
         key="oteryn:quest-callback/foolish-" + name, quest=QUEST, trigger="use",
         selector=dict(native=native_cell(root, *location)), requires_world_admission=True,
@@ -134,7 +134,7 @@ def gather(root, name, stage, location, output, required_tool, *, sources=(BOZO,
         storage=[state("questline", stage, stage), state(name.replace("-", "_"), 0, 1)],
         track_initials={TRACK + name.replace("-", "_"): 0},
         item_on_target=dict(item=item(required_tool)["item"], count=1, selected_instance=True,
-                            reusable=True),
+                            reusable=reusable),
         effects={"item_reward": dict(item(output), contents=[])},
         return_on_failure=False, sources=list(sources),
     )
@@ -170,7 +170,11 @@ def world_callbacks(root):
     return [
         basket(root),
         *(confiscate_pies(root, x) for x in (33190, 33191, 33192)),
-        gather(root, "cut-flower", 1, (32344, 32359, 7, 3656), 102, 3469),
+        gather(root, "cut-leaves", 22, (32666, 32725, 7, 3744), 120, 3469,
+               sources=(ACTIONS, SPOILER)),
+        gather(root, "cut-flower", 1, (32349, 32361, 7, 3656), 102, 3469, reusable=False,
+               sources=(BOZO, f"crystal:{PIN}:data-global/scripts/lib/register_actions.lua:1148-1156",
+                        "https://tibia.fandom.com/wiki/What_a_Foolish_Quest/Spoiler#Mission_1")),
         gather(root, "collect-sulphur", 21, (32250, 32474, 10, 390), 124, 3468,
                sources=(ACTIONS, SPOILER)),
         shave,
@@ -178,8 +182,6 @@ def world_callbacks(root):
              [state("crate_swapped", 0, 1)], 8, (32397, 32216, 7, 116), 117, output=118),
         tool(root, "age-cloth", prefix + "action_worn_cloth.lua:1-23:sha256:336e1566e64bc091750b71027191002db28a6365ef1eafee53e52a55f93fc0ac",
              [state("old_worn_cloth", 0, 1)], 34, (33210, 32455, 1, 3515), 142, output=143),
-        tool(root, "scare-kazzan", "crystal:" + PIN + ":data-global/npc/kazzan.lua:62-68:sha256:213b0e1dde4863ba6f14b538dd61bd02d6657871e6599d86d3c5aab73f68ddde",
-             [state("scared_kazzan", 0, 1)], 35, (33230, 32389, 6, 2355), 144, reusable=True),
         tool(root, "seat-cushion", prefix + "action_cushion.lua:1-22:sha256:2bffac5cd63aa06f9250fc1208ad6e0ac0b1d70139afb3a6a90894e6df4b3710",
              [state("whoopee_cushion", 0, 1)], 17, (32312, 31754, 7, 5916), 121),
         *[
@@ -203,7 +205,7 @@ def npc_callbacks():
             keywords=[words], topic=topic, next_topic=next_topic, storage=storage,
             requires=list(requires), requires_premium=True, take=list(take), give=give,
             present=list(present), outfit=None if addon is None else dict(outfit=OUTFIT, addons=addon),
-            completes=completes, achievement=None, reply=[text],
+            completes=completes, achievement=None, reply=text if isinstance(text, list) else [text],
             sources=[source], **effects,
         ))
 
@@ -217,10 +219,21 @@ def npc_callbacks():
         kw["requires"] = [requirement for requirement in requires if requirement["track"] not in written]
         add(name, "yes", changes, text, topic=topic, **kw)
 
-    offer("join", "join", 0, "Would you like to join the fools' guild?",
-          "Cut a flower with a kitchen knife at the Whiteflower Temple.", [
-              state("questline", 0, 1), state("mission1", 0, 1),
-          ], topic=100)
+    source = SPOILER
+    add("join-offer", "join", [state("questline", 0, 0)], "Do you wish to become a jester and join the fools guild?",
+        next_topic=100, source=source)
+    add("join-confirm", "yes", [state("questline", 0, 0)], [
+            "So you want to make a total fool of yourself? Fine with me, but note that becoming a real fool means more than being just an ordinary fool ...",
+            "You will have to master a whole series of challenging, lengthy and, above all, totally foolish quests ...",
+            "Are you sure you want to waste a part of your limited lifetime on a quest that makes a fool of yourself and which might award you with the prestigious title of a grand fool in a far away future?",
+        ], topic=100, next_topic=99, source=source)
+    add("join", "yes", [state("questline", 0, 1), state("mission1", 0, 1)], [
+            "What a foolish decision! You are indeed a worthy candidate! But let's talk about business ...",
+            "Being a jester is not just about telling jokes. A good jester heavily relies on requisites ...",
+            "Getting some requisites will be your first job. First of all we need a good supply of water squirt flowers ...",
+            "I'm making them on my own in my spare time but I need the right material. South of Thais, next to the Whiteflower Temple, you will find the ideal flowers ...",
+            "Take a kitchen knife, cut the thickest and healthiest flower and bring it here. Then talk to me about your mission.",
+        ], topic=99, source=source)
 
     # Crystal's Questline values are retained so saved source stages can resume.
     stages = [
@@ -244,7 +257,7 @@ def npc_callbacks():
         (19, 20, "mission7", 1, 2, "Did you frighten Carina with the toy mouse?", [], None, None, "scared_carina"),
         (20, 21, "mission8", 0, 1, "Use a spoon at an inactive lava hole in the tunnel to Fibula and bring me the sulphur.", [], None, None, None),
         (21, 22, "mission8", 1, 2, "Have you collected the sulphur?", [item(124)], None, None, None),
-        (22, 23, "mission8", 2, 3, "Have you brought the leaves for my cigar?", [item(3129)], None, None, None),
+        (22, 23, "mission8", 2, 3, "Do you have the leaves with you?", [item(120)], None, None, None),
         (23, 24, "mission8", 3, 4, "Offer this cigar to Theodore Loveless.", [], item(141), None, None),
         (24, 25, "mission8", 4, 5, "Did Theodore accept the cigar?", [], item(895), None, "cigar"),
         (25, 26, "mission9", 0, 1, "Collect warm blood from a freshly slain stalker.", [], item(135), None, None),
@@ -302,7 +315,9 @@ def npc_callbacks():
             if before == 14:
                 reply = "Now bring me one spider silk to sew the cushion."
             if before == 21:
-                reply = "Now bring me some leaves from Tiquanda."
+                reply = "Now travel to Tiquanda and use a kitchen knife to cut some leaves of the jungle dweller bush for me. Bring them with you when you report about your mission."
+            if before == 22:
+                reply = "So far so good. I will prepare some nasty surprise for your next mission. Talk to me about it whenever you feel ready."
             if before == 24:
                 reply = "Here is your jester staff and first addon. Ask me about your next mission."
             if before == 26:
@@ -312,7 +327,7 @@ def npc_callbacks():
             if before == 33:
                 reply = "Use this bale on the altar at the top of the Plague Spike and bring it back."
             if before == 34:
-                reply = "Use this mummy disguise by Kazzan's seat, then report back."
+                reply = "Use the mummy disguise near Kazzan and greet him within ten seconds. Then report back to me."
             if before == 35:
                 reply = "You have finished the guild's final test. Here is your second jester addon."
             offer(name, "mission", before, prompt, reply, changes, topic=100 + before, **options)
@@ -324,14 +339,25 @@ def npc_callbacks():
         "You lost his beard? At least the emperor will be surprised! Ask me about the jester outfit.",
         topic=111, requires=[guard("shave_emperor", 1)],
         inventory=[dict(item=item(113)["item"], minimum=0, maximum=0)])
+    add("scare-kazzan", "hi", [state("questline", 35, 35), state("scared_kazzan", 0, 1)],
+        "WAAAAAHHH!!!", npc="kazzan", requires_actor_conditions=[dict(outfit=65)],
+        source=f"crystal:{PIN}:data-global/npc/kazzan.lua:59-68")
     add("lost-disguise", "no", [state("questline", 35, 35), state("lost_disguise", 0, 1)],
         "Here is a replacement disguise. Try again, fool!", topic=135,
         requires=[guard("scared_kazzan", 0)], give=dict(item(144), contents=[]),
         inventory=[dict(item=item(144)["item"], minimum=0, maximum=0)])
+    outfit_lines = [
+        "First we will need one piece of red cloth. Do you have it with you?",
+        "Ok, now we need one piece of blue cloth. Do you have one with you by chance?",
+        "Ok, now we need one piece of green cloth. Do you have one with you by chance?",
+        "At last we need one piece of yellow cloth. Do you have one with you by chance?",
+        "That's it. Here is your jester outfit. It's admittedly a bit basic but maybe you'll earn some nice accessories soon. At least you are more fittingly dressed for your next missions now.",
+    ]
     for idx, (cloth, colour) in enumerate(zip((5911, 5912, 5910, 5914), ("red", "blue", "green", "yellow"))):
-        offer(f"outfit-{colour}", "jester outfit", 12, f"Have you brought the {colour} cloth?",
-              "Your jester outfit is ready." if idx == 3 else "Ask me about the next piece of cloth.",
+        offer(f"outfit-{colour}", "jester outfit", 12, outfit_lines[idx],
+              outfit_lines[idx + 1],
               [state("questline", 12, 13 if idx == 3 else 12), state("jester_outfit", idx, idx + 1)],
+              source=SPOILER, next_topic=201 + idx if idx < 3 else 0,
               topic=200 + idx, take=[item(cloth)], addon=0 if idx == 3 else None,
               requires=[guard("jester_outfit", idx)])
 
@@ -422,7 +448,24 @@ def npc_callbacks():
             reply, carried_item=item(135)["item"], creature_target="oteryn:creature." + species,
             fresh_corpse=True, per_occurrence_mint=True,
             take=[item(135)], give=dict(item(filled), contents=[]))
+        if species == "quara_constrictor":
+            rows[-1]["fresh_corpse_alternates"] = ["oteryn:creature.quara_constrictor_scout"]
+            rows[-1]["sources"].append(SPOILER)
     for row in rows:
+        if row["key"].endswith("sample-slime"):
+            row["reply"] = ["This mission stinks ... and now you do as well!"]
+            row["sources"].extend([SPOILER, "https://tibia.fandom.com/wiki/Poison_Gas"])
+            row["magic_effects"] = [dict(effect="CONST_ME_POISONAREA", damage=dict(
+                key="quest.poison_gas", element="Poison", delayed=False,
+                segments=[dict(count=n, amount=amount, interval_ms=5000)
+                          for n, amount in [(5, 5), (5, 4), (7, 3), (10, 2), (19, 1)]]))]
+        if row["key"].endswith("cookie-wyda"):
+            row["sources"].append(f"crystal:{PIN}:data-global/npc/wyda.lua:52-54")
+            row["magic_effects"] = [dict(effect="", damage=dict(
+                key="quest.soulfire", element="Fire", delayed=True,
+                segments=[dict(count=60, amount=10, interval_ms=2000)]))]
+        if row["key"].endswith("cookie-the_orc_king"):
+            row["greeting_encounter"] = ["oteryn:creature.orc_warlord"] * 2 + ["oteryn:creature.slime"] * 5
         if item(126)["item"] in [entry["item"] for entry in [*row["take"], row["give"] or {"item": None}]]:
             row["sources"] = [*row["sources"], FLASK]
         if row["key"].endswith("stage-25"):
@@ -446,6 +489,12 @@ def main():
         "world-callbacks/what-a-foolish-quest.json": {"schema": 1, "callbacks": sorted(world_callbacks(ROOT), key=lambda row: row["key"])},
         "npc-callbacks/what-a-foolish-quest.json": {
             "schema": 1, "callbacks": sorted(npc_callbacks(), key=lambda row: row["key"]),
+            "item_disguises": [dict(
+                key="quest.mummy", item=item(144)["item"], track=TRACK+"questline", required=35,
+                sources=[f"crystal:{PIN}:data-global/scripts/quests/what_a_foolish_quest/action_disguise.lua:1-13"],
+                use_text="You are now disguised as a mummy for 10 seconds. Hurry up and scare the caliph!",
+                speech_type=36, use_effect=0, restore_text="", appearance=65, costume_duration_ms=10000,
+            )],
             "tracks": [
                 dict(key=TRACK+track, quest=QUEST, initial=0, min=0, max=maximum,
                      writable=True, sources=[BOZO])

@@ -427,6 +427,7 @@ pub fn disguises() -> Vec<super::item_disguises::Rule> {
             sources: document.sources.clone(),
             item: format!("oteryn:item.tibia.i{}", document.item),
             appearance: form.appearance,
+            costume_duration_ms: None,
             track: form.stage.clone(),
             required: 0,
             requires: vec![super::reward_callbacks::TrackRequirement {

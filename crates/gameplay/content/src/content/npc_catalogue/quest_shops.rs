@@ -12,6 +12,8 @@ use std::sync::OnceLock;
 mod native_fields;
 
 const SOURCE: &str = include_str!("../../../../../../content/quests/shared-quest-shops.json");
+const MIXED_STOCK: &str =
+    include_str!("../../../../../../content/quests/mixed-quest-shops.json");
 const FARMINE: &str = include_str!("../../../../../../content/npcs/farmine-quest-shops.json");
 
 oteryn_gameplay_domain::content_profile!(include_str!("../../../../../../content/npcs/quest-shop-requirements.json"),
@@ -187,6 +189,8 @@ fn parse(source: &str) -> Result<Vec<Shop>, &'static str> {
         }
         // In a shop with conditional prices an offer for everybody is meant as one.
         let tiered = shop.offers.iter().any(|offer| !offer.prices.is_empty());
+        let permits_ordinary = tiered || source == MIXED_STOCK
+            || shop.npc == SHOP_EXCEPTIONS.as_ref().map_err(|_| "quest shop data")?.unconditional;
         for offer in &shop.offers {
             if offer.item.family != ProjectV2Family::Item
                 || !offer.item.key.starts_with("oteryn:item.")
@@ -195,9 +199,7 @@ fn parse(source: &str) -> Result<Vec<Shop>, &'static str> {
                 || !valid_price(offer.unit_price)
                 || !valid_prices(offer)
                 || !items.insert((&offer.item, offer.direction))
-                // Gnomux's Lua shop names unbound storage globals. Its replacement tools
-                // use the ordinary shop prices at every stage of a mission.
-                || (offer.requirements.is_empty() && !tiered && shop.npc != SHOP_EXCEPTIONS.as_ref().map_err(|_|"quest shop data")?.unconditional)
+                || (offer.requirements.is_empty() && !permits_ordinary)
             {
                 return Err("quest shop offer");
             }
@@ -215,6 +217,7 @@ pub fn shops() -> Result<&'static [Shop], &'static str> {
         .get_or_init(|| {
             let mut shops = parse(SOURCE)?;
             shops.extend(parse(FARMINE)?);
+            shops.extend(parse(MIXED_STOCK)?);
             Ok(shops)
         })
         .as_ref()
@@ -294,7 +297,8 @@ pub fn book_digest(previous: &str) -> String {
         .chain_update(b"oteryn:quest-shops:v1\0")
         .chain_update(previous.as_bytes())
         .chain_update(SOURCE.as_bytes())
-        .chain_update(FARMINE.as_bytes());
+        .chain_update(FARMINE.as_bytes())
+        .chain_update(MIXED_STOCK.as_bytes());
     for (npc, quest, track) in ORDINARY_REQUIREMENTS {
         for value in [npc, quest, track] {
             hash.update(value.as_bytes());

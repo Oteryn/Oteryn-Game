@@ -2,6 +2,8 @@
 //! mailbox post into the recipient's Inbox once, through the production item-move owner and
 //! the command 124 composition. Depot search (E08) then retrieves them from the Inbox.
 use super::*;
+#[path = "pie_parcel.rs"]
+mod pie_parcel;
 use crate::gameplay_transport::item_move::{LoopMove, LoopMoveRefusal, LoopMoveResult, LoopTarget};
 use oteryn_protocol_oteryn::item_view::WorldTilePosition;
 use oteryn_protocol_oteryn::mail::{MailIntent, MailOutcome, encode_intent};
@@ -469,6 +471,9 @@ pub(super) async fn exercise(
     }
     // The mail owner admits one post per sender each second.
     tokio::time::sleep(std::time::Duration::from_millis(1100)).await;
+    if mode == Mode::Mail {
+        pie_parcel::refuse(owner, admitted, pool, parcel, move_to(parcel, 8)).await?;
+    }
     let (parcel_command, wire_post) = if mode == Mode::MailPostCapacity {
         let (command_id, post) = post_parcel_and_observe_capacity(owner, admitted).await?;
         (command_id, Some(post))
