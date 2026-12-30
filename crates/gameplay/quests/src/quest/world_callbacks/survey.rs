@@ -277,6 +277,45 @@ mod tests {
     }
 
     #[test]
+    fn survey_report_returns_only_available_items_once() -> Result<(), String> {
+        use std::collections::BTreeMap;
+        let reports = crate::quest::reward_callbacks::load()?
+            .into_iter()
+            .filter(|row| {
+                row.key
+                    .starts_with("oteryn:quest-reward/dark-trails-doubleday-probe-report")
+            })
+            .collect::<Vec<_>>();
+        for detector in 0..=2 {
+            for printout in 0..=2 {
+                let bag = BTreeMap::from([
+                    ("oteryn:item.tibia.i21192".to_owned(), detector),
+                    ("oteryn:item.tibia.i21301".to_owned(), printout),
+                ]);
+                let mut eligible = reports
+                    .iter()
+                    .filter(|row| row.inventory.iter().all(|guard| guard.holds(&bag)));
+                let report = eligible.next().ok_or("lost equipment blocked a report")?;
+                assert!(eligible.next().is_none());
+                assert_eq!(
+                    report.take.len(),
+                    bag.values().filter(|&&count| count > 0).count()
+                );
+                for item in &report.take {
+                    assert!(bag[&item.item] > 0);
+                    assert_eq!(item.count, 1);
+                }
+                let required = &report.participants[0].storage[0];
+                assert_eq!(
+                    (required.minimum, required.maximum, required.set),
+                    (2, 2, 3)
+                );
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
     fn survey_uses_same_floor_and_inclusive_chebyshev_radius() -> Result<(), String> {
         let callbacks = super::super::load()?;
         let detector = callbacks
