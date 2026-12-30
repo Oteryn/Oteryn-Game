@@ -9133,8 +9133,8 @@
       "reversible": false,
       "passages": [],
       "teleport": {
-        "x": 33456,
-        "y": 31437,
+        "x": 33455,
+        "y": 31413,
         "floor": -13
       },
       "storage": [
@@ -11651,8 +11651,8 @@
       "reversible": false,
       "passages": [],
       "teleport": {
-        "x": 33456,
-        "y": 31437,
+        "x": 33455,
+        "y": 31413,
         "floor": -13
       },
       "storage": [

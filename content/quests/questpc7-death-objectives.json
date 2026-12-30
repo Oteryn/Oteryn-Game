@@ -443,21 +443,13 @@
       "required": 1,
       "minimum": {
         "x": 33448,
-        "y": 31426,
+        "y": 31428,
         "floor": -13
       },
       "maximum": {
         "x": 33464,
-        "y": 31442,
+        "y": 31446,
         "floor": -13
-      },
-      "guardian": {
-        "position": {
-          "x": 33456,
-          "y": 31434,
-          "floor": -13
-        },
-        "respawn_ms": 60000
       },
       "sources": [
         "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
