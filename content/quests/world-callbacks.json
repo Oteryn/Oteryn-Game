@@ -15644,6 +15644,48 @@
       ]
     },
     {
+      "key": "oteryn:quest-callback/rotten-blood-entrance",
+      "quest": "oteryn:quest/rotten-blood",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32953,
+          "y": 32398,
+          "floor": -9
+        },
+        "unique": null,
+        "action": null,
+        "appearance": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 34070,
+        "y": 31975,
+        "floor": -14
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/rotten-blood/access",
+          "minimum": 4,
+          "maximum": 5,
+          "set": 4,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": true,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/rotten_blood_quest/movements_blood_entrance.lua:1-44",
+        "https://tibia.fandom.com/wiki/Rotten_Blood_Quest"
+      ],
+      "minimum_level": 250,
+      "requires_premium": true
+    },
+    {
       "key": "oteryn:quest-callback/rotten-blood-exit",
       "quest": "oteryn:quest/rotten-blood",
       "trigger": "step_in",
@@ -15677,6 +15719,41 @@
       ]
     },
     {
+      "key": "oteryn:quest-callback/rotten-blood-internal",
+      "quest": "oteryn:quest/rotten-blood",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 34003,
+          "y": 31841,
+          "floor": -14
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 42676
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 34122,
+        "y": 31879,
+        "floor": -14
+      },
+      "storage": [],
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/rotten_blood_quest/teleport_rotten_blood.lua:1-40"
+      ],
+      "effects": {
+        "teleport_effect": 11
+      },
+      "success_message": "You have been teleported outside."
+    },
+    {
       "key": "oteryn:quest-callback/rotten-putrefactory-enter",
       "quest": "oteryn:quest/rotten-blood",
       "trigger": "use",
@@ -15684,7 +15761,12 @@
         "position": null,
         "unique": null,
         "action": 34120,
-        "appearance": null
+        "appearance": null,
+        "native": {
+          "position": {"x": 34120, "y": 31978, "floor": -14},
+          "ordinal": 1,
+          "appearance": 33017
+        }
       },
       "lever": null,
       "reversible": false,
@@ -15700,6 +15782,7 @@
       "return_on_failure": false,
       "failure_message": null,
       "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:2306-2312",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/rotten_blood_quest/actions_putrefactory.lua:2",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/rotten_blood_quest/actions_putrefactory.lua:8",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/rotten_blood_quest/actions_putrefactory.lua:14"
@@ -15713,7 +15796,12 @@
         "position": null,
         "unique": null,
         "action": 34065,
-        "appearance": null
+        "appearance": null,
+        "native": {
+          "position": {"x": 34065, "y": 31716, "floor": -15},
+          "ordinal": 1,
+          "appearance": 33017
+        }
       },
       "lever": null,
       "reversible": false,
@@ -15726,7 +15814,7 @@
       "storage": [
         {
           "track": "oteryn:quest-progress/crystalserver/quest/u13_20/rotten_blood/putrefactory_task",
-          "minimum": 100,
+          "minimum": 0,
           "maximum": 2147483647,
           "set": 100,
           "preserve": true
@@ -15737,6 +15825,7 @@
       "return_on_failure": false,
       "failure_message": "You need to reach 100 points to enter.",
       "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:2294-2299",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/rotten_blood_quest/actions_putrefactory.lua:33",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:3070",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/rotten_blood_quest/actions_putrefactory.lua:34",
@@ -15755,7 +15844,12 @@
         "position": null,
         "unique": null,
         "action": 34101,
-        "appearance": null
+        "appearance": null,
+        "native": {
+          "position": {"x": 34101, "y": 31677, "floor": -13},
+          "ordinal": 2,
+          "appearance": 33017
+        }
       },
       "lever": null,
       "reversible": false,
@@ -15771,6 +15865,7 @@
       "return_on_failure": false,
       "failure_message": null,
       "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:2300-2305",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/rotten_blood_quest/actions_putrefactory.lua:18",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/rotten_blood_quest/actions_putrefactory.lua:24",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/rotten_blood_quest/actions_putrefactory.lua:30"

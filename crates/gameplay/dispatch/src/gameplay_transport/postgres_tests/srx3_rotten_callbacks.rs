@@ -288,6 +288,9 @@ fn run_murcion_source_entry_checks(
             let imported=sqlx::query("INSERT INTO game_character_quest_tracks(character_id,track_key,quest_key,value,committed_character_revision) SELECT character_id,'oteryn:quest-progress/rotten-blood/access','oteryn:quest/rotten-blood',4,character_revision FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid AND character_revision>=2")
                 .bind(super::fixture::id(41).as_slice()).execute(&mut *prior).await?.rows_affected();
             assert_eq!(imported, 1, "actual native root already advanced");
+            // Import the historical fully charged areas with the prior access.
+            // The tested native handoff must consume just this child.
+            super::srx3_rotten_area_think_fixtures::import_balances(&mut prior, boss_key).await?;
             prior.commit().await?;
             let seal = h.recovery.seal_current().map_err(debug)?;
             let authority = h
@@ -334,6 +337,7 @@ fn run_murcion_source_entry_checks(
                 "actual Murcion source entry: {reply:?}"
             );
             assert!(barrier.is_some());
+            super::srx3_rotten_area_think_fixtures::assert_spent(&h, boss_key).await?;
             let fence = admitted.item_fence.ok_or("actual Instance fence")?;
             assert_eq!(fence.runtime_scope, instance);
             assert!(matches!(instance, RuntimeScopeRefV1::Instance { .. }));

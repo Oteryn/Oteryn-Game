@@ -49,6 +49,11 @@ fn rotten_blood_paid_route_slice() -> TestResult {
             stacks.push((crystal.production_key(), i64::try_from(quantity)?));
             coins -= quantity;
         }
+        stacks.extend([
+            ("oteryn:item.tibia.i43855", 5),
+            ("oteryn:item.tibia.i43854", 5),
+        ]);
+        super::item_forge_fusion_fixtures::fixture::seed_bank(&h).await?;
         super::item_look_fixtures::seed_main_backpack(&h, &stacks).await?;
         sqlx::query(
             "INSERT INTO game_type2_audit_activation VALUES(1,now()) ON CONFLICT (id) DO NOTHING",
@@ -111,10 +116,11 @@ fn rotten_blood_paid_route_slice() -> TestResult {
                 speaker("torkada")?,
                 speaker("bloodshade_sacrifice")?,
                 speaker("bloodshade_rotten")?,
+                "oteryn:npc.altar",
             ],
             None,
             // The player stands at the west edge, so the speakers stand to the east.
-            |i| (i, 1),
+            |i| if i == 3 { (1, 2) } else { (i, 1) },
         )
         .await?;
         session_fixture::converse(
@@ -187,6 +193,21 @@ fn rotten_blood_paid_route_slice() -> TestResult {
             .await
         };
         assert_eq!(outfit_rows().await?, (0, 0));
+        let offering = || async {
+            sqlx::query_as::<_, (i64, i64, i64, i64)>(
+                "SELECT coalesce(sum(quantity) FILTER (WHERE definition_production_key='oteryn:item.tibia.i43855'),0)::bigint,
+                        coalesce(sum(quantity) FILTER (WHERE definition_production_key='oteryn:item.tibia.i43854'),0)::bigint,
+                        coalesce(sum(quantity) FILTER (WHERE definition_production_key='oteryn:item.tibia.i43895'),0)::bigint,
+                        (SELECT coalesce(sum(fee_gold_units),0)::bigint FROM game_quest_reward_fees
+                         WHERE transition_key='oteryn:quest-reward/rotten-blood/crimson-offering')
+                 FROM game_item_instances WHERE lifecycle=1",
+            ).fetch_one(&h.pool).await
+        };
+        let altar = npcs[3];
+        let words = ["hi", "kneel", "offer", "yes", "bye"];
+        session_fixture::converse(&mut owner, admitted, npcs[2], 52, &["bye"]).await?;
+        refused_exchange(&mut owner, admitted, altar, 55).await?;
+        assert_eq!(offering().await?, (5, 5, 0, 0));
         let final_key = RottenBloodBoss::Bakragore.creature_key();
         // The suggested order is optional. Each distinct child must count once.
         use RottenBloodBoss::{Chagorz, Ichgahal, Murcion, Vemiath};
@@ -246,6 +267,13 @@ fn rotten_blood_paid_route_slice() -> TestResult {
         .fetch_all(&h.pool)
         .await?;
         assert_eq!(refused, ["ChainIncomplete"]);
+        let (tainted, darklight, bags, gold) = offering().await?;
+        assert_eq!(gold, 0);
+        session_fixture::converse(&mut owner, admitted, altar, 130, &words).await?;
+        let exchanged = (tainted - 5, darklight - 5, bags + 1, 50_000_000);
+        assert_eq!(offering().await?, exchanged);
+        refused_exchange(&mut owner, admitted, altar, 140).await?;
+        assert_eq!(offering().await?, exchanged);
         let fresh = session_fixture::relog(&h, &owner, admitted).await?;
         assert_eq!(
             h.root
@@ -256,6 +284,7 @@ fn rotten_blood_paid_route_slice() -> TestResult {
         );
         assert_eq!(outfit_rows().await?, (1, 1));
         assert_eq!(fees().await?, [5_000_000]);
+        assert_eq!(offering().await?, exchanged);
         drop(owner);
         drop(authority);
         drop(seal);
@@ -267,4 +296,37 @@ fn rotten_blood_paid_route_slice() -> TestResult {
         result.is_ok()
     );
     result
+}
+
+async fn refused_exchange(
+    owner: &mut super::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: crate::gameplay_transport::connection::AdmittedSession,
+    altar: oteryn_protocol_oteryn::world_spatial_entities::EntityRef,
+    first: u64,
+) -> TestResult {
+    use crate::gameplay_transport::connection::{FreshAdmissionAuthority, UseCommand};
+    use oteryn_protocol_oteryn::npc_service::{NpcIntentDisposition, NpcTalkIntent};
+    session_fixture::converse(owner, admitted, altar, first, &["hi", "kneel", "offer"]).await?;
+    owner.clock_origin = owner
+        .clock_origin
+        .checked_sub(std::time::Duration::from_secs(2))
+        .ok_or("Altar clock")?;
+    let fence = current(owner, admitted.game_session_id).await?;
+    let result = owner
+        .npc_talk(
+            admitted.runtime_actor.ok_or("Altar actor")?,
+            UseCommand {
+                game_session_id: admitted.game_session_id,
+                command_id: first + 3,
+                item_fence: Some(fence.item_fence()),
+            },
+            NpcTalkIntent {
+                npc_actor: altar,
+                text: "yes".into(),
+            },
+        )
+        .await;
+    assert!(!result.unknown);
+    assert_eq!(result.disposition, NpcIntentDisposition::Rejected);
+    session_fixture::converse(owner, admitted, altar, first + 4, &["bye"]).await
 }

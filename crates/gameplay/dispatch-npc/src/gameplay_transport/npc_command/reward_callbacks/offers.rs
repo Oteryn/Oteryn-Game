@@ -52,6 +52,7 @@ const SOURCES: &[&str] = &[
     include_str!("../../../../../../../content/quests/npc-offers/qnpcfx-koshei.json"),
     include_str!("../../../../../../../content/quests/npc-offers/qnpcfx-m10.json"),
     include_str!("../../../../../../../content/quests/npc-offers/rookgaard-exchanges.json"),
+    include_str!("../../../../../../../content/quests/npc-offers/rotten-blood.json"),
     include_str!("../../../../../../../content/quests/npc-offers/spirithunters.json"),
     include_str!("../../../../../../../content/quests/npc-offers/stampor.json"),
     include_str!("../../../../../../../content/quests/npc-offers/threatened-dreams.json"),

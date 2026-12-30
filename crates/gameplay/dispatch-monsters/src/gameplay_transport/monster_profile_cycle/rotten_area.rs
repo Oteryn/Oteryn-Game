@@ -83,7 +83,7 @@ pub fn prepare_effects(
         .into_iter()
         .filter_map(|(actor, _, session)| session.filter(|_| states.is_dead(actor)).map(|_| actor))
         .collect::<Vec<_>>();
-    let Some(pending) = states.rotten_area.pending.as_mut() else {
+    let Some(pending) = states.rotten_area.pending.as_ref() else {
         return Err(());
     };
     runtime
@@ -156,7 +156,9 @@ pub fn prepare_effects(
             last_hazard: u64::try_from(clocks[0]).map_err(|_| ())?,
             last_area: u64::try_from(clocks[1]).map_err(|_| ())?,
             last_cross: u64::try_from(clocks[2]).map_err(|_| ())?,
-            area_count: count("rotten-area")?,
+            area_count: target
+                .charge_area()
+                .map(|boss| fact.balance(boss.creature_key())),
             cross_count: count("white-cross")?,
         });
         // Party slices refer only to this immutable facts vector through evaluation.
@@ -165,24 +167,35 @@ pub fn prepare_effects(
             at,
             area_icons::donor_taint_level(&taint.state),
             !dead.contains(&target.actor()),
+            if dead.contains(&target.actor()) {
+                oteryn_gameplay_content::content::spell_data::Vocation::None
+            } else {
+                states
+                    .get(runtime, target.actor(), target.session())
+                    .ok_or(())?
+                    .source_party_vocation()
+            },
         ));
     }
     let spectators = players
         .iter()
         .enumerate()
-        .map(|(index, (actor, at, level, alive))| RottenAreaPlayer {
-            actor: *actor,
-            position: *at,
-            taint_level: *level,
-            alive: *alive,
-            party: parties[index]
-                .as_ref()
-                .zip(aliases[index].3)
-                .map(|(party, leader)| RottenParty {
-                    leader,
-                    taint_levels: party.taint_levels(),
-                }),
-        })
+        .map(
+            |(index, (actor, at, level, alive, vocation))| RottenAreaPlayer {
+                vocation: *vocation,
+                actor: *actor,
+                position: *at,
+                taint_level: *level,
+                alive: *alive,
+                party: parties[index]
+                    .as_ref()
+                    .zip(aliases[index].3)
+                    .map(|(party, leader)| RottenParty {
+                        leader,
+                        taint_levels: party.taint_levels(),
+                    }),
+            },
+        )
         .collect::<Vec<_>>();
     let wall =
         u64::try_from(facts.first().ok_or(())?.taint().observed_at_seconds).map_err(|_| ())?;
@@ -226,6 +239,7 @@ pub fn prepare_effects(
         })
         .collect::<Result<Vec<_>, ()>>()?;
     jobs.retain(|job| effects.iter().any(|effect| effect.actor == job.actor));
+    let pending = states.rotten_area.pending.as_mut().ok_or(())?;
     pending.data = data;
     pending.jobs = jobs;
     pending.effects = effects;

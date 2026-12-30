@@ -921,6 +921,8 @@ fn scenario_case(
                 | "threatened-dreams-npc" | "threatened-dreams-npc-reconnect"
                 | "conditional-quest-greetings"
         );
+    let pool_entry = name == "rotten-blood-entrance";
+    let charge_station = name.starts_with("rotten-") && name.contains("-charge-");
     let rotten_purchase = name == "rotten-blood-access-purchase";
     let target_swap = name == "fish-napping-key-target-swap";
     let sewer = name.starts_with("devil-helmet-sewer");
@@ -1580,6 +1582,11 @@ fn scenario_case(
             )],
             &[],
         )?
+    } else if charge_station || name.starts_with("rotten-putrefactory-") {
+        let source = callback.selector.native.as_ref().ok_or("sphere placement")?;
+        let mut physical = callback.clone();
+        physical.selector.action = None;
+        world_ordinal(&physical, trigger, source.appearance, source.ordinal)?
     } else if foolish_basket {
         let source = callback.selector.native.as_ref().ok_or("basket placement")?;
         world_ordinal(&callback, trigger, source.appearance, source.ordinal)?
@@ -2507,6 +2514,7 @@ fn scenario_case(
         let initial_level: Option<u32> = match name {
             // Kesar checks the live level as well as the durable Stag prerequisite.
             "catalogue-npc" => Some(250),
+            "rotten-blood-entrance" => callback.minimum_level,
             // Ongulf's last report asks for level 77.
             "qengine-rewards-m39-tomes-new-horizons" => Some(77),
             _ if custom.is_some_and(|case| case.level.is_some()) => custom.and_then(|case| case.level),
@@ -2913,6 +2921,7 @@ fn scenario_case(
             .map_err(debug)?;
         deps.runtime = tokio::sync::Mutex::new(runtime);
         let premium = if custom.is_some_and(|case| case.premium)
+            || pool_entry
             || beregar_journey
             || beregar_foundation
             || foolish_basket
@@ -3381,6 +3390,7 @@ fn scenario_case(
             );
         }
         if custom.is_some_and(|case| case.premium)
+            || pool_entry
             || thieves
             || barbarian
             || beregar_journey
@@ -5776,7 +5786,27 @@ fn scenario_case(
                 name,
             ))
             .await?;
-        } else if callback.key == oteryn_gameplay_quests::quest::rotten_blood::SACRIFICE {
+        } else if charge_station {
+            pin_scenario_future!(super::rotten_blood::reservoir(
+                &mut owner,
+                &mut admitted,
+                &h,
+                &authority,
+                fence,
+                &callback,
+            ))
+            .await?;
+        } else if name.starts_with("rotten-putrefactory-") {
+            pin_scenario_future!(super::rotten_blood::sphere(
+                &mut owner,
+                &mut admitted,
+                &callback,
+                trigger,
+            ))
+            .await?;
+        } else if pool_entry
+            || callback.key == oteryn_gameplay_quests::quest::rotten_blood::SACRIFICE
+        {
             pin_scenario_future!(super::rotten_blood::exercise(
                 &mut owner,
                 &mut admitted,

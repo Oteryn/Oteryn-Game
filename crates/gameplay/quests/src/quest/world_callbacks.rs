@@ -1593,6 +1593,9 @@ fn load_callback_documents(
     .partition(|callback| callback.vampire_coffin_fallback().is_some());
     callbacks.extend(quest_contacts);
     callbacks.extend(parse(include_str!(
+        "../../../../../content/quests/world-callbacks/rotten-blood.json"
+    ))?);
+    callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/rottin-wood.json"
     ))?);
     callbacks.extend(parse(include_str!(

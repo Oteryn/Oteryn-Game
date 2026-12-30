@@ -3209,6 +3209,12 @@ impl DurabilityRoot {
                     if receipt?.rows_affected() != 1 {
                         return Err(DurabilityError::InvalidStoredState);
                     }
+                    if !super::rotten_charges::project(
+                        &mut tx, id, &committed, &request.transition_key, source_action.as_ref(),
+                    ).await? {
+                        tx.rollback().await?;
+                        return Ok(Ok(super::stage_refusal::at_exit(&request)));
+                    }
                     if let Some(world) = callback.as_ref().filter(|world| world.effects.floor_reward.is_some()) {
                         let Some((permit, context, Some(native))) = context.as_ref() else {
                             return Err(DurabilityError::InvalidStoredState);
