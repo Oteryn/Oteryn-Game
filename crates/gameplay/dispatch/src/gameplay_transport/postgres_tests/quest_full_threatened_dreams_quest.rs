@@ -206,6 +206,11 @@ fn scenario(configured_admin: &str) -> TestResult {
     for row in objects.iter().chain(ponds.values()) {
         let prop = row.selector.native.as_ref().ok_or("native site")?;
         tiles.push(west(prop.position));
+        if prop.ordinal == 0 {
+            tiles.push(prop.position);
+            anchors.push((prop.position, prop.appearance));
+            continue;
+        }
         // Non-interactive layers below the selected fixture object.
         for _ in 1..prop.ordinal {
             props.push((prop.position, 2516, Default::default()));
@@ -811,19 +816,13 @@ fn scenario(configured_admin: &str) -> TestResult {
                     .and_then(|row| row.selector.native.as_ref())
                     .ok_or("pond")?;
                 relocate(&owner, actor, session, west(prop.position)).await?;
-                let payload = oteryn_protocol_oteryn::world_object::encode_use_intent(&target(
-                    &owner,
-                    prop.position,
-                    prop.ordinal,
-                )?)
-                .map_err(debug)?;
-                owner.clock_origin -= std::time::Duration::from_secs(2);
-                let id = admitted.continuity.next_command_id;
-                assert_eq!(
-                    decode_use_result(&wire(&owner, &mut admitted, id, 2, payload).await?)
-                        .map_err(debug)?,
-                    UseDisposition::Committed
-                );
+                crate::gameplay_transport::quest_callbacks::threatened_dreams::LIGHT_TEST_TIME
+                    .scope(
+                        720 * crate::world_clock::TIBIAN_MINUTE_MS,
+                        step_east(&mut owner, &mut admitted),
+                    )
+                    .await?;
+                assert_eq!(at(&owner, &admitted).await?, prop.position);
                 assert_eq!(
                     quantity(&h, "oteryn:item.tibia.i26181").await?,
                     i64::try_from(5 * (n + 1))?
@@ -851,6 +850,10 @@ fn scenario(configured_admin: &str) -> TestResult {
             }
             relocate(&owner, actor, session, home).await?;
             say!(valindara, "hi", "swan cloak", "yes");
+            assert_eq!(quantity(&h, "oteryn:item.tibia.i26181").await?, 0);
+            assert_eq!(quantity(&h, "oteryn:item.tibia.i25779").await?, 0);
+            h.root.advance_test_quest_clock(72000)?;
+            say!(valindara, "hi", "cloak");
             assert_eq!(quantity(&h, "oteryn:item.tibia.i26181").await?, 0);
             assert_eq!(quantity(&h, "oteryn:item.tibia.i25779").await?, 1);
             eprintln!(

@@ -334,7 +334,7 @@ fn scenario(journey: Journey) -> TestResult {
             return report_to_the_published_ghostly_wolf(&mut owner, &admitted, &h, &authority).await;
         }
         if journey == Journey::SwanCloak {
-            return earn_swan_feather_cloak(&mut owner, &admitted, &h, &authority).await;
+            return earn_swan_feather_cloak(&mut owner, &mut admitted, &h, &authority).await;
         }
 
         let fairy_key = "oteryn:npc.dancing_fairy";
@@ -1493,17 +1493,17 @@ const SWAN_CLOAK: &str = "oteryn:item.tibia.i25779";
 const SWAN_CLOAK_PHASE: &str =
     "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission05/swan_feather_cloak";
 const SWAN_PONDS: [(Position, u8); 8] = [
-    (ground(33458, 32291), 2),
-    (ground(33495, 32315), 1),
-    (ground(33470, 32249), 1),
-    (ground(33464, 32228), 1),
-    (ground(33531, 32254), 1),
-    (ground(33547, 32222), 1),
-    (ground(33500, 32191), 1),
-    (ground(33591, 32196), 1),
+    (ground(33460, 32293), 0),
+    (ground(33494, 32318), 0),
+    (ground(33471, 32249), 0),
+    (ground(33465, 32228), 0),
+    (ground(33525, 32255), 0),
+    (ground(33547, 32221), 0),
+    (ground(33500, 32193), 0),
+    (ground(33590, 32198), 0),
 ];
 const VALINDARA_APPROACH: Position = ground(33506, 32223);
-const SAME_SWAN_POND: (Position, u8) = (ground(33533, 32253), 1);
+const SAME_SWAN_POND: (Position, u8) = (ground(33524, 32254), 0);
 
 #[test]
 fn valindara_weaves_a_cloak_from_one_hundred_feathers_on_personal_pond_cooldowns() -> TestResult {
@@ -1525,13 +1525,13 @@ fn native_swan_world(
         native,
         &[
             (32362, 32413, 32370, 32418, -7),
-            (33456, 32290, 33459, 32293, -7),
-            (33463, 32227, 33471, 32250, -7),
-            (33494, 32314, 33496, 32316, -7),
-            (33499, 32190, 33501, 32192, -7),
-            (33530, 32221, 33550, 32256, -7),
+            (33456, 32290, 33462, 32295, -7),
+            (33463, 32227, 33473, 32250, -7),
+            (33492, 32314, 33496, 32320, -7),
+            (33499, 32190, 33501, 32195, -7),
+            (33522, 32219, 33550, 32257, -7),
             (33505, 32221, 33509, 32225, -7),
-            (33590, 32195, 33592, 32197, -7),
+            (33588, 32195, 33592, 32200, -7),
         ],
         &[],
         crate::map::overlay::TilePos {
@@ -1542,56 +1542,90 @@ fn native_swan_world(
     )
 }
 
-async fn pluck_swan_feathers(
+async fn step_on_pond(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
-    admitted: &AdmittedSession,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
     (position, ordinal): (Position, u8),
-    command_id: u64,
-) -> TestResult<UseDisposition> {
+    minute: u64,
+) -> TestResult<i64> {
+    use oteryn_protocol_oteryn::world_spatial::{
+        COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT, StepDirection, encode_step_intent,
+    };
+    let before = quantity(h, SWAN_FEATHERS).await?;
     barrier_arrive(owner, admitted, position, false).await?;
-    owner.clock_origin = owner
-        .clock_origin
-        .checked_sub(std::time::Duration::from_secs(2))
-        .ok_or("clock")?;
-    let fence = owner
-        .current_quest_fence(admitted.game_session_id)
-        .await
-        .map_err(|()| "quest fence")?
-        .ok_or("quest fence")?;
-    Ok(owner
-        .use_world_object(
-            admitted.runtime_actor.ok_or("actor")?,
-            UseCommand {
-                game_session_id: admitted.game_session_id,
-                command_id,
-                item_fence: Some(fence.item_fence()),
-            },
-            object_target(owner, position, ordinal)?,
+    object_target(owner, position, ordinal)?;
+    let actor = admitted.runtime_actor.ok_or("actor")?;
+    let at = owner.runtime.lock().await.read_actor_position(actor).map_err(debug)?.position();
+    let direction = match (i32::from(position.x) - at.x, i32::from(position.y) - at.y) {
+        (1, 0) => StepDirection::East,
+        (-1, 0) => StepDirection::West,
+        (0, 1) => StepDirection::South,
+        (0, -1) => StepDirection::North,
+        (1, 1) => StepDirection::SouthEast,
+        (-1, 1) => StepDirection::SouthWest,
+        (1, -1) => StepDirection::NorthEast,
+        (-1, -1) => StepDirection::NorthWest,
+        _ => return Err("non-adjacent pond".into()),
+    };
+    owner.clock_origin -= std::time::Duration::from_secs(2);
+    crate::gameplay_transport::quest_callbacks::threatened_dreams::LIGHT_TEST_TIME
+        .scope(
+            minute * crate::world_clock::TIBIAN_MINUTE_MS,
+            wire(
+                owner,
+                admitted,
+                admitted.continuity.next_command_id,
+                COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
+                encode_step_intent(direction),
+            ),
         )
-        .await
-        .disposition)
+        .await?;
+    assert_eq!(
+        owner.runtime.lock().await.read_actor_position(actor).map_err(debug)?.position(),
+        local(position)
+    );
+    Ok(quantity(h, SWAN_FEATHERS).await? - before)
 }
 
 async fn earn_swan_feather_cloak(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
-    admitted: &AdmittedSession,
+    admitted: &mut AdmittedSession,
     h: &Harness,
     authority: &crate::durability::character_authority::ReconciledCharacterAuthority<'_, '_>,
 ) -> TestResult {
     use oteryn_protocol_oteryn::chat::ChatLine;
-    const COUPLE: &str = "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission03/unlikely_couple";
-    const COUPLE_JOURNAL: &str = "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission03_1";
     let actor = admitted.runtime_actor.ok_or("actor")?;
     let session = admitted.game_session_id;
+    let fence = owner
+        .current_quest_fence(session)
+        .await
+        .map_err(|()| "quest fence")?
+        .ok_or("quest fence")?;
+    owner
+        .runtime
+        .lock()
+        .await
+        .bind_attacker_lease(
+            actor,
+            session,
+            crate::foundation::CharacterLease::new(
+                crate::foundation::CharacterId::decode(fence.character_id.as_bytes())
+                    .map_err(debug)?,
+                fence.character_lease_generation,
+            )
+            .map_err(debug)?,
+        )
+        .map_err(debug)?;
     owner
         .states
         .chat
         .admit(session, "Swan feather collector", owner.owner_now());
     let first_day = 1_700_000_000;
     h.root.set_test_quest_clock(first_day)?;
-    assert_ne!(
-        pluck_swan_feathers(owner, admitted, SWAN_PONDS[0], 2800).await?,
-        UseDisposition::Committed
+    assert_eq!(
+        step_on_pond(owner, admitted, h, SWAN_PONDS[0], 720).await?,
+        0
     );
     assert_eq!(quantity(h, SWAN_FEATHERS).await?, 0);
     super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
@@ -1600,8 +1634,7 @@ async fn earn_swan_feather_cloak(
         admitted,
         &[
             (quest::QUESTLINE.into(), 1),
-            (COUPLE.into(), 4),
-            (COUPLE_JOURNAL.into(), 4),
+            (NIGHTMARE_PHASE.into(), 8),
         ],
         0xb5,
     )
@@ -1609,7 +1642,7 @@ async fn earn_swan_feather_cloak(
     owner.refresh_quest_session(session, false).await;
 
     let mut valindara = None;
-    let mut command = 2801;
+    assert_eq!(step_on_pond(owner, admitted, h, SWAN_PONDS[0], 0).await?, 0);
     for (round, ponds) in [&SWAN_PONDS[..], &SWAN_PONDS[..], &SWAN_PONDS[..4]]
         .into_iter()
         .enumerate()
@@ -1617,29 +1650,26 @@ async fn earn_swan_feather_cloak(
         if round > 0 {
             let earliest = first_day + i64::try_from(round)? * 72_000;
             assert_eq!(h.root.advance_test_quest_clock(71_999)?, earliest - 1);
-            assert_ne!(
-                pluck_swan_feathers(owner, admitted, SWAN_PONDS[0], command).await?,
-                UseDisposition::Committed
+            assert_eq!(
+                step_on_pond(owner, admitted, h, SWAN_PONDS[0], 720).await?,
+                0
             );
-            command += 1;
             assert_eq!(h.root.advance_test_quest_clock(1)?, earliest);
         }
         for pond in ponds {
             assert_eq!(
-                pluck_swan_feathers(owner, admitted, *pond, command).await?,
-                UseDisposition::Committed,
+                step_on_pond(owner, admitted, h, *pond, 720).await?,
+                5,
                 "pond {:?} opens after its own personal cooldown",
                 pond.0
             );
-            command += 1;
         }
         if round == 0 {
-            assert_ne!(
-                pluck_swan_feathers(owner, admitted, SAME_SWAN_POND, command).await?,
-                UseDisposition::Committed,
+            assert_eq!(
+                step_on_pond(owner, admitted, h, SAME_SWAN_POND, 720).await?,
+                0,
                 "multiple placements at the same pond share one cooldown"
             );
-            command += 1;
             assert!(owner.states.chat.drain(session).iter().any(|line| {
                 matches!(line, ChatLine::Private { text, .. } if text.contains("20 hours and 0 minutes"))
             }));
@@ -1676,6 +1706,13 @@ async fn earn_swan_feather_cloak(
     talk(owner, admitted, valindara, 2853, "hi").await?;
     talk(owner, admitted, valindara, 2854, "cloak").await?;
     talk(owner, admitted, valindara, 2855, "yes").await?;
+    assert_eq!(quantity(h, SWAN_FEATHERS).await?, 0);
+    assert_eq!(quantity(h, SWAN_CLOAK).await?, 0);
+    h.root.advance_test_quest_clock(71_999)?;
+    talk_expecting(owner, admitted, valindara, 2860, "cloak", NpcIntentDisposition::Rejected).await?;
+    assert_eq!(quantity(h, SWAN_CLOAK).await?, 0);
+    h.root.advance_test_quest_clock(1)?;
+    talk(owner, admitted, valindara, 2861, "cloak").await?;
     assert_eq!(
         progress(owner, admitted, authority, SWAN_CLOAK_PHASE).await?,
         2
@@ -1716,6 +1753,10 @@ async fn earn_swan_feather_cloak(
         2
     );
     talk(owner, admitted, valindara, 2859, "yes").await?;
+    assert_eq!(quantity(h, SWAN_FEATHERS).await?, 0);
+    assert_eq!(quantity(h, SWAN_CLOAK).await?, 1);
+    h.root.advance_test_quest_clock(72_000)?;
+    talk(owner, admitted, valindara, 2862, "cloak").await?;
     assert_eq!(quantity(h, SWAN_FEATHERS).await?, 0);
     assert_eq!(quantity(h, SWAN_CLOAK).await?, 2);
     assert_eq!(

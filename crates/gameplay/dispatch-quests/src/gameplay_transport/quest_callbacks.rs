@@ -3714,6 +3714,9 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
             *pair
         };
         let (callback, key) = &selected_pair;
+        if !threatened_dreams::admits_step(self, session, callback).await {
+            return entered;
+        }
         if callback.effects.ground_scene.is_some() {
             if origin.position() == entered.position() {
                 return entered;

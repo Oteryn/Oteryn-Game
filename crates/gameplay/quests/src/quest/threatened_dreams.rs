@@ -44,6 +44,9 @@ facts!(
     HERB_REQUEST: u16 = herb_request,
     TAEGEN_START: str = taegen_start,
     NPC_VALINDARA: str = npc_valindara,
+    CLOAK_PENDING: str = cloak_pending,
+    CLOAK_PHASE: str = cloak_phase,
+    BARRIER_RESTORED: i64 = barrier_restored,
     CLOAK_OFFER: str = cloak_offer,
     TREE_START: str = tree_start,
     NPC_GRUMPY_STONE: str = npc_grumpy_stone,
@@ -454,13 +457,16 @@ pub fn choose(
             }
         }
         NPC_VALINDARA => {
-            // npc/valindara.lua:74-94; source intentionally re-offers at stage4.
+            // Only the fenced delivery can finish an outstanding order.
             if contains(text, "cloak") || contains(text, "swan") {
-                return match couple {
-                    ..STARLIGHT_VIAL => Some(answer(76, topic.map_or(0, |t| t.step), None)),
-                    STARLIGHT_VIAL => Some(answer(79, 1, Some(CLOAK_OFFER))),
-                    _ => None,
-                };
+                if value(NIGHTMARE) != BARRIER_RESTORED {
+                    return Some(answer(76, topic.map_or(0, |t| t.step), None));
+                }
+                if value(CLOAK_PENDING) == FLAG_SET {
+                    return None;
+                }
+                let offer = (value(CLOAK_PHASE) < TASK_STARTED).then_some(CLOAK_OFFER);
+                return Some(answer(79, 1, offer));
             }
         }
         NPC_TIRED_TREE => {

@@ -499,10 +499,17 @@
       "next_topic": 1,
       "storage": [
         {
-          "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission03/unlikely_couple",
-          "minimum": 4,
-          "maximum": 4,
-          "set": 4,
+          "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/nightmare_intruders",
+          "minimum": 8,
+          "maximum": 8,
+          "set": 8,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/threatened-dreams/cloak-pending",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0,
           "preserve": true
         },
         {
