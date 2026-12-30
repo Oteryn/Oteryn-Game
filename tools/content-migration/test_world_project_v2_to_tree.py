@@ -439,6 +439,15 @@ def test_package_tree_contract():
     # Replaying an extension with a changed semantic fact must refuse, not normalize it.
     tampered = copy.deepcopy(reference)
     tampered["records"].extend(copy.deepcopy(expected_items[len(legacy_items) :]))
+    # The Market ware owner completes 43860 after its reference stage. Restore the exact
+    # reference row, so that the tampered row below is the only changed fact.
+    import boss_conditional_item_reference as conditional
+
+    completed = next(
+        row for row in tampered["records"] if row["identity"]["key"] == conditional.KEY
+    )
+    completed.clear()
+    completed.update(conditional.definition())
     next(
         row
         for row in tampered["records"]
@@ -541,7 +550,7 @@ def test_package_tree_contract():
             )["record_count"],
             "NPC": 1296,
             "Dialogue": 859,
-            "Service.Trade": 345,  # 342 plus Coco, Jimbin and his beer variant.
+            "Service.Trade": 346,  # 342 plus Coco, Jimbin, his beer variant and day-shift Wes.
             "Service.Travel": 59,
             "Service.Bank": 2,
             "Service.Promotion": 7,

@@ -2072,6 +2072,7 @@ def _outputs(
     w4_content.bind_native(root, creatures)
     quest_shared_boss_corpses.bind_asuri_princess_corpses(creatures)
     quest_corpse_profiles.bind_marapur_foam_stalker(creatures)
+    quest_corpse_profiles.bind_furious_fire_elemental(creatures)
     quest_corpse_profiles.required(root, creatures)
     generated[creature_path] = spell_import.canonical_bytes(creatures)
 
@@ -2124,7 +2125,6 @@ def _outputs(
     import crystal_ordinary_items
 
     crystal_ordinary_items.apply(root, items, provider_order)
-    quest_callback_profiles.complete_ordinary_numbered_keys(root, items)
     crystal_raid_items.admit_ranged_equipment(root, items, parity)
     # PKG1R2 owner decision (2026-10-30), Energy_Field_(Field) rev 1011133:
     # Global measurement wins over the immutable donor's 98 seconds for 2122 only.
@@ -2407,6 +2407,7 @@ def _outputs(
     )
     items = json.loads(generated[item_path])
     weapon_equip_requirements.apply_off_hand_group(items["records"])
+    quest_callback_profiles.complete_ordinary_numbered_keys(root, items)
     item_detail_source_facts.apply_global_item_values(items, capture)
     generated[item_path] = spell_import.canonical_bytes(items)
     # SRX-1 keeps the historical single-line provider byte-identical. The loader

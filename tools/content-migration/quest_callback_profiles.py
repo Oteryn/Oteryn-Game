@@ -842,7 +842,7 @@ def canonical_source_inputs(root):
 
 
 def complete_ordinary_numbered_keys(root, document):
-    # The bone key is an ordinary Crystal item, whose provider runs after `admit`.
+    # The portable item provider admits the bone key after `admit`.
     _, source_items = canonical_source_inputs(root)
     for record in document["records"]:
         key = record["production_definition"]["production_key"]
@@ -1228,7 +1228,7 @@ def admit(
                 existing["semantics"][group] = profile["semantics"][group]
             continue
         if (
-            key in authored_keys
+            (key in authored_keys or key == text_carrier)
             and not definition["materializable"]
             and definition["stack_class"] == "Unknown"
         ):

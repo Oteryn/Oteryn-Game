@@ -46,8 +46,8 @@ class CallbackOwnerInventoryTests(unittest.TestCase):
             else:
                 # q115 train 3 adds 55 main-owner keys outside the legacy residual; the
                 # boss levers add five and the Grave Danger ways back thirteen.
-                self.assertEqual(audit.check_callback_inventory(root), (256, 2, 258, 148))
-                self.assertEqual(audit.check_callback_inventory(root), (256, 2, 258, 148))
+                self.assertEqual(audit.check_callback_inventory(root), (257, 2, 259, 149))
+                self.assertEqual(audit.check_callback_inventory(root), (257, 2, 259, 149))
             self.assertEqual({path: (root / path).read_bytes() for path in original}, original,
                              'validation and refusal must preserve both owners and the Rust guards')
 

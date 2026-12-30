@@ -291,22 +291,44 @@ def required_with_loot_scope(root, creatures, *, defer_authored=False):
 
 
 def bind_marapur_foam_stalker(creatures):
-    """Use the shared Foam Stalker body for the quest variant seen in Marapur."""
-    keys = ("oteryn:creature.foam_stalker", "oteryn:creature.venerable_foam_stalker")
+    """Use the shared Foam Stalker body for the quest variant seen in Marapur.
+
+    Crystal 201189f8 items.xml:72786-72791 and the ordinary Foam Stalker source
+    bind the retained corpse. Global names the quest variant's spume but does not
+    publish a distinct body for it.
+    """
+    bind_shared_body(
+        creatures, "foam_stalker", "venerable_foam_stalker", 39344, "MARAPUR_FOAM_STALKER"
+    )
+
+
+def bind_furious_fire_elemental(creatures):
+    """Use the ordinary Fire Elemental body for the Repenters' summoned form.
+
+    repenters.json uses the carried tool on this fresh corpse (appearance 8136,
+    fire_elemental.lua:33 of Crystal 201189f8).
+    """
+    bind_shared_body(
+        creatures, "fire_elemental", "furious_fire_elemental", 8136, "FURIOUS_FIRE_ELEMENTAL"
+    )
+
+
+def bind_shared_body(creatures, ordinary_name, variant_name, body_item, error):
+    keys = ("oteryn:creature." + ordinary_name, "oteryn:creature." + variant_name)
     profiles = {}
     for row in creatures["records"]:
         profile = row["profile"]
         key = profile["target"]["key"]
         if key in keys:
             if key in profiles:
-                raise ValueError("MARAPUR_FOAM_STALKER_DUPLICATE")
+                raise ValueError(error + "_DUPLICATE")
             profiles[key] = row
-    ordinary, venerable = (profiles[key] for key in keys)
+    ordinary, variant = (profiles[key] for key in keys)
     shared = ordinary["profile"]["data"]["profile"]["details"]["corpse_item"]
-    source_profile = venerable["profile"]
+    source_profile = variant["profile"]
     # A freshly admitted row has no attack closure yet; bind_attack_definitions
     # later copies this same root profile into it, so the corpse carries over.
-    closure = venerable.get("attack_definitions")
+    closure = variant.get("attack_definitions")
     attack_profiles = (
         []
         if closure is None
@@ -317,17 +339,14 @@ def bind_marapur_foam_stalker(creatures):
         ]
     )
     if closure is not None and len(attack_profiles) != 1:
-        raise ValueError("MARAPUR_FOAM_STALKER_ATTACK_PROFILE")
-    # Crystal 201189f8 items.xml:72786-72791 and the ordinary Foam Stalker
-    # source bind the retained corpse. Global names the quest variant's spume
-    # but does not publish a distinct body for it.
+        raise ValueError(error + "_ATTACK_PROFILE")
     details = [profile["data"]["profile"]["details"] for profile in (source_profile, *attack_profiles)]
-    if item_id(shared) != 39344 or any(body.get("corpse_item") not in (None, shared) for body in details):
-        raise ValueError("MARAPUR_FOAM_STALKER_CORPSE")
+    if item_id(shared) != body_item or any(body.get("corpse_item") not in (None, shared) for body in details):
+        raise ValueError(error + "_CORPSE")
     for body in details:
         body["corpse_item"] = shared.copy()
     if any(source_profile != attack_profile for attack_profile in attack_profiles):
-        raise ValueError("MARAPUR_FOAM_STALKER_ATTACK_PROFILE")
+        raise ValueError(error + "_ATTACK_PROFILE")
 
 
 def decay_closure(roots, xml):
