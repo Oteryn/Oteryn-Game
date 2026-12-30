@@ -3405,6 +3405,11 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         };
         let selected_position = if trigger == Trigger::StepOut {
             origin.position()
+        } else if let Some((callback,_)) = binding
+            && entered == origin
+            && let Some(at) = self.timed_exit_source(callback,(actor,session),entered)
+        {
+            local(at)
         } else {
             entered.position()
         };
