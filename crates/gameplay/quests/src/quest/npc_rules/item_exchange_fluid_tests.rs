@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn rapanaio_preview_separates_fluids_but_loads_each_definition_once() -> Result<(), NpcRuleError> {
-    let catalog = NpcRuleCatalog::load_embedded()?;
+    let catalog = NpcRuleCatalog::runtime()?;
     let npc = "oteryn:npc.rapanaio";
     let definitions = catalog
         .item_exchange_keys(npc)

@@ -138,6 +138,9 @@ impl NpcRuleCatalog {
                     } if rule.key == NPC_RULES.olrik_roll => {
                         items = true;
                     }
+                    // Separate payment topics do not supply item keys. The
+                    // selected plan must still prove its payment owner below.
+                    NpcRuleEffect::TakeMoney { .. } => {}
                     NpcRuleEffect::TakeAllItems { items: ingredients } => {
                         keys.extend(ingredients.iter().map(plain));
                         items = true;
@@ -212,6 +215,15 @@ impl NpcRuleCatalog {
                     );
                 }
                 let mut plan = evaluate::plan(self, input, &resolutions, false)?;
+                if let Some(plan) = &plan
+                    && plan
+                        .effects
+                        .iter()
+                        .any(|effect| matches!(effect, NpcRuleEffect::TakeMoney { .. }))
+                    && plan.selected_rule_keys.as_slice() != [NPC_RULES.olrik_roll]
+                {
+                    return Err(NpcRuleError::MissingNativeResolution("payment".into()));
+                }
                 if let Some(plan) = &mut plan
                     && plan.quest == BIGFOOT
                     && bigfoot_daily_contact(input.npc)

@@ -7,6 +7,8 @@ use super::{
     NpcRuleProgram, NpcTrackChange, NpcTrackDefinition, keyword,
 };
 
+#[path = "delivery.rs"]
+mod delivery;
 #[path = "renown.rs"]
 mod renown;
 
@@ -518,6 +520,11 @@ fn plan_inner(
                 } else {
                     (rule.effects.as_slice(), rule.reply.as_slice())
                 };
+            let (rule_effects, rule_reply) = if !storage_only && selected_rule_keys.is_empty() {
+                delivery::resolve(rule, rule_effects, rule_reply, &state.inventory)?
+            } else {
+                (rule_effects, rule_reply)
+            };
             for effect in rule_effects {
                 // A receipt binds the first selected rule. The hit must come from
                 // that rule so a locked reevaluation binds the same damage.
