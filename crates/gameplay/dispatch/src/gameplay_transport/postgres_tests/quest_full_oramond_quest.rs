@@ -252,6 +252,7 @@ async fn scenario(h: &Harness, recipes: bool) -> TestResult {
         ("oteryn:item.tibia.i21769", 1),
         ("oteryn:item.tibia.i21761", 1),
         ("oteryn:item.tibia.i21816", 2),
+        ("oteryn:item.tibia.i21819", 16),
     ];
     super::item_look_fixtures::seed_main_backpack(h, if recipes { &ingredients } else { &[] })
         .await?;
@@ -313,6 +314,46 @@ async fn scenario(h: &Harness, recipes: bool) -> TestResult {
         );
         assert_eq!(instance(h, 21768).await?, harvested);
         assert_eq!(carried(h, 21768).await?, 1);
+        // Fandom Oramond Quest/Spoiler, Strong Cloth. A partial stack
+        // must survive the winch, and cannot pay for a second spool.
+        let winch = sites("oteryn:quest-callback/oramond/silk-winch-")?
+            .into_iter()
+            .find(|s| approach_cell(o, s.position).is_some())
+            .ok_or("winch")?;
+        let loom = sites("oteryn:quest-callback/oramond/silk-loom-")?
+            .into_iter()
+            .find(|s| approach_cell(o, s.position).is_some())
+            .ok_or("loom")?;
+        approach(o, a, loom.position).await?;
+        assert_ne!(
+            use_tool(o, a, 21819, loom.position, loom.ordinal, 0).await?,
+            UseDisposition::Committed
+        );
+        assert_eq!(carried(h, 21819).await?, 16);
+        approach(o, a, winch.position).await?;
+        assert_eq!(
+            use_tool(o, a, 21819, winch.position, winch.ordinal, 0).await?,
+            UseDisposition::Committed
+        );
+        assert_ne!(
+            use_tool(o, a, 21819, winch.position, winch.ordinal, 0).await?,
+            UseDisposition::Committed
+        );
+        assert_eq!(carried(h, 21819).await?, 1);
+        assert_eq!(carried(h, 21820).await?, 1);
+        approach(o, a, loom.position).await?;
+        assert_eq!(
+            use_tool(o, a, 21820, loom.position, loom.ordinal, 0).await?,
+            UseDisposition::Committed
+        );
+        assert_eq!(carried(h, 21820).await?, 0);
+        let cloth = instance(h, 21873).await?;
+        assert_ne!(
+            use_tool(o, a, 21873, loom.position, loom.ordinal, 0).await?,
+            UseDisposition::Committed
+        );
+        assert_eq!(instance(h, 21873).await?, cloth);
+        assert_eq!(carried(h, 21873).await?, 1);
         let mut picked = 0;
         for flower in sites("oteryn:quest-callback/oramond/moss-floret-")? {
             if approach_cell(o, flower.position).is_none() {
