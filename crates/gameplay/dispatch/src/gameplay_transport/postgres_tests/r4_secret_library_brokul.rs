@@ -96,7 +96,7 @@ fn brokul_nine_idols_and_book_postgres() -> TestResult {
             j.seat(beside(ruins)).await?;
             j.step(East).await?;
             assert_eq!(stage(j.h, track).await?, Some(5));
-            let path = callback("secret-library/brokul-entry")?;
+            let path = callback("authored-secret-library-temple")?;
             let passage = path.selector.position.ok_or("passage")?;
             for (i, idol) in idols.iter().enumerate() {
                 if i == 8 {

@@ -2924,7 +2924,7 @@ fn validate_document(
                     || s.set_if.is_some_and(|value| {
                         !(s.minimum..=s.maximum).contains(&value)
                             || s.preserve || s.read_only || s.at_least || s.increment || s.add.is_some()
-                            || callback.native_rule.is_some() || callback.requires_world_admission || callback.opening_only
+                            || callback.native_rule.is_some() || (callback.requires_world_admission && callback.effects.requires_boss_ready.is_none()) || callback.opening_only
                     })
                     || (s.at_least && (s.preserve || s.increment || callback.native_rule.is_some()))
                     || (s.increment
