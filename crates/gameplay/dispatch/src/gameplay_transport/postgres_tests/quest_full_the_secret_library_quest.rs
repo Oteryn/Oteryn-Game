@@ -199,3 +199,81 @@ fn dedoras_high_and_dry_postgres() -> TestResult {
         },
     )
 }
+
+#[test]
+fn secondary_island_turtle_paid_step_expires_postgres() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    let config: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../../../content/services/travel/r4_secret_library.json"
+    ))?;
+    let turtle = &config["turtle"];
+    let crossing = position(&turtle["from"])?;
+    let destination = position(&turtle["to"])?;
+    let item = turtle["food"].as_str().ok_or("turtle food")?.to_owned();
+    let food = item
+        .strip_prefix("oteryn:item.tibia.i")
+        .ok_or("food ID")?
+        .parse()?;
+    let seconds = turtle["seconds"].as_i64().ok_or("feeding duration")?;
+    let npc = "oteryn:npc.dedoras";
+    let site = super::npc_placement_fixtures::published(npc)?.ok_or("Dedoras")?;
+    let home = position(&site["cell"])?;
+    let start = Position {
+        x: crossing.x - 1,
+        ..crossing
+    };
+    journey::run(
+        "secondary_island_turtle_paid_step_expires_postgres",
+        "oteryn:quest.the_secret_library_quest",
+        [home, crossing, destination].map(|p| (p.x, p.y)).to_vec(),
+        async move |j| {
+            super::questpc8_secret_library_fixtures::raise_level(&j.owner, &j.admitted, 250, 201)
+                .await?;
+            let [dedoras] =
+                super::questl2_fixture::install_at(&j.owner, &j.admitted, [npc], [home]).await?;
+            j.seat(Position {
+                x: home.x - 1,
+                ..home
+            })
+            .await?;
+            assert_eq!(
+                j.talk(dedoras, &["hi", "search", "isle"]).await?,
+                NpcIntentDisposition::Ok
+            );
+            j.seat(start).await?;
+            j.step(East).await?;
+            assert_eq!(j.position().await?, start, "hungry turtle");
+            super::worn_gear_fixtures::seed_in_the_backpack(j.h, &[(92, &item, 30)]).await?;
+            assert_eq!(carried(j.h, food).await?, 1);
+            let id = j.admitted.continuity.next_command_id;
+            j.step(East).await?;
+            assert_eq!(j.position().await?, destination);
+            assert_eq!(carried(j.h, food).await?, 0);
+            let pool = j.h.pool.clone();
+            let lease = || {
+                sqlx::query_as::<_, (i64, i64)>(
+                    "SELECT opened_ms, expires_ms FROM game_quest_passage_windows",
+                )
+                .fetch_one(&pool)
+            };
+            let paid = lease().await?;
+            assert_eq!(paid.1 - paid.0, seconds * 1000);
+            super::m01b_explore_fixtures::koshei::step(&mut j.owner, &mut j.admitted, id, East)
+                .await?;
+            assert_eq!(lease().await?, paid);
+            j.seat(start).await?;
+            j.step(East).await?;
+            assert_eq!(j.position().await?, destination);
+            assert_eq!(lease().await?, paid);
+            sqlx::query("UPDATE game_quest_passage_windows SET opened_ms=1, expires_ms=2")
+                .execute(&pool)
+                .await?;
+            j.seat(start).await?;
+            j.step(East).await?;
+            assert_eq!(j.position().await?, start, "expired crossing");
+            Ok(())
+        },
+    )
+}
