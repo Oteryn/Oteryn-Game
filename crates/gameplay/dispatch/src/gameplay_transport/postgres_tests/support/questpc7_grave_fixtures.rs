@@ -578,7 +578,7 @@ pub(super) async fn exercise(
     .fetch_one(&h.pool)
     .await?;
     assert_eq!(
-        entry_pin, "98a1818fa19021fe419258742b7e9f9c1159cd6db66f2002137d376b5a5b2a73",
+        entry_pin, "c3b5e91266ce1a2d22064cdc642dd956982ca48a2f600a1f1e23efcc9d2e7a2e",
         "fresh entry must write the published Grave Danger save pin"
     );
     for i in 0..12 {

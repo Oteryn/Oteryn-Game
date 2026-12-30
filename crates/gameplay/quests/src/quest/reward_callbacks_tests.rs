@@ -1791,7 +1791,7 @@ mod tests {
             ),
             (
                 "oteryn:quest.the_spirit_will_get_you_quest",
-                "0df1f07a25989a00e27d16a890e8598556f37bcb08deb2a3b2feab8958747414",
+                "17f2b73489cf661ac9ec3ffd9ed7d431379307d27ea71eb255ba9e3aab036ed7",
             ),
         ] {
             let hash = catalogue.definition_hash(key).ok_or("published quest")?;

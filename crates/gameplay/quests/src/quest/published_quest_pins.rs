@@ -942,12 +942,12 @@ mod tests {
     // Hero of Rathleton after the quest repair batch, measured with
     // load_embedded_quest_state.
     const HERO_OF_RATHLETON_AFTER_QUEST_REPAIR: DefinitionHash =
-        hash(b"c3cb2301c79d853059618e316afca5d72baf7ead76090cd1fb0c1e25b4c70c61");
+        hash(b"88f25427aad89893124eb23d510a3e94c780a55d634dbfa669811752fd193cbc");
     const OUTFITS_BEFORE_SHAMAN_ADDONS: DefinitionHash =
         hash(b"a9f70bb9fb2d498c4b82ff905d5b51dc774eb99e51d4701d651971dc15fb5831");
     // Outfits after the quest repair batch, measured with load_embedded_quest_state.
     const OUTFITS_AFTER_QUEST_REPAIR: DefinitionHash =
-        hash(b"60d3e5715863b2cc4dd04a4d8c8c5615731035a8a6c3571ef52e6a9c566fc056");
+        hash(b"aedfaaaf5385658ebd1873bc0fcc91d6c0a48118a20ec6385f7e80aaa356efe3");
     const NEW_FRONTIER_SOURCE_PIN: DefinitionHash =
         hash(b"e947f2485cdf2c3094ba301e71369a208d98b017d08aef8e727705a992b6f0be");
     // The Mortal Combat arena sequence follows the authored passage pin.
@@ -966,9 +966,9 @@ mod tests {
         hash(b"bf0e2174f7fc88a14bc30274b1fb20fbffa3f0acad041dd400831a09e12cd775");
     // New Frontier after the quest repair batch, measured from the authored and native loaders.
     const NEW_FRONTIER_REPAIR_PIN: DefinitionHash =
-        hash(b"d9c20f7bce0911a5c6b30de3e31bc82835d0a4a440dafe527adefec0d4cea305");
+        hash(b"22aec99ee7263022a88f19f5aeee27a1e9f09c80716ebd23b11263509e9e18e6");
     const NEW_FRONTIER_REPAIR_NATIVE_PIN: DefinitionHash =
-        hash(b"adcad37fd53ec8864e585a2acdf52696afddc6279811a2265acdfc61a252f4c3");
+        hash(b"94ed969aa372aac3cfb0dbe67f68f1e12d552ff7709d651092464ed8e0e058c9");
     const BEWITCHED_BEFORE_INGREDIENTS: DefinitionHash =
         hash(b"74459527d0040318a2e0000f68e11ab4e6ca4a3acc0131eaac63fdb32ab2aebf");
     // origin/staging 5e34835c38 pins of the quests whose definitions q115 train 5 changes,

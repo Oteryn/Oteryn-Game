@@ -7154,21 +7154,21 @@
       "kind": "content_train_successor",
       "quest": "oteryn:quest.the_new_frontier_quest",
       "unit": "61034f9e3365c8817d659f8ffa59a0f21e404d2a41dfc6099a48a5cedd71018f",
-      "train": "adcad37fd53ec8864e585a2acdf52696afddc6279811a2265acdfc61a252f4c3",
+      "train": "94ed969aa372aac3cfb0dbe67f68f1e12d552ff7709d651092464ed8e0e058c9",
       "note": "Quest repair batch. Measured with lower_embedded_quest_state on 39b3c63787 and 13d8a703fa."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.the_new_frontier_quest",
       "unit": "6aba631a049bcb9213d7192bcc98fcaf7c94ef7ce643c4c741c7f738f3e0a233",
-      "train": "adcad37fd53ec8864e585a2acdf52696afddc6279811a2265acdfc61a252f4c3",
+      "train": "94ed969aa372aac3cfb0dbe67f68f1e12d552ff7709d651092464ed8e0e058c9",
       "note": "Quest repair batch. Measured with lower_embedded_quest_state on 39b3c63787 and 13d8a703fa."
     },
     {
       "kind": "content_train_successor",
       "quest": "oteryn:quest.the_hidden_city_of_beregar_quest",
       "unit": "07eb6e3da2941696465dcc8957bbe8eab6d2b23e08c01f6601d50184d9f6f0dc",
-      "train": "8e0f10649a320d1ad1f04eacb9986e36bb6f578a3a1e33894592e115d3398f23",
+      "train": "11429b8d37a159c0a1a0afcfc54e2162b9c2c7d80b254c9f220aacd95d962c38",
       "note": "Quest repair batch. Measured with load_embedded_quest_state on 39b3c63787 and 13d8a703fa."
     },
     {
