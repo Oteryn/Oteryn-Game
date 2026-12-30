@@ -1,5 +1,5 @@
 //! A carried item put on a function key: the key equips it, also after a restart.
-use super::{fill, press, reads, window};
+use super::{fits, pick, press, reads, window};
 use crate::{
     bevy_shell::{
         click_harness::{Client, SIZES, TestResult, scenario},
@@ -86,7 +86,7 @@ fn started(size: [u32; 2], settings: &Path) -> TestResult<Live> {
 
 fn open(live: &mut Live) -> TestResult {
     live.client.press_chord("CTRL+SHIFT+E")?;
-    reads(&mut live.client, "2. Item 3366")
+    reads(&mut live.client, "Item 3366")
 }
 
 fn close(live: &mut Live) -> TestResult {
@@ -116,13 +116,13 @@ fn the_second_item_on_a_key_is_equipped_by_it_also_after_a_restart() -> TestResu
             open(&mut live)?;
             press(&mut live.client, "Assign item")?;
             reads(&mut live.client, "Enter a key number from 1 to 12")?;
-            fill(&mut live.client, 0, "6")?;
-            fill(&mut live.client, 1, "2")?;
+            fits(&mut live.client, 450.)?;
+            pick(&mut live.client, "F6:")?;
+            pick(&mut live.client, "Item 3366")?;
             press(&mut live.client, "Assign item")?;
-            reads(
-                &mut live.client,
-                "F5: Unassigned\nF6: Item 3366\nF7: Unassigned",
-            )?;
+            for key in ["F5: Unassigned", "F6: Item 3366", "F7: Unassigned"] {
+                reads(&mut live.client, key)?;
+            }
             close(&mut live)?;
             // The key without an item says nothing: the first command is that of F6.
             live.client.press_chord("F5")?;
@@ -142,7 +142,7 @@ fn the_second_item_on_a_key_is_equipped_by_it_also_after_a_restart() -> TestResu
 
             // A cleared key is empty again.
             open(&mut live)?;
-            fill(&mut live.client, 0, "6")?;
+            pick(&mut live.client, "F6:")?;
             press(&mut live.client, "Clear key")?;
             reads(&mut live.client, "F6: Unassigned")?;
         }

@@ -14,6 +14,7 @@ use std::collections::BTreeMap;
 mod boss_difficulty;
 mod captions;
 mod exiva;
+mod hotkeys;
 mod memorial;
 mod podium;
 use captions::caption;
@@ -42,6 +43,7 @@ pub(super) fn window(title: &str) -> Option<&'static Window> {
             &podium::WINDOW,
         ),
         ("Outfit Memorial", &memorial::WINDOW),
+        (tr!("Item hotkeys — Ctrl+Shift+E"), &hotkeys::WINDOW),
     ]
     .into_iter()
     .find_map(|(known, window)| (known == title).then_some(window))
