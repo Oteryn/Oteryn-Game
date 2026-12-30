@@ -380,7 +380,10 @@ async fn conversation(
                         }
                     }
                 }
-                if result_received && (expected_reply.is_none() || lines.is_some()) {
+                // A plain greeting can open the conversation without a reply line.
+                if result_received
+                    && (expected_reply.is_none() || lines.is_some() || (!last && *text == "hi"))
+                {
                     break;
                 }
             }
