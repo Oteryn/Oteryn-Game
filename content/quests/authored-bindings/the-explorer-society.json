@@ -227,6 +227,12 @@
                   "minimum": 0,
                   "maximum": 0,
                   "set": 1
+                },
+                {
+                  "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 2
                 }
               ],
               "take": [],
@@ -293,6 +299,12 @@
                   "minimum": 2,
                   "maximum": 2,
                   "set": 3
+                },
+                {
+                  "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
+                  "minimum": 1,
+                  "maximum": 2,
+                  "set": 3
                 }
               ],
               "offerings": [],
@@ -339,6 +351,12 @@
                 {
                   "track": "oteryn:quest-progress/quest/u7_6/explorer_society/joining_the_explorers",
                   "minimum": 3,
+                  "maximum": 3,
+                  "set": 4
+                },
+                {
+                  "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
+                  "minimum": 1,
                   "maximum": 3,
                   "set": 4
                 }
@@ -521,7 +539,8 @@
               "outfit": null,
               "achievement": null,
               "reply": [
-                "Use the ice pick on an icicle and bring the sample back before it melts."
+                "So listen please: Take this ice pick and use it on a block of ice in the caves beneath Folda. Get some ice and bring it here as fast as you can ...",
+                "Should the ice melt away, report on your ice delivery mission anyway. I will then tell you if the time is right to start another mission."
               ],
               "failure_reply": [
                 "Sorry, not possible."
@@ -569,7 +588,8 @@
                 "outfit": null,
                 "achievement": null,
                 "reply": [
-                  "Use the ice pick on an icicle and bring the sample back before it melts."
+                  "So listen please: Take this ice pick and use it on a block of ice in the caves beneath Folda. Get some ice and bring it here as fast as you can ...",
+                  "Should the ice melt away, report on your ice delivery mission anyway. I will then tell you if the time is right to start another mission."
                 ],
                 "failure_reply": [
                   "Sorry, not possible."
@@ -617,7 +637,8 @@
                 "outfit": null,
                 "achievement": null,
                 "reply": [
-                  "Use the ice pick on an icicle and bring the sample back before it melts."
+                  "So listen please: Take this ice pick and use it on a block of ice in the caves beneath Folda. Get some ice and bring it here as fast as you can ...",
+                  "Should the ice melt away, report on your ice delivery mission anyway. I will then tell you if the time is right to start another mission."
                 ],
                 "failure_reply": [
                   "Sorry, not possible."
@@ -665,7 +686,8 @@
                 "outfit": null,
                 "achievement": null,
                 "reply": [
-                  "Use the ice pick on an icicle and bring the sample back before it melts."
+                  "So listen please: Take this ice pick and use it on a block of ice in the caves beneath Folda. Get some ice and bring it here as fast as you can ...",
+                  "Should the ice melt away, report on your ice delivery mission anyway. I will then tell you if the time is right to start another mission."
                 ],
                 "failure_reply": [
                   "Sorry, not possible."
@@ -1000,7 +1022,7 @@
                 "outfit": null,
                 "achievement": null,
                 "reply": [
-                  "Try collecting another ice sample."
+                  "*Sigh* I think the time is right to grant you another chance to get that ice. Hurry up this time."
                 ],
                 "failure_reply": [
                   "If your sample melted, say \"ice sample melted\" to try again."
@@ -1045,7 +1067,7 @@
                 "outfit": null,
                 "achievement": null,
                 "reply": [
-                  "Try collecting another ice sample."
+                  "*Sigh* I think the time is right to grant you another chance to get that ice. Hurry up this time."
                 ],
                 "failure_reply": [
                   "If your sample melted, say \"ice sample melted\" to try again."
@@ -1321,7 +1343,7 @@
                 "outfit": null,
                 "achievement": null,
                 "reply": [
-                  "Try collecting another ice sample."
+                  "*Sigh* I think the time is right to grant you another chance to get that ice. Hurry up this time."
                 ],
                 "failure_reply": [
                   "If your sample melted, say \"ice sample melted\" to try again."
@@ -1367,7 +1389,7 @@
                 "outfit": null,
                 "achievement": null,
                 "reply": [
-                  "Try collecting another ice sample."
+                  "*Sigh* I think the time is right to grant you another chance to get that ice. Hurry up this time."
                 ],
                 "failure_reply": [
                   "If your sample melted, say \"ice sample melted\" to try again."
@@ -1533,7 +1555,8 @@
               "outfit": null,
               "achievement": null,
               "reply": [
-                "Collect a purple butterfly with this conservation kit."
+                "This preparation kit will allow you to collect a purple butterfly you have killed ...",
+                "Just use it on the fresh corpse of a purple butterfly, return the prepared butterfly to me and give me a report of your butterfly hunt."
               ],
               "failure_reply": [
                 "Sorry, not possible."
@@ -1575,7 +1598,8 @@
                 "outfit": null,
                 "achievement": null,
                 "reply": [
-                  "Collect a purple butterfly with this conservation kit."
+                  "This preparation kit will allow you to collect a purple butterfly you have killed ...",
+                  "Just use it on the fresh corpse of a purple butterfly, return the prepared butterfly to me and give me a report of your butterfly hunt."
                 ],
                 "failure_reply": [
                   "Sorry, not possible."
@@ -1684,7 +1708,7 @@
               "outfit": null,
               "achievement": null,
               "reply": [
-                "Thank you. I have recorded your report."
+                "A little bit battered but it will do. Thank you! If you think you are ready, ask for another butterfly hunt."
               ],
               "failure_reply": [
                 "Sorry, not possible."
@@ -1728,7 +1752,7 @@
                 "outfit": null,
                 "achievement": null,
                 "reply": [
-                  "Thank you. I have recorded your report."
+                  "A little bit battered but it will do. Thank you! If you think you are ready, ask for another butterfly hunt."
                 ],
                 "failure_reply": [
                   "Sorry, not possible."
@@ -1777,7 +1801,7 @@
               "outfit": null,
               "achievement": null,
               "reply": [
-                "Use the botanist container on jungle bells."
+                "Fine! Here take this botanist's container. Use it on a jungle bells plant to collect a sample for us. Report about your plant collection when you have been successful."
               ],
               "failure_reply": [
                 "Sorry, not possible."
@@ -1819,7 +1843,7 @@
                 "outfit": null,
                 "achievement": null,
                 "reply": [
-                  "Use the botanist container on jungle bells."
+                  "Fine! Here take this botanist's container. Use it on a jungle bells plant to collect a sample for us. Report about your plant collection when you have been successful."
                 ],
                 "failure_reply": [
                   "Sorry, not possible."
@@ -1935,7 +1959,7 @@
               "outfit": null,
               "achievement": null,
               "reply": [
-                "Thank you. I have recorded your report."
+                "I see. It seems you've got some quite useful sample by sheer luck. Thank you! Just tell me when you are ready to continue with the plant collection."
               ],
               "failure_reply": [
                 "Sorry, not possible."
@@ -1979,7 +2003,7 @@
                 "outfit": null,
                 "achievement": null,
                 "reply": [
-                  "Thank you. I have recorded your report."
+                  "I see. It seems you've got some quite useful sample by sheer luck. Thank you! Just tell me when you are ready to continue with the plant collection."
                 ],
                 "failure_reply": [
                   "Sorry, not possible."
@@ -2045,7 +2069,9 @@
               "outfit": null,
               "achievement": null,
               "reply": [
-                "Look for the funeral urn in Chor."
+                "You have indeed the spirit of an adventurer! In the south-east of Tiquanda is a small settlement of the lizard people ...",
+                "Beneath the newly constructed temple there, the lizards hide the said urn. Our attempts to acquire this item were without success ...",
+                "Perhaps you are more successful."
               ],
               "failure_reply": [
                 "Sorry, not possible."
@@ -2104,7 +2130,9 @@
                 "outfit": null,
                 "achievement": null,
                 "reply": [
-                  "Look for the funeral urn in Chor."
+                  "You have indeed the spirit of an adventurer! In the south-east of Tiquanda is a small settlement of the lizard people ...",
+                  "Beneath the newly constructed temple there, the lizards hide the said urn. Our attempts to acquire this item were without success ...",
+                  "Perhaps you are more successful."
                 ],
                 "failure_reply": [
                   "Sorry, not possible."
@@ -2221,7 +2249,7 @@
               "outfit": null,
               "achievement": null,
               "reply": [
-                "Thank you. I have recorded your report."
+                "Yes, that is the prized relic we have been looking for so long. You did a great job, thank you."
               ],
               "failure_reply": [
                 "Sorry, not possible."
@@ -2265,7 +2293,7 @@
                 "outfit": null,
                 "achievement": null,
                 "reply": [
-                  "Thank you. I have recorded your report."
+                  "Yes, that is the prized relic we have been looking for so long. You did a great job, thank you."
                 ],
                 "failure_reply": [
                   "Sorry, not possible."
@@ -2317,7 +2345,7 @@
               "outfit": null,
               "achievement": null,
               "reply": [
-                "Bring back Songs of the Forest from Hellgate."
+                "Excellent. This mission is easy but nonetheless vital. Travel to Ab'Dendriel and get the book."
               ],
               "failure_reply": [
                 "Sorry, not possible."
@@ -2374,7 +2402,7 @@
                 "outfit": null,
                 "achievement": null,
                 "reply": [
-                  "Bring back Songs of the Forest from Hellgate."
+                  "Excellent. This mission is easy but nonetheless vital. Travel to Ab'Dendriel and get the book."
                 ],
                 "failure_reply": [
                   "Sorry, not possible."
@@ -2521,7 +2549,7 @@
               "outfit": null,
               "achievement": null,
               "reply": [
-                "Captain Max can now take you to Calassa. Ask me about the memory stone."
+                "Let me have a look! Yes, that's what we wanted. A copy of 'Songs of the Forest'. I won't ask any questions about those bloodstains."
               ],
               "failure_reply": [
                 "Sorry, not possible."
@@ -2583,7 +2611,7 @@
                 "outfit": null,
                 "achievement": null,
                 "reply": [
-                  "Captain Max can now take you to Calassa. Ask me about the memory stone."
+                  "Let me have a look! Yes, that's what we wanted. A copy of 'Songs of the Forest'. I won't ask any questions about those bloodstains."
                 ],
                 "failure_reply": [
                   "Sorry, not possible."
@@ -2646,7 +2674,7 @@
                 "outfit": null,
                 "achievement": null,
                 "reply": [
-                  "Ask me about the memory stone."
+                  "Let me have a look! Yes, that's what we wanted. A copy of 'Songs of the Forest'. I won't ask any questions about those bloodstains."
                 ],
                 "failure_reply": [
                   "Sorry, not possible."
@@ -2709,7 +2737,7 @@
                 "outfit": null,
                 "achievement": null,
                 "reply": [
-                  "Ask me about the memory stone."
+                  "Let me have a look! Yes, that's what we wanted. A copy of 'Songs of the Forest'. I won't ask any questions about those bloodstains."
                 ],
                 "failure_reply": [
                   "Sorry, not possible."

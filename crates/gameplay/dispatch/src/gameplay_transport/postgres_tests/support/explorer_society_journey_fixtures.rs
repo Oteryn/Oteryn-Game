@@ -1193,7 +1193,7 @@ pub(super) async fn exercise(
     relocate(owner, session, angus_side).await?;
     let terminal = session.continuity.next_command_id + 2;
     assert_eq!(
-        conversation(owner, session, angus, &["hi", "elven book", "yes"]).await?,
+        conversation(owner, session, angus, &["hi", "elven poetry", "yes"]).await?,
         NpcIntentDisposition::Ok
     );
     state(h, 20, Some((poetry, 38)), &[4872]).await?;

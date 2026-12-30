@@ -51,7 +51,9 @@
         }
       ],
       "reply": [
-        "Will you take on bonelord secrets?"
+        "We want to learn more about the ancient race of bonelords. We believe the black pyramid north east of Darashia was originally built by them ...",
+        "We ask you to explore the ruins of the black pyramid and look for any signs that prove our theory. You might probably find some document with the numeric bonelord language ...",
+        "That would be sufficient proof. Would you like to accept this mission?"
       ]
     },
     {
@@ -77,7 +79,7 @@
         }
       ],
       "reply": [
-        "Do you have the item for bonelord secrets?"
+        "Have you found any proof that the pyramid was built by bonelords?"
       ]
     },
     {
@@ -110,7 +112,7 @@
         }
       ],
       "reply": [
-        "Will you take on butterfly hunt?"
+        "The mission asks you to collect some species of butterflies, are you interested?"
       ]
     },
     {
@@ -136,7 +138,7 @@
         }
       ],
       "reply": [
-        "Do you have the item for butterfly hunt?"
+        "Did you acquire the purple butterfly we are looking for?"
       ]
     },
     {
@@ -162,7 +164,7 @@
         }
       ],
       "reply": [
-        "Do you have the item for butterfly hunt?"
+        "Did you acquire the blue butterfly we are looking for?"
       ]
     },
     {
@@ -188,14 +190,15 @@
         }
       ],
       "reply": [
-        "Do you have the item for butterfly hunt?"
+        "Did you acquire the red butterfly we are looking for?"
       ]
     },
     {
       "npc": "oteryn:npc.angus",
       "shared_with": "oteryn:npc.mortimer",
       "keywords": [
-        "elven book"
+        "elven book",
+        "elven poetry"
       ],
       "topic": 0,
       "next_topic": 22,
@@ -214,7 +217,7 @@
         }
       ],
       "reply": [
-        "Do you have the item for elven book?"
+        "Did you acquire a copy of 'Songs of the Forest' for us?"
       ]
     },
     {
@@ -267,7 +270,8 @@
         }
       ],
       "reply": [
-        "Will you take on elven poetry?"
+        "Some high ranking members would like to study elven poetry. They want the rare book 'Songs of the Forest' ...",
+        "For sure someone in Ab'Dendriel will own a copy. So you would just have to ask around there. Are you willing to accept this mission?"
       ]
     },
     {
@@ -328,7 +332,9 @@
         }
       ],
       "reply": [
-        "Will you take on ice delivery?"
+        "Our finest minds came up with the theory that deep beneath the ice island of Folda ice can be found that is ancient. To prove this theory we wouldneed a sample of the aforesaid ice ...",
+        "Of course the ice melts away quickly so you would need to hurry to bring it here ...",
+        "Would you like to accept this mission?"
       ],
       "requires": [
         {
@@ -361,7 +367,7 @@
         }
       ],
       "reply": [
-        "Do you have the item for ice delivery?"
+        "Did you get the ice we are looking for?"
       ],
       "requires": [
         {
@@ -447,7 +453,7 @@
         }
       ],
       "reply": [
-        "Will you take on lizard urn?"
+        "The explorer society would like to acquire an ancient urn which is some sort of relic to the lizard people of Tiquanda. Would you like to accept this mission?"
       ]
     },
     {
@@ -473,7 +479,7 @@
         }
       ],
       "reply": [
-        "Do you have the item for lizard urn?"
+        "Did you manage to get the ancient urn?"
       ]
     },
     {
@@ -526,7 +532,9 @@
         }
       ],
       "reply": [
-        "Will you take on memory stone?"
+        "We acquired some knowledge about special magic stones. Some lost civilisations used it to store knowledge and lore, just like we use books ...",
+        "The wisdom in such stones must be immense, but so are the dangers faced by every person who tries to obtain one...",
+        "As far as we know the ruins found in the north-west of Edron were once inhabited by beings who used such stones. Do you have the heart to go there and to get us such a stone?"
       ],
       "requires": [
         {
@@ -572,7 +580,9 @@
         }
       ],
       "reply": [
-        "Will you take on memory stone?"
+        "We acquired some knowledge about special magic stones. Some lost civilisations used it to store knowledge and lore, just like we use books ...",
+        "The wisdom in such stones must be immense, but so are the dangers faced by every person who tries to obtain one...",
+        "As far as we know the ruins found in the north-west of Edron were once inhabited by beings who used such stones. Do you have the heart to go there and to get us such a stone?"
       ],
       "requires": [
         {
@@ -605,7 +615,7 @@
         }
       ],
       "reply": [
-        "Do you have the item for memory stone?"
+        "Were you able to acquire a memory stone for our society?"
       ]
     },
     {
@@ -652,7 +662,7 @@
         }
       ],
       "reply": [
-        "Will you aid our research into astral travel?"
+        "The explorer society needs a great deal of help in the research of astral travel. Are you willing to help?"
       ]
     },
     {
@@ -678,7 +688,7 @@
         }
       ],
       "reply": [
-        "Do you have the item for mission?"
+        "Do you have some collected ectoplasm with you?"
       ]
     },
     {
@@ -711,7 +721,8 @@
         }
       ],
       "reply": [
-        "Will you take on mission?"
+        "The research on ectoplasm makes good progress. Now we need some spectral article. Our scientists think a spectral dress would be a perfect object for their studies ...",
+        "The bad news is that the only source to got such a dress is the queen of the banshees. Do you dare to seek her out?"
       ]
     },
     {
@@ -775,7 +786,7 @@
         }
       ],
       "reply": [
-        "Will you help establish astral travel between our bases?"
+        "The reports from Northport have already arrived here and our progress is astonishing. We think it is possible to create an astral bridge between our bases. Are you interested to assist us with this?"
       ]
     },
     {
@@ -839,7 +850,7 @@
         }
       ],
       "reply": [
-        "Did the sample melt?"
+        "Did it melt away?"
       ],
       "requires": [
         {
@@ -899,7 +910,9 @@
         }
       ],
       "reply": [
-        "Will you take on orc powder?"
+        "It is commonly known that orcs of Uldereks Rock use some sort of powder to increase the fierceness of their war wolves and berserkers ...",
+        "What we do not know are the ingredients of this powder and its effect on humans ...",
+        "So we would like you to get a sample of the aforesaid powder. Do you want to accept this mission?"
       ]
     },
     {
@@ -925,7 +938,7 @@
         }
       ],
       "reply": [
-        "Do you have the item for orc powder?"
+        "Did you acquire some of the orcish powder?"
       ]
     },
     {
@@ -984,7 +997,7 @@
         }
       ],
       "reply": [
-        "Will you take on plant collection?"
+        "In this mission we require you to get us some plant samples from Tiquandan plants. Would you like to fulfil this mission?"
       ]
     },
     {
@@ -1010,7 +1023,7 @@
         }
       ],
       "reply": [
-        "Do you have the item for plant collection?"
+        "Did you acquire the sample of the jungle bells plant we are looking for?"
       ]
     },
     {
@@ -1036,7 +1049,7 @@
         }
       ],
       "reply": [
-        "Do you have the item for plant collection?"
+        "Did you acquire the sample of the witches cauldron we are looking for?"
       ]
     },
     {
@@ -1062,7 +1075,7 @@
         }
       ],
       "reply": [
-        "Do you have the item for plant collection?"
+        "Did you acquire the sample of the giant jungle rose we are looking for?"
       ]
     },
     {
@@ -1109,7 +1122,10 @@
         }
       ],
       "reply": [
-        "Will you take on rune writings?"
+        "We would like to study some ancient runes that were used by the lizard race. We suspect some relation of the lizards to the founders of Ankrahmun ...",
+        "Somewhere under the ape infested city of Banuta, one can find dungeons that were once inhabited by lizards...",
+        "Look there for an atypical structure that would rather fit to Ankrahmun and its Ankrahmun Tombs. Copy the runes you will find on this structure...",
+        "Are you up to that challenge?"
       ],
       "requires": [
         {
@@ -1149,7 +1165,10 @@
         }
       ],
       "reply": [
-        "Will you take on rune writings?"
+        "We would like to study some ancient runes that were used by the lizard race. We suspect some relation of the lizards to the founders of Ankrahmun ...",
+        "Somewhere under the ape infested city of Banuta, one can find dungeons that were once inhabited by lizards...",
+        "Look there for an atypical structure that would rather fit to Ankrahmun and its Ankrahmun Tombs. Copy the runes you will find on this structure...",
+        "Are you up to that challenge?"
       ],
       "requires": [
         {
@@ -1182,7 +1201,7 @@
         }
       ],
       "reply": [
-        "Do you have the item for rune writings?"
+        "Did you create a copy of the ancient runes as requested?"
       ]
     },
     {
@@ -1256,7 +1275,9 @@
         }
       ],
       "reply": [
-        "We need fresh ectoplasm from a ghost. Will you collect it?"
+        "Fine. The society is looking for new means to travel. Some of our most brilliant minds have some theories about astral travel that they want to research further ...",
+        "Therefore we need you to collect some ectoplasm from the corpse of a ghost. We will supply you with a collector that you can use on the body of a slain ghost ...",
+        "Do you think you are ready for that mission?"
       ]
     },
     {
@@ -1439,7 +1460,7 @@
         {
           "track": "oteryn:quest-progress/quest/u7_6/explorer_society/quest_line",
           "minimum": 1,
-          "maximum": 1,
+          "maximum": 3,
           "set": 1,
           "preserve": true
         }
