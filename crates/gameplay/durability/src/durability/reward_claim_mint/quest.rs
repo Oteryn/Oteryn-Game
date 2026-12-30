@@ -314,17 +314,15 @@ pub(crate) async fn apply(
     {
         return Ok(Err(QuestRefusal::StageMismatch));
     }
-    // Reuse questpc7's read-only completion predicate. The caller holds the
-    // Character root lock, which serializes this character's quest writes.
-    if !callback.requires_completed_quests.is_empty() {
-        let completed:i64=sqlx::query_scalar("SELECT count(*) FROM game_character_quest_states WHERE character_id=encode($1,'hex')::uuid AND quest_key=ANY($2::text[]) AND completed_character_revision IS NOT NULL")
-            .bind(fence.character_id.as_bytes().as_slice()).bind(&callback.requires_completed_quests).fetch_one(&mut **tx).await?;
-        if completed
-            != i64::try_from(callback.requires_completed_quests.len())
-                .map_err(|_| DurabilityError::InvalidStoredState)?
-        {
-            return Ok(Err(QuestRefusal::StageMismatch));
-        }
+    // The Character root serializes both native and generic completion owners.
+    if !crate::durability::quest_state::authored_admission::prerequisites_hold_keys(
+        tx,
+        fence.character_id.as_bytes().as_slice(),
+        &callback.requires_completed_quests,
+    )
+    .await?
+    {
+        return Ok(Err(QuestRefusal::StageMismatch));
     }
     if let Some(requirement) = &callback.requires_raid_reset {
         let world = fence.runtime_scope.world_id();

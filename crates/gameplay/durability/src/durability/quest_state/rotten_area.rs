@@ -15,6 +15,7 @@ pub use source::{QualifiedRottenAreaSource, QualifiedRottenAreaTarget};
 pub struct QualifiedRottenAreaThink {
     fence: CurrentCharacterGameplayFence,
     cause: SourceThinkOccurrence,
+    pub(super) charge: Option<oteryn_gameplay_quests::quest::rotten_blood::RottenBloodBoss>,
     mask: u8,
     clocks_before: [i64; 3],
     original_binding: [u8; 32],

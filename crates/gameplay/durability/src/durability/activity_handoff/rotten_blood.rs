@@ -180,11 +180,40 @@ pub(super) async fn validate_entry(
             return Ok(false);
         };
         let state = super::super::quest_state::rotten_blood::read_state(tx, character).await?;
+        if boss != oteryn_gameplay_quests::quest::rotten_blood::RottenBloodBoss::Bakragore
+            && !super::super::quest_state::rotten_charges::full(tx, character.as_bytes(), creature)
+                .await?
+        {
+            return Ok(false);
+        }
         if state.validate_entry(level, Some(boss)).is_err() {
             return Ok(false);
         }
     }
     Ok(true)
+}
+
+/// The same transaction has locked the complete roster and checked each
+/// current lease and balance. Any unsuccessful successor rolls this back.
+pub(super) async fn spend_charges(
+    tx: &mut Transaction<'_, Postgres>,
+    request: &ActivityEnterRequest,
+) -> Result<()> {
+    use oteryn_gameplay_quests::quest::rotten_blood::RottenBloodBoss;
+    let Some(creature) = ROTTEN_ACTIVITIES.creatures.get(&request.activity_key) else {
+        return Ok(());
+    };
+    if creature != RottenBloodBoss::Bakragore.creature_key() {
+        for player in &request.participants {
+            super::super::quest_state::rotten_charges::spend(
+                tx,
+                player.source.character_id.as_bytes(),
+                creature,
+            )
+            .await?;
+        }
+    }
+    Ok(())
 }
 
 pub(super) fn is_rotten(key: &str) -> bool {

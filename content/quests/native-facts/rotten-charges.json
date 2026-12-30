@@ -1,0 +1,24 @@
+{
+  "station_gain": 15,
+  "passive_gain": 1,
+  "gate": "oteryn:quest-callback/rotten-putrefactory-full-counter",
+  "putrefactory": [34002, 31658, 34115, 31770, 14, 15],
+  "darklight_sources": [
+    "oteryn:creature.darklight_matter",
+    "oteryn:creature.darklight_source",
+    "oteryn:creature.darklight_striker",
+    "oteryn:creature.walking_pillar"
+  ],
+  "stations": [
+    ["oteryn:quest-callback/rotten-jaded-roots-charge-", "oteryn:creature.murcion"],
+    ["oteryn:quest-callback/rotten-putrefactory-charge-", "oteryn:creature.ichgahal"],
+    ["oteryn:quest-callback/rotten-darklight-core-charge-", "oteryn:creature.vemiath"],
+    ["oteryn:quest-callback/rotten-gloom-pillars-charge-", "oteryn:creature.chagorz"]
+  ],
+  "sources": [
+    "https://tibia.fandom.com/wiki/Rotten_Blood_Quest/Spoiler#Rotten_Charges",
+    "https://tibia.fandom.com/wiki/Darklight_Core",
+    "crystal:201189f8:data-global/scripts/quests/rotten_blood_quest/creaturescripts_putrefactory-x.lua:1-16",
+    "crystal:201189f8:data-global/scripts/quests/rotten_blood_quest/monster_onthink_area_icons.lua:7-15"
+  ]
+}

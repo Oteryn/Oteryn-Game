@@ -974,6 +974,7 @@ pub(crate) mod native_events;
 pub mod rotten_area;
 pub mod rotten_blood;
 pub mod rotten_blood_access;
+pub(super) mod rotten_charges;
 pub mod rotten_essence;
 pub mod rotten_flame;
 pub mod soul_war;

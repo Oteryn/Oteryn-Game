@@ -21,26 +21,7 @@ pub(in super::super) async fn exercise(
     trigger: Position,
     purchase: bool,
 ) -> TestResult {
-    // The shared fixture replaces its runtime after admitting the session.
-    // Bind that exact current Character lease before any native NPC/USE path.
-    {
-        let actor = admitted.runtime_actor.ok_or("Rotten fixture actor")?;
-        owner
-            .runtime
-            .lock()
-            .await
-            .bind_attacker_lease(
-                actor,
-                admitted.game_session_id,
-                crate::foundation::CharacterLease::new(
-                    crate::foundation::CharacterId::decode(fence.character_id.as_bytes())
-                        .map_err(debug)?,
-                    fence.character_lease_generation,
-                )
-                .map_err(debug)?,
-            )
-            .map_err(debug)?;
-    }
+    bind_current_lease(owner, admitted, fence).await?;
     let catalogue = owner.quest_catalogue.as_ref().ok_or("catalogue")?.clone();
     // A generic Quest command cannot bypass either resource source.
     for (number, key) in [(901, rules::SACRIFICE), (902, rules::PURCHASE_ACCESS)] {
@@ -65,6 +46,57 @@ pub(in super::super) async fn exercise(
             matches!(result, Err(CharacterProgressionError::InvalidInput)),
             "{key}: {result:?}"
         );
+    }
+    if callback.trigger == oteryn_gameplay_quests::quest::world_callbacks::Trigger::StepIn {
+        use oteryn_protocol_oteryn::world_spatial::{StepDirection, encode_step_intent};
+        let actor = admitted.runtime_actor.ok_or("pool actor")?;
+        let origin = owner
+            .runtime
+            .lock()
+            .await
+            .read_actor_position(actor)
+            .map_err(debug)?
+            .position();
+        let step = encode_step_intent(StepDirection::East);
+        wire(owner, admitted, 1, 1, step.clone()).await?;
+        assert_eq!(
+            owner
+                .runtime
+                .lock()
+                .await
+                .read_actor_position(actor)
+                .map_err(debug)?
+                .position(),
+            origin
+        );
+        paid(owner, admitted, h, authority, trigger).await?;
+        owner
+            .refresh_quest_session(admitted.game_session_id, false)
+            .await;
+        advance(owner)?;
+        // The dialogue above uses the NPC command owner directly. The wire
+        // stream still expects the command following the first STEP.
+        let next_step = admitted.continuity.next_command_id;
+        assert_eq!(next_step, 2);
+        for _ in 0..2 {
+            wire(owner, admitted, next_step, 1, step.clone()).await?;
+            assert_eq!(
+                owner
+                    .runtime
+                    .lock()
+                    .await
+                    .read_actor_position(actor)
+                    .map_err(debug)?
+                    .position(),
+                local(Position {
+                    x: 34070,
+                    y: 31975,
+                    floor: -14
+                })
+            );
+            assert_eq!(evidence(h).await?, (4, 0, 0));
+        }
+        return Ok(());
     }
     if purchase {
         return paid(owner, admitted, h, authority, trigger).await;
@@ -94,32 +126,30 @@ pub(in super::super) async fn exercise(
         use_altar(owner, admitted, key, 2).await?,
         UseDisposition::Committed
     );
-    assert_eq!(evidence(h).await?, (1, 1, 0));
+    assert_eq!(evidence(h).await?, (1, 0, 1));
     let retained = evidence(h).await?;
     // A repeated command cannot consume a newly carried item or add a phase.
     let _ = use_altar_revision(owner, admitted, key, 2, Some(0)).await?;
     assert_eq!(evidence(h).await?, retained);
     assert_eq!(
         use_altar(owner, admitted, key, 3).await?,
-        UseDisposition::Rejected
-    );
-    input_item(owner, fence.item_fence(), &offering, 61, true)
-        .await
-        .map_err(|error| format!("Rotten altar stage1 materialize bloody tear32594: {error}"))?;
-    assert_eq!(
-        use_altar(owner, admitted, key, 4).await?,
         UseDisposition::Committed
     );
     assert_eq!(
         evidence(h).await?,
-        (2, 1, 1),
+        (2, 0, 1),
         "phase 1 checks possession without burning"
     );
     assert_eq!(
-        use_altar(owner, admitted, key, 5).await?,
+        use_altar(owner, admitted, key, 4).await?,
         UseDisposition::Committed
     );
-    assert_eq!(evidence(h).await?, (3, 2, 0));
+    assert_eq!(evidence(h).await?, (3, 1, 0));
+    assert_eq!(
+        use_altar(owner, admitted, key, 5).await?,
+        UseDisposition::Rejected
+    );
+    assert_eq!(evidence(h).await?, (3, 1, 0));
     input_item(owner, fence.item_fence(), &offering, 62, true)
         .await
         .map_err(|error| format!("Rotten altar stage3 materialize bloody tear32594: {error}"))?;
@@ -127,12 +157,12 @@ pub(in super::super) async fn exercise(
         use_altar(owner, admitted, key, 6).await?,
         UseDisposition::Committed
     );
-    assert_eq!(evidence(h).await?, (4, 3, 0));
+    assert_eq!(evidence(h).await?, (4, 2, 0));
     assert_eq!(
         use_altar(owner, admitted, key, 7).await?,
         UseDisposition::Rejected
     );
-    assert_eq!(evidence(h).await?, (4, 3, 0));
+    assert_eq!(evidence(h).await?, (4, 2, 0));
     let copy = owner
         .root
         .read_character_quest_state(authority, fence.character_id)
@@ -209,13 +239,15 @@ pub(in super::super) async fn paid(
 ) -> TestResult {
     let actor = admitted.runtime_actor.ok_or("actor")?;
     let session = admitted.game_session_id;
-    let npc = super::super::rotten_blood_progression_fixtures::place_npc(
+    // Leave the eastern tile clear for the paid pool STEP.
+    let npc = super::super::classic_quests_fixtures::install_npcs(
         owner,
-        actor,
-        session,
-        "oteryn:npc.bloodshade_sacrifice",
+        admitted,
+        &["oteryn:npc.bloodshade_sacrifice"],
+        None,
+        |_| (0, 1),
     )
-    .await?;
+    .await?[0];
     for (number, text) in [
         (40, "hi"),
         (41, "quest"),
@@ -224,8 +256,10 @@ pub(in super::super) async fn paid(
         (44, "yes"),
     ] {
         advance(owner)?;
-        super::super::rotten_blood_progression_fixtures::talk(owner, actor, session, npc, number, text)
-            .await?;
+        super::super::rotten_blood_progression_fixtures::talk(
+            owner, actor, session, npc, number, text,
+        )
+        .await?;
     }
     assert_eq!(evidence(h).await?, (0, 0, 0));
     assert_eq!(
@@ -288,9 +322,11 @@ pub(in super::super) async fn paid(
         .bank_deposit(authority, owner.holder, fence.item_fence(), request)
         .await
         .map_err(debug)?;
-    sqlx::query("INSERT INTO game_type2_audit_activation VALUES(1,now()) ON CONFLICT (id) DO NOTHING")
-        .execute(&h.pool)
-        .await?;
+    sqlx::query(
+        "INSERT INTO game_type2_audit_activation VALUES(1,now()) ON CONFLICT (id) DO NOTHING",
+    )
+    .execute(&h.pool)
+    .await?;
     let before = owner
         .current_quest_fence(session)
         .await
@@ -320,8 +356,10 @@ pub(in super::super) async fn paid(
         (64, "yes"),
     ] {
         advance(owner)?;
-        super::super::rotten_blood_progression_fixtures::talk(owner, actor, session, npc, number, text)
-            .await?;
+        super::super::rotten_blood_progression_fixtures::talk(
+            owner, actor, session, npc, number, text,
+        )
+        .await?;
     }
     let receipt = owner
         .root
@@ -373,8 +411,10 @@ pub(in super::super) async fn paid(
     ));
     for (number, text) in [(71, "quest"), (72, "detour"), (73, "yes"), (74, "yes")] {
         advance(owner)?;
-        super::super::rotten_blood_progression_fixtures::talk(owner, actor, session, npc, number, text)
-            .await?;
+        super::super::rotten_blood_progression_fixtures::talk(
+            owner, actor, session, npc, number, text,
+        )
+        .await?;
     }
     assert_eq!(
         sqlx::query_scalar::<_, i64>(
@@ -455,4 +495,124 @@ pub(in super::super) async fn payment(
         expected_backpack: Some(bag.backpack.item_instance_id),
         occurred_at_unix_ms: crate::gameplay_transport::npc_trade_command::unix_ms_now(),
     })
+}
+
+pub(in super::super) async fn sphere(
+    owner: &mut crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    callback: &Callback,
+    trigger: Position,
+) -> TestResult {
+    let source = callback.selector.native.as_ref().ok_or("sphere")?;
+    assert_eq!((source.position, source.appearance), (trigger, 33017));
+    let key = oteryn_world_bundle::bundle::placement_key(
+        trigger.floor,
+        trigger.x,
+        trigger.y,
+        source.ordinal,
+    )
+    .ok_or("placement")?;
+    let actor = admitted.runtime_actor.ok_or("actor")?;
+    let origin = owner
+        .runtime
+        .lock()
+        .await
+        .read_actor_position(actor)
+        .map_err(debug)?
+        .position();
+    let (result, destination) = if callback.storage.is_empty() {
+        (
+            UseDisposition::Committed,
+            local(callback.teleport.ok_or("destination")?),
+        )
+    } else {
+        (UseDisposition::Rejected, origin)
+    };
+    for _ in 0..2 {
+        assert_eq!(
+            use_altar_revision(owner, admitted, key, 1, Some(0)).await?,
+            result
+        );
+        assert_eq!(
+            owner
+                .runtime
+                .lock()
+                .await
+                .read_actor_position(actor)
+                .map_err(debug)?
+                .position(),
+            destination
+        );
+    }
+    Ok(())
+}
+
+async fn bind_current_lease(
+    owner: &mut crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    fence: CurrentCharacterGameplayFence,
+) -> TestResult {
+    // The shared fixture replaces its runtime after admitting the session.
+    // Bind that exact current Character lease before any native NPC/USE path.
+    {
+        let actor = admitted.runtime_actor.ok_or("Rotten fixture actor")?;
+        owner
+            .runtime
+            .lock()
+            .await
+            .bind_attacker_lease(
+                actor,
+                admitted.game_session_id,
+                crate::foundation::CharacterLease::new(
+                    crate::foundation::CharacterId::decode(fence.character_id.as_bytes())
+                        .map_err(debug)?,
+                    fence.character_lease_generation,
+                )
+                .map_err(debug)?,
+            )
+            .map_err(debug)?;
+    }
+    Ok(())
+}
+
+pub(in super::super) async fn reservoir(
+    owner: &mut crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+    authority: &crate::durability::character_authority::ReconciledCharacterAuthority<'_, '_>,
+    fence: CurrentCharacterGameplayFence,
+    callback: &Callback,
+) -> TestResult {
+    bind_current_lease(owner, admitted, fence).await?;
+    let source = callback.selector.native.as_ref().ok_or("reservoir")?;
+    let at = source.position;
+    let key = oteryn_world_bundle::bundle::placement_key(at.floor, at.x, at.y, source.ordinal)
+        .ok_or("placement")?;
+    let mut previous = None;
+    for (number, expected) in [
+        (1, UseDisposition::Committed),
+        (1, UseDisposition::Committed),
+        (2, UseDisposition::Rejected),
+    ] {
+        assert_eq!(
+            use_altar_revision(owner, admitted, key, number, Some(0)).await?,
+            expected
+        );
+        let copy = h
+            .root
+            .read_character_quest_state(authority, fence.character_id)
+            .await
+            .map_err(debug)?;
+        assert_eq!(copy.tracks().get(&callback.storage[0].track), Some(&15));
+        let clock = *copy
+            .tracks()
+            .get(&callback.state_operations[0].track)
+            .ok_or("cooldown")?;
+        assert!(clock > 0);
+        assert_eq!(*previous.get_or_insert(clock), clock);
+        let balances: Vec<i16> = sqlx::query_scalar("SELECT balance FROM game_character_rotten_charges WHERE character_id=encode($1,'hex')::uuid")
+            .bind(fence.character_id.as_bytes().as_slice()).fetch_all(&h.pool).await?;
+        assert_eq!(balances, [15]);
+    }
+    Ok(())
 }

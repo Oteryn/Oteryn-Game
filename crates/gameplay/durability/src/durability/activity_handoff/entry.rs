@@ -400,6 +400,9 @@ pub(super) async fn enter_in_transaction<
     {
         return Ok(ActivityEnterOutcome::Refused(ActivityRefusal::ContentChanged));
     }
+    if boss_plan.is_some() {
+        super::rotten_blood::spend_charges(tx, r).await?;
+    }
     // 0265 source-ended trigger would abort PREPARED. Decide before terminalizing
     // any source; its deferred proof checks all fresh destinations at COMMIT.
     sqlx::query("UPDATE game_activity_handoff_groups SET state=2,decided_at=$2 WHERE handoff_id=encode($1,'hex')::uuid AND state=1")

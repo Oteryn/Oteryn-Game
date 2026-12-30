@@ -1334,6 +1334,7 @@ const DOCUMENTS: &[&str] = &[
     include_str!("../../../../../content/quests/npc-callbacks/rift-runner.json"),
     include_str!("../../../../../content/quests/npc-callbacks/ripptor.json"),
     include_str!("../../../../../content/quests/npc-callbacks/rookgaard-exchanges.json"),
+    include_str!("../../../../../content/quests/npc-callbacks/rotten-blood.json"),
     include_str!("../../../../../content/quests/npc-callbacks/rottin-wood.json"),
     SHADOWS_OF_YALAHAR,
     include_str!("../../../../../content/quests/npc-callbacks/sinatuki.json"),
@@ -2662,7 +2663,14 @@ fn validate_document_with_capacity(
                 != c.requires_completed_quests.len()
             || c.requires_completed_quests
                 .iter()
-                .any(|key| key == &c.quest || !slug(key, FACTS.quest_prefix, b"._", 128))
+                .any(|key| {
+                    if key == &c.quest {
+                        // A repeatable exchange may require a prior victory, never grant it.
+                        !c.repeatable || c.completes || !c.is_paid_exchange()
+                    } else {
+                        !slug(key, FACTS.quest_prefix, b"._", 128)
+                    }
+                })
             || (c.achievement_requires_full_outfit
                 && (c.achievement.is_none()
                     || !c.addon_only
