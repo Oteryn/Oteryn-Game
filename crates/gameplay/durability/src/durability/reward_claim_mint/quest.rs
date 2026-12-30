@@ -2,6 +2,7 @@
 
 use crate::durability::quest_world_callback::QUEST_ITEMS;
 use super::*;
+mod exchange;
 mod furniture;
 mod progress_requirements;
 mod questpc7_counter_claim;
@@ -561,54 +562,13 @@ pub(crate) async fn apply(
             .bind(&callback.key).bind(i64::try_from(fee.gold).map_err(|_|DurabilityError::InvalidStoredState)?)
             .bind(fee.include_bank).bind(committed.to_string()).execute(&mut **tx).await?;
     }
-    // Crystal trades the entire carried supply and rolls a second stack for
-    // each orb independently. Resolve the plan inside the fenced transaction
-    // so the input proof, mint and command receipt all use the same quantities.
-    let mut soul_exchange;
-    let callback = if callback.key == "oteryn:quest-reward/qc-friends-soul-orbs" {
-        let orbs: i64 = sqlx::query_scalar(
-            "SELECT coalesce(sum(i.quantity), 0)::bigint
-             FROM game_quest_callback_carried(encode($1,'hex')::uuid,encode($2,'hex')::uuid) c
-             JOIN game_item_instances i ON i.item_instance_id=c.item
-             WHERE i.lifecycle=1 AND i.definition_production_key=$3",
-        )
-        .bind(fence.character_id.as_bytes().as_slice())
-        .bind(fence.runtime_scope.world_id().as_bytes().as_slice())
-        .bind(QUEST_ITEMS.soul_orb)
-        .fetch_one(&mut **tx)
-        .await?;
-        // No orb is a missing payment, like every other exchange of this NPC.
-        if orbs == 0 {
-            return Ok(Err(QuestRefusal::SourceOfferingMissing));
-        }
-        if !(1..=i64::from(GAMEITEM01_CONTAINER_ENTRIES_MAX)).contains(&orbs) {
-            return Ok(Err(QuestRefusal::StageMismatch));
-        }
-        let bonus: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM generate_series(1, $1::bigint) WHERE random() < 0.01",
-        )
-        .bind(orbs)
-        .fetch_one(&mut **tx)
-        .await?;
-        if orbs + bonus > i64::from(GAMEITEM01_CONTAINER_ENTRIES_MAX) {
-            return Ok(Err(QuestRefusal::StageMismatch));
-        }
-        soul_exchange = callback.clone();
-        let [input] = soul_exchange.take.as_mut_slice() else {
-            return Err(DurabilityError::InvalidStoredState);
+    let expanded;
+    let callback = if let Some(size) = callback.exchange_all_stack_size {
+        expanded = match exchange::resolve(tx, fence, callback, size.get()).await? {
+            Ok(plan) => plan,
+            Err(reason) => return Ok(Err(reason)),
         };
-        input.count = u16::try_from(orbs).map_err(|_| DurabilityError::InvalidStoredState)?;
-        let reward = soul_exchange
-            .give
-            .as_mut()
-            .ok_or(DurabilityError::InvalidStoredState)?;
-        let stack = oteryn_gameplay_quests::quest::reward_callbacks::ItemAmount {
-            item: reward.item.clone(),
-            count: reward.count,
-            fluid_subtype: None,
-        };
-        reward.additional = (1..orbs + bonus).map(|_| stack.clone()).collect();
-        &soul_exchange
+        &expanded
     } else {
         callback
     };

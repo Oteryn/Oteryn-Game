@@ -759,6 +759,9 @@ pub struct RewardCallback {
     pub outfits: Vec<OutfitReward>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub exact_take: bool,
+    /// Exchange all carried units at the authored rate, splitting output into bounded stacks.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exchange_all_stack_size: Option<std::num::NonZeroU16>,
     pub achievement: Option<String>,
     /// Award the achievement when this hand-in completes the account-owned pair.
     #[serde(default, skip_serializing_if = "is_false")]
@@ -2268,6 +2271,17 @@ fn validate_document_with_capacity(
                     // The PostgreSQL occurrence receipt requires an item-only mint.
                     || c.achievement.is_some()
                     || !c.achievement_progress.is_empty()))
+            || (c.exchange_all_stack_size.is_some()
+                && (!c.exact_take
+                    || !matches!(&c.take[..], [input] if input.count == 1 && input.fluid_subtype.is_none())
+                    || !c.give.as_ref().is_some_and(|g| {
+                        g.count > 0
+                            && g.contents.is_empty()
+                            && g.additional.is_empty()
+                            && g.backpack_outputs.is_empty()
+                            && g.key_number.is_none()
+                            && g.text.is_none()
+                    })))
             || (c.experience_per_level && c.experience.is_none())
             || c.experience
                 .is_some_and(|amount| !(1..=super::QUESTGATE0_RL_05).contains(&amount))
@@ -2953,6 +2967,12 @@ fn value_plan(callback: &RewardCallback) -> Result<Vec<u8>, String> {
         callback.experience,
     ))
     .map_err(|e| e.to_string())?;
+    let legacy = if let Some(size) = callback.exchange_all_stack_size {
+        serde_json::to_vec(&("oteryn:quest-exchange-all-v1", legacy, size))
+            .map_err(|e| e.to_string())?
+    } else {
+        legacy
+    };
     let legacy = if callback.experience_per_level {
         serde_json::to_vec(&("oteryn:quest-experience-per-level-v1", legacy))
             .map_err(|e| e.to_string())?
