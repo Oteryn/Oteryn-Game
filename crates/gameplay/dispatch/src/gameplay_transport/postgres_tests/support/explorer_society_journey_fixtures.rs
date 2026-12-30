@@ -693,7 +693,7 @@ pub(super) async fn exercise(
         .premium_coordinator
         .take()
         .ok_or("Premium coordinator")?;
-    let result = talk(owner, session, angus, "join").await;
+    let result = conversation(owner, session, angus, &["hi", "join", "yes", "yes"]).await;
     owner.premium_coordinator = Some(premium);
     assert_eq!(result?, NpcIntentDisposition::Rejected);
     state(h, 0, None, &[]).await?;
@@ -712,7 +712,7 @@ pub(super) async fn exercise(
     state(h, 1, Some((joining, 1)), &[]).await?;
     relocate(owner, session, uzgod_side).await?;
     assert_eq!(
-        talk(owner, session, uzgod, "pickaxe").await?,
+        conversation(owner, session, uzgod, &["hi", "pickaxe", "yes", "yes"]).await?,
         NpcIntentDisposition::Ok
     );
     state(h, 2, Some((joining, 2)), &[]).await?;
@@ -725,13 +725,13 @@ pub(super) async fn exercise(
     state(h, 3, Some((joining, 3)), &[4834]).await?;
     relocate(owner, session, uzgod_side).await?;
     assert_eq!(
-        talk(owner, session, uzgod, "brooch").await?,
+        conversation(owner, session, uzgod, &["hi", "brooch", "yes", "yes"]).await?,
         NpcIntentDisposition::Ok
     );
     state(h, 4, Some((joining, 4)), &[4845]).await?;
     relocate(owner, session, angus_side).await?;
     assert_eq!(
-        talk(owner, session, angus, "pickaxe").await?,
+        conversation(owner, session, angus, &["hi", "pickaxe", "yes"]).await?,
         NpcIntentDisposition::Ok
     );
     state(h, 5, Some((joining, 5)), &[]).await?;
