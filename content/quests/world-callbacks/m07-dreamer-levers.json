@@ -372,9 +372,9 @@
       "storage": [
         {
           "track": "oteryn:quest-progress/quest/u7_9/brotherhood_outfits/outfits",
-          "minimum": 1,
+          "minimum": 0,
           "maximum": 5,
-          "set": 1,
+          "set": 0,
           "at_least": true
         }
       ],
@@ -431,9 +431,9 @@
       "storage": [
         {
           "track": "oteryn:quest-progress/quest/u7_9/brotherhood_outfits/outfits",
-          "minimum": 1,
+          "minimum": 0,
           "maximum": 5,
-          "set": 1,
+          "set": 0,
           "at_least": true
         }
       ],
@@ -490,9 +490,9 @@
       "storage": [
         {
           "track": "oteryn:quest-progress/quest/u7_9/brotherhood_outfits/outfits",
-          "minimum": 1,
+          "minimum": 0,
           "maximum": 5,
-          "set": 1,
+          "set": 0,
           "at_least": true
         }
       ],
@@ -549,9 +549,9 @@
       "storage": [
         {
           "track": "oteryn:quest-progress/quest/u7_9/brotherhood_outfits/outfits",
-          "minimum": 2,
+          "minimum": 0,
           "maximum": 5,
-          "set": 2,
+          "set": 0,
           "at_least": true
         }
       ],
@@ -608,9 +608,9 @@
       "storage": [
         {
           "track": "oteryn:quest-progress/quest/u7_9/brotherhood_outfits/outfits",
-          "minimum": 2,
+          "minimum": 0,
           "maximum": 5,
-          "set": 2,
+          "set": 0,
           "at_least": true
         }
       ],
@@ -667,9 +667,9 @@
       "storage": [
         {
           "track": "oteryn:quest-progress/quest/u7_9/brotherhood_outfits/outfits",
-          "minimum": 2,
+          "minimum": 0,
           "maximum": 5,
-          "set": 2,
+          "set": 0,
           "at_least": true
         }
       ],
@@ -1144,6 +1144,54 @@
             }
           ],
           "close": []
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/dreamers-challenge/brotherhood-passage",
+      "quest": "oteryn:quest.brotherhood_outfits_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 32788,
+            "y": 32227,
+            "floor": -14
+          },
+          "ordinal": 1,
+          "appearance": 1949
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32790,
+        "y": 32227,
+        "floor": -14
+      },
+      "storage": [],
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": true,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/dreamers_challenge_quest/movement_sacrifice_teleport.lua:1-32"
+      ],
+      "effects": {
+        "teleport_effect": 3,
+        "rank_destination": {
+          "track": "oteryn:quest-progress/quest/u7_9/brotherhood_outfits/outfits",
+          "minimum": 2,
+          "position": {
+            "x": 32784,
+            "y": 32226,
+            "floor": -14
+          }
         }
       }
     }

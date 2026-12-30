@@ -399,6 +399,14 @@ impl RewardChance {
     }
 }
 
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct RankDestination {
+    pub track: String,
+    pub minimum: i64,
+    pub position: super::Position,
+}
+
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct CallbackEffects {
@@ -618,6 +626,8 @@ pub struct CallbackEffects {
     /// Repeat the committed magic cue independently of any item transform.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub magic_repeat_after_ms: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rank_destination: Option<RankDestination>,
     /// One cue at a committed landing, or at the restored STEP origin on refusal.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub teleport_effect: Option<u16>,
@@ -1800,6 +1810,17 @@ pub(super) fn valid(callback: &Callback) -> bool {
         return false;
     }
     let effects = &callback.effects;
+    if let Some(rank) = &effects.rank_destination
+        && (callback.trigger != Trigger::StepIn
+            || callback.actor_kind != ActorKind::Player
+            || callback.teleport.is_none()
+            || callback.remote_teleport.is_some()
+            || !rank.track.starts_with("oteryn:quest-progress/")
+            || rank.minimum <= 0
+            || !(-15..=0).contains(&rank.position.floor))
+    {
+        return false;
+    }
     if effects.teleport_departure_effect
         && (effects.teleport_effect.is_none() || callback.teleport.is_none())
     {

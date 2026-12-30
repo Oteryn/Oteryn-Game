@@ -106,6 +106,10 @@ crate::quest::native_facts::objects::facts!("world-callbacks.json",
     summit_maximum: i64 => i64,
     tinder_prefix: &'static str => text,
     brotherhood_rank: &'static str => text,
+    lower_tower_rank: i64 => i64,
+    lower_tower_cells: [&'static str; 3] => texts,
+    middle_tower_rank: i64 => i64,
+    middle_tower_cells: [&'static str; 3] => texts,
     tower_cells: [&'static str; 3] => texts,
     nightmare_rank: &'static str => text,
 );
@@ -3164,12 +3168,24 @@ pub(super) fn value_marker_key(callback: &Callback) -> Result<String, String> {
 
 pub(super) const TOWER_BROTHERHOOD_RANK: &str = FACTS.brotherhood_rank;
 
-/// Crystal movement_tower.lua admits rank four from either order on these three cells.
+/// Crystal movement_tower.lua accepts either order at the floor's required rank.
+pub(super) const TOWER_NIGHTMARE_RANK: &str = FACTS.nightmare_rank;
+
+pub(super) fn tower_minimum_rank(key: &str) -> Option<i64> {
+    if FACTS.lower_tower_cells.contains(&key) {
+        Some(FACTS.lower_tower_rank)
+    } else if FACTS.middle_tower_cells.contains(&key) {
+        Some(FACTS.middle_tower_rank)
+    } else {
+        FACTS
+            .tower_cells
+            .contains(&key)
+            .then_some(super::TOWER_MINIMUM_RANK)
+    }
+}
+
 pub fn tower_nightmare_rank(key: &str) -> Option<&'static str> {
-    FACTS
-        .tower_cells
-        .contains(&key)
-        .then_some(FACTS.nightmare_rank)
+    tower_minimum_rank(key).map(|_| FACTS.nightmare_rank)
 }
 
 /// Exact canonical state operation used by both lowering and the mutation boundary.
@@ -3286,10 +3302,10 @@ pub fn gated_binding(callback: &Callback) -> Result<Option<[u8; 32]>, String> {
     if let Some(policy) = super::world_change_journals::policy_binding(&callback.key)? {
         fields.insert("journal_policy".into(), policy);
     }
-    if let Some(alternate) = tower_nightmare_rank(&callback.key) {
+    if let Some(minimum) = tower_minimum_rank(&callback.key) {
         fields.insert(
             "tower_nightmare_rank".into(),
-            serde_json::json!([alternate, 4]),
+            serde_json::json!([FACTS.nightmare_rank, minimum]),
         );
     }
     fields.remove("sources");

@@ -671,7 +671,7 @@
               "passages": [],
               "teleport": {
                 "x": 32844,
-                "y": 32229,
+                "y": 32228,
                 "floor": -14
               },
               "storage": [
@@ -697,7 +697,19 @@
               "sources": [
                 "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/dreamers_challenge_quest/movement_sacrifice_teleport.lua:1-32"
               ],
-              "requires_world_admission": true
+              "requires_world_admission": true,
+              "effects": {
+                "teleport_effect": 3,
+                "rank_destination": {
+                  "track": "oteryn:quest-progress/quest/u7_9/nightmare_outfits/outfits",
+                  "minimum": 2,
+                  "position": {
+                    "x": 32835,
+                    "y": 32225,
+                    "floor": -14
+                  }
+                }
+              }
             }
           }
         },

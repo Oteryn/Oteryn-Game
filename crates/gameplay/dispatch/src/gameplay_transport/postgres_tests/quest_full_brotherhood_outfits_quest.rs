@@ -660,7 +660,7 @@ impl Parent<'_, '_, '_> {
         self.walk(pos(32760, 32330, 14), 0).await?;
         self.arrived(pos(32844, 32238, 14)).await?;
         self.walk(pos(32840, 32226, 14), 0).await?;
-        self.arrived(pos(32844, 32229, 14)).await?;
+        self.arrived(pos(32844, 32228, 14)).await?;
         Ok(())
     }
     fn tick(&mut self, duration: Duration) -> TestResult {

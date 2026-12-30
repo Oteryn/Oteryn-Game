@@ -1001,14 +1001,13 @@ impl QuestStateCatalogue {
         if reward_callbacks::spike_commission_wait(&transition.key, stored, now).is_some() {
             return Err(QuestRefusal::StageMismatch);
         }
-        if let Some(nightmare) = world_callbacks::tower_nightmare_rank(&transition.key) {
-            let qualifies = [world_callbacks::TOWER_BROTHERHOOD_RANK, nightmare]
-                .into_iter()
-                .any(|rank| {
-                    stored
-                        .get(rank)
-                        .is_some_and(|value| *value >= TOWER_MINIMUM_RANK)
-                });
+        if let Some(minimum) = world_callbacks::tower_minimum_rank(&transition.key) {
+            let qualifies = [
+                world_callbacks::TOWER_BROTHERHOOD_RANK,
+                world_callbacks::TOWER_NIGHTMARE_RANK,
+            ]
+            .into_iter()
+            .any(|rank| stored.get(rank).is_some_and(|value| *value >= minimum));
             if !qualifies {
                 return Err(QuestRefusal::StageMismatch);
             }

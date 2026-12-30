@@ -2796,6 +2796,15 @@ fn ape_city_amphoras_and_dread_lord_benefits_are_admitted() -> Result<(), String
                 eligible,
                 "UID {uid} at rank {stage}"
             );
+            let knight = portal.storage[0]
+                .track
+                .replace("brotherhood_", "nightmare_");
+            let tracks = BTreeMap::from([(knight, stage)]);
+            assert_eq!(
+                catalogue.evaluate(transition, &tracks, 0).is_ok(),
+                eligible,
+                "UID {uid} at Nightmare rank {stage}"
+            );
         }
     }
 

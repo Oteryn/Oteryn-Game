@@ -624,7 +624,7 @@ impl Journey<'_, '_, '_> {
         self.walk(pos(32760, 32330, 14), 0).await?;
         self.arrived(pos(32844, 32238, 14)).await?;
         self.walk(pos(32840, 32226, 14), 0).await?;
-        self.arrived(pos(32844, 32229, 14)).await?;
+        self.arrived(pos(32844, 32228, 14)).await?;
         self.check("Nightmare entrance").await
     }
 
@@ -642,7 +642,7 @@ impl Journey<'_, '_, '_> {
         self.mission = 5;
         self.check("Nightmare Knights chosen").await?;
 
-        let at = pos(32844, 32229, 14);
+        let at = pos(32844, 32228, 14);
         let fence = self
             .owner
             .current_quest_fence(self.admitted.game_session_id)

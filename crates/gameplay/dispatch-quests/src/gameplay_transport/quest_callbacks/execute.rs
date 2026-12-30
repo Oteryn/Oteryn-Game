@@ -1582,6 +1582,24 @@ impl<H: QuestHost> QuestOwner<'_, '_, '_, '_, H> {
         } else {
             callback.teleport
         };
+        if let Some(rank) = &callback.effects.rank_destination {
+            let Ok(sessions) = self.states.quest_sessions.lock() else {
+                return refused();
+            };
+            let Some(state) = sessions
+                .get(&session)
+                .and_then(|session| session.copy.as_ref())
+            else {
+                return refused();
+            };
+            if state
+                .tracks()
+                .get(&rank.track)
+                .is_some_and(|value| *value >= rank.minimum)
+            {
+                destination = Some(rank.position);
+            }
+        }
         if let Some(target) = destination
             && callback.key.starts_with(EFFECTS.asura)
             && EFFECTS
