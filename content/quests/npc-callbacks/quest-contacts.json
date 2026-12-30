@@ -1046,9 +1046,9 @@
       "quest": "oteryn:quest.the_thieves_guild_quest",
       "npc": "oteryn:npc.percybald",
       "keywords": [
-        "backstage"
+        "yes"
       ],
-      "topic": 42,
+      "topic": 53,
       "next_topic": 0,
       "storage": [
         {

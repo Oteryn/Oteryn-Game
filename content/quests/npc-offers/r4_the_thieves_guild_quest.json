@@ -211,26 +211,6 @@
       "reply": [
         "Ready for the next one?"
       ]
-    },
-    {
-      "npc": "oteryn:npc.percybald",
-      "keywords": [
-        "yes"
-      ],
-      "topic": 53,
-      "next_topic": 0,
-      "storage": [],
-      "requires": [
-        {
-          "track": "oteryn:quest-progress/quest/u8_2/the_thieves_guild_quest/mission04",
-          "minimum": 5,
-          "maximum": 5
-        }
-      ],
-      "reply": [
-        "You passed the test! Here is your disguise kit."
-      ],
-      "transition": "oteryn:quest-reward/thieves-guild-percybald-disguise"
     }
   ]
 }

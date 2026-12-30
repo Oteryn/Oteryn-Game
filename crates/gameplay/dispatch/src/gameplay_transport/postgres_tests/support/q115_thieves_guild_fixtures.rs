@@ -686,6 +686,34 @@ pub(super) async fn journey(
         &["disguise", "yes", "backstage"],
     )
     .await?;
+    expect(h, 4, &[(7865, 0), (7866, 1)]).await?;
+    let (x, y, floor) = super::quest_catalogue_chests_fixtures::cases()?
+        .into_iter()
+        .find(|case| case.root == "oteryn:item.tibia.i8117")
+        .ok_or("theatre script")?
+        .position;
+    use_at(owner, admitted, Position { x, y, floor }, 1, None).await?;
+    expect(h, 4, &[(8117, 1), (7865, 0)]).await?;
+    talk(
+        owner,
+        admitted,
+        PERCYBALD,
+        &[
+            "test",
+            "yes",
+            "I don't think so, dear doctor!",
+            "yes",
+            "Watch out! It's a trap!",
+            "yes",
+            "Look! It's Lucky, the wonder dog!",
+            "yes",
+            "Ahhhhhh!",
+            "yes",
+            "Hahaha! Now drop your weapons or else...",
+            "yes",
+        ],
+    )
+    .await?;
     expect(h, 4, &[(7865, 1), (7866, 1)]).await?;
     super::bridge_disguise::activate(owner, admitted).await?;
     expect(h, 4, &[(7865, 0), (7866, 1)]).await?;
