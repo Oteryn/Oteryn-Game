@@ -42,10 +42,10 @@ fn window(
         .spawn((
             Node {
                 position_type: PositionType::Absolute,
-                left: px(-10.),
-                right: px(-10.),
-                top: px(-24.),
-                bottom: px(-10.),
+                left: px(-16.),
+                right: px(-16.),
+                top: px(-29.),
+                bottom: px(-16.),
                 justify_content: JustifyContent::Center,
                 align_items: AlignItems::Center,
                 ..default()

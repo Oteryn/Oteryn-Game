@@ -12,7 +12,7 @@ const PURCHASE: u32 = 185;
 const POTION: u16 = 266;
 const RED: Color = Color::srgb_u8(211, 60, 60);
 
-fn action(kind: Kind) -> impl Fn(&mut App) -> Option<Entity> {
+pub(super) fn action(kind: Kind) -> impl Fn(&mut App) -> Option<Entity> {
     move |app| {
         let world = app.world_mut();
         world
@@ -69,7 +69,7 @@ fn browsed(live: &mut Live, page: &browse::Page) -> TestResult<browse::Query> {
     browse::Query::decode(&payload).map_err(|error| format!("{error:?}").into())
 }
 
-fn opened(size: [u32; 2]) -> TestResult<Live> {
+pub(super) fn opened(size: [u32; 2]) -> TestResult<Live> {
     let mut live = Live::opened_by(size, "store", &[STORE], &[])?;
     browsed(&mut live, &stock())?;
     live.shows("Coin balance: 1,250")?;

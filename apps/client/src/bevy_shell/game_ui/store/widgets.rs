@@ -19,6 +19,7 @@ const GREEN: Color = Color::srgb_u8(60, 211, 60);
 pub(super) fn build(commands: &mut Commands, skin: &Skins, parent: Entity) -> Entity {
     let root = commands
         .spawn((
+            Name::new("store.window"),
             crate::bevy_shell::window_drag::DraggableDialog,
             TabGroup {
                 order: 5,
@@ -31,13 +32,12 @@ pub(super) fn build(commands: &mut Commands, skin: &Skins, parent: Entity) -> En
                 max_width: percent(96.),
                 max_height: percent(94.),
                 padding: UiRect {
-                    top: px(24.),
-                    bottom: px(10.),
-                    left: px(10.),
-                    right: px(10.),
+                    top: px(29.),
+                    bottom: px(16.),
+                    left: px(16.),
+                    right: px(16.),
                 },
                 flex_direction: FlexDirection::Column,
-                row_gap: px(8.),
                 ..default()
             },
         ))
@@ -65,7 +65,7 @@ pub(super) fn render(
             flex_grow: 1.,
             min_height: px(0.),
             flex_direction: FlexDirection::Column,
-            row_gap: px(6.),
+            row_gap: px(10.),
             ..default()
         })
         .id();
@@ -75,7 +75,7 @@ pub(super) fn render(
             Node {
                 flex_grow: 1.,
                 min_height: px(0.),
-                column_gap: px(8.),
+                column_gap: px(5.),
                 ..default()
             },
             ChildOf(root),
@@ -84,13 +84,14 @@ pub(super) fn render(
     browse::categories(commands, skin, content, key, state, panel);
     let page = commands
         .spawn((
+            Name::new("store.page"),
             source::frame(skin.inset.clone(), [1.; 4]),
             Node {
                 flex_grow: 1.,
                 flex_basis: px(0.),
                 min_width: px(0.),
                 min_height: px(0.),
-                padding: px(6.).all(),
+                padding: px(7.).all(),
                 row_gap: px(5.),
                 flex_direction: FlexDirection::Column,
                 ..default()
@@ -110,12 +111,15 @@ pub(super) fn render(
     let notice = notices::current(state, panel);
     messages(commands, skin, root, key, state, panel, notice.is_some());
     commands.spawn((
+        crate::bevy_shell::local_art::skin::Dress::Groove,
         Node {
-            height: px(1.),
+            height: px(2.),
             flex_shrink: 0.,
+            border: UiRect::bottom(px(1.)),
             ..default()
         },
-        BackgroundColor(Color::srgb_u8(110, 110, 110)),
+        BorderColor::all(Color::srgb_u8(112, 112, 112)),
+        BackgroundColor(Color::srgb_u8(31, 31, 31)),
         ChildOf(root),
     ));
     footer(commands, skin, root, key, state, snapshot);
@@ -179,6 +183,7 @@ fn footer(
     let panel = &snapshot.store;
     let ready = idle(panel);
     let bar = row(commands, root);
+    commands.entity(bar).try_insert(Name::new("store.footer"));
     // The quote of a locked purchase stays frozen, so its balance can be older than the page's.
     let balance = panel
         .browser
@@ -190,18 +195,28 @@ fn footer(
         || oteryn_client_ui::tr!("Coin balance not received").to_owned(),
         |balance| oteryn_client_ui::lfmt!("Coin balance: {}", grouped(balance)),
     );
-    wallet(commands, skin, bar, &coins, Some(COIN));
+    // One box holds the coins and how many of them can be given away.
+    let purse = commands
+        .spawn((
+            Node {
+                min_width: px(260.),
+                height: px(20.),
+                flex_shrink: 0.,
+                column_gap: px(4.),
+                justify_content: JustifyContent::End,
+                ..default()
+            },
+            BackgroundColor(PURSE),
+            ChildOf(bar),
+        ))
+        .id();
+    wallet(commands, skin, purse, &coins, Some(COIN));
     if let Some(page) = &panel.browser.page
         && page.transferable_known
     {
         let coins = oteryn_client_ui::lfmt!("Transferable coins: {}", grouped(page.transferable));
         let picture = LocalPicture::whole("images/icon-tibiacointransferable.png", 12, 12);
-        wallet(commands, skin, bar, &coins, Some(picture));
-    }
-    if let Some(tokens) = panel.cosmetic_tokens {
-        let tokens =
-            oteryn_client_ui::lfmt!("Cosmetic Tokens (this character): {}", grouped(tokens));
-        wallet(commands, skin, bar, &tokens, None);
+        wallet(commands, skin, purse, &coins, Some(picture));
     }
     button(
         commands,
@@ -221,6 +236,11 @@ fn footer(
         oteryn_client_ui::tr!("Transfer coins"),
         ready,
     );
+    if let Some(tokens) = panel.cosmetic_tokens {
+        let tokens =
+            oteryn_client_ui::lfmt!("Cosmetic Tokens (this character): {}", grouped(tokens));
+        wallet(commands, skin, bar, &tokens, None);
+    }
     commands.spawn((
         Node {
             flex_grow: 1.,
@@ -248,8 +268,9 @@ fn footer(
         true,
     );
 }
-/// A scrolled column with its bar; `role` keeps its place when the window is drawn again.
-fn scrolled(commands: &mut Commands, parent: Entity, role: u32) -> Entity {
+/// A scrolled column; `role` keeps its place when the window is drawn again. A column that fits
+/// has no `bar` and takes the whole width.
+fn scrolled(commands: &mut Commands, parent: Entity, role: u32, bar: bool) -> Entity {
     let line = commands
         .spawn((
             Node {
@@ -277,7 +298,9 @@ fn scrolled(commands: &mut Commands, parent: Entity, role: u32) -> Entity {
             ChildOf(line),
         ))
         .id();
-    scrollbar(commands, line, entity);
+    if bar {
+        scrollbar(commands, line, entity);
+    }
     entity
 }
 fn row(commands: &mut Commands, parent: Entity) -> Entity {
@@ -295,6 +318,7 @@ fn row(commands: &mut Commands, parent: Entity) -> Entity {
     commands.entity(parent).add_child(entity);
     entity
 }
+const PURSE: Color = Color::srgb_u8(46, 46, 46);
 const COIN: LocalPicture = LocalPicture::whole("images/icon-tibiacoin.png", 12, 12);
 fn wallet(
     commands: &mut Commands,
@@ -306,20 +330,27 @@ fn wallet(
     let entity = commands
         .spawn((
             Node {
-                padding: UiRect::all(px(4.)),
+                height: px(20.),
+                padding: px(4.).horizontal(),
                 align_items: AlignItems::Center,
                 ..default()
             },
-            BackgroundColor(Color::srgb_u8(46, 46, 46)),
+            BackgroundColor(PURSE),
             ChildOf(parent),
         ))
+        .with_child(source::text(value, source::font(skin.font.clone(), false)))
         .id();
     if let Some(coin) = coin {
-        icon(commands, skin, entity, coin, 12.);
+        coin_after(commands, skin, entity, coin);
     }
+}
+/// The coin stands behind its number.
+fn coin_after(commands: &mut Commands, skin: &Skins, parent: Entity, coin: LocalPicture) {
+    let entity = icon(commands, skin, parent, coin, 12.);
     commands
         .entity(entity)
-        .with_child(source::text(value, source::font(skin.font.clone(), false)));
+        .entry::<Node>()
+        .and_modify(|mut node| node.margin = UiRect::left(px(3.)));
 }
 fn label(commands: &mut Commands, skin: &Skins, parent: Entity, value: &str) -> Entity {
     let entity = commands
@@ -336,33 +367,41 @@ fn label(commands: &mut Commands, skin: &Skins, parent: Entity, value: &str) -> 
     commands.entity(parent).add_child(entity);
     entity
 }
-fn field(commands: &mut Commands, skin: &Skins, parent: Entity, index: usize, value: &str) {
+fn field(
+    commands: &mut Commands,
+    skin: &Skins,
+    parent: Entity,
+    index: usize,
+    value: &str,
+) -> Entity {
     let mut text = EditableText::new(value);
     text.max_characters = Some(if matches!(index, SEARCH | NEW_NAME) {
         128
     } else {
         64
     });
-    commands.spawn((
-        Field(index),
-        TextInput,
-        text,
-        source::font(skin.font.clone(), false),
-        TextColor(source::TEXT_COLOR),
-        TextLayout::no_wrap(),
-        TextCursorStyle::default(),
-        TabIndex(0),
-        source::frame(skin.inset.clone(), [1.; 4]),
-        Node {
-            flex_grow: 1.,
-            min_width: px(0.),
-            height: px(20.),
-            flex_shrink: 0.,
-            padding: px(2.).all(),
-            ..default()
-        },
-        ChildOf(parent),
-    ));
+    commands
+        .spawn((
+            Field(index),
+            TextInput,
+            text,
+            source::font(skin.font.clone(), false),
+            TextColor(source::TEXT_COLOR),
+            TextLayout::no_wrap(),
+            TextCursorStyle::default(),
+            TabIndex(0),
+            source::frame(skin.inset.clone(), [1.; 4]),
+            Node {
+                flex_grow: 1.,
+                min_width: px(0.),
+                height: px(20.),
+                flex_shrink: 0.,
+                padding: px(2.).all(),
+                ..default()
+            },
+            ChildOf(parent),
+        ))
+        .id()
 }
 fn button(
     commands: &mut Commands,
@@ -392,11 +431,11 @@ fn choice(
     let entity = commands
         .spawn((source::button(images, 60.), Action { key, kind }))
         .try_insert(Node {
-            min_width: px(45.),
+            min_width: px(43.),
             max_width: percent(100.),
             height: px(20.),
             flex_shrink: 0.,
-            padding: UiRect::axes(px(8.), px(2.)),
+            padding: UiRect::axes(px(4.), px(2.)),
             justify_content: JustifyContent::Center,
             align_items: AlignItems::Center,
             ..default()
@@ -433,9 +472,10 @@ fn card(
                 max_width: percent(100.),
                 min_height: px(size.y),
                 flex_shrink: 0.,
-                padding: px(4.).all(),
+                margin: UiRect::axes(px(5.), px(2.)),
+                padding: px(2.).all(),
                 border: px(2.).all(),
-                column_gap: px(6.),
+                column_gap: px(5.),
                 align_items: AlignItems::Center,
                 ..default()
             },
@@ -458,8 +498,9 @@ fn lines(commands: &mut Commands, parent: Entity) -> Entity {
                 flex_grow: 1.,
                 flex_basis: px(0.),
                 min_width: px(0.),
+                align_self: AlignSelf::Stretch,
                 flex_direction: FlexDirection::Column,
-                row_gap: px(3.),
+                row_gap: px(2.),
                 ..default()
             },
             Pickable::IGNORE,

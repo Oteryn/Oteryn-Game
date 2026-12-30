@@ -109,15 +109,23 @@ pub(super) fn page(
         idle(panel),
         ledger,
     );
-    let list = scrolled(commands, root, if ledger { 6 } else { 5 });
+    let texts = [tr!("Date"), tr!("Balance"), tr!("Description")];
+    let head = entry(commands, skin, root, texts, source::TEXT_COLOR, HEADER);
+    commands
+        .entity(head)
+        .entry::<Node>()
+        .and_modify(|mut node| {
+            // The rows follow at once and leave the room of the scroll bar.
+            node.margin.bottom = px(-5.);
+            node.padding.right = px(17.);
+        });
+    let list = scrolled(commands, root, if ledger { 6 } else { 5 }, true);
     commands
         .entity(list)
         .entry::<Node>()
         .and_modify(|mut node| {
             node.row_gap = px(0.);
         });
-    let texts = [tr!("Date"), tr!("Balance"), tr!("Description")];
-    entry(commands, skin, list, texts, source::TEXT_COLOR, HEADER);
     let table = table(state);
     if let Some(table) = &table {
         for (index, row) in table.rows.iter().enumerate() {
@@ -156,7 +164,13 @@ pub(super) fn page(
         (table.at, table.pages, table.more)
     });
     let back = ready && at > 0;
-    button(
+    let wide = |commands: &mut Commands, button: Entity| {
+        commands
+            .entity(button)
+            .entry::<Node>()
+            .and_modify(|mut node| node.min_width = px(86.));
+    };
+    let turn = button(
         commands,
         skin,
         foot,
@@ -165,19 +179,27 @@ pub(super) fn page(
         tr!("Prev Page"),
         back,
     );
+    wide(commands, turn);
     if table.is_some() {
         let text = pages.map_or_else(
             || lfmt!("Page {}", at + 1),
             |pages| lfmt!("Page {}/{pages}", at + 1, pages = pages),
         );
-        label(commands, skin, foot, &text);
+        let text = label(commands, skin, foot, &text);
+        commands.entity(text).try_insert((
+            TextLayout::justify(Justify::Center),
+            Node {
+                flex_grow: 1.,
+                ..default()
+            },
+        ));
     }
     let next = if ledger {
         Kind::Ledger(true)
     } else {
         Kind::History(true)
     };
-    button(
+    let turn = button(
         commands,
         skin,
         foot,
@@ -186,6 +208,7 @@ pub(super) fn page(
         tr!("Next Page"),
         ready && more,
     );
+    wide(commands, turn);
 }
 const HEADER: Color = Color::srgb_u8(54, 54, 54);
 fn entry(
@@ -195,14 +218,13 @@ fn entry(
     texts: [&str; 3],
     balance: Color,
     fill: Color,
-) {
+) -> Entity {
     let row = commands
         .spawn((
             Node {
                 width: percent(100.),
-                min_height: px(18.),
-                column_gap: px(8.),
-                padding: UiRect::axes(px(4.), px(2.)),
+                min_height: px(if fill == HEADER { 16. } else { 15. }),
+                padding: UiRect::right(px(5.)),
                 flex_shrink: 0.,
                 ..default()
             },
@@ -214,12 +236,14 @@ fn entry(
         let entity = label(commands, skin, row, text);
         let node = match index {
             0 => Node {
-                width: px(148.),
+                width: px(150.),
+                padding: UiRect::new(px(2.), px(5.), px(0.), px(0.)),
                 flex_shrink: 0.,
                 ..default()
             },
             1 => Node {
-                width: px(87.),
+                width: px(90.),
+                padding: UiRect::new(px(2.), px(5.), px(0.), px(0.)),
                 flex_shrink: 0.,
                 ..default()
             },
@@ -227,6 +251,7 @@ fn entry(
                 flex_grow: 1.,
                 flex_basis: px(0.),
                 min_width: px(0.),
+                padding: UiRect::left(px(2.)),
                 ..default()
             },
         };
@@ -237,4 +262,5 @@ fn entry(
                 .try_insert((TextLayout::justify(Justify::Right), TextColor(balance)));
         }
     }
+    row
 }

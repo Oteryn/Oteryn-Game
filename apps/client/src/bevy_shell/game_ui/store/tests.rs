@@ -21,6 +21,7 @@ mod batch32_history;
 mod batch7_purchase;
 #[path = "entry_tests.rs"]
 mod entry_tests;
+mod layout;
 mod otclient_window;
 type ResultTest = Result<(), Box<dyn std::error::Error>>;
 type Receiver = tokio::sync::mpsc::UnboundedReceiver<PlayCommand>;

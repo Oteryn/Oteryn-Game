@@ -1,6 +1,6 @@
 //! Categories and search on the left; the home, or the products with their details, on the right.
 use super::super::{
-    super::parts::{HoverText, Picture, Tile, arrow, combo, local_over, picture, tile},
+    super::parts::{HoverText, Picture, arrow, combo, local_over, picture},
     extensions::{Banner, BannerStep, step_banner},
     offers,
 };
@@ -47,10 +47,13 @@ pub(super) fn categories(
     let ready = free(panel);
     let left = commands
         .spawn((
+            Name::new("store.categories"),
+            source::frame(skin.inset.clone(), [1.; 4]),
             Node {
-                width: px(190.),
+                width: px(180.),
                 flex_shrink: 0.,
                 min_height: px(0.),
+                padding: px(7.).all(),
                 row_gap: px(5.),
                 flex_direction: FlexDirection::Column,
                 ..default()
@@ -58,14 +61,33 @@ pub(super) fn categories(
             ChildOf(root),
         ))
         .id();
-    let list = scrolled(commands, left, 2);
     let chosen = panel.browser.category.as_str();
     let open = unfolded(&state.categories, chosen);
-    for (index, category) in state.categories.iter().enumerate() {
-        let child = state
+    let is_child = |category: &Category| {
+        state
             .categories
             .iter()
-            .any(|parent| parent.key == category.parent);
+            .any(|parent| parent.key == category.parent)
+    };
+    // The room above the search field holds 409 pixels. More entries make place for a bar.
+    let needed: f32 = state
+        .categories
+        .iter()
+        .map(|category| match is_child(category) {
+            true if open.contains(&category.parent.as_str()) => 20.,
+            true => 0.,
+            false => 32.,
+        })
+        .sum();
+    let bar = needed - 10. > 409.;
+    let wide = if bar { 152. } else { 166. };
+    let list = scrolled(commands, left, 2, bar);
+    commands
+        .entity(list)
+        .entry::<Node>()
+        .and_modify(|mut node| node.row_gap = px(0.));
+    for (index, category) in state.categories.iter().enumerate() {
+        let child = is_child(category);
         let selected = category.key == chosen && state.page == Page::Products;
         let entity = choice(
             commands,
@@ -82,11 +104,16 @@ pub(super) fn categories(
             } else {
                 Display::None
             },
-            width: px(if child { 163. } else { 166. }),
+            width: px(if child { wide - 14. } else { wide }),
             height: px(if child { 20. } else { 22. }),
-            margin: UiRect::left(px(if child { 11. } else { 0. })),
+            margin: UiRect {
+                left: px(if child { 13. } else { 0. }),
+                top: px(if child || index == 0 { 0. } else { 10. }),
+                ..default()
+            },
+            // The symbol stands before the title.
+            padding: UiRect::left(px(25.)),
             flex_shrink: 0.,
-            justify_content: JustifyContent::Center,
             align_items: AlignItems::Center,
             ..default()
         });
@@ -138,45 +165,62 @@ pub(super) fn categories(
         }
     }
     let search = row(commands, left);
-    field(commands, skin, search, SEARCH, &state.fields[SEARCH]);
+    commands
+        .entity(search)
+        .entry::<Node>()
+        .and_modify(|mut node| {
+            node.flex_wrap = FlexWrap::NoWrap;
+            node.column_gap = px(2.);
+        });
+    let typed = field(commands, skin, search, SEARCH, &state.fields[SEARCH]);
+    commands
+        .entity(typed)
+        .entry::<Node>()
+        .and_modify(|mut node| {
+            node.flex_basis = px(0.);
+            node.height = px(22.);
+        });
+    let go = Kind::Search;
+    button(commands, skin, search, key, go, tr!("Search"), ready);
     let clear = button(commands, skin, search, key, Kind::ClearSearch, "X", ready);
     commands
         .entity(clear)
-        .try_insert(HoverText(tr!("Clear the search").into()));
-    let go = button(
-        commands,
-        skin,
-        left,
-        key,
-        Kind::Search,
-        tr!("Search"),
-        ready,
-    );
-    commands
-        .entity(go)
+        .try_insert(HoverText(tr!("Clear the search").into()))
         .entry::<Node>()
-        .and_modify(|mut node| node.align_self = AlignSelf::End);
+        .and_modify(|mut node| {
+            node.min_width = px(20.);
+            node.width = px(20.);
+        });
 }
+/// A picture `size` pixels wide in the middle of a frame of `edge` pixels.
 fn art(
     commands: &mut Commands,
     skin: &Skins,
     parent: Entity,
     offer: &StoreOffer,
     artwork: &Artwork,
-    size: f32,
+    [edge, size]: [f32; 2],
 ) {
     let count = offers::stack(&offer.title).0;
-    tile(
-        commands,
-        skin,
-        parent,
-        Tile {
-            picture: offers::picture(offer, artwork, count),
-            size,
-            ..default()
-        },
-    );
+    let frame = commands
+        .spawn((
+            source::frame(skin.inset.clone(), [1.; 4]),
+            Node {
+                width: px(edge),
+                height: px(edge),
+                flex_shrink: 0.,
+                justify_content: JustifyContent::Center,
+                align_items: AlignItems::Center,
+                ..default()
+            },
+            Pickable::IGNORE,
+            ChildOf(parent),
+        ))
+        .id();
+    let shown = offers::picture(offer, artwork, count);
+    picture(commands, skin, frame, &shown, size);
 }
+/// The field with a price: at the right end of a product, or as wide as its Buy button.
 fn price(
     commands: &mut Commands,
     skin: &Skins,
@@ -184,6 +228,7 @@ fn price(
     panel: &StorePanel,
     offer: &StoreOffer,
     before: &str,
+    right: bool,
 ) {
     let color = if offers::affordable(panel, offer) {
         Color::WHITE
@@ -193,7 +238,17 @@ fn price(
     let text = format!("{before}{}", offers::price(offer));
     let place = commands
         .spawn((
+            source::frame(skin.inset.clone(), [1.; 4]),
             Node {
+                min_width: px(100.),
+                height: px(20.),
+                flex_shrink: 0.,
+                padding: px(4.).horizontal(),
+                justify_content: if right {
+                    JustifyContent::End
+                } else {
+                    JustifyContent::Center
+                },
                 align_items: AlignItems::Center,
                 ..default()
             },
@@ -201,10 +256,26 @@ fn price(
             ChildOf(parent),
         ))
         .id();
-    if offer.currency == "TIBIA_COIN" {
-        icon(commands, skin, place, COIN, 12.);
-    }
     line(commands, skin, place, &text, color);
+    if offer.currency == "TIBIA_COIN" {
+        coin_after(commands, skin, place, COIN);
+    }
+}
+/// The column of prices at the lower right corner of a product.
+fn prices(commands: &mut Commands, text: Entity) -> Entity {
+    commands
+        .spawn((
+            Node {
+                margin: UiRect::top(Val::Auto),
+                flex_direction: FlexDirection::Column,
+                align_items: AlignItems::End,
+                row_gap: px(2.),
+                ..default()
+            },
+            Pickable::IGNORE,
+            ChildOf(text),
+        ))
+        .id()
 }
 pub(super) fn home(
     commands: &mut Commands,
@@ -216,9 +287,45 @@ pub(super) fn home(
     if let Some(banners) = &panel.home_banners {
         banner(commands, skin, root, banners);
     }
-    label(commands, skin, root, tr!("Recently Added"));
-    let list = scrolled(commands, root, 3);
+    let recent = commands
+        .spawn((
+            Name::new("store.recent"),
+            source::frame(skin.inset.clone(), [1.; 4]),
+            Node {
+                flex_grow: 1.,
+                min_height: px(0.),
+                padding: UiRect::new(px(7.), px(7.), px(2.), px(7.)),
+                flex_direction: FlexDirection::Column,
+                ..default()
+            },
+            ChildOf(root),
+        ))
+        .id();
+    let head = commands
+        .spawn((
+            Node {
+                height: px(17.),
+                margin: UiRect::new(px(-5.), px(-5.), px(0.), px(3.)),
+                flex_shrink: 0.,
+                justify_content: JustifyContent::Center,
+                align_items: AlignItems::Center,
+                ..default()
+            },
+            BackgroundColor(Color::srgb_u8(54, 54, 54)),
+            ChildOf(recent),
+        ))
+        .id();
+    label(commands, skin, head, tr!("Recently Added"));
+    let sunken = sunken(commands, skin, recent, "store.offers");
+    let list = scrolled(commands, sunken, 3, true);
     let grid = row(commands, list);
+    commands
+        .entity(grid)
+        .entry::<Node>()
+        .and_modify(|mut node| {
+            node.column_gap = px(0.);
+            node.row_gap = px(0.);
+        });
     let products = panel
         .browser
         .page
@@ -231,7 +338,7 @@ pub(super) fn home(
             skin,
             grid,
             Action { key, kind },
-            Vec2::new(254., 94.),
+            Vec2::new(250., 78.),
             false,
             free(panel),
         );
@@ -242,23 +349,45 @@ pub(super) fn home(
             entity,
             &product.offer,
             &product.artwork,
-            64.,
+            [70., 64.],
         );
         let text = lines(commands, entity);
         line(commands, skin, text, title, source::TEXT_COLOR);
-        price(commands, skin, text, panel, &product.offer, "");
+        let place = prices(commands, text);
+        price(commands, skin, place, panel, &product.offer, "", true);
     }
     if products.is_empty() && panel.browser.page.is_some() {
         label(commands, skin, list, tr!("No recent offers on this page"));
     }
-    pages(commands, skin, root, key, panel);
+    pages(commands, skin, recent, key, panel);
+}
+/// The darker frame of a list, which takes the free height.
+fn sunken(commands: &mut Commands, skin: &Skins, parent: Entity, name: &'static str) -> Entity {
+    commands
+        .spawn((
+            Name::new(name),
+            source::frame(skin.inset.clone(), [1.; 4]),
+            Node {
+                flex_grow: 1.,
+                min_height: px(0.),
+                padding: px(1.).all(),
+                flex_direction: FlexDirection::Column,
+                ..default()
+            },
+            ChildOf(parent),
+        ))
+        .id()
 }
 fn banner(commands: &mut Commands, skin: &Skins, parent: Entity, banners: &Banners) {
     let area = commands
         .spawn((
+            Name::new("store.banner"),
+            source::frame(skin.inset.clone(), [1.; 4]),
             Node {
                 width: percent(100.),
-                min_height: px(40.),
+                height: px(200.),
+                padding: px(1.).all(),
+                flex_direction: FlexDirection::Column,
                 flex_shrink: 0.,
                 justify_content: JustifyContent::Center,
                 align_items: AlignItems::Center,
@@ -272,7 +401,7 @@ fn banner(commands: &mut Commands, skin: &Skins, parent: Entity, banners: &Banne
             ImageNode::default(),
             Node {
                 display: Display::None,
-                width: px(500.),
+                width: px(547.),
                 aspect_ratio: Some(3.),
                 max_width: percent(100.),
                 flex_shrink: 0.,
@@ -281,7 +410,7 @@ fn banner(commands: &mut Commands, skin: &Skins, parent: Entity, banners: &Banne
             ChildOf(area),
         ))
         .id();
-    let caption = label(commands, skin, parent, "");
+    let caption = label(commands, skin, area, "");
     commands
         .entity(caption)
         .try_insert(Banner::new(banners.clone(), image));
@@ -298,8 +427,8 @@ fn banner(commands: &mut Commands, skin: &Skins, parent: Entity, banners: &Banne
             ))
             .try_insert(Node {
                 position_type: PositionType::Absolute,
-                left: if forward { Val::Auto } else { px(0.) },
-                right: if forward { px(0.) } else { Val::Auto },
+                left: if forward { Val::Auto } else { px(16.) },
+                right: if forward { px(16.) } else { Val::Auto },
                 top: percent(50.),
                 margin: UiRect::top(px(-14.5)),
                 width: px(16.),
@@ -357,11 +486,44 @@ pub(super) fn products(
     let options = SORTS
         .map(|caption| oteryn_client_ui::localization::tr(caption).to_owned())
         .to_vec();
-    let sorter = combo(commands, skin, root, options, order, 260.);
+    // The way through the pages stands over the list, the order over the details.
+    let top = commands
+        .spawn((
+            Name::new("store.order"),
+            source::frame(skin.inset.clone(), [1.; 4]),
+            Node {
+                height: px(26.),
+                flex_shrink: 0.,
+                padding: px(3.).all(),
+                column_gap: px(10.),
+                ..default()
+            },
+            ChildOf(root),
+        ))
+        .id();
+    let turn = commands
+        .spawn((
+            Node {
+                min_width: px(257.),
+                flex_shrink: 0.,
+                ..default()
+            },
+            ChildOf(top),
+        ))
+        .id();
+    pages(commands, skin, turn, key, panel);
+    let sorter = combo(commands, skin, top, options, order, 276.);
     commands
         .entity(sorter)
         .try_insert(Sorter(key))
-        .observe(sort);
+        .observe(sort)
+        .entry::<Node>()
+        .and_modify(|mut node| {
+            node.width = Val::Auto;
+            node.flex_grow = 1.;
+            node.flex_basis = px(0.);
+            node.min_width = px(0.);
+        });
     if !ready {
         commands.entity(sorter).try_insert(InteractionDisabled);
     }
@@ -370,7 +532,7 @@ pub(super) fn products(
             Node {
                 flex_grow: 1.,
                 min_height: px(0.),
-                column_gap: px(6.),
+                column_gap: px(10.),
                 ..default()
             },
             ChildOf(root),
@@ -378,18 +540,24 @@ pub(super) fn products(
         .id();
     let left = commands
         .spawn((
+            Name::new("store.products"),
+            source::frame(skin.inset.clone(), [1.; 4]),
             Node {
                 width: px(260.),
                 flex_shrink: 0.,
                 min_height: px(0.),
-                row_gap: px(4.),
+                padding: px(1.).all(),
                 flex_direction: FlexDirection::Column,
                 ..default()
             },
             ChildOf(content),
         ))
         .id();
-    let list = scrolled(commands, left, 3);
+    let list = scrolled(commands, left, 3, true);
+    commands
+        .entity(list)
+        .entry::<Node>()
+        .and_modify(|mut node| node.row_gap = px(1.));
     let products = panel
         .browser
         .page
@@ -402,8 +570,17 @@ pub(super) fn products(
     if panel.browser.page.is_some() && products.is_empty() {
         label(commands, skin, list, tr!("No products on this page"));
     }
-    pages(commands, skin, left, key, panel);
-    let right = scrolled(commands, content, 4);
+    // Only a product with very many amounts is longer than the window.
+    let selected = panel.browser.selected;
+    let amounts = groups
+        .iter()
+        .find(|group| group.members.contains(&selected))
+        .map_or(1, |group| group.members.len());
+    let right = scrolled(commands, content, 4, amounts > 6);
+    commands
+        .entity(right)
+        .entry::<Node>()
+        .and_modify(|mut node| node.row_gap = px(10.));
     details(commands, skin, right, key, panel, fields, &groups);
 }
 /// The way through a list the server cuts into pages.
@@ -443,11 +620,19 @@ fn product(
         key,
         kind: Kind::Product(if chosen { selected } else { first }),
     };
-    let size = Vec2::new(246., 78.);
+    let size = Vec2::new(236., 78.);
     let entity = card(commands, skin, list, action, size, chosen, free(panel));
-    art(commands, skin, entity, &shown.offer, &shown.artwork, 64.);
+    art(
+        commands,
+        skin,
+        entity,
+        &shown.offer,
+        &shown.artwork,
+        [70., 64.],
+    );
     let text = lines(commands, entity);
     line(commands, skin, text, &group.title, source::TEXT_COLOR);
+    let place = prices(commands, text);
     for member in &group.members {
         if let Some(product) = products.get(*member) {
             let count = offers::stack(&product.offer.title).0;
@@ -456,7 +641,7 @@ fn product(
             } else {
                 String::new()
             };
-            price(commands, skin, text, panel, &product.offer, &before);
+            price(commands, skin, place, panel, &product.offer, &before, true);
         }
     }
 }
@@ -486,10 +671,36 @@ fn details(
         .get(selected)
         .filter(|product| product.offer.offer_key == offer.offer_key);
     let (_, name) = offers::stack(&offer.title);
-    line(commands, skin, root, name, Color::WHITE);
+    let title = label(commands, skin, root, name);
+    commands.entity(title).try_insert((
+        TextColor(Color::WHITE),
+        TextLayout::justify(Justify::Center),
+        Node {
+            width: percent(100.),
+            flex_shrink: 0.,
+            ..default()
+        },
+    ));
     let artwork = product.map(|product| product.artwork).unwrap_or_default();
-    art(commands, skin, root, offer, &artwork, 96.);
-    let grid = row(commands, root);
+    let part = |commands: &mut Commands, parent, grow, direction| {
+        commands
+            .spawn((
+                Node {
+                    flex_grow: grow,
+                    min_width: px(0.),
+                    flex_shrink: 0.,
+                    flex_direction: direction,
+                    column_gap: px(5.),
+                    row_gap: px(5.),
+                    ..default()
+                },
+                ChildOf(parent),
+            ))
+            .id()
+    };
+    let body = part(commands, root, 0., FlexDirection::Row);
+    art(commands, skin, body, offer, &artwork, [130., 128.]);
+    let grid = part(commands, body, 1., FlexDirection::Column);
     let group = groups
         .iter()
         .find(|group| product.is_some() && group.members.contains(&selected));
@@ -550,10 +761,8 @@ fn amount(
     let cell = commands
         .spawn((
             Node {
-                width: px(120.),
-                min_height: px(50.),
                 flex_shrink: 0.,
-                row_gap: px(3.),
+                row_gap: px(2.),
                 flex_direction: FlexDirection::Column,
                 align_items: AlignItems::Stretch,
                 ..default()
@@ -571,18 +780,7 @@ fn amount(
     if let Some(reason) = refusal {
         commands.entity(buy).try_insert(HoverText(reason.into()));
     }
-    let cost = commands
-        .spawn((
-            source::frame(skin.inset.clone(), [1.; 4]),
-            Node {
-                padding: px(4.).all(),
-                justify_content: JustifyContent::Center,
-                ..default()
-            },
-            ChildOf(cell),
-        ))
-        .id();
-    price(commands, skin, cost, panel, offer, "");
+    price(commands, skin, cell, panel, offer, "", false);
 }
 /// What some products need besides the price.
 fn extras(
