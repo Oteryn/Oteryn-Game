@@ -97,6 +97,16 @@ pub(super) fn eligible_items<H: NpcHost>(
         return Visible::new();
     };
     let mut visible = Visible::new();
+    for sale in quest_shops::sales::rules().unwrap_or_default() {
+        let track = &sale.requirement.track;
+        if sale.eligible(copy.tracks().get(track).copied()) {
+            visible.insert((
+                sale.npc.clone(),
+                track.clone(),
+                crate::content::ProjectV2ServiceOfferDirection::BuyFromPlayer,
+            ));
+        }
+    }
     if let Some(book) = admission.host.chat().npc_talk() {
         for (npc, _, track) in quest_shops::ORDINARY_REQUIREMENTS {
             if copy.tracks().get(track) != Some(&quest_shops::ORDINARY_UNLOCK_VALUE) {

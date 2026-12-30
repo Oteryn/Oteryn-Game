@@ -47,6 +47,19 @@ pub(super) async fn permitted(
         key: request.item.definition.production_key.clone(),
         revision: request.item.definition.revision_ref.clone(),
     };
+    if direction == ProjectV2ServiceOfferDirection::BuyFromPlayer {
+        match quest_shops::sales::matching(&request.cause.npc_key, &item.key) {
+            Err(_) => return Ok(false),
+            Ok(Some(sale)) => {
+                let rule = &sale.requirement;
+                let rank = track_value(tx, character, &rule.quest, &rule.track).await?;
+                if !sale.eligible(rank) {
+                    return Ok(false);
+                }
+            }
+            Ok(None) => {}
+        }
+    }
     let offer = match quest_shops::shops().and_then(|shops| {
         quest_shops::required(
             shops,

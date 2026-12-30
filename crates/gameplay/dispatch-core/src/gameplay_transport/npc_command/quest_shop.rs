@@ -26,6 +26,16 @@ pub fn protected_offer_id(item: &ProjectV2DefinitionRef, unit_price: u64, count:
 }
 
 pub fn visible(npc: &str, offer: &ProjectV2ServiceOffer, cache: &Visible) -> bool {
+    if offer.direction == ProjectV2ServiceOfferDirection::BuyFromPlayer {
+        let Ok(rule) = quest_shops::sales::matching(npc, &offer.item.key) else {
+            return false;
+        };
+        if let Some(sale) = rule
+            && !cache.contains(&(npc.into(), sale.requirement.track.clone(), offer.direction))
+        {
+            return false;
+        }
+    }
     if quest_shops::ordinary_requirement(npc).is_some() {
         return cache.contains(&(
             npc.into(),

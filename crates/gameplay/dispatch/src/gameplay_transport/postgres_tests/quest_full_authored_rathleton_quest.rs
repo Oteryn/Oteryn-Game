@@ -1,9 +1,8 @@
 //! Premium, an empty backpack, nearby NPCs and travel between plants are arranged.
 //! Every right from 1 to 500 comes from Chavis, one report at a time. The reports are shared
 //! out between three characters, each beginning with the rights that the one before earned.
-//! Election effects after the tally are out of scope.
 use super::classic_quest_native_fixtures::{self as native, walkable};
-use super::classic_quests_fixtures::{install, talk};
+use super::classic_quests_fixtures::{install_with_offsets, talk};
 use super::fixture::{Harness, debug, id, run};
 use super::l6_paradox_native_fixtures::at;
 use super::quest_collect_owed_fixtures::{receipts, track};
@@ -229,7 +228,31 @@ async fn scenario(h: &Harness, prepared: i64, target: i64) -> TestResult {
     let o = &mut owner;
     let a = &mut admitted;
     let election = oteryn_gameplay_world_change::owner::civic::rathleton().ok_or("election")?;
-    let [chavis, marvin] = install(o, a, [&report.npc, &election.npc]).await?;
+    let [chavis, marvin, alaistar, flint, gulliver] = install_with_offsets(
+        o,
+        a,
+        [
+            &report.npc,
+            &election.npc,
+            "oteryn:npc.alaistar",
+            "oteryn:npc.flint",
+            "oteryn:npc.captain_gulliver",
+        ],
+        Some([(0, 1), (1, 1), (2, 1), (-1, 1), (-2, 1)]),
+    )
+    .await?;
+    let products = Sale {
+        actor: alaistar,
+        key: "oteryn:npc.alaistar",
+        item: 21204,
+        price: 210,
+    };
+    let equipment = Sale {
+        actor: flint,
+        key: "oteryn:npc.flint",
+        item: 21168,
+        price: 11000,
+    };
     let highest = election.ranks.last().ok_or("Squire")?.threshold;
     if prepared > 0 {
         super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
@@ -242,9 +265,23 @@ async fn scenario(h: &Harness, prepared: i64, target: i64) -> TestResult {
         .await?;
         o.refresh_quest_session(a.game_session_id, false).await;
     }
-    // Direct dispatch does not advance the wire session. Keep its first ID
-    // reserved for the factory STEP and give each direct call a unique ID.
-    let mut commands = (a.continuity.next_command_id + 1)..;
+    // Direct dispatch does not advance the wire session. Keep its first IDs
+    // reserved for slide and factory STEPs and give each direct call a unique ID.
+    let mut commands = (a.continuity.next_command_id + 10)..;
+    if prepared == 0 {
+        voting_board(o, a, h, &mut commands).await?;
+        slides(o, a, h, false).await?;
+        relocate(o, a, start).await?;
+        products.check(o, a, h, &mut commands, false).await?;
+        equipment.check(o, a, h, &mut commands, false).await?;
+        let denied = speak(o, a, &mut commands, marvin, &["hi", "voting", "boss"]).await?;
+        assert!(!denied.is_empty());
+        assert_eq!(
+            speak(o, a, &mut commands, marvin, &["bosses"]).await?,
+            denied
+        );
+        speak(o, a, &mut commands, marvin, &["bye"]).await?;
+    }
     for earned in prepared + 1..=target {
         // Direct dispatch has no source_item_cycle tick between gathering trips.
         o.states.world_gate.lock().map_err(debug)?.begin_turn();
@@ -319,13 +356,13 @@ async fn scenario(h: &Harness, prepared: i64, target: i64) -> TestResult {
     let mut awards = Vec::new();
     // Rathleton Quest/Spoiler, the four successive promotion transcripts.
     let choices = [
-        ("shortcut", "catacombs"),
-        ("dungeon", "wrath"),
-        ("boss", "glooth fairy"),
-        ("raid", "wild life"),
+        ("shortcut", "catacombs", "shortcut", "catacombs"),
+        ("dungeon", "wrath", "dungeon", "wrath of evil"),
+        ("boss", "glooth fairy", "bosses", "Glooth Fairy"),
+        ("raid", "wild life", "raid", "wild life"),
     ];
     assert_eq!(election.ranks.len(), choices.len());
-    for (i, (topic, choice)) in choices.into_iter().enumerate() {
+    for (i, (topic, choice, requested, option)) in choices.into_iter().enumerate() {
         let rank = &election.ranks[i];
         let amount = rank.threshold - spent;
         let promotion = callbacks
@@ -337,9 +374,11 @@ async fn scenario(h: &Harness, prepared: i64, target: i64) -> TestResult {
             a,
             &mut commands,
             marvin,
-            &["topic", topic, choice, &amount.to_string(), "yes"],
+            &["topic", requested, option, &amount.to_string(), "yes"],
         )
         .await?;
+        // A repeated confirmation outside the prompt must not spend a second ballot.
+        speak(o, a, &mut commands, marvin, &["yes"]).await?;
         spent = rank.threshold;
         assert_eq!(track(h, &election.rights).await?, highest - spent);
         assert_eq!(track(h, &election.spent_track).await?, spent);
@@ -386,8 +425,44 @@ async fn scenario(h: &Harness, prepared: i64, target: i64) -> TestResult {
                 .is_some_and(|s| s.completed),
             spent == highest
         );
+        if rank.title == "Commoner" {
+            speak(o, a, &mut commands, marvin, &["bye"]).await?;
+            products.check(o, a, h, &mut commands, true).await?;
+            speak(o, a, &mut commands, marvin, &["hi", "voting"]).await?;
+        }
+        if rank.title == "Inhabitant" {
+            speak(o, a, &mut commands, marvin, &["bye"]).await?;
+            equipment.check(o, a, h, &mut commands, true).await?;
+            let before = super::questpc8_trader::gold(h).await?;
+            let denied = speak(o, a, &mut commands, gulliver, &["hi", "krailos"]).await?;
+            assert_eq!(denied, ["I'm sorry but I don't sail there."]);
+            speak(o, a, &mut commands, gulliver, &["yes", "bye"]).await?;
+            assert_eq!(at(o, a).await?, start);
+            assert_eq!(super::questpc8_trader::gold(h).await?, before);
+            speak(o, a, &mut commands, marvin, &["hi", "voting"]).await?;
+        }
         if rank.title == "Citizen" {
             speak(o, a, &mut commands, marvin, &["bye"]).await?;
+            speak(o, a, &mut commands, gulliver, &["hi"]).await?;
+            for (port, fare) in [
+                ("Edron", 110),
+                ("Venore", 130),
+                ("Port Hope", 200),
+                ("Issavi", 120),
+                ("Krailos", 60),
+                ("Krailos", 60),
+            ] {
+                let reply =
+                    speak(o, a, &mut commands, gulliver, &[&port.to_ascii_lowercase()]).await?;
+                assert_eq!(
+                    reply,
+                    [format!("Do you seek a passage to {port} for {fare} gold?")]
+                );
+            }
+            speak(o, a, &mut commands, gulliver, &["bye"]).await?;
+            slides(o, a, h, true).await?;
+            slides(o, a, h, true).await?;
+            assert_eq!(track(h, &election.rank_track).await?, 3);
             approach(o, a, gate, factory.teleport).await?;
             let near = at(o, a).await?;
             assert_ne!(Some(near), factory.teleport, "approach from outside");
@@ -467,4 +542,174 @@ async fn approach(
     .find(|&cell| Some(cell) != exclude && walkable(o, cell))
     .ok_or_else(|| format!("no approach to {pos:?}"))?;
     relocate(o, a, near).await
+}
+
+// The previous period's tally is World history, independent of this character.
+async fn voting_board(
+    o: &mut ComposedFreshAdmission<'_, '_, '_>,
+    a: &AdmittedSession,
+    h: &Harness,
+    commands: &mut std::ops::RangeFrom<u64>,
+) -> TestResult {
+    use oteryn_protocol_oteryn::chat::ChatLine;
+    let election = oteryn_gameplay_world_change::owner::civic::rathleton().ok_or("election")?;
+    let day: i64 = sqlx::query_scalar(
+        "SELECT (game_server_save_day(clock_timestamp()) - DATE '1970-01-01')::bigint",
+    )
+    .fetch_one(&h.pool)
+    .await?;
+    sqlx::query("INSERT INTO game_world_civic_ballot_totals (world_id,election_key,period,topic,choice,votes)
+        SELECT encode($1,'hex')::uuid,$2,$3,topic,choice,1 FROM (VALUES ('shortcut','fungi'),('dungeon','golem'),('boss','lisa')) AS closed(topic,choice)")
+        .bind(id(42).as_slice()).bind(&election.key).bind(election.period(day).ok_or("period")?-1)
+        .execute(&h.pool).await?;
+    let board = Position {
+        x: 33670,
+        y: 31882,
+        floor: -5,
+    };
+    for expected in [
+        UseDisposition::TooFar,
+        UseDisposition::Committed,
+        UseDisposition::Committed,
+    ] {
+        if expected == UseDisposition::Committed {
+            approach(o, a, board, None).await?;
+        }
+        o.states.chat.drain(a.game_session_id);
+        let fence = o
+            .current_quest_fence(a.game_session_id)
+            .await
+            .map_err(debug)?
+            .ok_or("board fence")?;
+        let command = UseCommand {
+            game_session_id: a.game_session_id,
+            command_id: commands.next().ok_or("command")?,
+            item_fence: Some(fence.item_fence()),
+        };
+        o.clock_origin -= std::time::Duration::from_secs(2);
+        let map = o.bundle_map().ok_or("board map")?;
+        let key = placement_key(tile(board), 1).ok_or("board key")?;
+        let target = WorldObjectTarget {
+            placement: [map.overlay.base().digest().as_slice(), &key.to_be_bytes()].concat(),
+            expected_revision: map.facts.object_revision(key),
+        };
+        assert_eq!(
+            o.use_world_object(a.runtime_actor.ok_or("actor")?, command, target)
+                .await
+                .disposition,
+            expected
+        );
+        let mut lines = Vec::new();
+        while let Some(line) = o.states.chat.next_line(a.game_session_id, true, None) {
+            lines.push(line);
+            o.states.chat.delivered(a.game_session_id);
+        }
+        let messages: Vec<_> = lines
+            .iter()
+            .filter_map(|line| match line {
+                ChatLine::System { text } => Some(text.as_str()),
+                _ => None,
+            })
+            .collect();
+        if expected == UseDisposition::TooFar {
+            assert!(messages.is_empty());
+        } else {
+            assert_eq!(
+                messages,
+                [
+                    "The citizens of Rathleton voted for the shortcut back from the fungi.",
+                    "The citizens of Rathleton voted for the golems in the dungeon.",
+                    "The citizens of Rathleton voted for Lisa."
+                ]
+            );
+        }
+    }
+    Ok(())
+}
+
+struct Sale {
+    actor: EntityRef,
+    key: &'static str,
+    item: u32,
+    price: i64,
+}
+
+impl Sale {
+    async fn check(
+        &self,
+        o: &mut ComposedFreshAdmission<'_, '_, '_>,
+        a: &mut AdmittedSession,
+        h: &Harness,
+        commands: &mut std::ops::RangeFrom<u64>,
+        unlocked: bool,
+    ) -> TestResult {
+        use super::questpc8_trader as trader;
+        use oteryn_protocol_oteryn::npc_service::NpcTradeSide;
+        if !unlocked {
+            trader::prepare_item(o, a, self.item, 1, u64::from(self.item)).await?;
+        }
+        assert_eq!(trader::quantity(h, self.item).await?, 1);
+        let before = trader::gold(h).await?;
+        speak(o, a, commands, self.actor, &["hi", "trade"]).await?;
+        let intent = trader::trade_intent(
+            o,
+            self.actor,
+            self.key,
+            &format!("oteryn:item.tibia.i{}", self.item),
+            NpcTradeSide::Sell,
+        )
+        .await?;
+        assert_eq!(i64::try_from(intent.expected_unit_price)?, self.price);
+        let number = commands.next().ok_or("sale command")?;
+        if !unlocked {
+            use crate::gameplay_transport::npc_trade_command::NpcTradeStep;
+            use oteryn_protocol_oteryn::npc_service::NpcIntentDisposition;
+            let result = o
+                .npc_trade(
+                    a.runtime_actor.ok_or("actor")?,
+                    trader::command(o, a, number).await?,
+                    intent,
+                )
+                .await;
+            assert!(
+                matches!(result,NpcTradeStep::Refused(refusal) if refusal.disposition == NpcIntentDisposition::Stale)
+            );
+        } else {
+            trader::sell(o, a, intent, number, true).await?;
+            trader::sell(o, a, intent, number, true).await?;
+        }
+        assert_eq!(trader::quantity(h, self.item).await?, i64::from(!unlocked));
+        assert_eq!(
+            trader::gold(h).await?,
+            before + if unlocked { self.price } else { 0 }
+        );
+        speak(o, a, commands, self.actor, &["bye"]).await?;
+        Ok(())
+    }
+}
+
+// Each landing is one tile west of the opposite slide. Walk back without
+// staging the return trip when the first leg succeeded.
+async fn slides(
+    o: &mut ComposedFreshAdmission<'_, '_, '_>,
+    a: &mut AdmittedSession,
+    h: &Harness,
+    citizen: bool,
+) -> TestResult {
+    let outbound = callback("travel/oramond-42630")?;
+    let inbound = callback("travel/oramond-42631")?;
+    let dock = inbound.teleport.ok_or("dock")?;
+    let city = outbound.teleport.ok_or("city")?;
+    relocate(o, a, dock).await?;
+    for (passage, origin, landing) in [(&outbound, dock, city), (&inbound, city, dock)] {
+        if !citizen && origin == city {
+            relocate(o, a, city).await?;
+        }
+        assert_eq!(at(o, a).await?, origin);
+        native::expect_step(o, a, StepDirection::East, StepDisposition::Moved).await?;
+        assert_eq!(at(o, a).await?, if citizen { landing } else { origin });
+        assert!(passage.is_read_only());
+        assert_eq!(receipts(h, &passage.key, None).await?, 0);
+    }
+    Ok(())
 }

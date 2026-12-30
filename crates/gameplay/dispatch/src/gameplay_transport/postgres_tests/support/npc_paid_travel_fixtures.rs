@@ -1201,7 +1201,10 @@ pub(super) fn scenario_with_client(
                     .fetch_one(&h.pool).await?;
                 assert_eq!(after, receipts);
             }
-            let track = route.quest_gate.clone().or_else(|| route.yalahar_town_gate.as_ref()
+            let civic = (*captain, *destination) == ("captain_seahorse", "oramond");
+            let track = route.quest_gate.clone()
+                .or_else(|| civic.then(|| "oteryn:quest-progress/rathleton/rank".to_owned()))
+                .or_else(|| route.yalahar_town_gate.as_ref()
                 .map(|town|format!("oteryn:quest-progress/quest/u8_4/in_service_of_yalahar/searoutes_around_yalahar/{town}")));
             if let Some(track) = track {
                 let reply = line(&talk(&owner, &dependencies, npc, command_id + 1, destination).await?);
@@ -1212,7 +1215,9 @@ pub(super) fn scenario_with_client(
                     "don't sail there"
                 };
                 assert!(reply.contains(refusal), "{captain}/{destination}: {reply}");
-                let quest = if track.contains("explorer_society") {
+                let quest = if civic {
+                    "oteryn:quest.authored.rathleton_quest"
+                } else if track.contains("explorer_society") {
                     "oteryn:quest.the_explorer_society_quest"
                 } else if track.contains("the_shattered_isles") {
                     "oteryn:quest.the_shattered_isles_quest"
@@ -1225,8 +1230,8 @@ pub(super) fn scenario_with_client(
                 sqlx::query("SET LOCAL session_replication_role=replica")
                     .execute(&mut *tx)
                     .await?;
-                sqlx::query("INSERT INTO game_character_quest_tracks(character_id,track_key,quest_key,value,committed_character_revision) VALUES(encode($1,'hex')::uuid,$2,$3,1,4) ON CONFLICT(character_id,track_key) DO UPDATE SET value=1")
-                    .bind(id(41).as_slice()).bind(track).bind(quest).execute(&mut *tx).await?;
+                sqlx::query("INSERT INTO game_character_quest_tracks(character_id,track_key,quest_key,value,committed_character_revision) VALUES(encode($1,'hex')::uuid,$2,$3,$4,4) ON CONFLICT(character_id,track_key) DO UPDATE SET value=excluded.value")
+                    .bind(id(41).as_slice()).bind(track).bind(quest).bind(if civic { 3_i64 } else { 1 }).execute(&mut *tx).await?;
                 tx.commit().await?;
             }
             owner.clock_origin -= std::time::Duration::from_secs(1);
@@ -1848,7 +1853,7 @@ const S10T_PASSAGES: &[Passage] = &[
     ("captain_greyhound", "yalahar", 185, (32816, 31272, 6)),
     ("captain_max", "calassa", 200, (31911, 32710, 6)),
     ("captain_sinbeard", "yalahar", 230, (32816, 31272, 6)),
-    ("captain_seahorse", "oramond", 200, (33479, 31985, 7)),
+    ("captain_seahorse", "oramond", 110, (33479, 31985, 7)),
     ("charles", "liberty_bay", 50, (32285, 32892, 6)),
     ("jack_fate", "goroma", 0, (32161, 32558, 6)),
     ("karith", "ab'dendriel", 160, (32734, 31668, 6)),
