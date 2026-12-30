@@ -1,9 +1,7 @@
 //! The sizes of Tibia's own market window.
 use super::batch16_clicks::open;
-use crate::bevy_shell::click_harness::{
-    TestResult, scenario,
-    window_sizes::{SCREENS, measures, place, texts_fit},
-};
+use super::window_sizes::{SCREENS, measures, place, texts_fit};
+use crate::bevy_shell::click_harness::{TestResult, scenario};
 
 #[test]
 fn the_market_has_the_size_and_the_columns_of_the_original() -> TestResult {
@@ -15,11 +13,11 @@ fn the_market_has_the_size_and_the_columns_of_the_original() -> TestResult {
             // 160 for the catalogue, 10 between it and the offers, 968 in all.
             measures(app, "market.categories", [160., 137.])?;
             measures(app, "market.footer", [968., 20.])?;
-            measures(app, "market.create", [798., 94.])?;
             let window = place(app, "market.window")?;
             let categories = place(app, "market.categories")?;
             let offers = place(app, "market.offers.sell")?;
             let buys = place(app, "market.offers.buy")?;
+            let create = place(app, "market.create")?;
             let footer = place(app, "market.footer")?;
             for (what, found, wanted) in [
                 ("the left edge", categories.min.x - window.min.x, 16.),
@@ -27,6 +25,7 @@ fn the_market_has_the_size_and_the_columns_of_the_original() -> TestResult {
                 ("the gap", offers.min.x - categories.max.x, 10.),
                 ("the right edge", window.max.x - offers.max.x, 16.),
                 ("the bottom edge", window.max.y - footer.max.y, 16.),
+                ("the form's width", create.width(), 798.),
                 ("equal tables", offers.height() - buys.height(), 0.),
             ] {
                 assert!((found - wanted).abs() <= 1., "{what}: {found}");

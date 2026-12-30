@@ -8,7 +8,7 @@ pub(super) mod shortcut;
 mod state;
 mod tables;
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;
 mod widgets;
 use super::{
     super::{

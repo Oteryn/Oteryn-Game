@@ -581,6 +581,7 @@ mod purchase;
 mod r59_navigation;
 mod r59_refusals;
 mod statistics;
+pub(in crate::bevy_shell::game_ui) mod window_sizes;
 
 #[test]
 fn market_window_has_global_geometry_bottom_row_and_category_icon_slots() -> TestResult {
@@ -630,6 +631,7 @@ fn market_window_has_global_geometry_bottom_row_and_category_icon_slots() -> Tes
         [
             ("Gold: ?", 130.),
             ("Coin Market", 90.),
+            // Tibia's own buttons of this row are 75 wide; a longer caption grows them.
             ("Offers", 75.),
             ("Details", 75.),
             ("My Offers", 75.),

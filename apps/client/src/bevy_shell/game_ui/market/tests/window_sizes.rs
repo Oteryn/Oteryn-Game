@@ -1,9 +1,9 @@
 //! Where the parts of a window lie at UI scale 1, for the tests of the windows' layouts.
-use super::{TestResult, options_page::named};
+use crate::bevy_shell::click_harness::{TestResult, options_page::named};
 use bevy::{prelude::*, text::TextLayoutInfo, ui::UiGlobalTransform};
 
 /// The screens a window's layout is measured on.
-pub(in crate::bevy_shell) const SCREENS: [[u32; 2]; 2] = [[1444, 1328], [1024, 768]];
+pub(in crate::bevy_shell::game_ui) const SCREENS: [[u32; 2]; 2] = [[1444, 1328], [1024, 768]];
 
 fn area(app: &App, entity: Entity) -> Option<Rect> {
     let world = app.world();
@@ -17,13 +17,17 @@ fn area(app: &App, entity: Entity) -> Option<Rect> {
 }
 
 /// The part of this name, in UI pixels.
-pub(in crate::bevy_shell) fn place(app: &mut App, name: &str) -> TestResult<Rect> {
+pub(in crate::bevy_shell::game_ui) fn place(app: &mut App, name: &str) -> TestResult<Rect> {
     let entity = named(app, name).ok_or_else(|| format!("{name} is absent"))?;
     area(app, entity).ok_or_else(|| format!("{name} has no layout").into())
 }
 
 /// The part of this name is this wide and high, to one pixel of rounding.
-pub(in crate::bevy_shell) fn measures(app: &mut App, name: &str, size: [f32; 2]) -> TestResult {
+pub(in crate::bevy_shell::game_ui) fn measures(
+    app: &mut App,
+    name: &str,
+    size: [f32; 2],
+) -> TestResult {
     let found = place(app, name)?.size();
     if (found - Vec2::from_array(size)).abs().max_element() > 1. {
         return Err(format!("{name} is {found} instead of {size:?}").into());
@@ -32,7 +36,7 @@ pub(in crate::bevy_shell) fn measures(app: &mut App, name: &str, size: [f32; 2])
 }
 
 /// No text of the window is wider than its own part or leaves the part it stands in.
-pub(in crate::bevy_shell) fn texts_fit(app: &mut App, window: &str) -> TestResult {
+pub(in crate::bevy_shell::game_ui) fn texts_fit(app: &mut App, window: &str) -> TestResult {
     let root = named(app, window).ok_or_else(|| format!("{window} is absent"))?;
     let world = app.world();
     let mut open = vec![root];
