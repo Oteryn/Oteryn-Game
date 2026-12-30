@@ -342,6 +342,11 @@ fn scenario() -> TestResult {
             &deps,
             &mut admitted,
             &[
+                // Fandom Plate Armor Quest/Spoiler: descend before crossing the gangplank.
+                (North, 1, (33330, 32173, 6)),
+                (North, 1, (33330, 32172, 6)),
+                (West, 6, (33324, 32172, 6)),
+                (South, 1, (33324, 32173, 6)),
                 (South, 9, (33324, 32182, 6)),
                 (West, 3, (33321, 32182, 6)),
                 (South, 2, (33321, 32184, 6)),

@@ -28,7 +28,7 @@ const START: TilePos = TilePos {
     y: 32022,
     floor: -6,
 };
-const GHOSTSHIP: (i32, i32, i16) = (33324, 32173, 6);
+const GHOSTSHIP: (i32, i32, i16) = (33330, 32174, 5);
 const DARASHIA: (i32, i32, i16) = (33289, 32481, 6);
 
 #[test]
@@ -356,6 +356,7 @@ async fn retry_darashia(
     let mut different_destination = request;
     different_destination.arrival.destination.x = GHOSTSHIP.0;
     different_destination.arrival.destination.y = GHOSTSHIP.1;
+    different_destination.arrival.destination.floor = GHOSTSHIP.2;
     assert!(matches!(
         slot.commit_npc_travel(
             &h.root, owner.character, &h.node, current, different_destination, &owner.premium_coordinator,
@@ -393,6 +394,11 @@ async fn reach_coffin(
     // Cross the rope bridge and approach the aft hatch over bare deck tiles.
     // Below deck, go around the bloodstains and use the coffin from the east.
     for (direction, count, destination) in [
+        // Fandom Plate Armor Quest/Spoiler: descend before crossing the gangplank.
+        (North, 1, (33330, 32173, 6)),
+        (North, 1, (33330, 32172, 6)),
+        (West, 6, (33324, 32172, 6)),
+        (South, 1, (33324, 32173, 6)),
         (South, 9, (33324, 32182, 6)),
         (West, 3, (33321, 32182, 6)),
         (South, 2, (33321, 32184, 6)),
