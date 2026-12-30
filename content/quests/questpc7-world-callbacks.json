@@ -11740,13 +11740,12 @@
         "premium": true,
         "completed_quests": []
       },
-      "success_message": "The twelve graves, Lich Knights, Zelos and Cobra threat are resolved.",
+      "success_message": null,
       "sources": [
         "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/53/definition:sha256:c81186607e315fcb1b3030a0288f719d80e1c6d62893d5eb3a788172e6aceb56",
         "content/world/placements/region-z06-x130-y127.b3:1:sha256:142b1af54e3bf9b22aca5afe41607c43b56b7fc46c34390437a773ee43934978",
         "https://raw.githubusercontent.com/opentibiabr/canary/666a60f6fef803b043cbaf1c7b5fab219da9bfa9/data-otservbr-global/scripts/quests/grave_danger_quest/actions_grave_sanctify.lua:1-38:sha256:5d9d35aaabacfdd4242860446852e76474b4281194afb2352a119f57f3e024a5"
       ],
-      "completes": true,
       "activation": {
         "track": "oteryn:quest-progress/questpc7/grave/programme",
         "minimum": 3,

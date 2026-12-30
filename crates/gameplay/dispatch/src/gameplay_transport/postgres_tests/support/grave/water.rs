@@ -212,6 +212,27 @@ pub(super) async fn exercise(
     report(owner, a, "report").await?;
     assert_eq!(value(owner, a, QUESTLINE).await?, 5);
     assert_eq!(value(owner, a, OUTFIT).await?, 1);
+    let completion = "SELECT count(*) FROM game_character_quest_states s
+        JOIN game_quest_reward_participants p USING(character_id, quest_key)
+        WHERE s.quest_key=$1 AND p.committed_character_revision=s.completed_character_revision
+        AND p.plan->'completes'='true'::jsonb";
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>(completion)
+            .bind(QUEST)
+            .fetch_one(&h.pool)
+            .await?,
+        1
+    );
+    report(owner, a, "report").await?;
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>(completion)
+            .bind(QUEST)
+            .fetch_one(&h.pool)
+            .await?,
+        1
+    );
+    let grants:i64=sqlx::query_scalar("SELECT count(*) FROM game_account_appearance_unlocks WHERE unlock_key='oteryn:outfit.hand_of_the_inquisition/quest-grant/0'").fetch_one(&h.pool).await?;
+    assert_eq!(grants, 1);
     Ok(())
 }
 
